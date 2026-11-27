@@ -24,6 +24,7 @@ import 'package:doctor_management_app/features/therapy/presentation/physio_icons
 import 'package:doctor_management_app/features/therapy/presentation/widgets/goals_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/hep_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/modality_card.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/neuro_screen_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/muscle_chart_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/outcome_scales_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_photos_card.dart';
@@ -291,12 +292,16 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
               right: [
                 ScreeningCard(patient: p),
                 RomCard(patient: p),
+                // Beside range and strength: whether the loss is
+                // neurological, and at which level.
+                NeuroScreenCard(patient: p),
                 SpecialTestsCard(patient: p),
               ],
               narrow: [
                 ScreeningCard(patient: p),
                 MuscleChartCard(patient: p),
                 RomCard(patient: p),
+                NeuroScreenCard(patient: p),
                 SpecialTestsCard(patient: p),
               ],
             ),
@@ -325,10 +330,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
           children: [
             topRow,
             const SizedBox(height: CruSpace.s12),
-            if (!phone) ...[
-              switcher,
-              const SizedBox(height: CruSpace.s16),
-            ],
+            if (!phone) ...[switcher, const SizedBox(height: CruSpace.s16)],
             // Safety flags sit above the tabs' content on every tab, outside
             // the swiping area.
             ScreeningBanner(patient: p),

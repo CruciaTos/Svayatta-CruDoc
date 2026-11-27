@@ -109,6 +109,16 @@ abstract final class RecKind {
   /// (patientId = patient).
   static const physioTestResult = 'physioTestResult';
 
+  /// A neurological screen of one limb region
+  /// `{region, findings: [{level, side, power?, sensation, reflex}],
+  /// upperMotorSigns: [id], note}` (patientId = patient).
+  ///
+  /// Red flags are NOT stored here: bladder and bowel change, saddle
+  /// numbness and progressive weakness belong to `physioScreening`, which
+  /// raises its own banner. Two copies of the same question is how one ends
+  /// up unanswered.
+  static const physioNeuroScreen = 'physioNeuroScreen';
+
   /// One completed outcome measure `{scaleId, answers: {itemId: index},
   /// value?, note}` (patientId = patient).
   ///
@@ -389,11 +399,7 @@ class DentalRecordsRepository {
       where:
           "doctorId = ? AND isDeleted = 0 AND status = 'completed' AND performedAt >= ?"
           '${patientId == null ? '' : ' AND patientId = ?'}',
-      whereArgs: [
-        doctorId,
-        since.millisecondsSinceEpoch,
-        ?patientId,
-      ],
+      whereArgs: [doctorId, since.millisecondsSinceEpoch, ?patientId],
       orderBy: 'performedAt DESC',
     );
     return [

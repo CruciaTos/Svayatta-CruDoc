@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:doctor_management_app/features/scan/data/docscan/page_render.dart';
+import 'package:doctor_management_app/features/scan/data/scan_read_queue.dart';
 import 'package:doctor_management_app/features/scan/presentation/document_camera_page.dart';
 
 /// One scanned page: found, cropped and straightened by the scanner, then
@@ -56,13 +57,20 @@ abstract final class ScanCapture {
   static bool get hasCamera =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
-  /// The pages in order; empty when the person backed out.
+  /// The pages in order; empty when the person backed out. [reader] reads the
+  /// camera's pages as they are taken; whoever gets them drops them from it.
+  /// Only for pages going to Review photos.
   static Future<List<ScannedPage>> capture(
     BuildContext context, {
     int maxPages = 10,
+    ScanReadQueue? reader,
   }) async {
     if (hasCamera) {
-      final result = await DocumentCameraPage.open(context, maxPages: maxPages);
+      final result = await DocumentCameraPage.open(
+        context,
+        maxPages: maxPages,
+        reader: reader,
+      );
       if (result.error != null) throw ScanCaptureException(result.error!);
       if (!result.fallback) {
         return [

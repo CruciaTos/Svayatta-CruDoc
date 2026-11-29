@@ -3,6 +3,11 @@ import 'package:flutter/services.dart';
 /// The most letters a file's note may have.
 const int kFileNoteLimit = 250;
 
+/// The most letters a note written up by the paid Sarvam reader may have: a
+/// whole page's worth. The ceiling keeps it sendable to a colleague (the
+/// rules allow about this much once encrypted).
+const int kSarvamNoteLimit = 2000;
+
 /// What starts a line of a list in a note.
 const String kNoteBullet = '• ';
 
@@ -57,7 +62,11 @@ class NoteListFormatter extends TextInputFormatter {
       before <= 0 ? 0 : text.lastIndexOf('\n', before - 1) + 1;
 
   /// Makes the line the cursor is on a bullet, or takes its bullet away.
-  static TextEditingValue toggle(TextEditingValue value) {
+  /// [limit]: the most letters the note may have.
+  static TextEditingValue toggle(
+    TextEditingValue value, {
+    int limit = kFileNoteLimit,
+  }) {
     final text = value.text;
     final cursor = value.selection.isValid
         ? value.selection.extentOffset
@@ -70,7 +79,7 @@ class NoteListFormatter extends TextInputFormatter {
         selection: TextSelection.collapsed(offset: to < start ? start : to),
       );
     }
-    if (text.length + kNoteBullet.length > kFileNoteLimit) return value;
+    if (text.length + kNoteBullet.length > limit) return value;
     return TextEditingValue(
       text: text.replaceRange(start, start, kNoteBullet),
       selection: TextSelection.collapsed(offset: cursor + kNoteBullet.length),

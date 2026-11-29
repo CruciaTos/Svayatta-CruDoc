@@ -95,6 +95,16 @@ class EncryptionKeyManager {
     return enc.Key(Uint8List.fromList(digest.bytes));
   }
 
+  /// The key a referrer chat (`referrer_chats/{chatId}`) has its text fields
+  /// encrypted with. Both doctors derive it. Mirrors `chatKey` in
+  /// functions/src/referrals.ts.
+  static enc.Key chatKey(String chatId) {
+    final digest = sha256.convert(
+      utf8.encode('referral-chat::$chatId::$_appPepper'),
+    );
+    return enc.Key(Uint8List.fromList(digest.bytes));
+  }
+
   enc.Key _deriveKek(String doctorId) {
     final digest = sha256.convert(utf8.encode('$doctorId::$_appPepper'));
     return enc.Key(Uint8List.fromList(digest.bytes));

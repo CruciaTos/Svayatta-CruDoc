@@ -17,6 +17,7 @@ export * from "./whatsapp-outbox";
 export * from "./reminders/endpoints";
 export * from "./ai";
 export * from "./imaging";
+export {scanExtract} from "./scan-extract";
 export * from "./clinic";
 export {
   fanOutPatientAssignment,

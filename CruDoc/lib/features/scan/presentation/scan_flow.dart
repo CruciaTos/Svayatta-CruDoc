@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
@@ -11,6 +12,7 @@ import 'package:doctor_management_app/features/scan/presentation/scan_bill_page.
 import 'package:doctor_management_app/features/scan/presentation/scan_note_page.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_record_page.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_review_page.dart';
+import 'package:doctor_management_app/features/scan/presentation/scan_suggestion_controller.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The Scan quick action: the document camera finds the page, saves it
@@ -40,14 +42,26 @@ Future<void> startScanFlow(
     );
     return;
   }
+  // Pages bound for Review photos are read while the camera is still open.
+  final reader = clinical
+      ? ProviderScope.containerOf(
+          root,
+          listen: false,
+        ).read(scanReadQueueProvider)
+      : null;
   final List<ScannedPage> pages;
   try {
-    pages = await ScanCapture.capture(root);
+    pages = await ScanCapture.capture(root, reader: reader);
   } on ScanCaptureException catch (e) {
     if (root.mounted) mobileSay(root, e.message);
     return;
   }
-  if (pages.isEmpty || !root.mounted) return;
+  if (pages.isEmpty || !root.mounted) {
+    for (final p in pages) {
+      reader?.drop(p.jpeg);
+    }
+    return;
+  }
 
   if (clinical) {
     await pushMobile<void>(

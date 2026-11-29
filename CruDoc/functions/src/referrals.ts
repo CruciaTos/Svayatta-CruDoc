@@ -8,6 +8,13 @@ import {loadCaller, requirePerm, normalizeContactPhone} from "./clinic";
 import {decryptProfileField} from "./crypto/profileCipher";
 import {encryptField, getPepper, patientKekPepperSecret} from "./crypto/patientCipher";
 import {ensureCrudocId, formatCrudocId, resolveCrudocId, spend} from "./crudoc-id";
+import {
+  blockState,
+  reportDownload,
+  reportReferrer,
+  reportResolve,
+  setBlock,
+} from "./referrer-safety";
 
 // spend lives in crudoc-id.ts (clinic.ts needs it too, and referrals.ts
 // imports clinic.ts); re-exported for the modules that import it from here.
@@ -104,6 +111,13 @@ export function nextStatus(current: string, action: string, party: Party): strin
 export function shareKey(shareId: string, pepper: string): Buffer {
   return crypto.createHash("sha256")
     .update(`referral-share::${shareId}::${pepper}`, "utf8")
+    .digest();
+}
+
+/** The key a referrer chat's text fields are encrypted with. Mirrors the app. */
+export function chatKey(chatId: string, pepper: string): Buffer {
+  return crypto.createHash("sha256")
+    .update(`referral-chat::${chatId}::${pepper}`, "utf8")
     .digest();
 }
 
@@ -447,6 +461,14 @@ async function send(request: CallableRequest) {
     throw new HttpsError("not-found",
       "That doctor can't receive referrals in CruDoc. Send it on WhatsApp or email instead.");
   }
+  const block = await blockState(caller.uid, recipientUid);
+  if (block.aBlockedB) {
+    throw new HttpsError("failed-precondition", "Unblock them first.");
+  }
+  if (block.bBlockedA) {
+    throw new HttpsError("failed-precondition",
+      "This doctor isn't accepting referrals from you.");
+  }
 
   const p = (data.patient && typeof data.patient === "object" ? data.patient : {}) as
     Record<string, unknown>;
@@ -575,6 +597,11 @@ async function update(request: CallableRequest) {
     const party: Party | null = d.senderUid === uid ? "sender" :
       d.recipientUid === uid ? "recipient" : null;
     if (!party) throw new HttpsError("permission-denied", "This isn't your referral.");
+    const other = party === "sender" ? String(d.recipientUid) : String(d.senderUid);
+    const block = await blockState(uid, other);
+    if (block.bBlockedA && (action === "reply" || (action === "complete" && reply))) {
+      throw new HttpsError("failed-precondition", "Your reply couldn't be sent.");
+    }
     const status = nextStatus(String(d.status), action, party);
 
     const key = shareKey(shareId, getPepper());
@@ -600,7 +627,8 @@ async function update(request: CallableRequest) {
     return {
       status,
       party,
-      other: party === "sender" ? String(d.recipientUid) : String(d.senderUid),
+      other,
+      notify: !block.bBlockedA,
       who: party === "sender" ? String(d.senderName || "") : String(d.recipientName || ""),
       files: action === "withdraw" && Array.isArray(d.attachments) ?
         (d.attachments as {path?: string}[]).map((a) => String(a.path || "")).filter(Boolean) : [],
@@ -620,8 +648,10 @@ async function update(request: CallableRequest) {
     platform: "server",
     at: FieldValue.serverTimestamp(),
   });
-  await pushTo(result.other, PUSH_TEXT[action](drName(result.who)),
-    "Open CruDoc to see the details.", {type: "referral", shareId});
+  if (result.notify) {
+    await pushTo(result.other, PUSH_TEXT[action](drName(result.who)),
+      "Open CruDoc to see the details.", {type: "referral", shareId});
+  }
   return {status: result.status};
 }
 
@@ -692,9 +722,21 @@ async function findByCrudocId(request: CallableRequest) {
  *   findByCrudocId       the one person with a CruDoc ID you typed
  *   requestReferrer      ask a doctor to be one of your referrers
  *   answerReferrer       accept or decline a referrer request to you
+ *   sendMessage          send a short message to an accepted referrer
+ *   markRead             mark a referrer chat read up to a timestamp
+ *   setBlock             block or unblock a connected doctor
+ *   report               report a connected doctor to Super Admin
+ *   reportDownload       signed download link for a report zip (Super Admin)
+ *   reportResolve        mark an open report valid or dismissed (Super Admin)
  */
 export const referralNetwork = onCall(
-  {region: "asia-south1", maxInstances: 10, secrets: [patientKekPepperSecret]},
+  {
+    region: "asia-south1",
+    maxInstances: 10,
+    memory: "512MiB",
+    timeoutSeconds: 120,
+    secrets: [patientKekPepperSecret],
+  },
   async (request) => {
     requireUid(request);
     switch (String(request.data?.action ?? "")) {
@@ -707,6 +749,12 @@ export const referralNetwork = onCall(
     case "findByCrudocId": return findByCrudocId(request);
     case "requestReferrer": return requestReferrer(request);
     case "answerReferrer": return answerReferrer(request);
+    case "sendMessage": return sendMessage(request);
+    case "markRead": return markRead(request);
+    case "setBlock": return setBlock(request);
+    case "report": return reportReferrer(request);
+    case "reportDownload": return reportDownload(request);
+    case "reportResolve": return reportResolve(request);
     default: throw new HttpsError("invalid-argument", "Unknown action.");
     }
   }
@@ -743,6 +791,8 @@ function side(prefix: string, c: DoctorCard | null, uid: string,
  */
 export async function askReferrer(fromUid: string, toUid: string,
   opts: {push: boolean}): Promise<string> {
+  const block = await blockState(fromUid, toUid);
+  if (block.aBlockedB || block.bBlockedA) return "blocked";
   const [mine, theirs] = await Promise.all([
     requestRef(fromUid, toUid).get(), requestRef(toUid, fromUid).get(),
   ]);
@@ -780,6 +830,13 @@ async function requestReferrer(request: CallableRequest) {
   const to = String(request.data?.uid ?? "").trim();
   if (!to) throw new HttpsError("invalid-argument", "Choose a doctor.");
   if (to === uid) throw new HttpsError("invalid-argument", "That's you.");
+  const block = await blockState(uid, to);
+  if (block.aBlockedB) {
+    throw new HttpsError("failed-precondition", "Unblock them first.");
+  }
+  if (block.bBlockedA) {
+    throw new HttpsError("failed-precondition", "That request couldn't be sent.");
+  }
   await spend(uid, "referrerRequests", 1, REQUESTS_PER_DAY, 24 * 3600_000,
     "That's a lot of requests today. Try again tomorrow.");
   return {status: await askReferrer(uid, to, {push: true})};
@@ -802,4 +859,130 @@ async function answerReferrer(request: CallableRequest) {
     accept ? "They're now in your referrers." : "They were not added to your referrers.",
     {type: "referrer_request", toUid: uid});
   return {status};
+}
+
+// ───────────────────────────── Referrer chat ─────────────────────────────
+
+export const CHATS = "referrer_chats";
+export const MESSAGE_MAX = 150;
+export const MESSAGES_PER_DAY = 200;
+const MESSAGE_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+
+/** sendMessage {toUid, text, messageId}: send a short encrypted message. */
+async function sendMessage(request: CallableRequest) {
+  const uid = requireUid(request);
+  const data = request.data || {};
+  const toUid = typeof data.toUid === "string" ? data.toUid.trim() : "";
+  if (!toUid) throw new HttpsError("invalid-argument", "Choose a doctor.");
+  if (toUid === uid) throw new HttpsError("invalid-argument", "That's you.");
+
+  const messageId = typeof data.messageId === "string" ? data.messageId : "";
+  if (!MESSAGE_ID_RE.test(messageId)) {
+    throw new HttpsError("invalid-argument", "Invalid message id.");
+  }
+
+  if (typeof data.text !== "string") {
+    throw new HttpsError("invalid-argument", "Message must be text.");
+  }
+  const text = data.text.trim();
+  const len = [...text].length;
+  if (len < 1 || len > MESSAGE_MAX) {
+    throw new HttpsError("invalid-argument",
+      `Message must be 1 to ${MESSAGE_MAX} characters.`);
+  }
+
+  const [mine, theirs] = await Promise.all([
+    requestRef(uid, toUid).get(),
+    requestRef(toUid, uid).get(),
+  ]);
+  if (mine.data()?.status !== "accepted" && theirs.data()?.status !== "accepted") {
+    throw new HttpsError("failed-precondition",
+      "You can message each other once the referrer request is accepted.");
+  }
+
+  const block = await blockState(uid, toUid);
+  if (block.aBlockedB) {
+    throw new HttpsError("failed-precondition", "Unblock them to send a message.");
+  }
+  if (block.bBlockedA) {
+    throw new HttpsError("failed-precondition", "This message couldn't be sent.");
+  }
+
+  await spend(uid, "referrerMessages", 1, MESSAGES_PER_DAY, 24 * 3600_000,
+    "That's a lot of messages today. Try again tomorrow.");
+
+  const uids = [uid, toUid].sort();
+  const chatId = uids.join("_");
+  const encText = encryptField(text, chatKey(chatId, getPepper()));
+  const db = admin.firestore();
+  const chatRef = db.collection(CHATS).doc(chatId);
+  const msgRef = chatRef.collection("messages").doc(messageId);
+
+  const created = await db.runTransaction(async (tx) => {
+    const existing = await tx.get(msgRef);
+    if (existing.exists) {
+      if (existing.data()?.fromUid === uid) return false;
+      throw new HttpsError("already-exists", "Try sending again.");
+    }
+    tx.set(msgRef, {
+      fromUid: uid,
+      text: encText,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(chatRef, {
+      uids,
+      lastFromUid: uid,
+      lastText: encText,
+      lastAt: FieldValue.serverTimestamp(),
+    }, {merge: true});
+    return true;
+  });
+
+  if (created) {
+    const me = await loadDoctor(uid);
+    await pushTo(
+      toUid,
+      `Message from ${drName(me?.displayName ?? "")}`,
+      "Open CruDoc to read it.",
+      {type: "referrer_message", fromUid: uid},
+    );
+  }
+  return {chatId, messageId};
+}
+
+/** markRead {otherUid, upTo}: mark a referrer chat read up to [upTo] ms. */
+async function markRead(request: CallableRequest) {
+  const uid = requireUid(request);
+  const data = request.data || {};
+  const otherUid = typeof data.otherUid === "string" ? data.otherUid.trim() : "";
+  if (!otherUid) throw new HttpsError("invalid-argument", "Choose a doctor.");
+  if (otherUid === uid) throw new HttpsError("invalid-argument", "That's you.");
+
+  const upTo = data.upTo;
+  if (typeof upTo !== "number" || !Number.isInteger(upTo) || upTo <= 0) {
+    throw new HttpsError("invalid-argument", "upTo must be a positive whole number.");
+  }
+
+  const block = await blockState(uid, otherUid);
+  if (block.aBlockedB) return {ok: true};
+
+  const chatId = [uid, otherUid].sort().join("_");
+  const db = admin.firestore();
+  const chatRef = db.collection(CHATS).doc(chatId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(chatRef);
+    const d = snap.data();
+    if (!snap.exists || !d || !Array.isArray(d.uids) || !d.uids.includes(uid)) {
+      throw new HttpsError("not-found", "Chat not found.");
+    }
+    const lastAtMs = typeof d.lastAt?.toMillis === "function" ? d.lastAt.toMillis() : 0;
+    const capped = Math.min(upTo, lastAtMs);
+    const prevReadAt = d.readAt && typeof d.readAt === "object" ?
+      (d.readAt as Record<string, unknown>)[uid] : undefined;
+    const prev = typeof prevReadAt === "number" ? prevReadAt : 0;
+    if (capped > prev) {
+      tx.set(chatRef, {readAt: {[uid]: capped}}, {merge: true});
+    }
+  });
+  return {ok: true};
 }

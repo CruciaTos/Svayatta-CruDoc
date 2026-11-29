@@ -50,21 +50,34 @@ class CallableClient {
 
   /// Runs [name] with [data]; returns the function's result. Throws
   /// [CallableException].
-  Future<dynamic> call(String name, Map<String, dynamic> data) async {
+  Future<dynamic> call(
+    String name,
+    Map<String, dynamic> data, {
+    Duration? timeout,
+  }) async {
     if (hasPlugin) {
       try {
-        final result = await FirebaseFunctions.instanceFor(
-          region: region,
-        ).httpsCallable(name).call<dynamic>(data);
+        final result = await FirebaseFunctions.instanceFor(region: region)
+            .httpsCallable(
+              name,
+              options: timeout == null
+                  ? null
+                  : HttpsCallableOptions(timeout: timeout),
+            )
+            .call<dynamic>(data);
         return result.data;
       } on FirebaseFunctionsException catch (e) {
         throw CallableException(e.code, e.message ?? '');
       }
     }
-    return _callOverHttp(name, data);
+    return _callOverHttp(name, data, timeout: timeout);
   }
 
-  Future<dynamic> _callOverHttp(String name, Map<String, dynamic> data) async {
+  Future<dynamic> _callOverHttp(
+    String name,
+    Map<String, dynamic> data, {
+    Duration? timeout,
+  }) async {
     final projectId = Firebase.app().options.projectId;
     final url = _useEmulators
         ? Uri.parse('http://$_emulatorHost:5001/$projectId/$region/$name')
@@ -82,7 +95,7 @@ class CallableClient {
             },
             body: jsonEncode({'data': data}),
           )
-          .timeout(const Duration(seconds: 70));
+          .timeout(timeout ?? const Duration(seconds: 70));
     } catch (e) {
       throw CallableException('unavailable', '$e');
     } finally {

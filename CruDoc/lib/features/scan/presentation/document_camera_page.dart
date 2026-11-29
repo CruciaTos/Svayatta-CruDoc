@@ -10,6 +10,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
+import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/scan/data/camera_steady.dart';
 import 'package:doctor_management_app/features/scan/data/docscan/corner_set.dart';
@@ -17,6 +18,7 @@ import 'package:doctor_management_app/features/scan/data/docscan/geometry.dart';
 import 'package:doctor_management_app/features/scan/data/docscan/page_render.dart';
 import 'package:doctor_management_app/features/scan/data/docscan/scan_engine.dart';
 import 'package:doctor_management_app/features/scan/data/docscan/scan_worker.dart';
+import 'package:doctor_management_app/features/scan/data/scan_read_queue.dart';
 import 'package:doctor_management_app/features/scan/presentation/corner_editor.dart';
 import 'package:doctor_management_app/features/scan/presentation/outline_motion.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -49,18 +51,22 @@ class CameraScanResult {
 /// is cut along them. A page already saved can be reopened to move its
 /// corners on the still picture.
 class DocumentCameraPage extends StatefulWidget {
-  const DocumentCameraPage({super.key, this.maxPages = 10});
+  const DocumentCameraPage({super.key, this.maxPages = 10, this.reader});
 
   final int maxPages;
+
+  /// Reads each page as it is taken, for Review photos.
+  final ScanReadQueue? reader;
 
   static Future<CameraScanResult> open(
     BuildContext context, {
     int maxPages = 10,
+    ScanReadQueue? reader,
   }) async {
     final result = await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<CameraScanResult>(
         fullscreenDialog: true,
-        builder: (_) => DocumentCameraPage(maxPages: maxPages),
+        builder: (_) => DocumentCameraPage(maxPages: maxPages, reader: reader),
       ),
     );
     return result ?? const CameraScanResult.pages([]);
@@ -107,6 +113,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
 
   WorkerUpdate? _update;
   final List<CapturedPage> _pages = [];
+  ScanCameraReads? _reads;
   bool _auto = true;
   bool _torch = false;
   bool _manualPending = false;
@@ -186,6 +193,11 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final reader = widget.reader;
+    if (reader != null) {
+      // A phone that struggles reads only once the camera has closed.
+      _reads = ScanCameraReads(reader, afterClosing: LowEndMode.enabled.value);
+    }
     // The outline is drawn in portrait; keep the screen there.
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _tiltSub = accelerometerEventStream().listen(_onTilt, onError: (_) {});
@@ -211,6 +223,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
     _closeCamera();
     _worker?.dispose();
     _flash.dispose();
+    _reads?.close();
     super.dispose();
   }
 
@@ -417,6 +430,11 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
     _manualTimeout?.cancel();
     final redo = page.redo && _pages.isNotEmpty;
     if (!redo && _pages.length >= widget.maxPages) return;
+    if (redo) {
+      _reads?.replaced(_pages.last.jpeg, page.jpeg);
+    } else {
+      _reads?.taken(page.jpeg);
+    }
     setState(() => redo ? _pages.last = page : _pages.add(page));
     HapticFeedback.mediumImpact();
     if (!(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
@@ -866,6 +884,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
       });
       return;
     }
+    _reads?.replaced(_pages[editor.replaces].jpeg, cut.jpeg);
     _pages[editor.replaces] = cut;
     _worker?.pageTaken(source);
     _closeEditor();
@@ -936,7 +955,10 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
             (f.path == null ? null : await File(f.path!).readAsBytes());
         if (bytes == null) continue;
         final page = await processStillPhoto(bytes);
-        if (page != null && mounted) setState(() => _pages.add(page));
+        if (page != null && mounted) {
+          _reads?.taken(page.jpeg);
+          setState(() => _pages.add(page));
+        }
       }
     } catch (e) {
       debugPrint('[Scanner] import failed: $e');
@@ -966,6 +988,8 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
   void _leave(CameraScanResult result) {
     if (_done) return;
     _done = true;
+    // Pages not passed on are forgotten.
+    _reads?.handOver([for (final p in result.pages) p.jpeg]);
     _closeCamera();
     if (mounted) Navigator.of(context).pop(result);
   }
@@ -1397,10 +1421,17 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
               alignment: Alignment.centerRight,
               child: _pages.isEmpty
                   ? const SizedBox(width: 48)
-                  : _DoneButton(
-                      page: _pages.last,
-                      count: _pages.length,
-                      onTap: busy && !_finishing ? null : _finish,
+                  : ListenableBuilder(
+                      listenable:
+                          widget.reader ?? const AlwaysStoppedAnimation(0),
+                      builder: (context, _) => ScanDoneButton(
+                        thumb: _pages.last.thumb,
+                        count: _pages.length,
+                        reading: widget.reader?.overall([
+                          for (final p in _pages) p.jpeg,
+                        ]),
+                        onTap: busy && !_finishing ? null : _finish,
+                      ),
                     ),
             ),
           ),
@@ -1679,22 +1710,33 @@ class _Shutter extends StatelessWidget {
 }
 
 /// The last page and how many there are; tap to finish.
-class _DoneButton extends StatelessWidget {
-  const _DoneButton({
-    required this.page,
+@visibleForTesting
+class ScanDoneButton extends StatelessWidget {
+  const ScanDoneButton({
+    super.key,
+    required this.thumb,
     required this.count,
+    required this.reading,
     required this.onTap,
   });
 
-  final CapturedPage page;
+  final Uint8List thumb;
   final int count;
+
+  /// How the reading of the pages stands; null shows nothing.
+  final ScanReadStatus? reading;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final done = count == 1 ? 'Done, 1 page' : 'Done, $count pages';
     return CruPressable(
       onTap: onTap,
-      semanticLabel: count == 1 ? 'Done, 1 page' : 'Done, $count pages',
+      semanticLabel: switch (reading) {
+        ScanReadStatus.reading => '$done, reading the text',
+        ScanReadStatus.read => '$done, text read',
+        _ => done,
+      },
       builder: (context, _) => Container(
         height: 48,
         padding: const EdgeInsets.fromLTRB(
@@ -1710,15 +1752,25 @@ class _DoneButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(CruRadius.full),
-              child: Image.memory(
-                page.thumb,
-                width: 40,
-                height: 40,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-              ),
+            Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(CruRadius.full),
+                  child: Image.memory(
+                    thumb,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                  ),
+                ),
+                if (reading != null)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: _ReadMark(done: reading == ScanReadStatus.read),
+                  ),
+              ],
             ),
             const SizedBox(width: CruSpace.s8),
             Text(
@@ -1730,6 +1782,37 @@ class _DoneButton extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// On the Done button's picture: the pages are being read, or all have been.
+class _ReadMark extends StatelessWidget {
+  const _ReadMark({required this.done});
+
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    // The button is white whatever the theme.
+    const c = CruColors.day;
+    return Container(
+      width: CruSpace.s16,
+      height: CruSpace.s16,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+      ),
+      child: done
+          ? CruIcon(CruIcons.check, size: 12, strokeWidth: 3, color: c.green)
+          : SizedBox.square(
+              dimension: 10,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.5,
+                color: c.label2,
+              ),
+            ),
     );
   }
 }

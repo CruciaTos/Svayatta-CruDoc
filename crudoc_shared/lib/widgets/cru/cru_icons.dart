@@ -90,6 +90,16 @@ abstract final class CruIcons {
     'M12 10v4M12 17h.01',
   );
   static const check = CruIconData('m5 12.5 4.5 4.5L19 7.5');
+  static const checkDouble = CruIconData(
+    'm2.5 12.5 4.5 4.5L15 8M10.5 15.5l1.5 1.5L21 8',
+  );
+  static const info = CruIconData(
+    'M12 11v5M12 8h.01',
+    circles: [(12, 12, 8.5)],
+  );
+  static const send = CruIconData(
+    'M20.5 4.5 3.5 11.5l6 2.5 2.5 6 8.5-15.5zM9.5 14l11-9.5',
+  );
   static const more = CruIconData(
     '',
     circles: [(5.5, 12, 1.7), (12, 12, 1.7), (18.5, 12, 1.7)],

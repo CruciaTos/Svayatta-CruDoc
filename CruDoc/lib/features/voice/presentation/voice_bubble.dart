@@ -32,6 +32,10 @@ class VoiceBubble extends ConsumerStatefulWidget {
   final VoidCallback onTalkEnd;
   final VoidCallback onTap;
 
+  /// How much of the screen's foot a page needs for its own buttons: the
+  /// bubble rests above it, then goes back to where the doctor put it.
+  static final ValueNotifier<double> clearBelow = ValueNotifier(0);
+
   @override
   ConsumerState<VoiceBubble> createState() => _VoiceBubbleState();
 }
@@ -96,10 +100,11 @@ class _VoiceBubbleState extends ConsumerState<VoiceBubble> {
     final pad = MediaQuery.paddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final top = pad.top + 56;
-    final bottom = math.max(
+    final bottom = [
       MobileMetrics.navHeight + MobileMetrics.navBottom(context) + 12,
       keyboard + _edge,
-    );
+      VoiceBubble.clearBelow.value + _edge,
+    ].reduce(math.max);
     return (top, math.max(top, height - bottom - _size));
   }
 
@@ -159,6 +164,13 @@ class _VoiceBubbleState extends ConsumerState<VoiceBubble> {
         DemoSessionService.isDemoMode;
     if (!signedIn) return const SizedBox.shrink();
 
+    return ValueListenableBuilder<double>(
+      valueListenable: VoiceBubble.clearBelow,
+      builder: (context, _, _) => _bubble(),
+    );
+  }
+
+  Widget _bubble() {
     return LayoutBuilder(
       builder: (context, box) {
         final screen = box.biggest;

@@ -734,6 +734,33 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Short messages between two linked referrers, written by referralNetwork
+    // only. List with where('uids', arrayContains: uid).
+    match /referrer_chats/{chatId} {
+      allow get: if isAuthenticated()
+        && (resource == null || request.auth.uid in resource.data.uids);
+      allow list: if isAuthenticated()
+        && request.auth.uid in resource.data.uids;
+      allow write: if false;
+
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() && request.auth.uid in chatId.split('_');
+        allow write: if false;
+      }
+    }
+
+    match /referrer_blocks/{blockId} {
+      allow get: if isAuthenticated()
+        && (resource == null || request.auth.uid == resource.data.blockerUid);
+      allow list: if isAuthenticated() && resource.data.blockerUid == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /referrer_reports/{reportId} {
+      allow read: if isSuperAdmin();
+      allow write: if false;
+    }
+
     match /referral_shares/{shareId} {
       allow get: if isAuthenticated()
         && (resource == null

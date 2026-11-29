@@ -29,10 +29,12 @@ class ReferralEditDialog extends ConsumerStatefulWidget {
     super.key,
     this.initialReferral,
     this.initialPatient,
+    this.initialContact,
   });
 
   final DentalReferral? initialReferral;
   final Patient? initialPatient;
+  final ReferralContact? initialContact;
 
   @override
   ConsumerState<ReferralEditDialog> createState() => _ReferralEditDialogState();
@@ -62,6 +64,7 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
     final r = widget.initialReferral;
     _direction = r?.direction ?? ReferralDirection.out;
     _patient = widget.initialPatient;
+    _selectedContact = widget.initialContact;
     _reason = TextEditingController(text: r?.reason ?? '');
     _teeth = TextEditingController(text: r?.teeth.join(', ') ?? '');
     _findings = TextEditingController(text: r?.findings ?? '');

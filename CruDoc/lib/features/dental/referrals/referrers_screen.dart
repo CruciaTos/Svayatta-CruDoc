@@ -7,6 +7,7 @@ import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/people/person_picker.dart';
+import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/hero_stat_card.dart';
@@ -16,6 +17,12 @@ import 'package:doctor_management_app/features/dental/referrals/referral_dialogs
 import 'package:doctor_management_app/features/dental/referrals/referral_models.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_network.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_share_flows.dart';
+import 'package:doctor_management_app/features/dental/referrals/referrals_screen.dart';
+import 'package:doctor_management_app/features/dental/referrals/referrer_chat.dart';
+import 'package:doctor_management_app/features/dental/referrals/referrer_safety.dart';
+import 'package:doctor_management_app/features/dental/referrals/referrer_thread.dart';
+import 'package:doctor_management_app/features/dental/referrals/referrer_thread_view.dart';
+import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
@@ -109,97 +116,13 @@ Future<void> answerReferrerRequest(
   }
 }
 
-bool _sameMonth(DateTime a, DateTime b) =>
-    a.year == b.year && a.month == b.month;
-
-/// One line of the Referrers list: a saved doctor or clinic, a scan sender
-/// from radiology, or both when the names match.
-class _Entry {
-  _Entry({this.contact, this.scanSender});
-
-  final ReferralContact? contact;
-  final RadReferrer? scanSender;
-  final List<DentalReferral> referrals = [];
-  final List<RadStudy> studies = [];
-
-  String get name => contact?.name ?? scanSender!.name;
-  String get clinic => contact?.clinic ?? scanSender!.clinic;
-  String get city => (contact?.city.isNotEmpty ?? false)
-      ? contact!.city
-      : scanSender?.city ?? '';
-
-  int inMonth(DateTime now) =>
-      referrals.where((r) => _sameMonth(r.recordedAt, now)).length +
-      studies.where((s) => _sameMonth(s.receivedAt, now)).length;
-
-  int get waiting =>
-      referrals.where((r) => r.status.isOpen).length +
-      studies.where((s) => s.status.isOpen).length;
-
-  DateTime? get last {
-    final all = [
-      for (final r in referrals) r.recordedAt,
-      for (final s in studies) s.receivedAt,
-    ];
-    return all.isEmpty ? null : all.reduce((a, b) => a.isAfter(b) ? a : b);
-  }
-
-  double fees(DateTime now) => studies
-      .where((s) => _sameMonth(s.receivedAt, now))
-      .fold<double>(0, (t, s) => t + (s.fee ?? 0));
-
-  String activity(DateTime now) {
-    final parts = [
-      if (referrals.isNotEmpty) DashFormat.plural(referrals.length, 'referral'),
-      if (studies.isNotEmpty)
-        DashFormat.plural(studies.length, 'study', 'studies'),
-    ];
-    if (parts.isEmpty) return 'Nothing yet';
-    return '${parts.join(' · ')} · ${inMonth(now)} this month';
-  }
-}
-
-/// Saved doctors and clinics, plus radiology's scan senders not saved as
-/// a doctor, each with their referrals and studies.
-List<_Entry> _entries({
-  required List<ReferralContact> contacts,
-  required List<RadReferrer> scanSenders,
-  required List<DentalReferral> referrals,
-  required List<RadStudy> studies,
-}) {
-  String key(String s) => s.trim().toLowerCase();
-  final byName = <String, _Entry>{};
-  final byContact = <String, _Entry>{};
-  final out = <_Entry>[];
-  for (final c in contacts) {
-    final e = _Entry(contact: c);
-    out.add(e);
-    byContact[c.id] = e;
-    byName.putIfAbsent(key(c.name), () => e);
-  }
-  final bySender = <String, _Entry>{};
-  for (final r in scanSenders) {
-    final same = byName[key(r.name)];
-    final e = same != null && same.scanSender == null
-        ? (_Entry(contact: same.contact, scanSender: r)
-            ..referrals.addAll(same.referrals))
-        : _Entry(scanSender: r);
-    if (same != null && same.scanSender == null) {
-      out[out.indexOf(same)] = e;
-      byContact[same.contact!.id] = e;
-      byName[key(r.name)] = e;
-    } else {
-      out.add(e);
-    }
-    bySender[r.id] = e;
-  }
-  for (final r in referrals) {
-    (byContact[r.contactId] ?? byName[key(r.contactName)])?.referrals.add(r);
-  }
-  for (final s in studies) {
-    if (s.referrerId.isNotEmpty) bySender[s.referrerId]?.studies.add(s);
-  }
-  return out;
+/// "Declined · removed in 6 h".
+String declinedRequestText(ReferrerRequest? r) {
+  final at = r?.answeredAt;
+  if (at == null) return 'Declined';
+  final left = referrerDeclineGrace - DateTime.now().difference(at);
+  final hours = left.inMinutes <= 60 ? 1 : (left.inMinutes / 60).ceil();
+  return 'Declined · removed in $hours h';
 }
 
 /// The doctors and clinics this clinic sends referrals to or gets them
@@ -216,6 +139,7 @@ class ReferrersScreen extends ConsumerStatefulWidget {
 class _ReferrersScreenState extends ConsumerState<ReferrersScreen> {
   final _search = TextEditingController();
   final Set<String> _pruning = {};
+  String? _selectedKey;
 
   @override
   void dispose() {
@@ -230,11 +154,47 @@ class _ReferrersScreenState extends ConsumerState<ReferrersScreen> {
     await addCruDocReferrer(context, ref, person);
   }
 
+  void _openInfo(BuildContext context, ReferrerEntry e) {
+    final cnt = e.contact;
+    if (cnt == null) {
+      showRadReferrerDetail(context, e.scanSender!);
+    } else {
+      showDialog<void>(
+        context: context,
+        builder: (_) => _ReferrerDetail(contactId: cnt.id),
+      );
+    }
+  }
+
+  void _openThread(BuildContext context, ReferrerEntry e) {
+    if (cruIsPhone(context)) {
+      pushMobile(
+        context,
+        MobileHostPage(
+          backLabel: 'Referrers',
+          child: ReferrerThreadView(
+            entryKey: e.key,
+            onInfo: () => _openInfo(context, e),
+            onClose: () => Navigator.of(context).pop(),
+          ),
+        ),
+      );
+    } else {
+      setState(() => _selectedKey = e.key);
+    }
+  }
+
   /// Referrers who declined more than [referrerDeclineGrace] ago go.
-  void _prune(List<ReferralContact> contacts, Map<String, ReferrerRequest> l) {
+  void _prune(
+    List<ReferralContact> contacts,
+    Map<String, ReferrerRequest> l,
+    Set<String> blocked,
+  ) {
     final gone = [
       for (final c in contacts)
-        if (c.onCruDoc &&
+        if (!c.id.startsWith('chat:') &&
+            !blocked.contains(c.crudocUid) &&
+            c.onCruDoc &&
             (l[c.crudocUid]?.expired ?? false) &&
             _pruning.add(c.id))
           c,
@@ -261,19 +221,38 @@ class _ReferrersScreenState extends ConsumerState<ReferrersScreen> {
     final requestsError = ref.watch(referrerRequestsProvider).error;
     final scanSenders =
         ref.watch(radReferrersProvider).value ?? const <RadReferrer>[];
-    final studies = ref.watch(radStudiesProvider).value ?? const <RadStudy>[];
-    final referrals = ref.watch(allReferralsProvider);
-    _prune(contacts, links);
+    final entries = ref.watch(referrerEntriesProvider);
+    final chats = ref.watch(referrerChatsProvider).value ?? const {};
+    final blockedUids =
+        ref.watch(blockedReferrerUidsProvider).value ?? const <String>{};
+    final myUid = ref.watch(authStateProvider).value?.uid ?? '';
+    final patients =
+        ref.watch(patientsStreamProvider).value ?? const <Patient>[];
+    _prune(contacts, links, blockedUids);
     final now = DateTime.now();
 
+    // Someone with a chat, or blocked, stays reachable: hiding them would
+    // leave no way to read, report or unblock.
     bool gone(ReferralContact? x) =>
-        x != null && x.onCruDoc && (links[x.crudocUid]?.expired ?? false);
-    final all = _entries(
-      contacts: contacts,
-      scanSenders: scanSenders,
-      referrals: referrals,
-      studies: studies,
-    ).where((e) => !gone(e.contact)).toList();
+        x != null &&
+        x.onCruDoc &&
+        !x.id.startsWith('chat:') &&
+        !blockedUids.contains(x.crudocUid) &&
+        (links[x.crudocUid]?.expired ?? false);
+    final all = entries.where((e) => !gone(e.contact)).toList();
+
+    DateTime? latestAt(ReferrerEntry e) {
+      final items = referrerThread(e);
+      final itemAt = items.isEmpty ? null : items.last.at;
+      final otherUid = e.contact?.crudocUid ?? '';
+      final chat = myUid.isNotEmpty && otherUid.isNotEmpty
+          ? chats[referrerChatId(myUid, otherUid)]
+          : null;
+      final chatAt = chat?.lastAt;
+      if (itemAt == null) return chatAt;
+      if (chatAt == null) return itemAt;
+      return chatAt.isAfter(itemAt) ? chatAt : itemAt;
+    }
 
     final q = _search.text.trim().toLowerCase();
     final shown =
@@ -290,28 +269,141 @@ class _ReferrersScreenState extends ConsumerState<ReferrersScreen> {
                   ].any((s) => s.toLowerCase().contains(q)),
             )
             .toList()
-          // Busiest this month first.
           ..sort((a, b) {
-            final d = b.inMonth(now).compareTo(a.inMonth(now));
-            return d != 0
-                ? d
-                : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            final aAt = latestAt(a);
+            final bAt = latestAt(b);
+            if (aAt != null && bAt != null) {
+              final d = bAt.compareTo(aAt);
+              if (d != 0) return d;
+            } else if (aAt != null) {
+              return -1;
+            } else if (bAt != null) {
+              return 1;
+            }
+            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
           });
+
     final onCruDoc = contacts.where((x) => x.onCruDoc).length;
     final month = all.fold<int>(0, (t, e) => t + e.inMonth(now));
     final waiting = all.fold<int>(0, (t, e) => t + e.waiting);
     final withFees = scanSenders.isNotEmpty;
     final fees = all.fold<double>(0, (t, e) => t + e.fees(now));
+    final phone = cruIsPhone(context);
+    final selected = !phone && _selectedKey != null
+        ? all.where((e) => e.key == _selectedKey).firstOrNull
+        : null;
+
+    Widget buildSearchAndList({required bool compact}) {
+      return ListView(
+        padding: phone
+            ? const EdgeInsets.fromLTRB(16, 16, 16, 24)
+            : EdgeInsets.only(
+                top: compact ? 0 : CruSpace.cardGap,
+                bottom: desktopPagePadding(context).bottom,
+              ),
+        children: [
+          if (!compact) ...[
+            if (requestsError != null) ...[
+              Text(
+                "Couldn't load referrer requests: $requestsError",
+                style: CruType.caption.tint(c.label2),
+              ),
+              const SizedBox(height: CruSpace.s12),
+            ],
+            if (incoming.isNotEmpty) ...[
+              Text('Requests', style: CruType.headline.tint(c.label)),
+              const SizedBox(height: CruSpace.s8),
+              for (final r in incoming) _RequestRow(request: r),
+              const SizedBox(height: CruSpace.s20),
+            ],
+            if (all.isNotEmpty) ...[
+              HeroStatCard(
+                semanticLabel: 'Referrers at a glance',
+                label: 'Referrers',
+                value: '${all.length}',
+                caption: '$onCruDoc on CruDoc',
+                stats: [
+                  HeroStat(DateFormat('MMMM').format(now), '$month'),
+                  HeroStat(
+                    'Still open',
+                    '$waiting',
+                    color: waiting > 0 ? c.amberText : null,
+                  ),
+                  if (withFees) HeroStat('Fees', RadFormat.rupees(fees)),
+                ],
+              ),
+              const SizedBox(height: CruSpace.cardGap),
+            ],
+          ],
+          // Searching also finds anyone on CruDoc: type a CruDoc ID
+          // or name and press search, or tap the row below.
+          DentalFilterBar(
+            filters: const [],
+            search: DentalSearchField(
+              hint: 'Search or find by CruDoc ID…',
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (v) {
+                if (v.trim().length >= 2) _findOnCruDoc(v);
+              },
+            ),
+          ),
+          const SizedBox(height: CruSpace.s12),
+          if (q.length >= 2) ...[
+            CruButton(
+              label: 'Find “${_search.text.trim()}” on CruDoc',
+              icon: CruIcons.search,
+              kind: CruButtonKind.secondary,
+              onPressed: () => _findOnCruDoc(_search.text),
+            ),
+            const SizedBox(height: CruSpace.s12),
+          ],
+          if (shown.isEmpty)
+            DentalEmptyState(
+              icon: RadIcons.referrer,
+              title: q.isEmpty ? 'No referrers yet' : 'No matches',
+              body: q.isEmpty
+                  ? 'Search a CruDoc ID to find a doctor, or save any '
+                        'doctor or clinic by hand for your records. '
+                        'Each one shows the referrals that went each '
+                        'way.'
+                  : 'Try another name, clinic or CruDoc ID.',
+            )
+          else
+            for (final e in shown)
+              _ReferrerRow(
+                entry: e,
+                link: e.contact == null
+                    ? ReferrerLink.saved
+                    : referrerLinkOf(e.contact!, links),
+                request: links[e.contact?.crudocUid],
+                chat:
+                    myUid.isNotEmpty &&
+                        (e.contact?.crudocUid.isNotEmpty ?? false)
+                    ? chats[referrerChatId(myUid, e.contact!.crudocUid)]
+                    : null,
+                myUid: myUid,
+                patients: patients,
+                now: now,
+                isBlocked:
+                    (e.contact?.crudocUid.isNotEmpty ?? false) &&
+                    blockedUids.contains(e.contact!.crudocUid),
+                selected: selected?.key == e.key,
+                onTap: () => _openThread(context, e),
+              ),
+        ],
+      );
+    }
 
     return Padding(
-      padding: cruIsPhone(context)
+      padding: phone
           ? EdgeInsets.zero
           : desktopPagePadding(context).copyWith(bottom: 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: cruIsPhone(context)
+            padding: phone
                 ? const EdgeInsets.fromLTRB(16, 8, 16, 0)
                 : EdgeInsets.zero,
             child: DentalPageHeader(
@@ -333,92 +425,35 @@ class _ReferrersScreenState extends ConsumerState<ReferrersScreen> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: cruIsPhone(context)
-                  ? const EdgeInsets.fromLTRB(16, 16, 16, 24)
-                  : EdgeInsets.only(
+            child: selected == null
+                ? buildSearchAndList(compact: false)
+                : Padding(
+                    padding: EdgeInsets.only(
                       top: CruSpace.cardGap,
                       bottom: desktopPagePadding(context).bottom,
                     ),
-              children: [
-                if (requestsError != null) ...[
-                  Text(
-                    "Couldn't load referrer requests: $requestsError",
-                    style: CruType.caption.tint(c.label2),
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-                ],
-                if (incoming.isNotEmpty) ...[
-                  Text('Requests', style: CruType.headline.tint(c.label)),
-                  const SizedBox(height: CruSpace.s8),
-                  for (final r in incoming) _RequestRow(request: r),
-                  const SizedBox(height: CruSpace.s20),
-                ],
-                if (all.isNotEmpty) ...[
-                  HeroStatCard(
-                    semanticLabel: 'Referrers at a glance',
-                    label: 'Referrers',
-                    value: '${all.length}',
-                    caption: '$onCruDoc on CruDoc',
-                    stats: [
-                      HeroStat(DateFormat('MMMM').format(now), '$month'),
-                      HeroStat(
-                        'Still open',
-                        '$waiting',
-                        color: waiting > 0 ? c.amberText : null,
-                      ),
-                      if (withFees) HeroStat('Fees', RadFormat.rupees(fees)),
-                    ],
-                  ),
-                  const SizedBox(height: CruSpace.cardGap),
-                ],
-                // Searching also finds anyone on CruDoc: type a CruDoc ID
-                // or name and press search, or tap the row below.
-                DentalFilterBar(
-                  filters: const [],
-                  search: DentalSearchField(
-                    hint: 'Search or find by CruDoc ID…',
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (v) {
-                      if (v.trim().length >= 2) _findOnCruDoc(v);
-                    },
-                  ),
-                ),
-                const SizedBox(height: CruSpace.s12),
-                if (q.length >= 2) ...[
-                  CruButton(
-                    label: 'Find “${_search.text.trim()}” on CruDoc',
-                    icon: CruIcons.search,
-                    kind: CruButtonKind.secondary,
-                    onPressed: () => _findOnCruDoc(_search.text),
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-                ],
-                if (shown.isEmpty)
-                  DentalEmptyState(
-                    icon: RadIcons.referrer,
-                    title: q.isEmpty ? 'No referrers yet' : 'No matches',
-                    body: q.isEmpty
-                        ? 'Search a CruDoc ID to find a doctor, or save any '
-                              'doctor or clinic by hand for your records. '
-                              'Each one shows the referrals that went each '
-                              'way.'
-                        : 'Try another name, clinic or CruDoc ID.',
-                  )
-                else
-                  for (final e in shown)
-                    _ReferrerRow(
-                      entry: e,
-                      link: e.contact == null
-                          ? ReferrerLink.saved
-                          : referrerLinkOf(e.contact!, links),
-                      request: links[e.contact?.crudocUid],
-                      now: now,
-                      withFees: withFees,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: 320,
+                          child: buildSearchAndList(compact: true),
+                        ),
+                        const SizedBox(width: CruSpace.s16),
+                        Expanded(
+                          child: CruCard(
+                            padding: EdgeInsets.zero,
+                            child: ReferrerThreadView(
+                              entryKey: selected.key,
+                              onInfo: () => _openInfo(context, selected),
+                              onClose: () =>
+                                  setState(() => _selectedKey = null),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-              ],
-            ),
+                  ),
           ),
         ],
       ),
@@ -431,55 +466,112 @@ class _ReferrerRow extends StatelessWidget {
     required this.entry,
     required this.link,
     required this.request,
+    required this.chat,
+    required this.myUid,
+    required this.patients,
     required this.now,
-    required this.withFees,
+    required this.isBlocked,
+    required this.selected,
+    required this.onTap,
   });
 
-  final _Entry entry;
+  final ReferrerEntry entry;
   final ReferrerLink link;
   final ReferrerRequest? request;
+  final ReferrerChat? chat;
+  final String myUid;
+  final List<Patient> patients;
   final DateTime now;
-  final bool withFees;
+  final bool isBlocked;
+  final bool selected;
+  final VoidCallback onTap;
+
+  ({String text, DateTime? at, bool isMyMessage, bool isRead}) _preview() {
+    final items = referrerThread(entry);
+    final lastItem = items.isEmpty ? null : items.last;
+    final chatAt = chat?.lastAt;
+    if (chat != null &&
+        chatAt != null &&
+        (lastItem == null || !lastItem.at.isAfter(chatAt))) {
+      final isMine = myUid.isNotEmpty && chat!.lastFromUid == myUid;
+      final otherUid = entry.contact?.crudocUid ?? '';
+      final otherReadAt = otherUid.isNotEmpty
+          ? (chat!.readAt[otherUid] ?? 0)
+          : 0;
+      final isRead =
+          isMine &&
+          otherReadAt > 0 &&
+          chatAt.millisecondsSinceEpoch <= otherReadAt;
+      return (
+        text: isMine ? 'You: ${chat!.lastText}' : chat!.lastText,
+        at: chatAt,
+        isMyMessage: isMine,
+        isRead: isRead,
+      );
+    }
+    if (lastItem == null) {
+      return (
+        text: 'No referrals yet',
+        at: null,
+        isMyMessage: false,
+        isRead: false,
+      );
+    }
+    String patientName(DentalReferral r) => referralPatientLabel(
+      r,
+      patients.where((p) => p.id == r.patientId).firstOrNull,
+    );
+    final text = switch (lastItem) {
+      ThreadReferralItem(:final referral, :final mine) =>
+        mine
+            ? 'You referred ${patientName(referral)}'
+            : 'Referred ${patientName(referral)} to you',
+      ThreadReplyItem(:final referral) =>
+        'Reply about ${patientName(referral)}',
+      ThreadUpdateItem(:final referral, :final word) =>
+        '${patientName(referral)}: $word',
+      ThreadScanItem(:final study) =>
+        'Scan: ${study.patientName} · ${study.modality.short}',
+      ThreadMessageItem(:final message, :final mine) =>
+        mine ? 'You: ${message.text}' : message.text,
+    };
+    return (text: text, at: lastItem.at, isMyMessage: false, isRead: false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     final e = entry;
-    final cnt = e.contact;
-    final phone = cruIsPhone(context);
     final accent = switch (link) {
       ReferrerLink.pending => c.amber,
       ReferrerLink.declined => c.redText,
       _ => null,
     };
-    final pill = cnt == null
-        ? ('Sends scans', c.inset, c.label2)
-        : switch (link) {
-            ReferrerLink.linked => ('On CruDoc', c.accentTint, c.accentText),
-            ReferrerLink.pending => (
-              'Waiting to accept',
-              c.amberTint,
-              c.amberText,
-            ),
-            ReferrerLink.declined => (
-              _declinedText(request),
-              c.redTint,
-              c.redText,
-            ),
-            ReferrerLink.saved => ('Saved for records', c.inset, c.label2),
-          };
-    final waiting = e.waiting;
-    final last = e.last;
-    final fees = e.fees(now);
-    return DentalListRow(
+    final waitingCount = isBlocked
+        ? 0
+        : e.referrals
+              .where(
+                (r) =>
+                    r.direction == ReferralDirection.inbound &&
+                    r.isShared &&
+                    r.status == ReferralStatus.sent,
+              )
+              .length;
+    final otherUid = e.contact?.crudocUid ?? '';
+    final myReadAt = myUid.isNotEmpty ? (chat?.readAt[myUid] ?? 0) : 0;
+    final hasUnread =
+        !isBlocked &&
+        chat != null &&
+        otherUid.isNotEmpty &&
+        chat!.lastFromUid == otherUid &&
+        chat!.lastAt != null &&
+        chat!.lastAt!.millisecondsSinceEpoch > myReadAt;
+    final preview = _preview();
+
+    final row = DentalListRow(
       semanticLabel: e.name,
       minHeight: 60,
-      onTap: () => cnt == null
-          ? showRadReferrerDetail(context, e.scanSender!)
-          : showDialog<void>(
-              context: context,
-              builder: (_) => _ReferrerDetail(contactId: cnt.id),
-            ),
+      onTap: onTap,
       child: Row(
         children: [
           // The amber or red accent of a request not yet accepted.
@@ -497,7 +589,6 @@ class _ReferrerRow extends StatelessWidget {
           CruMonogram(name: e.name, size: CruSize.monogramRow),
           const SizedBox(width: CruSpace.s12),
           Expanded(
-            flex: 4,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -507,79 +598,103 @@ class _ReferrerRow extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(e.name, style: CruType.callout.w600.tint(c.label)),
-                    CruPill(
-                      text: pill.$1,
-                      background: pill.$2,
-                      foreground: pill.$3,
-                    ),
+                    if (isBlocked)
+                      CruPill(
+                        text: 'Blocked',
+                        background: c.track,
+                        foreground: c.label2,
+                      )
+                    else if (link == ReferrerLink.pending)
+                      CruPill(
+                        text: 'Waiting to accept',
+                        background: c.amberTint,
+                        foreground: c.amberText,
+                      )
+                    else if (link == ReferrerLink.declined)
+                      CruPill(
+                        text: declinedRequestText(request),
+                        background: c.redTint,
+                        foreground: c.redText,
+                      ),
                   ],
                 ),
-                Text(
-                  [
-                    if (cnt != null && cnt.specialty.isNotEmpty) cnt.specialty,
-                    if (e.clinic.isNotEmpty) e.clinic,
-                    if (e.city.isNotEmpty) e.city,
-                    if (cnt != null && cnt.crudocId.isNotEmpty) cnt.crudocId,
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: CruType.caption.tint(c.label2),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    if (preview.isMyMessage) ...[
+                      CruIcon(
+                        preview.isRead ? CruIcons.checkDouble : CruIcons.check,
+                        size: 13,
+                        color: preview.isRead ? c.greenText : c.label3,
+                      ),
+                      const SizedBox(width: CruSpace.s4),
+                    ],
+                    Expanded(
+                      child: Text(
+                        preview.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: hasUnread
+                            ? CruType.caption.w600.tint(c.label)
+                            : CruType.caption.tint(c.label2),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          // Phone: name, clinic and the chevron only.
-          if (!phone) ...[
-            const SizedBox(width: CruSpace.s12),
-            Expanded(
-              flex: 2,
-              child: Text(
-                e.activity(now),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CruType.subhead.tabular.tint(c.label2),
-              ),
-            ),
-            SizedBox(
-              width: 120,
-              child: Text(
-                waiting == 0 ? 'Nothing open' : '$waiting open',
-                style: CruType.subhead.tabular.tint(
-                  waiting == 0 ? c.label3 : c.amberText,
-                ),
-              ),
-            ),
-            SizedBox(
-              width: 110,
-              child: Text(
-                last == null ? '—' : RadFormat.ago(last, now),
-                style: CruType.subhead.tabular.tint(c.label2),
-              ),
-            ),
-            if (withFees)
-              SizedBox(
-                width: 96,
-                child: Text(
-                  fees == 0 ? '—' : RadFormat.rupees(fees),
-                  textAlign: TextAlign.right,
-                  style: CruType.subhead.w600.tabular.tint(c.label),
-                ),
-              ),
-          ],
           const SizedBox(width: CruSpace.s8),
-          CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (preview.at != null)
+                Text(
+                  RadFormat.ago(preview.at!, now),
+                  style: CruType.caption.tabular.tint(
+                    hasUnread ? c.amberText : c.label2,
+                  ),
+                ),
+              if (waitingCount > 0 || hasUnread) ...[
+                const SizedBox(height: CruSpace.s4),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (waitingCount > 0)
+                      CruPill(
+                        text: '$waitingCount',
+                        background: c.amberTint,
+                        foreground: c.amberText,
+                      ),
+                    if (waitingCount > 0 && hasUnread)
+                      const SizedBox(width: CruSpace.s4),
+                    if (hasUnread)
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: c.amber,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
-  }
 
-  /// "Declined · removed in 6 h".
-  static String _declinedText(ReferrerRequest? r) {
-    final at = r?.answeredAt;
-    if (at == null) return 'Declined';
-    final left = referrerDeclineGrace - DateTime.now().difference(at);
-    final hours = left.inMinutes <= 60 ? 1 : (left.inMinutes / 60).ceil();
-    return 'Declined · removed in $hours h';
+    if (!selected) return row;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.track,
+        borderRadius: BorderRadius.circular(CruRadius.control),
+      ),
+      child: row,
+    );
   }
 }
 
@@ -671,10 +786,17 @@ class _ReferrerDetailState extends ConsumerState<_ReferrerDetail> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final who = ref
-        .watch(referralContactsProvider)
-        .where((x) => x.id == widget.contactId)
-        .firstOrNull;
+    final who =
+        ref
+            .watch(referralContactsProvider)
+            .where((x) => x.id == widget.contactId)
+            .firstOrNull ??
+        ref
+            .watch(referrerEntriesProvider)
+            .map((e) => e.contact)
+            .whereType<ReferralContact>()
+            .where((x) => x.id == widget.contactId)
+            .firstOrNull;
     if (who == null) return const SizedBox.shrink();
     final patients =
         ref.watch(patientsStreamProvider).value ?? const <Patient>[];
@@ -693,9 +815,9 @@ class _ReferrerDetailState extends ConsumerState<_ReferrerDetail> {
         (ref.watch(radReferrersProvider).value ?? const <RadReferrer>[])
             .where((r) => key(r.name) == key(who.name))
             .firstOrNull;
-    final inMonth = all.where((r) => _sameMonth(r.recordedAt, _month)).toList();
+    final inMonth = all.where((r) => sameMonth(r.recordedAt, _month)).toList();
     final phone = who.phone.replaceAll(RegExp(r'[^0-9+]'), '');
-    final isThisMonth = _sameMonth(_month, DateTime.now());
+    final isThisMonth = sameMonth(_month, DateTime.now());
 
     return DentalPanelDialog(
       title: who.name,
@@ -959,6 +1081,14 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
                 label: 'Accept',
                 icon: CruIcons.check,
                 onPressed: () => _answer(true),
+              ),
+              ReferrerMoreMenu(
+                uid: widget.request.fromUid,
+                name: d.name,
+                isBlocked:
+                    (ref.watch(blockedReferrerUidsProvider).value ??
+                            const <String>{})
+                        .contains(widget.request.fromUid),
               ),
             ],
           ],

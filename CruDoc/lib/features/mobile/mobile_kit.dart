@@ -1236,6 +1236,7 @@ Future<void> showMobileActionSheet(
     context: root,
     useRootNavigator: true,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.32),
     builder: (sheetContext) {
@@ -1245,10 +1246,11 @@ Future<void> showMobileActionSheet(
         child: Container(
           margin: const EdgeInsets.fromLTRB(
             CruSpace.s8,
-            0,
+            CruSpace.s8,
             CruSpace.s8,
             CruSpace.s8,
           ),
+          clipBehavior: Clip.antiAlias,
           decoration: ShapeDecoration(color: c.surface, shape: cruShape(28)),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1299,51 +1301,68 @@ Future<void> showMobileActionSheet(
                 ),
               ),
               const CruSeparator(),
-              const SizedBox(height: CruSpace.s6),
-              for (final a in actions) ...[
-                // Cancelling sits apart from the everyday actions.
-                if (a.destructive) const CruSeparator(indent: 70),
-                InkWell(
-                  splashFactory: NoSplash.splashFactory,
-                  highlightColor: c.hoverFill,
-                  onTap: () {
-                    MobileHaptics.tap();
-                    Navigator.of(sheetContext).pop();
-                    a.onTap();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: CruSpace.s10,
-                    ),
-                    child: Row(
-                      children: [
-                        MobileIconTile(icon: a.icon, tone: a.tone),
-                        const SizedBox(width: CruSpace.s14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                a.label,
-                                style: MobileType.row
-                                    .copyWith(fontWeight: FontWeight.w500)
-                                    .tint(c.label),
-                              ),
-                              if (a.detail != null)
-                                Text(
-                                  a.detail!,
-                                  style: MobileType.caption.tint(c.label3),
+              // A long list scrolls under the title.
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(
+                    top: CruSpace.s6,
+                    bottom: CruSpace.s10,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final a in actions) ...[
+                        // Cancelling sits apart from the everyday actions.
+                        if (a.destructive) const CruSeparator(indent: 70),
+                        InkWell(
+                          splashFactory: NoSplash.splashFactory,
+                          highlightColor: c.hoverFill,
+                          onTap: () {
+                            MobileHaptics.tap();
+                            Navigator.of(sheetContext).pop();
+                            a.onTap();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: CruSpace.s10,
+                            ),
+                            child: Row(
+                              children: [
+                                MobileIconTile(icon: a.icon, tone: a.tone),
+                                const SizedBox(width: CruSpace.s14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        a.label,
+                                        style: MobileType.row
+                                            .copyWith(
+                                              fontWeight: FontWeight.w500,
+                                            )
+                                            .tint(c.label),
+                                      ),
+                                      if (a.detail != null)
+                                        Text(
+                                          a.detail!,
+                                          style: MobileType.caption.tint(
+                                            c.label3,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
-              ],
-              const SizedBox(height: CruSpace.s10),
+              ),
             ],
           ),
         ),

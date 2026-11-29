@@ -90,7 +90,8 @@ class _ReferralNetworkWatcherState extends ConsumerState<ReferralNetworkWatcher>
     WidgetsBinding.instance.addObserver(this);
     PushNotifications.instance
       ..setRoute(null, _openReferrals)
-      ..setRoute('file_offer', _openFiles);
+      ..setRoute('file_offer', _openFiles)
+      ..setRoute('referrer_message', _openReferrers);
     // Closed with the widget.
     ref.listenManual(authStateProvider, (_, next) {
       final uid = next.value?.uid;
@@ -113,7 +114,8 @@ class _ReferralNetworkWatcherState extends ConsumerState<ReferralNetworkWatcher>
     WidgetsBinding.instance.removeObserver(this);
     PushNotifications.instance
       ..clearRoute(null, _openReferrals)
-      ..clearRoute('file_offer', _openFiles);
+      ..clearRoute('file_offer', _openFiles)
+      ..clearRoute('referrer_message', _openReferrers);
     super.dispose();
   }
 
@@ -127,6 +129,9 @@ class _ReferralNetworkWatcherState extends ConsumerState<ReferralNetworkWatcher>
 
   /// Files shows the files waiting for Accept at the top.
   void _openFiles(Map<String, dynamic> data) => _openTab(DesktopTab.files);
+
+  void _openReferrers(Map<String, dynamic> data) =>
+      _openTab(DesktopTab.referrers);
 
   void _openTab(int tab) {
     if (!mounted) return;

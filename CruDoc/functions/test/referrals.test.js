@@ -55,8 +55,8 @@ Object.defineProperty(admin, 'messaging', {
 });
 
 const {
-  referralNetwork, nextStatus, normalizeHandle, searchTokens, shareKey, cleanFileName,
-  drName, SHARES, MATCH_PER_HOUR, SENDS_PER_DAY,
+  referralNetwork, nextStatus, normalizeHandle, searchTokens, shareKey, chatKey,
+  cleanFileName, drName, SHARES, CHATS, MATCH_PER_HOUR, SENDS_PER_DAY, MESSAGE_MAX,
 } = require('../lib/referrals');
 const {decryptField} = require('../lib/crypto/patientCipher');
 const {PERMS} = require('../lib/clinic');
@@ -582,6 +582,158 @@ test('signed-out callers and unknown actions are refused', async () => {
 
 test('the admin PERMS list still includes clinical.view (send relies on it)', () => {
   assert.ok(PERMS.includes('clinical.view'));
+});
+
+// ─────────────────────────────── referrer chat ───────────────────────────────
+
+section('sendMessage');
+
+function acceptReferrers(from = A, to = SMIT) {
+  db.seed(`referrer_requests/${from}_${to}`, {
+    fromUid: from, toUid: to, status: 'accepted',
+  });
+}
+
+test('sends when accepted (request in either direction), encrypts, pushes without text', async () => {
+  seedPeople();
+  acceptReferrers(A, SMIT);
+  const chatId = [A, SMIT].sort().join('_');
+
+  const res = await call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'Patient arrived, starting now.', messageId: 'msg_0000000001',
+  });
+  assert.strictEqual(res.chatId, chatId);
+  const msg = db.peek(`${CHATS}/${chatId}/messages/msg_0000000001`);
+  assert.ok(msg);
+  assert.strictEqual(msg.fromUid, A);
+  assert.notStrictEqual(msg.text, 'Patient arrived, starting now.');
+  const key = chatKey(chatId, process.env.PATIENT_KEK_PEPPER);
+  assert.strictEqual(decryptField(msg.text, key), 'Patient arrived, starting now.');
+
+  const chat = db.peek(`${CHATS}/${chatId}`);
+  assert.deepStrictEqual(chat.uids, [A, SMIT].sort());
+  assert.strictEqual(chat.lastFromUid, A);
+  assert.notStrictEqual(chat.lastText, 'Patient arrived, starting now.');
+  assert.strictEqual(decryptField(chat.lastText, key), 'Patient arrived, starting now.');
+
+  assert.strictEqual(pushes.length, 1);
+  assert.strictEqual(pushes[0].notification.title, 'Message from Dr. Asha Rao');
+  assert.strictEqual(pushes[0].notification.body, 'Open CruDoc to read it.');
+  assert.deepStrictEqual(pushes[0].data, {type: 'referrer_message', fromUid: A});
+  assert.ok(!JSON.stringify(pushes[0]).includes('Patient arrived'));
+
+  // Opposite direction also works when SMIT accepted A's request, or A accepted SMIT's.
+  db.seed(`users/${A}/device_tokens/t1`, {token: 'tok-a'});
+  const res2 = await call(SMIT, {
+    action: 'sendMessage', toUid: A, text: 'Got it, thanks.', messageId: 'msg_0000000002',
+  });
+  assert.strictEqual(res2.chatId, chatId);
+});
+
+test('refused when pending, declined, no request, or to self', async () => {
+  seedPeople();
+  await rejects('invalid-argument', call(A, {
+    action: 'sendMessage', toUid: A, text: 'hi', messageId: 'msg_0000000001',
+  }));
+  await rejects('failed-precondition', call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'hi', messageId: 'msg_0000000001',
+  }));
+  db.seed(`referrer_requests/${A}_${SMIT}`, {fromUid: A, toUid: SMIT, status: 'pending'});
+  await rejects('failed-precondition', call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'hi', messageId: 'msg_0000000001',
+  }));
+  db.seed(`referrer_requests/${A}_${SMIT}`, {fromUid: A, toUid: SMIT, status: 'declined'});
+  await rejects('failed-precondition', call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'hi', messageId: 'msg_0000000001',
+  }));
+});
+
+test('150 code points passes and 151 fails, including emoji and Devanagari; blank refused', async () => {
+  seedPeople();
+  acceptReferrers(A, SMIT);
+  await rejects('invalid-argument', call(A, {
+    action: 'sendMessage', toUid: SMIT, text: '   ', messageId: 'msg_0000000001',
+  }));
+  // Emoji (surrogate pair in UTF-16, 1 code point) + Devanagari (नमस्ते = 6 code points)
+  const unit = '👍';
+  const devanagari = 'नमस्ते'; // 6 code points
+  const exact150 = devanagari + unit.repeat(MESSAGE_MAX - [...devanagari].length);
+  assert.strictEqual([...exact150].length, 150);
+  await call(A, {
+    action: 'sendMessage', toUid: SMIT, text: exact150, messageId: 'msg_0000000001',
+  });
+  const over151 = exact150 + 'a';
+  assert.strictEqual([...over151].length, 151);
+  await rejects('invalid-argument', call(A, {
+    action: 'sendMessage', toUid: SMIT, text: over151, messageId: 'msg_0000000002',
+  }));
+});
+
+test('repeated messageId writes once and pushes once; another user messageId refused', async () => {
+  seedPeople();
+  acceptReferrers(A, SMIT);
+  const chatId = [A, SMIT].sort().join('_');
+
+  await call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'First', messageId: 'msg_0000000001',
+  });
+  await call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'First', messageId: 'msg_0000000001',
+  });
+  assert.strictEqual(pushes.length, 1);
+
+  await rejects('already-exists', call(SMIT, {
+    action: 'sendMessage', toUid: A, text: 'Hijack', messageId: 'msg_0000000001',
+  }));
+  const key = chatKey(chatId, process.env.PATIENT_KEK_PEPPER);
+  assert.strictEqual(
+    decryptField(db.peek(`${CHATS}/${chatId}/messages/msg_0000000001`).text, key),
+    'First',
+  );
+});
+
+section('markRead');
+
+test('moves forward only, capped at lastAt, each side changes only its own entry', async () => {
+  seedPeople();
+  acceptReferrers(A, SMIT);
+  const chatId = [A, SMIT].sort().join('_');
+  await call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'Hello', messageId: 'msg_0000000001',
+  });
+  const lastAtMs = db.peek(`${CHATS}/${chatId}`).lastAt.toMillis();
+
+  // Capped at lastAt even if upTo is far in the future.
+  await call(SMIT, {action: 'markRead', otherUid: A, upTo: lastAtMs + 999999});
+  assert.strictEqual(db.peek(`${CHATS}/${chatId}`).readAt[SMIT], lastAtMs);
+  assert.strictEqual(db.peek(`${CHATS}/${chatId}`).readAt[A], undefined);
+
+  // Moving backward is a no-op.
+  await call(SMIT, {action: 'markRead', otherUid: A, upTo: lastAtMs - 100});
+  assert.strictEqual(db.peek(`${CHATS}/${chatId}`).readAt[SMIT], lastAtMs);
+
+  // Other side sets its own entry without disturbing SMIT's.
+  await call(A, {action: 'markRead', otherUid: SMIT, upTo: lastAtMs - 10});
+  assert.strictEqual(db.peek(`${CHATS}/${chatId}`).readAt[A], lastAtMs - 10);
+  assert.strictEqual(db.peek(`${CHATS}/${chatId}`).readAt[SMIT], lastAtMs);
+
+  // A new message preserves existing readAt.
+  await call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'Second', messageId: 'msg_0000000002',
+  });
+  assert.strictEqual(db.peek(`${CHATS}/${chatId}`).readAt[SMIT], lastAtMs);
+  assert.strictEqual(db.peek(`${CHATS}/${chatId}`).readAt[A], lastAtMs - 10);
+});
+
+test('outsider or missing chat is refused', async () => {
+  seedPeople();
+  acceptReferrers(A, SMIT);
+  await rejects('not-found', call(A, {action: 'markRead', otherUid: SMIT, upTo: 1000}));
+
+  await call(A, {
+    action: 'sendMessage', toUid: SMIT, text: 'Hello', messageId: 'msg_0000000001',
+  });
+  await rejects('not-found', call('dr-mail', {action: 'markRead', otherUid: SMIT, upTo: 1000}));
 });
 
 (async () => {

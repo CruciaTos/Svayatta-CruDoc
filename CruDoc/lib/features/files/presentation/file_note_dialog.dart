@@ -40,6 +40,13 @@ class _FileNoteDialogState extends ConsumerState<_FileNoteDialog> {
     text: widget.file.note,
   );
 
+  /// A note already longer than a typed one may be (written up by Sarvam)
+  /// keeps its longer room.
+  late final int _noteLimit =
+      widget.file.note.characters.length > kFileNoteLimit
+      ? kSarvamNoteLimit
+      : kFileNoteLimit;
+
   /// The session picked here ([kNoVisit] for none); null while untouched.
   String? _picked;
   bool _saving = false;
@@ -150,7 +157,7 @@ class _FileNoteDialogState extends ConsumerState<_FileNoteDialog> {
               enabled: !_saving,
               minLines: 3,
               maxLines: 6,
-              maxLength: kFileNoteLimit,
+              maxLength: _noteLimit,
               inputFormatters: const [NoteListFormatter()],
               keyboardType: TextInputType.multiline,
               textInputAction: TextInputAction.newline,

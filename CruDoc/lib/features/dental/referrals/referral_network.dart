@@ -390,15 +390,24 @@ class ReferralNetworkApi {
     return Uri.parse(data['url'] as String);
   }
 
+  /// Calls an action on the `referralNetwork` Cloud Function.
+  Future<Map<String, dynamic>> callAction(
+    String action, [
+    Map<String, dynamic> data = const {},
+    Duration? timeout,
+  ]) => _call(action, data, timeout);
+
   Future<Map<String, dynamic>> _call(
     String action, [
     Map<String, dynamic> data = const {},
+    Duration? timeout,
   ]) async {
     try {
-      final raw = await _client.call('referralNetwork', {
-        'action': action,
-        ...data,
-      });
+      final raw = await _client.call(
+        'referralNetwork',
+        {'action': action, ...data},
+        timeout: timeout,
+      );
       return raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
     } on CallableException catch (e) {
       debugPrint('[referralNetwork] $action failed: ${e.code} ${e.message}');

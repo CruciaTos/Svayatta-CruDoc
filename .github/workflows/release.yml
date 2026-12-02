@@ -232,12 +232,21 @@ jobs:
     name: Android APK
     needs: [prepare, check]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: CruDoc
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      # The runner disk filled up mid-build ("No space left on device" while
+      # CMake cloned openjpeg). Drop preinstalled tools this job never uses.
+      - name: Free disk space
+        working-directory: .
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
@@ -279,6 +288,23 @@ jobs:
           } > android/key.properties
 
       - run: flutter pub get
+
+      # Private-repo runners have ~7 GB RAM; android/gradle.properties asks
+      # for an 8 GB heap, which got the runner killed ("operation was
+      # canceled") mid-build. A user-level gradle.properties overrides it on
+      # CI only, and a swap file gives native (CMake) steps some headroom.
+      - name: Fit Gradle to the runner
+        working-directory: .
+        run: |
+          mkdir -p ~/.gradle
+          {
+            echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
+            echo "kotlin.daemon.jvmargs=-Xmx1536m"
+            echo "org.gradle.workers.max=2"
+            echo "org.gradle.vfs.watch=false"
+          } >> ~/.gradle/gradle.properties
+          sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+          free -h
 
       # One APK per processor type, so each phone downloads only its own
       # code. x86_64 is left out: only emulators use it (use flutter run).

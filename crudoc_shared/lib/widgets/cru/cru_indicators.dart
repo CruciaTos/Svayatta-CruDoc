@@ -131,7 +131,7 @@ class CruMonogram extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cru;
     final useVibrantPalette =
-      vibrant || (background == null && foreground == null);
+        vibrant || (background == null && foreground == null);
     final (vibrantBg, vibrantFg) = useVibrantPalette
         ? vibrantColorsOf(name, c.isEvening)
         : (c.track, c.label2);
@@ -152,6 +152,11 @@ class CruMonogram extends StatelessWidget {
       decoration: BoxDecoration(shape: BoxShape.circle, color: resolvedBg),
       child: Text(
         initialsOf(name),
+        // The initials are drawn to fit this circle, which does not grow
+        // with the reader's text size: scaling them wraps them onto a
+        // second line and the circle cuts them off.
+        textScaler: TextScaler.noScaling,
+        maxLines: 1,
         style: CruType.monogram(inner * 0.37).copyWith(color: resolvedFg),
       ),
     );

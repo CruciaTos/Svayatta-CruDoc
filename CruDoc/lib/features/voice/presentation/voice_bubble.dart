@@ -36,6 +36,12 @@ class VoiceBubble extends ConsumerStatefulWidget {
   /// bubble rests above it, then goes back to where the doctor put it.
   static final ValueNotifier<double> clearBelow = ValueNotifier(0);
 
+  /// Where a page's content ends, when the page would rather the bubble
+  /// did not sit on top of it. The bubble parks below that line if the
+  /// room is there, and otherwise stays where the doctor left it — a page
+  /// whose content fills the screen gets no say. 0 means no claim.
+  static final ValueNotifier<double> restBelow = ValueNotifier(0);
+
   @override
   ConsumerState<VoiceBubble> createState() => _VoiceBubbleState();
 }
@@ -166,8 +172,23 @@ class _VoiceBubbleState extends ConsumerState<VoiceBubble> {
 
     return ValueListenableBuilder<double>(
       valueListenable: VoiceBubble.clearBelow,
-      builder: (context, _, _) => _bubble(),
+      builder: (context, _, _) => ValueListenableBuilder<double>(
+        valueListenable: VoiceBubble.restBelow,
+        builder: (context, _, _) => _bubble(),
+      ),
     );
+  }
+
+  /// The resting top, moved down clear of the page's content when it has
+  /// asked for that and the room below it is enough. Dragging always
+  /// wins: the doctor's own placement is never overridden mid-gesture.
+  double _restingTop(double top, double bottom) {
+    final want = top + (bottom - top) * _y;
+    final claimed = VoiceBubble.restBelow.value;
+    if (claimed <= 0) return want;
+    final below = claimed + _edge;
+    if (below > bottom || below <= want) return want;
+    return below;
   }
 
   Widget _bubble() {
@@ -178,7 +199,7 @@ class _VoiceBubbleState extends ConsumerState<VoiceBubble> {
         final (top, bottom) = range;
         final rested = Offset(
           _right ? screen.width - _size - _edge : _edge,
-          top + (bottom - top) * _y,
+          _restingTop(top, bottom),
         );
         final at = _drag ?? rested;
         final lit = widget.listening || _talking;
@@ -270,9 +291,7 @@ class _Bars extends StatelessWidget {
                 width: 3,
                 height:
                     6 +
-                    (_height - 6) *
-                        _shape[i] *
-                        (live ? 0.35 + 0.65 * v : 0.7),
+                    (_height - 6) * _shape[i] * (live ? 0.35 + 0.65 * v : 0.7),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(2),

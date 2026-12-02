@@ -3,8 +3,6 @@ import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import 'package:doctor_management_app/core/clinic/clinic_session.dart';
-import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
@@ -16,13 +14,11 @@ import 'package:doctor_management_app/features/appointments/presentation/schedul
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
-import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
-import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
 
@@ -218,6 +214,8 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     await showScheduleVisitSheet(
       root,
       patient: patient,
+      // The sheet opens on the day the doctor is looking at.
+      initialDate: day,
       visitRepository: ref.read(visitRepositoryProvider),
     );
   }
@@ -235,12 +233,6 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     final queueOn = DoctorFeatureGuard.isEnabled(modules, 'queue');
     final booked = ref.watch(apptDayItemsProvider(day));
     final items = apptsOn ? booked : booked.whenData((_) => const <ApptItem>[]);
-    final scribe =
-        DoctorFeatureGuard.isEnabled(modules, 'ai_assistant') &&
-        sidebarTabs(
-          dental: ref.watch(dentalFeaturesProvider),
-          access: ref.watch(clinicAccessProvider).value,
-        ).any((t) => t.tab == DesktopTab.scribe);
     // Today's walk-ins: queue tokens with no booked visit behind them.
     final walkIns = isToday && queueOn
         ? [
@@ -270,96 +262,86 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
               onTap: _toggleCalendarView,
             ),
             onTitleTap: _toggleCalendarView,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Scribe left More for this button: it records the same
-                // day's visits listed here.
-                if (scribe) ...[
-                  MobileCircleButton(
-                    icon: CruIcons.mic,
-                    filled: false,
-                    semanticLabel: 'Scribe',
-                    onPressed: () => openMobileDestination(
-                      context,
-                      DesktopTab.scribe,
-                      backLabel: 'Schedule',
-                    ),
-                  ),
-                  const SizedBox(width: CruSpace.s8),
-                ],
-                if (apptsOn)
-                  MobileCircleButton(
+            // Dictation lives on the home screen, so Schedule keeps the
+            // one action of its own.
+            trailing: apptsOn
+                ? MobileCircleButton(
                     icon: CruIcons.plus,
                     semanticLabel: 'Book a visit',
                     onPressed: () => _book(day),
-                  ),
-              ],
-            ),
+                  )
+                : null,
           ),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: CruSpace.s16)),
         SliverToBoxAdapter(
-          child: Column(
-            children: [
-              _WeekdayInitials(
-                today: _isMonthExpanded
-                    ? (now.year == _monthDate.year &&
-                              now.month == _monthDate.month
-                          ? now
-                          : null)
-                    : (_pageOf(now) == _page ? now : null),
+          child: LayoutBuilder(
+            builder: (context, box) => Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: box.maxWidth * (1 - _calendarWidth) / 2,
               ),
-              const SizedBox(height: CruSpace.s6),
-              AnimatedBuilder(
-                animation: _t,
-                builder: (context, _) {
-                  if (_expand.isDismissed && !_isMonthExpanded) {
-                    return SizedBox(
-                      height: _DayCell.rowHeight,
-                      child: PageView.builder(
-                        controller: _weeks,
-                        onPageChanged: (p) => setState(() => _page = p),
-                        itemBuilder: (context, page) => _WeekStrip(
-                          start: _weekStart(page),
+              child: Column(
+                children: [
+                  _WeekdayInitials(
+                    today: _isMonthExpanded
+                        ? (now.year == _monthDate.year &&
+                                  now.month == _monthDate.month
+                              ? now
+                              : null)
+                        : (_pageOf(now) == _page ? now : null),
+                  ),
+                  const SizedBox(height: CruSpace.s6),
+                  AnimatedBuilder(
+                    animation: _t,
+                    builder: (context, _) {
+                      if (_expand.isDismissed && !_isMonthExpanded) {
+                        return SizedBox(
+                          height: _DayCell.rowHeight,
+                          child: PageView.builder(
+                            controller: _weeks,
+                            onPageChanged: (p) => setState(() => _page = p),
+                            itemBuilder: (context, page) => _WeekStrip(
+                              start: _weekStart(page),
+                              selected: day,
+                              today: now,
+                              onSelect: _select,
+                            ),
+                          ),
+                        );
+                      }
+                      final months = _months;
+                      if (_expand.isCompleted &&
+                          _isMonthExpanded &&
+                          months != null) {
+                        return _MonthPager(
+                          controller: months,
+                          month: _monthDate,
                           selected: day,
                           today: now,
-                          onSelect: _select,
-                        ),
-                      ),
-                    );
-                  }
-                  final months = _months;
-                  if (_expand.isCompleted &&
-                      _isMonthExpanded &&
-                      months != null) {
-                    return _MonthPager(
-                      controller: months,
-                      month: _monthDate,
-                      selected: day,
-                      today: now,
-                      onSelect: _pickFromMonth,
-                      onPageChanged: (p) =>
-                          setState(() => _monthDate = _pageMonth(p)),
-                      onStep: _stepMonth,
-                      onToday: () => _goToMonthPage(_monthPage(now)),
-                    );
-                  }
-                  // Opening or closing: one month, its week row sliding.
-                  return _MonthGrid(
-                    month: _monthDate,
-                    anchorRow: _anchorRow,
-                    t: _t.value,
-                    selected: day,
-                    today: now,
-                    onSelect: _pickFromMonth,
-                    onMonthChange: (newMonth) {
-                      setState(() => _monthDate = newMonth);
+                          onSelect: _pickFromMonth,
+                          onPageChanged: (p) =>
+                              setState(() => _monthDate = _pageMonth(p)),
+                          onStep: _stepMonth,
+                          onToday: () => _goToMonthPage(_monthPage(now)),
+                        );
+                      }
+                      // Opening or closing: one month, its week row sliding.
+                      return _MonthGrid(
+                        month: _monthDate,
+                        anchorRow: _anchorRow,
+                        t: _t.value,
+                        selected: day,
+                        today: now,
+                        onSelect: _pickFromMonth,
+                        onMonthChange: (newMonth) {
+                          setState(() => _monthDate = newMonth);
+                        },
+                      );
                     },
-                  );
-                },
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: CruSpace.s16)),
@@ -436,8 +418,9 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     );
   }
 
-  /// The top of the day's card: which day, a way back to today, and the
-  /// day's counts.
+  /// The top of the day's card, as one line: which day (the date rides
+  /// with "Today", in the same type), a way back to today, and the day's
+  /// counts on the right.
   Widget _dayHeader(
     CruColors c,
     DateTime day,
@@ -446,36 +429,36 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     List<ApptItem> items,
     List<ScheduleItem> walkIns,
   ) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    padding: const EdgeInsets.fromLTRB(
+      CruSpace.s16,
+      CruSpace.s16,
+      CruSpace.s12,
+      CruSpace.s10,
+    ),
+    child: Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                isToday ? 'Today' : DateFormat('EEEE, d MMMM').format(day),
-                style: MobileType.headline.tint(c.label),
-              ),
-            ),
-            if (!isToday)
-              CruCapsuleButton(
-                label: 'Today',
-                height: 32,
-                onPressed: () => _select(now),
-              ),
-          ],
-        ),
-        if (items.isNotEmpty || walkIns.isNotEmpty) ...[
-          const SizedBox(height: CruSpace.s10),
-          _Summary(items: items, walkIns: walkIns, isToday: isToday),
-        ],
-        if (isToday && (items.isNotEmpty || walkIns.isNotEmpty)) ...[
-          const SizedBox(height: CruSpace.s8),
-          Text(
-            'Swipe a visit right to move them along. Hold it for more.',
-            style: MobileType.caption.tint(c.label3),
+        // The day takes what the counts leave, and gives way first.
+        Expanded(
+          child: Text(
+            isToday
+                ? 'Today, ${DateFormat('d MMM').format(day)}'
+                : DateFormat('EEE, d MMM').format(day),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: MobileType.headline.tint(c.label),
           ),
+        ),
+        if (!isToday) ...[
+          const SizedBox(width: CruSpace.s8),
+          CruCapsuleButton(
+            label: 'Today',
+            height: 30,
+            onPressed: () => _select(now),
+          ),
+        ],
+        if (items.isNotEmpty || walkIns.isNotEmpty) ...[
+          const SizedBox(width: CruSpace.s8),
+          _Summary(items: items, walkIns: walkIns, isToday: isToday),
         ],
       ],
     ),
@@ -608,15 +591,22 @@ class _Rail extends StatelessWidget {
   }
 }
 
+/// How wide the week strip and the month grid are, as a share of the
+/// page: pulled in from the edges so the days sit closer together.
+const double _calendarWidth = 0.88;
+
 /// Left padding of every timeline row, before the rail.
 const double _rowLead = CruSpace.s8;
 
+/// The time column. Wider than the desktop's, because the phone sets the
+/// time larger and the meridiem rides beside it.
+const double _timeColumn = 72;
+
 /// Space between the time and the name.
-const double _timeGap = CruSpace.s12;
+const double _timeGap = CruSpace.s8;
 
 /// Where a row's text starts; the hairlines between visits start here.
-const double _textInset =
-    _rowLead + _Rail.width + CruSize.timeColumn + _timeGap;
+const double _textInset = _rowLead + _Rail.width + _timeColumn + _timeGap;
 
 /// One stop on the timeline, as a flat row like the rest of the phone's
 /// cards: an optional "1 h free" line above, then the dot, the time, the
@@ -634,6 +624,7 @@ class _TimelineTile extends StatelessWidget {
     required this.onTap,
     required this.onMore,
     this.status,
+    this.badge,
     this.struck = false,
     this.gapLabel,
     this.swipe,
@@ -644,7 +635,10 @@ class _TimelineTile extends StatelessWidget {
   final String title;
   final String? detail;
 
-  /// The pill (or quiet "Booked") on the right.
+  /// A tag on the second line, ahead of [detail] ("New patient").
+  final Widget? badge;
+
+  /// The status mark on the right.
   final Widget? status;
   final bool struck;
   final bool first;
@@ -683,7 +677,7 @@ class _TimelineTile extends StatelessWidget {
                   const SizedBox(width: _rowLead),
                   _Rail(top: !first, bottom: !last, dot: dot),
                   SizedBox(
-                    width: CruSize.timeColumn,
+                    width: _timeColumn,
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: FittedBox(
@@ -693,7 +687,7 @@ class _TimelineTile extends StatelessWidget {
                             children: [
                               TextSpan(
                                 text: hm,
-                                style: MobileType.callout.tabular.tint(
+                                style: MobileType.rowTime.tabular.tint(
                                   now
                                       ? c.accentText
                                       : (quiet ? c.label2 : c.label),
@@ -734,13 +728,26 @@ class _TimelineTile extends StatelessWidget {
                               decorationColor: c.label3,
                             ),
                           ),
-                          if (detail != null) ...[
+                          if (detail != null || badge != null) ...[
                             const SizedBox(height: CruSpace.s2),
-                            Text(
-                              detail!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: MobileType.caption.tabular.tint(c.label2),
+                            Row(
+                              children: [
+                                if (badge != null) ...[
+                                  badge!,
+                                  const SizedBox(width: CruSpace.s6),
+                                ],
+                                if (detail != null)
+                                  Flexible(
+                                    child: Text(
+                                      detail!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: MobileType.caption.tabular.tint(
+                                        c.label2,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ],
@@ -753,7 +760,7 @@ class _TimelineTile extends StatelessWidget {
                   ],
                   Center(
                     child: CruIconButton(
-                      icon: CruIcons.more,
+                      icon: CruIcons.chevronRight,
                       semanticLabel: 'More for $title',
                       size: CruSize.squareButton,
                       iconSize: 18,
@@ -790,7 +797,7 @@ class _TimelineTile extends StatelessWidget {
               children: [
                 const SizedBox(width: _rowLead),
                 const _Rail(top: true, bottom: true),
-                const SizedBox(width: CruSize.timeColumn + _timeGap),
+                const SizedBox(width: _timeColumn + _timeGap),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Row(
@@ -909,7 +916,7 @@ class _DayCell extends ConsumerWidget {
     this.fade = 0,
   });
 
-  static const rowHeight = 52.0;
+  static const rowHeight = 48.0;
 
   final DateTime day;
   final DateTime selected;
@@ -942,8 +949,8 @@ class _DayCell extends ConsumerWidget {
             AnimatedContainer(
               duration: CruMotion.of(context, CruMotion.fast),
               curve: CruMotion.curve,
-              width: 40,
-              height: 40,
+              width: 36,
+              height: 36,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -955,7 +962,7 @@ class _DayCell extends ConsumerWidget {
               ),
               child: Text(
                 '${day.day}',
-                style: MobileType.row.tabular.tint(
+                style: MobileType.date.tabular.tint(
                   isSel ? selText : (isToday ? accent : dayInk),
                 ),
               ),
@@ -1030,16 +1037,25 @@ class _Summary extends StatelessWidget {
     int w(ScheduleStatus s) => walkIns.where((i) => i.status == s).length;
     final waiting = n(ApptStatus.waiting) + w(ScheduleStatus.waiting);
     final done = n(ApptStatus.done) + w(ScheduleStatus.done);
-    final pills = <Widget>[
-      MobilePill(
-        DashFormat.plural(items.length + walkIns.length, 'visit'),
-        tone: MobileTone.blue,
-      ),
-      if (isToday && waiting > 0)
-        MobilePill('$waiting waiting', tone: MobileTone.amber),
-      if (done > 0) MobilePill('$done done', tone: MobileTone.green),
-    ];
-    return Wrap(spacing: CruSpace.s6, runSpacing: CruSpace.s6, children: pills);
+    // Beside the count, the one number that still matters: who is
+    // waiting while the day runs, and how many are done once nobody is.
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MobilePill(
+          DashFormat.plural(items.length + walkIns.length, 'visit'),
+          tone: MobileTone.blue,
+          large: true,
+        ),
+        if (isToday && waiting > 0) ...[
+          const SizedBox(width: CruSpace.s6),
+          MobilePill('$waiting waiting', tone: MobileTone.amber, large: true),
+        ] else if (done > 0) ...[
+          const SizedBox(width: CruSpace.s6),
+          MobilePill('$done done', tone: MobileTone.green, large: true),
+        ],
+      ],
+    );
   }
 }
 
@@ -1184,7 +1200,7 @@ class _WalkInRow extends ConsumerWidget {
       time: item.time,
       dot: dot,
       title: item.name,
-      status: _StatusPill(status, waitMinutes: item.waitMinutes),
+      status: _StatusMark(status, waitMinutes: item.waitMinutes),
       struck: item.status == ScheduleStatus.missed,
       detail: [
         'Walk-in',
@@ -1206,36 +1222,47 @@ class _WalkInRow extends ConsumerWidget {
 
 enum _Status { withYou, called, waiting, booked, done, missed, notHere }
 
-/// A row's status on the right: the phone's pills (blue only while with
-/// the doctor, amber waiting, green done, grey missed) and a quiet
-/// "Booked" when nothing has happened yet.
-class _StatusPill extends StatelessWidget {
-  const _StatusPill(this.status, {this.waitMinutes});
+/// A row's status on the right, as a round mark rather than a word: the
+/// same glyphs and the same status colours the desktop uses, so a row
+/// reads the same on both. Only waiting keeps its text, because the
+/// minutes are the point. A screen reader still hears the word.
+class _StatusMark extends StatelessWidget {
+  const _StatusMark(this.status, {this.waitMinutes});
 
   final _Status status;
   final int? waitMinutes;
 
+  static const double _size = 28;
+
   @override
-  Widget build(BuildContext context) => switch (status) {
-    _Status.withYou => const MobilePill('With you', tone: MobileTone.blue),
-    _Status.called => const MobilePill('Called', tone: MobileTone.blue),
-    _Status.waiting => MobilePill(
-      waitMinutes == null ? 'Waiting' : DashFormat.minutes(waitMinutes!),
-      tone: MobileTone.amber,
-      icon: CruIcons.clock,
-    ),
-    _Status.done => const MobilePill(
-      'Done',
-      tone: MobileTone.green,
-      icon: CruIcons.check,
-    ),
-    _Status.missed => const MobilePill('Missed', tone: MobileTone.slate),
-    _Status.notHere => const MobilePill('Not here', tone: MobileTone.slate),
-    _Status.booked => Text(
-      'Booked',
-      style: MobileType.caption.tint(context.cru.label3),
-    ),
-  };
+  Widget build(BuildContext context) {
+    if (status == _Status.waiting) {
+      return MobilePill(
+        waitMinutes == null ? 'Waiting' : DashFormat.minutes(waitMinutes!),
+        tone: MobileTone.amber,
+        icon: CruIcons.clock,
+      );
+    }
+    final (label, icon, tone) = switch (status) {
+      _Status.withYou => ('With you', CruIcons.userCheck, MobileTone.blue),
+      _Status.called => ('Called', CruIcons.play, MobileTone.blue),
+      _Status.done => ('Done', CruIcons.check, MobileTone.green),
+      _Status.missed => ('Missed', CruIcons.warning, MobileTone.slate),
+      _Status.notHere => ('Not here', CruIcons.close, MobileTone.slate),
+      _ => ('Booked', CruIcons.calendar, MobileTone.slate),
+    };
+    final (bg, fg) = mobileTone(context.cru, tone);
+    return Semantics(
+      label: label,
+      child: Container(
+        width: _size,
+        height: _size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+        child: CruIcon(icon, size: 15, strokeWidth: 2.2, color: fg),
+      ),
+    );
+  }
 }
 
 /// One visit. Today's rows can be swiped right to take the next step.
@@ -1407,13 +1434,14 @@ class _ApptRow extends ConsumerWidget {
       time: item.start,
       dot: dot,
       title: item.name,
-      status: _StatusPill(status, waitMinutes: item.waitMinutes),
+      status: _StatusMark(status, waitMinutes: item.waitMinutes),
       struck: item.status == ApptStatus.missed,
+      // Only a first visit is tagged; everyone else carries nothing.
+      badge: item.isNewPatient ? const _NewPatientTag() : null,
       detail: [
         if (item.tokenNumber != null) 'Token ${item.tokenNumber}',
         if (item.durationMinutes > 0) DashFormat.minutes(item.durationMinutes),
         if (item.isHomeVisit) 'Home visit',
-        if (item.isNewPatient) 'New patient',
         ?item.detailLine,
       ].join(' · ').nullIfEmpty,
       first: first,
@@ -1423,6 +1451,23 @@ class _ApptRow extends ConsumerWidget {
       swipe: _swipe(context, ref),
       onTap: () => ApptActions.openVisit(context, item),
       onMore: () => _sheet(context, ref),
+    );
+  }
+}
+
+/// The tag on a patient's first visit with this doctor.
+class _NewPatientTag extends StatelessWidget {
+  const _NewPatientTag();
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = mobileTone(context.cru, MobileTone.sky);
+    return Container(
+      height: 18,
+      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s6),
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
+      child: Text('New patient', style: MobileType.tag.tint(fg)),
     );
   }
 }

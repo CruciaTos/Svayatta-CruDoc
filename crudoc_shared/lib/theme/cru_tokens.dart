@@ -233,7 +233,16 @@ abstract final class CruBreakpoint {
 
   /// Patient details: available content width for the two-column
   /// layout (left flexible + 384 px right column).
-  static const double detailsTwoColumn = 900;
+  ///
+  /// The right column is a fixed 384 and the gap 20, so two columns cost
+  /// 404 before the left one gets anything. At the old threshold of 900
+  /// that left 496 px for charts — the muscle chart, the perio chart, the
+  /// 3D viewer — which is not enough to read them, and on a 1080p laptop at
+  /// Windows' own default 125% scaling the right column ran off the screen
+  /// with its buttons unreachable. 1100 keeps about 700 px for the left
+  /// column, which is the narrowest those charts are usable at; below that
+  /// one full-width column beats two cramped ones.
+  static const double detailsTwoColumn = 1100;
 
   /// Below this the sidebar collapses to icons and everything is one
   /// column.

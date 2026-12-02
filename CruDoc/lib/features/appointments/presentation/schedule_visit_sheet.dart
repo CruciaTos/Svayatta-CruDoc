@@ -20,10 +20,14 @@ export 'package:doctor_management_app/features/appointments/presentation/desktop
 
 /// Opens a bottom sheet (or desktop dialog on desktop viewports) to schedule a visit for [patient].
 /// Returns `true` when a visit was saved successfully.
+///
+/// [initialDate] is the day the caller was looking at; without one the
+/// sheet opens on tomorrow, as it always has.
 Future<bool> showScheduleVisitSheet(
   BuildContext context, {
   required Patient patient,
   required VisitRepository visitRepository,
+  DateTime? initialDate,
 }) {
   // Booking is the Appointments module: locked when it's not in the plan.
   if (!PlanModules.instance.require(context, 'appointments', 'Appointments')) {
@@ -34,6 +38,7 @@ Future<bool> showScheduleVisitSheet(
       context,
       patient: patient,
       visitRepository: visitRepository,
+      initialDate: initialDate,
     );
   }
   return showModalBottomSheet<bool>(
@@ -44,8 +49,11 @@ Future<bool> showScheduleVisitSheet(
     shape: const RoundedSuperellipseBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(CruRadius.card)),
     ),
-    builder: (_) =>
-        ScheduleVisitSheet(patient: patient, visitRepository: visitRepository),
+    builder: (_) => ScheduleVisitSheet(
+      patient: patient,
+      visitRepository: visitRepository,
+      initialDate: initialDate,
+    ),
   ).then((value) => value ?? false);
 }
 
@@ -54,10 +62,15 @@ class ScheduleVisitSheet extends ConsumerStatefulWidget {
     super.key,
     required this.patient,
     required this.visitRepository,
+    this.initialDate,
   });
 
   final Patient patient;
   final VisitRepository visitRepository;
+
+  /// The day to open on. A day already past is ignored: nothing can be
+  /// booked into it.
+  final DateTime? initialDate;
 
   @override
   ConsumerState<ScheduleVisitSheet> createState() => _ScheduleVisitSheetState();
@@ -67,7 +80,7 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
   final _addressController = TextEditingController();
   final _mapsLinkController = TextEditingController();
 
-  DateTime _selectedDate = DateTime.now().add(const Duration(days: 1));
+  late DateTime _selectedDate;
   TimeOfDay _selectedTime = const TimeOfDay(hour: 10, minute: 0);
   String _selectedDuration = '30 min';
   VisitType _selectedType = VisitType.clinic;
@@ -79,6 +92,27 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
   // repository can skip its separate geocoding call entirely.
   double? _resolvedLat;
   double? _resolvedLng;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    final today = DateUtils.dateOnly(now);
+    final asked = widget.initialDate;
+    _selectedDate = asked != null && !DateUtils.dateOnly(asked).isBefore(today)
+        ? DateUtils.dateOnly(asked)
+        : now.add(const Duration(days: 1));
+    // Opening on today with the morning already gone would offer a time
+    // that has passed; start at the next half hour instead.
+    if (DateUtils.isSameDay(_selectedDate, today)) {
+      final nextSlot = now.add(Duration(minutes: 30 - now.minute % 30));
+      if (nextSlot.hour > _selectedTime.hour ||
+          (nextSlot.hour == _selectedTime.hour &&
+              nextSlot.minute > _selectedTime.minute)) {
+        _selectedTime = TimeOfDay(hour: nextSlot.hour, minute: nextSlot.minute);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -100,11 +134,14 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
       int.tryParse(_selectedDuration.split(' ').first) ?? 30;
 
   Future<void> _pickDate() async {
+    final firstDate = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
+      initialDate: _selectedDate.isBefore(firstDate)
+          ? firstDate
+          : _selectedDate,
+      firstDate: firstDate,
+      lastDate: firstDate.add(const Duration(days: 365 * 2)),
     );
     if (picked != null) setState(() => _selectedDate = picked);
   }

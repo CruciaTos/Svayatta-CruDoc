@@ -153,14 +153,31 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
   /// The session lines and Save under the photo.
   static const double _panelHeight = 154;
 
+  /// The pager shows a sliver of the next photo, so a page — and the note
+  /// card inside it — is narrower than the screen. The session lines and
+  /// Save take the same margin, so the note and the lines read as one
+  /// column. The photo itself is left out of it: its width follows the
+  /// page it is a picture of.
+  static const double _pagerFraction = 0.9;
+  static double _columnInset(BuildContext context) =>
+      MediaQuery.sizeOf(context).width * (1 - _pagerFraction) / 2 + _pagePad;
+
   late final List<_Shot> _shots = [
     for (final p in widget.pages) _Shot(p, widget.patient),
   ];
 
+  /// How far the first photo has been pulled to the right. Past
+  /// [_addPull] the camera opens for another page.
+  double _pulled = 0;
+  static const double _addPull = 90;
+  bool _adding = false;
+
   /// Saved or removed; their text boxes are let go with the page.
   final List<_Shot> _gone = [];
 
-  final PageController _pager = PageController(viewportFraction: 0.9);
+  final PageController _pager = PageController(
+    viewportFraction: _pagerFraction,
+  );
   int _index = 0;
 
   /// Saving, or preparing the pictures.
@@ -500,7 +517,7 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
   /// and when done just what it says, up to three lines.
   double _noteHeight(BuildContext context, _Shot shot, _NoteAssist assist) {
     final scaler = MediaQuery.textScalerOf(context);
-    final width = MediaQuery.sizeOf(context).width * 0.9;
+    final width = MediaQuery.sizeOf(context).width * _pagerFraction;
     double measure(String text, double room, {int? lines}) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: _drawn(context)),
@@ -646,6 +663,65 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
     } else {
       _suggest.focus(_shots[_index]);
     }
+  }
+
+  /// A right swipe on the first photo: the camera again, and the new page
+  /// lands at the end.
+  Future<void> _addPhoto() async {
+    if (_busy || _adding) return;
+    _adding = true;
+    FocusScope.of(context).unfocus();
+    final reader = ref.read(scanReadQueueProvider);
+    List<ScannedPage> pages = const [];
+    try {
+      pages = await ScanCapture.capture(
+        mobileRoot(context),
+        maxPages: 1,
+        reader: reader,
+      );
+    } on ScanCaptureException catch (e) {
+      if (mounted) mobileSay(context, e.message);
+      return;
+    } finally {
+      _adding = false;
+    }
+    if (pages.isEmpty || !mounted) {
+      for (final page in pages) {
+        reader.drop(page.jpeg);
+      }
+      return;
+    }
+    final shot = _Shot(pages.first, widget.patient);
+    _suggest.add(shot);
+    shot.note.addListener(() => _noteChanged(shot));
+    setState(() => _shots.add(shot));
+    // The camera's route is still leaving, so the pager may not have laid
+    // out the new page yet and a jump would land back on the first. Ask
+    // each frame until it holds.
+    for (var tries = 0; tries < 6; tries++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_pager.hasClients) return;
+      final last = _shots.length - 1;
+      if ((_pager.page ?? 0).round() == last) return;
+      _pager.jumpToPage(last);
+    }
+  }
+
+  /// Counts the pull on the first photo; a fling's settle is not a pull.
+  bool _onPhotoScroll(ScrollNotification n) {
+    if (n is OverscrollNotification &&
+        n.overscroll < 0 &&
+        n.dragDetails != null) {
+      _pulled -= n.overscroll;
+      if (_pulled >= _addPull) {
+        _pulled = 0;
+        MobileHaptics.commit();
+        _addPhoto();
+      }
+    } else if (n is ScrollStartNotification || n is ScrollEndNotification) {
+      _pulled = 0;
+    }
+    return false;
   }
 
   Future<List<ScannedPage>?> _finishedPages() async {
@@ -841,77 +917,92 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
                       _topBar(context),
                       _toolRow(context, _shots[_index], count),
                       Expanded(
-                        child: PageView.builder(
-                          controller: _pager,
-                          // The neighbours are ready before they are swiped
-                          // to.
-                          allowImplicitScrolling: true,
-                          itemCount: count,
-                          onPageChanged: (i) {
-                            for (final s in _shots) {
-                              _noteDone(s);
-                            }
-                            MobileHaptics.select();
-                            setState(() => _index = i);
-                            _suggest.focus(_shots[i]);
-                          },
-                          itemBuilder: (context, i) {
-                            final s = _shots[i];
-                            final assist = _assistOf(s);
-                            final compact =
-                                assist.pending &&
-                                MediaQuery.sizeOf(context).width < 400;
-                            final hint = _suggest.patientHint(
-                              batch,
-                              i,
-                              canAdd: canAdd,
-                              kept: s.kept,
-                            );
-                            return _PhotoPage(
-                              key: ObjectKey(s),
-                              shot: s,
-                              number: i + 1,
-                              // Holding the patient only means something
-                              // when a photo has someone else, or no one.
-                              others: _shots.any(
-                                (o) => o.patient?.id != s.patient?.id,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: _onPhotoScroll,
+                          child: PageView.builder(
+                            controller: _pager,
+                            // A lone photo would refuse the drag, and the
+                            // pull that asks for another page would go
+                            // nowhere. Clamping underneath so the pull is
+                            // reported rather than scrolled away.
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: PageScrollPhysics(
+                                parent: ClampingScrollPhysics(),
                               ),
-                              enabled: !_busy,
-                              presence: s.noted ? 1 : 0,
-                              noteHeight: _noteHeight(context, s, assist),
-                              writingHeight: _writingHeight(context),
-                              buttonWidth: _noteButtonWidth(
-                                context,
-                                assist.pending ? 'Suggested note' : 'Add note',
-                                compact,
-                              ),
-                              compact: compact,
-                              assist: assist,
-                              hint: hint,
-                              onHint: () {
-                                if (hint != null) _useHint(s, hint);
-                              },
-                              onAccept: () => _accept(s),
-                              onSarvam: () => _readWithSarvam(s),
-                              onSuggestion: () => _writeOver(s),
-                              turns: s.turns.toDouble(),
-                              flip: s.mirrored ? -1 : 1,
-                              duration: CruMotion.of(
-                                context,
-                                CruMotion.standard,
-                              ),
-                              // Closing is the same motion backwards.
-                              curve: s.noted
-                                  ? CruMotion.curve
-                                  : CruMotion.curve.flipped,
-                              onOpen: () => s.writing ? _noteDone(s) : _open(i),
-                              onRemove: () => _remove(s),
-                              onPatient: () => _assign(s),
-                              onUseForAll: () => _useForAll(s),
-                              onNote: () => _writeNote(s),
-                              onNoteDone: () => _noteDone(s),
-                            );
-                          },
+                            ),
+                            // The neighbours are ready before they are swiped
+                            // to.
+                            allowImplicitScrolling: true,
+                            itemCount: count,
+                            onPageChanged: (i) {
+                              for (final s in _shots) {
+                                _noteDone(s);
+                              }
+                              MobileHaptics.select();
+                              setState(() => _index = i);
+                              _suggest.focus(_shots[i]);
+                            },
+                            itemBuilder: (context, i) {
+                              final s = _shots[i];
+                              final assist = _assistOf(s);
+                              final compact =
+                                  assist.pending &&
+                                  MediaQuery.sizeOf(context).width < 400;
+                              final hint = _suggest.patientHint(
+                                batch,
+                                i,
+                                canAdd: canAdd,
+                                kept: s.kept,
+                              );
+                              return _PhotoPage(
+                                key: ObjectKey(s),
+                                shot: s,
+                                number: i + 1,
+                                // Holding the patient only means something
+                                // when a photo has someone else, or no one.
+                                others: _shots.any(
+                                  (o) => o.patient?.id != s.patient?.id,
+                                ),
+                                enabled: !_busy,
+                                presence: s.noted ? 1 : 0,
+                                noteHeight: _noteHeight(context, s, assist),
+                                writingHeight: _writingHeight(context),
+                                buttonWidth: _noteButtonWidth(
+                                  context,
+                                  assist.pending
+                                      ? 'Suggested note'
+                                      : 'Add note',
+                                  compact,
+                                ),
+                                compact: compact,
+                                assist: assist,
+                                hint: hint,
+                                onHint: () {
+                                  if (hint != null) _useHint(s, hint);
+                                },
+                                onAccept: () => _accept(s),
+                                onSarvam: () => _readWithSarvam(s),
+                                onSuggestion: () => _writeOver(s),
+                                turns: s.turns.toDouble(),
+                                flip: s.mirrored ? -1 : 1,
+                                duration: CruMotion.of(
+                                  context,
+                                  CruMotion.standard,
+                                ),
+                                // Closing is the same motion backwards.
+                                curve: s.noted
+                                    ? CruMotion.curve
+                                    : CruMotion.curve.flipped,
+                                onOpen: () =>
+                                    s.writing ? _noteDone(s) : _open(i),
+                                onRemove: () => _remove(s),
+                                onPatient: () => _assign(s),
+                                onUseForAll: () => _useForAll(s),
+                                onNote: () => _writeNote(s),
+                                onNoteDone: () => _noteDone(s),
+                              );
+                            },
+                          ),
                         ),
                       ),
                       SizedBox(
@@ -931,10 +1022,10 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
                                   children: [
                                     _sessionPanel(context, _shots[_index]),
                                     Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        MobileMetrics.gutter,
+                                      padding: EdgeInsets.fromLTRB(
+                                        _columnInset(context),
                                         CruSpace.s8,
-                                        MobileMetrics.gutter,
+                                        _columnInset(context),
                                         CruSpace.s12,
                                       ),
                                       child: MobilePrimaryButton(
@@ -990,8 +1081,8 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
           CruPressable(
             onTap: _useWithAi,
             semanticLabel: widget.inventory
-                ? 'Use with AI: session note, record or bill'
-                : 'Use with AI: session note or record',
+                ? 'Use for a session note, a record or a bill'
+                : 'Use for a session note or a record',
             builder: (context, _) => Container(
               height: 36,
               padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
@@ -1004,7 +1095,9 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
                 children: [
                   CruIcon(CruIcons.sparkle, size: 16, color: c.ai),
                   const SizedBox(width: CruSpace.s6),
-                  Text('Use with AI', style: MobileType.subhead.tint(c.ai)),
+                  Text('Use for', style: MobileType.subhead.tint(c.ai)),
+                  const SizedBox(width: CruSpace.s2),
+                  CruIcon(CruIcons.chevronDown, size: 14, color: c.ai),
                 ],
               ),
             ),
@@ -1157,17 +1250,17 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
         ],
       );
     }
+    final side = _columnInset(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        MobileMetrics.gutter,
-        CruSpace.s4,
-        MobileMetrics.gutter,
-        0,
-      ),
+      padding: EdgeInsets.fromLTRB(side, CruSpace.s4, side, 0),
       child: SizedBox(height: 80, child: content),
     );
   }
 }
+
+/// A photo page's own margin inside the pager, which the note card sits
+/// within and the session lines below have to match.
+const double _pagePad = CruSpace.s6;
 
 /// How this device's reading of a photo stands.
 class _ReadStatus extends StatelessWidget {
@@ -1311,7 +1404,7 @@ class _PhotoPageState extends AnimatedWidgetBaseState<_PhotoPage> {
 
     return Padding(
       padding: const EdgeInsets.symmetric(
-        horizontal: CruSpace.s6,
+        horizontal: _pagePad,
         vertical: CruSpace.s8,
       ),
       child: LayoutBuilder(

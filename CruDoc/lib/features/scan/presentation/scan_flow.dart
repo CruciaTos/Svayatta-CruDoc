@@ -296,13 +296,33 @@ class ScanPagesStrip extends StatelessWidget {
 }
 
 /// The scanned pages full screen from [initial], swiped through, pinch to
-/// zoom.
-void openScanPages(
-  BuildContext context,
-  List<ScannedPage> pages,
-  int initial,
-) =>
-    pushMobile<void>(context, _ScanPagesViewer(pages: pages, initial: initial));
+/// zoom. It grows out of the photo that was tapped rather than sliding in
+/// from the side: the page stays where it is, the picture just gets big.
+void openScanPages(BuildContext context, List<ScannedPage> pages, int initial) {
+  final duration = CruMotion.of(context, CruMotion.standard);
+  Navigator.of(context, rootNavigator: true).push<void>(
+    PageRouteBuilder<void>(
+      transitionDuration: duration,
+      reverseTransitionDuration: duration,
+      pageBuilder: (context, animation, secondary) =>
+          _ScanPagesViewer(pages: pages, initial: initial),
+      transitionsBuilder: (context, animation, secondary, child) {
+        final grow = CurvedAnimation(
+          parent: animation,
+          curve: CruMotion.curve,
+          reverseCurve: CruMotion.curve.flipped,
+        );
+        return FadeTransition(
+          opacity: grow,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.9, end: 1).animate(grow),
+            child: child,
+          ),
+        );
+      },
+    ),
+  );
+}
 
 class _ScanPagesViewer extends StatelessWidget {
   const _ScanPagesViewer({required this.pages, required this.initial});
@@ -323,8 +343,12 @@ class _ScanPagesViewer extends StatelessWidget {
               itemCount: pages.length,
               itemBuilder: (context, i) => InteractiveViewer(
                 maxScale: 6,
-                child: Center(
-                  child: Image.memory(pages[i].jpeg, gaplessPlayback: true),
+                child: SizedBox.expand(
+                  child: Image.memory(
+                    pages[i].jpeg,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                  ),
                 ),
               ),
             ),

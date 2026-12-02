@@ -176,6 +176,33 @@ abstract final class MobileType {
     fontWeight: FontWeight.w400,
   );
 
+  /// The day number in the calendar strip: a notch above a row title so
+  /// the date reads before anything else in the cell.
+  static const date = TextStyle(
+    fontFamily: _f,
+    fontSize: 17,
+    height: 1,
+    fontWeight: FontWeight.w500,
+  );
+
+  /// The time at the head of a schedule row: larger and semibold, so the
+  /// day reads as a timeline down the left edge.
+  static const rowTime = TextStyle(
+    fontFamily: _f,
+    fontSize: 16,
+    height: 21 / 16,
+    fontWeight: FontWeight.w600,
+  );
+
+  /// A tiny tag riding on a row's second line ("New patient").
+  static const tag = TextStyle(
+    fontFamily: _f,
+    fontSize: 10.5,
+    height: 14 / 10.5,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.1,
+  );
+
   /// Pills, tiny labels.
   static const micro = TextStyle(
     fontFamily: _f,
@@ -722,29 +749,45 @@ class MobileIconTile extends StatelessWidget {
   }
 }
 
-/// A small status pill in a [MobileTone].
+/// A small status pill in a [MobileTone]. [large] is for a card's
+/// heading row, where the pill stands beside a title rather than inside
+/// a row.
 class MobilePill extends StatelessWidget {
-  const MobilePill(this.text, {super.key, required this.tone, this.icon});
+  const MobilePill(
+    this.text, {
+    super.key,
+    required this.tone,
+    this.icon,
+    this.large = false,
+  });
 
   final String text;
   final MobileTone tone;
   final CruIconData? icon;
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
     final (bg, fg) = mobileTone(context.cru, tone);
     return Container(
-      height: 27,
-      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s10),
+      height: large ? 30 : 27,
+      padding: EdgeInsets.symmetric(
+        horizontal: large ? CruSpace.s12 : CruSpace.s10,
+      ),
       decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            CruIcon(icon!, size: 13, strokeWidth: 2.4, color: fg),
+            CruIcon(icon!, size: large ? 14 : 13, strokeWidth: 2.4, color: fg),
             const SizedBox(width: CruSpace.s4),
           ],
-          Text(text, style: MobileType.micro.w600.tabular.tint(fg)),
+          Text(
+            text,
+            style: (large ? MobileType.subhead.w600 : MobileType.micro.w600)
+                .tabular
+                .tint(fg),
+          ),
         ],
       ),
     );
@@ -763,6 +806,9 @@ class MobileRow extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.titleStyle,
+    this.titleEmphasis,
+    this.titleMaxLines = 1,
+    this.subtitleMaxLines = 1,
     this.padding = const EdgeInsets.symmetric(
       horizontal: CruSpace.s16,
       vertical: CruSpace.s14,
@@ -777,10 +823,52 @@ class MobileRow extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final TextStyle? titleStyle;
+
+  /// A run inside [title] that keeps the full row weight while the rest
+  /// of the line reads lighter — a patient's name in a sentence.
+  final String? titleEmphasis;
+
+  /// null lets the line wrap as far as it needs; 1 is the usual single
+  /// line with an ellipsis.
+  final int? titleMaxLines;
+  final int? subtitleMaxLines;
   final EdgeInsetsGeometry padding;
 
   /// Opens another page (iOS-style ›).
   final bool chevron;
+
+  /// The title line. With [titleEmphasis] it becomes one line of mixed
+  /// weights: the named run stays strong, the sentence around it does
+  /// not.
+  Widget _title(CruColors c) {
+    final base = titleStyle ?? MobileType.row.tint(c.label);
+    final overflow = titleMaxLines == null
+        ? TextOverflow.clip
+        : TextOverflow.ellipsis;
+    final mark = titleEmphasis?.trim() ?? '';
+    final at = mark.isEmpty ? -1 : title.indexOf(mark);
+    if (at < 0) {
+      return Text(
+        title,
+        maxLines: titleMaxLines,
+        overflow: overflow,
+        style: base,
+      );
+    }
+    final strong = MobileType.row.tint(c.label);
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (at > 0) TextSpan(text: title.substring(0, at)),
+          TextSpan(text: title.substring(at, at + mark.length), style: strong),
+          TextSpan(text: title.substring(at + mark.length)),
+        ],
+      ),
+      style: base,
+      maxLines: titleMaxLines,
+      overflow: overflow,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -800,6 +888,11 @@ class MobileRow extends StatelessWidget {
         child: Padding(
           padding: padding,
           child: Row(
+            // A row that can wrap hangs everything off its first line,
+            // so the mark and the time stay level with the name.
+            crossAxisAlignment: titleMaxLines == 1
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
             children: [
               if (leading != null) ...[
                 leading!,
@@ -810,18 +903,15 @@ class MobileRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: titleStyle ?? MobileType.row.tint(c.label),
-                    ),
+                    _title(c),
                     if (subtitle != null) ...[
                       const SizedBox(height: CruSpace.s2),
                       Text(
                         subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: subtitleMaxLines,
+                        overflow: subtitleMaxLines == null
+                            ? TextOverflow.clip
+                            : TextOverflow.ellipsis,
                         style: MobileType.caption.tint(c.label2),
                       ),
                     ],

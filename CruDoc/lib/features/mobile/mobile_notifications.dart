@@ -15,6 +15,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:doctor_management_app/features/support/data/resolved_tickets.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_bubble.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// A bell, for Notifications. CruIcons has none yet; same stroke style
@@ -63,6 +64,10 @@ class _MobileNotificationsScreenState
   /// the dot.
   DateTime? _seenBefore;
 
+  /// The foot of the list, so the voice bubble can park under it rather
+  /// than on top of a row's time.
+  final GlobalKey _foot = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +76,34 @@ class _MobileNotificationsScreenState
       (_) => ref.read(activitySeenProvider.notifier).markSeen(),
     );
   }
+
+  @override
+  void dispose() {
+    // The next page has its own say; this one gives the bubble back.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => VoiceBubble.restBelow.value = 0,
+    );
+    super.dispose();
+  }
+
+  /// Tells the voice bubble where this page's rows end. Only while the
+  /// whole list is on screen: one that scrolls slides under the bubble
+  /// anyway, and a bubble chasing it would jump about.
+  void _claimRest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = _foot.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) return;
+      final y = box.localToGlobal(Offset.zero).dy;
+      final height = MediaQuery.sizeOf(context).height;
+      VoiceBubble.restBelow.value = y > 0 && y < height ? y : 0;
+    });
+  }
+
+  /// What a notification line is: a sentence, not a name. It sits a
+  /// weight lighter and a shade quieter than a row title, so the name
+  /// inside it is what the eye lands on.
+  TextStyle get _sentence => MobileType.text.tint(context.cru.label2);
 
   @override
   Widget build(BuildContext context) {
@@ -90,127 +123,140 @@ class _MobileNotificationsScreenState
         incoming.isEmpty &&
         last == null;
 
+    _claimRest();
+    // One card per section, laid out with a gap between them.
+    final cards = <Widget>[
+      if (incoming.isNotEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: CruSpace.s16),
+          child: IncomingOffersCard(),
+        ),
+      if (empty)
+        const MobileEmpty(
+          icon: mobileBellIcon,
+          title: 'Nothing new',
+          body:
+              'New patients, files, payments, bookings and replies '
+              'show up here.',
+        ),
+      if (last != null)
+        MobileRowGroup(
+          title: 'Pick up where you left off',
+          children: [
+            MobileRow(
+              leading: MobileAvatar(name: last.fullName, size: 38),
+              title: last.fullName,
+              subtitle: feed.lastPatientAt == null
+                  ? null
+                  : 'Last seen ${activityAgo(feed.lastPatientAt!, now)}',
+              chevron: true,
+              onTap: () => openMobilePatient(context, last),
+            ),
+          ],
+        ),
+      if (tickets.isNotEmpty)
+        MobileRowGroup(
+          title: 'Your reports',
+          children: [
+            for (final t in tickets)
+              MobileRow(
+                leading: const MobileIconTile(
+                  icon: CruIcons.check,
+                  tone: MobileTone.green,
+                ),
+                title: t.title,
+                titleStyle: _sentence,
+                titleMaxLines: null,
+                subtitleMaxLines: null,
+                subtitle: t.detail.isEmpty ? null : t.detail,
+                trailing: _when(
+                  t.resolvedAt,
+                  now,
+                  unread:
+                      _seenBefore != null && t.resolvedAt.isAfter(_seenBefore!),
+                ),
+              ),
+          ],
+        ),
+      if (feed.attention.isNotEmpty || storage != null)
+        MobileRowGroup(
+          title: 'Needs attention',
+          children: [
+            for (final a in feed.attention)
+              MobileRow(
+                leading: MobileIconTile(
+                  icon: _attentionIcon(a.kind),
+                  tone: MobileTone.amber,
+                ),
+                title: a.title,
+                titleStyle: _sentence,
+                titleMaxLines: null,
+                subtitleMaxLines: null,
+                subtitle: a.detail,
+                chevron: a.kind != AttentionKind.invites,
+                onTap: a.kind == AttentionKind.invites
+                    ? null
+                    : () => _openAttention(a),
+              ),
+            if (storage != null)
+              MobileRow(
+                leading: const MobileIconTile(
+                  icon: CruIcons.download,
+                  tone: MobileTone.amber,
+                ),
+                title: 'Phone storage almost full',
+                titleStyle: _sentence,
+                titleMaxLines: null,
+                subtitleMaxLines: null,
+                subtitle:
+                    'CruDoc is using ${storageSize(storage.totalBytes)} of its '
+                    '${storageSize(storage.limitBytes)} limit',
+                chevron: true,
+                onTap: () => openMobileSettings(
+                  context,
+                  ref,
+                  SettingsSection.storage,
+                  backLabel: 'Notifications',
+                ),
+              ),
+          ],
+        ),
+      if (feed.birthdays.isNotEmpty)
+        MobileRowGroup(
+          title: 'Birthdays today',
+          children: [
+            for (final p in feed.birthdays)
+              MobileRow(
+                leading: MobileAvatar(name: p.fullName, size: 38),
+                title: p.fullName,
+                subtitle: 'Turns ${now.year - p.dateOfBirth.year} today',
+                trailing: MobileChip(
+                  label: 'Send wishes',
+                  selected: true,
+                  onTap: () => _wish(p),
+                ),
+                onTap: () => openMobilePatient(context, p),
+              ),
+          ],
+        ),
+      for (final g in groups)
+        MobileRowGroup(
+          title: g.$1,
+          children: [for (final i in g.$2) _row(feed, i, now)],
+        ),
+    ];
     return ListView(
       padding: EdgeInsets.only(
         bottom: MobileMetrics.navBottom(context) + CruSpace.s24,
       ),
       children: [
         const MobileHeader(pushed: true, title: 'Notifications'),
-        if (incoming.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(
-              CruSpace.s16,
-              CruSpace.s12,
-              CruSpace.s16,
-              0,
-            ),
-            child: IncomingOffersCard(),
-          ),
-        if (empty)
-          const MobileEmpty(
-            icon: mobileBellIcon,
-            title: 'Nothing new',
-            body:
-                'New patients, files, payments, bookings and replies '
-                'show up here.',
-          ),
-        if (last != null)
-          MobileRowGroup(
-            title: 'Pick up where you left off',
-            children: [
-              MobileRow(
-                leading: MobileAvatar(name: last.fullName, size: 38),
-                title: last.fullName,
-                subtitle: feed.lastPatientAt == null
-                    ? null
-                    : 'Last seen ${activityAgo(feed.lastPatientAt!, now)}',
-                chevron: true,
-                onTap: () => openMobilePatient(context, last),
-              ),
-            ],
-          ),
-        if (tickets.isNotEmpty)
-          MobileRowGroup(
-            title: 'Your reports',
-            children: [
-              for (final t in tickets)
-                MobileRow(
-                  leading: const MobileIconTile(
-                    icon: CruIcons.check,
-                    tone: MobileTone.green,
-                  ),
-                  title: t.title,
-                  subtitle: t.detail.isEmpty ? null : t.detail,
-                  trailing: _when(
-                    t.resolvedAt,
-                    now,
-                    unread:
-                        _seenBefore != null &&
-                        t.resolvedAt.isAfter(_seenBefore!),
-                  ),
-                ),
-            ],
-          ),
-        if (feed.attention.isNotEmpty || storage != null)
-          MobileRowGroup(
-            title: 'Needs attention',
-            children: [
-              for (final a in feed.attention)
-                MobileRow(
-                  leading: MobileIconTile(
-                    icon: _attentionIcon(a.kind),
-                    tone: MobileTone.amber,
-                  ),
-                  title: a.title,
-                  subtitle: a.detail,
-                  chevron: a.kind != AttentionKind.invites,
-                  onTap: a.kind == AttentionKind.invites
-                      ? null
-                      : () => _openAttention(a),
-                ),
-              if (storage != null)
-                MobileRow(
-                  leading: const MobileIconTile(
-                    icon: CruIcons.download,
-                    tone: MobileTone.amber,
-                  ),
-                  title: 'Phone storage almost full',
-                  subtitle:
-                      'CruDoc is using ${storageSize(storage.totalBytes)} of its '
-                      '${storageSize(storage.limitBytes)} limit',
-                  chevron: true,
-                  onTap: () => openMobileSettings(
-                    context,
-                    ref,
-                    SettingsSection.storage,
-                    backLabel: 'Notifications',
-                  ),
-                ),
-            ],
-          ),
-        if (feed.birthdays.isNotEmpty)
-          MobileRowGroup(
-            title: 'Birthdays today',
-            children: [
-              for (final p in feed.birthdays)
-                MobileRow(
-                  leading: MobileAvatar(name: p.fullName, size: 38),
-                  title: p.fullName,
-                  subtitle: 'Turns ${now.year - p.dateOfBirth.year} today',
-                  trailing: MobileChip(
-                    label: 'Send wishes',
-                    selected: true,
-                    onTap: () => _wish(p),
-                  ),
-                  onTap: () => openMobilePatient(context, p),
-                ),
-            ],
-          ),
-        for (final g in groups)
-          MobileRowGroup(
-            title: g.$1,
-            children: [for (final i in g.$2) _row(feed, i, now)],
-          ),
+        const SizedBox(height: CruSpace.s16),
+        for (var i = 0; i < cards.length; i++) ...[
+          if (i > 0) const SizedBox(height: CruSpace.s16),
+          cards[i],
+        ],
+        SizedBox(key: _foot),
       ],
     );
   }
@@ -256,6 +302,12 @@ class _MobileNotificationsScreenState
             )
           : MobileIconTile(icon: icon, tone: tone),
       title: i.title,
+      titleStyle: _sentence,
+      // The patient the line is about keeps the full weight.
+      titleEmphasis: p?.fullName,
+      // Notifications are read, not scanned: no line is cut short.
+      titleMaxLines: null,
+      subtitleMaxLines: null,
       subtitle: [?i.detail, ?actor].isEmpty
           ? null
           : [?i.detail, ?actor].join(' · '),

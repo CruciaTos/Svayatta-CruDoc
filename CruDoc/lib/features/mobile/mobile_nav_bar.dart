@@ -190,9 +190,6 @@ class _MobileNavBarState extends State<MobileNavBar> {
     );
   }
 
-  /// Within this distance of a tab (in tabs) the lens is pulled onto it.
-  static const double _magnet = 0.16;
-
   /// Moves the pages with the thumb: position is in tabs. Near a tab the
   /// lens snaps onto it (with a tick); held between two tabs it stays
   /// between them. Nothing settles until the thumb lets go.
@@ -208,20 +205,13 @@ class _MobileNavBarState extends State<MobileNavBar> {
     }
     final pos = _position;
     if (pos == null) return;
-    final raw = ((localX - slot / 2) / slot).clamp(0.0, _count - 1.0);
-    final near = raw.round();
-    final d = raw - near;
-    final double p;
-    if (d.abs() <= _magnet) {
-      p = near.toDouble();
-      if (near != _lastTick) {
-        _lastTick = near;
-        MobileHaptics.select();
-      }
-    } else {
-      // Continuous outside the magnet: half a tab away is still halfway.
-      p = near + d.sign * (d.abs() - _magnet) / (0.5 - _magnet) * 0.5;
-      _lastTick = -1;
+    // The lens follows the thumb continuously (no magnet); a tick fires
+    // each time it crosses onto a new tab.
+    final p = ((localX - slot / 2) / slot).clamp(0.0, _count - 1.0);
+    final near = p.round();
+    if (near != _lastTick) {
+      _lastTick = near;
+      MobileHaptics.select();
     }
     pos.jumpTo(p * pos.viewportDimension);
   }
@@ -268,7 +258,7 @@ class _MobileNavBarState extends State<MobileNavBar> {
                       width: slot - 8,
                       height: inner - 8,
                       child: AnimatedScale(
-                        scale: _dragging ? 1.08 : 1,
+                        scale: _dragging ? 1.12 : 1,
                         duration: CruMotion.fast,
                         curve: CruMotion.curve,
                         child: _Lens(lifted: _dragging),

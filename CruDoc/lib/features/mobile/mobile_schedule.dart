@@ -423,16 +423,22 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
   /// Pulling the list down past its top opens the month; pushing it up
   /// folds the month away.
   bool _pulled = false;
+  double _pull = 0;
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0) return false;
     if (n is ScrollEndNotification) {
       _pulled = false;
-    } else if (n is ScrollUpdateNotification && n.dragDetails != null) {
-      final px = n.metrics.pixels;
-      if (!_pulled && !_isMonthExpanded && px < -56) {
+      _pull = 0;
+    } else if (n is OverscrollNotification &&
+        n.dragDetails != null &&
+        n.overscroll < 0) {
+      _pull -= n.overscroll;
+      if (!_pulled && !_isMonthExpanded && _pull > 36) {
         _pulled = true;
         _toggleCalendarView();
-      } else if (!_pulled && _isMonthExpanded && px > 40) {
+      }
+    } else if (n is ScrollUpdateNotification && n.dragDetails != null) {
+      if (!_pulled && _isMonthExpanded && n.metrics.pixels > 24) {
         _pulled = true;
         _collapse();
       }
@@ -450,40 +456,46 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     bool isToday,
     List<ApptItem> items,
     List<ScheduleItem> walkIns,
-  ) => Padding(
-    padding: const EdgeInsets.fromLTRB(
-      CruSpace.s16,
-      CruSpace.s16,
-      CruSpace.s12,
-      CruSpace.s10,
-    ),
-    child: Row(
-      children: [
-        // The day takes what the counts leave, and gives way first.
-        Expanded(
-          child: Text(
-            isToday
-                ? 'Today, ${DateFormat('d MMM').format(day)}'
-                : DateFormat('EEE, d MMM').format(day),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: MobileType.headline.tint(c.label),
-          ),
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _PullTab(open: _isMonthExpanded, onTap: _toggleCalendarView),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          CruSpace.s16,
+          CruSpace.s4,
+          CruSpace.s12,
+          CruSpace.s10,
         ),
-        if (!isToday) ...[
-          const SizedBox(width: CruSpace.s8),
-          CruCapsuleButton(
-            label: 'Today',
-            height: 30,
-            onPressed: () => _select(now),
-          ),
-        ],
-        if (items.isNotEmpty || walkIns.isNotEmpty) ...[
-          const SizedBox(width: CruSpace.s8),
-          _Summary(items: items, walkIns: walkIns, isToday: isToday),
-        ],
-      ],
-    ),
+        child: Row(
+          children: [
+            // The day takes what the counts leave, and gives way first.
+            Expanded(
+              child: Text(
+                isToday
+                    ? 'Today, ${DateFormat('d MMM').format(day)}'
+                    : DateFormat('EEE, d MMM').format(day),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: MobileType.headline.tint(c.label),
+              ),
+            ),
+            if (!isToday) ...[
+              const SizedBox(width: CruSpace.s8),
+              CruCapsuleButton(
+                label: 'Today',
+                height: 30,
+                onPressed: () => _select(now),
+              ),
+            ],
+            if (items.isNotEmpty || walkIns.isNotEmpty) ...[
+              const SizedBox(width: CruSpace.s8),
+              _Summary(items: items, walkIns: walkIns, isToday: isToday),
+            ],
+          ],
+        ),
+      ),
+    ],
   );
 
   /// The day as a timeline: visits and walk-ins in time order, the free
@@ -943,7 +955,7 @@ class _WeekdayInitials extends StatelessWidget {
     final ink = mobileInk(context);
     final accent = eve ? Colors.white : MobileBlue.neon;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s10),
+      padding: EdgeInsets.zero,
       child: Row(
         children: [
           for (var i = 0; i < 7; i++)
@@ -1061,7 +1073,7 @@ class _WeekStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s10),
+      padding: EdgeInsets.zero,
       child: Row(
         children: [
           for (var i = 0; i < 7; i++)
@@ -1620,7 +1632,7 @@ class _PullTab extends StatelessWidget {
         button: true,
         label: open ? 'Fold the month' : 'Show the month',
         child: SizedBox(
-          height: 24,
+          height: 20,
           child: Center(
             child: Container(
               width: 36,
@@ -1741,7 +1753,7 @@ class _MonthGrid extends StatelessWidget {
     final height = rowH + (weeks.length - 1) * rowH * t;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s10),
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -1867,7 +1879,7 @@ class _MonthPager extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: CruSpace.s10),
+          padding: EdgeInsets.zero,
           child: _MonthStepper(
             month: month,
             today: today,
@@ -1898,7 +1910,7 @@ class _MonthWeeks extends StatelessWidget {
   Widget build(BuildContext context) {
     final days = ApptsBuilder.monthGrid(month);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s10),
+      padding: EdgeInsets.zero,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

@@ -190,12 +190,8 @@ class _MobileNavBarState extends State<MobileNavBar> {
     );
   }
 
-  /// Within this distance of a tab (in tabs) the lens is pulled onto it.
-  static const double _magnet = 0.16;
-
-  /// Moves the pages with the thumb: position is in tabs. Near a tab the
-  /// lens snaps onto it (with a tick); held between two tabs it stays
-  /// between them. Nothing settles until the thumb lets go.
+  /// Moves the pages with the thumb: position is in tabs. Nothing settles
+  /// until the thumb lets go.
   void _dragTo(double localX, double slot) {
     if (widget.onSelect != null) {
       // Selection mode: the lens jumps tab to tab under the thumb.
@@ -208,22 +204,20 @@ class _MobileNavBarState extends State<MobileNavBar> {
     }
     final pos = _position;
     if (pos == null) return;
-    final raw = ((localX - slot / 2) / slot).clamp(0.0, _count - 1.0);
-    final near = raw.round();
-    final d = raw - near;
-    final double p;
-    if (d.abs() <= _magnet) {
-      p = near.toDouble();
-      if (near != _lastTick) {
-        _lastTick = near;
-        MobileHaptics.select();
-      }
-    } else {
-      // Continuous outside the magnet: half a tab away is still halfway.
-      p = near + d.sign * (d.abs() - _magnet) / (0.5 - _magnet) * 0.5;
-      _lastTick = -1;
+    // The lens follows the thumb continuously (no magnet); a tick fires
+    // each time it crosses onto a new tab.
+    final raw = (localX - slot / 2) / slot;
+    final p = raw.clamp(0.0, _count - 1.0);
+    final near = p.round();
+    if (near != _lastTick) {
+      _lastTick = near;
+      MobileHaptics.select();
     }
-    pos.jumpTo(p * pos.viewportDimension);
+    // Past either end the pages follow with rubber-band resistance, so
+    // they can be pulled a little off screen (the lens stays on the bar).
+    final over = raw - p;
+    final stretch = over == 0 ? 0.0 : over.sign * 0.5 * (1 - 1 / (1 + over.abs()));
+    pos.jumpTo((p + stretch) * pos.viewportDimension);
   }
 
   void _settle() {
@@ -231,7 +225,7 @@ class _MobileNavBarState extends State<MobileNavBar> {
     _lastTick = -1;
     if (widget.controller == null) return;
     widget.controller!.animateToPage(
-      _page.round(),
+      _page.round().clamp(0, _count - 1),
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
     );
@@ -263,12 +257,12 @@ class _MobileNavBarState extends State<MobileNavBar> {
                 return Stack(
                   children: [
                     Positioned(
-                      left: page * slot + 4,
+                      left: page.clamp(0.0, _count - 1.0) * slot + 4,
                       top: 4,
                       width: slot - 8,
                       height: inner - 8,
                       child: AnimatedScale(
-                        scale: _dragging ? 1.08 : 1,
+                        scale: _dragging ? 1.12 : 1,
                         duration: CruMotion.fast,
                         curve: CruMotion.curve,
                         child: _Lens(lifted: _dragging),
@@ -285,7 +279,8 @@ class _MobileNavBarState extends State<MobileNavBar> {
                               child: _Item(
                                 item: widget.items[i],
                                 // 1 on the tab, 0 one tab away or more.
-                                focus: (1 - (page - i).abs()).clamp(0.0, 1.0),
+                                focus: (1 - (page.clamp(0.0, _count - 1.0) - i).abs())
+                                    .clamp(0.0, 1.0),
                                 badge: widget.badges[i] ?? 0,
                                 showLabel: widget.showLabels,
                               ),

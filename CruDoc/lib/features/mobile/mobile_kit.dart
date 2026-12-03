@@ -66,7 +66,7 @@ abstract final class MobileMetrics {
   static const double gutter = 16;
 
   /// The floating nav's height.
-  static const double navHeight = 56;
+  static const double navHeight = 64;
 
   /// Status bar height, or the island's room in a narrow desktop window.
   static double _status(BuildContext context) {

@@ -353,66 +353,68 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
             child: LayoutBuilder(
               builder: (context, box) => Padding(
                 padding: EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
-                child: Column(
-                  children: [
-                    _WeekdayInitials(
-                      today: _isMonthExpanded
-                          ? (now.year == _monthDate.year &&
-                                    now.month == _monthDate.month
-                                ? now
-                                : null)
-                          : (_pageOf(now) == _page ? now : null),
-                    ),
-                    const SizedBox(height: CruSpace.s6),
-                    AnimatedBuilder(
-                      animation: _expand,
-                      builder: (context, _) {
-                        if (_expand.isDismissed && !_isMonthExpanded) {
-                          return SizedBox(
-                            height: _DayCell.rowHeight,
-                            child: PageView.builder(
-                              controller: _weeks,
-                              onPageChanged: (p) => setState(() => _page = p),
-                              itemBuilder: (context, page) => _WeekStrip(
-                                start: _weekStart(page),
-                                selected: day,
-                                today: now,
-                                onSelect: _select,
+                child: _Glass(
+                  child: Column(
+                    children: [
+                      _WeekdayInitials(
+                        today: _isMonthExpanded
+                            ? (now.year == _monthDate.year &&
+                                      now.month == _monthDate.month
+                                  ? now
+                                  : null)
+                            : (_pageOf(now) == _page ? now : null),
+                      ),
+                      const SizedBox(height: CruSpace.s6),
+                      AnimatedBuilder(
+                        animation: _expand,
+                        builder: (context, _) {
+                          if (_expand.isDismissed && !_isMonthExpanded) {
+                            return SizedBox(
+                              height: _DayCell.rowHeight,
+                              child: PageView.builder(
+                                controller: _weeks,
+                                onPageChanged: (p) => setState(() => _page = p),
+                                itemBuilder: (context, page) => _WeekStrip(
+                                  start: _weekStart(page),
+                                  selected: day,
+                                  today: now,
+                                  onSelect: _select,
+                                ),
                               ),
-                            ),
-                          );
-                        }
-                        final months = _months;
-                        if (_expand.isCompleted &&
-                            _isMonthExpanded &&
-                            months != null) {
-                          return _MonthPager(
-                            controller: months,
+                            );
+                          }
+                          final months = _months;
+                          if (_expand.isCompleted &&
+                              _isMonthExpanded &&
+                              months != null) {
+                            return _MonthPager(
+                              controller: months,
+                              month: _monthDate,
+                              selected: day,
+                              today: now,
+                              onSelect: _pickFromMonth,
+                              onPageChanged: (p) =>
+                                  setState(() => _monthDate = _pageMonth(p)),
+                              onStep: _stepMonth,
+                              onToday: () => _goToMonthPage(_monthPage(now)),
+                            );
+                          }
+                          // Opening or closing: one month, its week row sliding.
+                          return _MonthGrid(
                             month: _monthDate,
+                            anchorRow: _anchorRow,
+                            t: _expand.value,
                             selected: day,
                             today: now,
                             onSelect: _pickFromMonth,
-                            onPageChanged: (p) =>
-                                setState(() => _monthDate = _pageMonth(p)),
-                            onStep: _stepMonth,
-                            onToday: () => _goToMonthPage(_monthPage(now)),
+                            onMonthChange: (newMonth) {
+                              setState(() => _monthDate = newMonth);
+                            },
                           );
-                        }
-                        // Opening or closing: one month, its week row sliding.
-                        return _MonthGrid(
-                          month: _monthDate,
-                          anchorRow: _anchorRow,
-                          t: _expand.value,
-                          selected: day,
-                          today: now,
-                          onSelect: _pickFromMonth,
-                          onMonthChange: (newMonth) {
-                            setState(() => _monthDate = newMonth);
-                          },
-                        );
-                      },
-                    ),
-                  ],
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -532,52 +534,60 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     bool isToday,
     List<ApptItem> items,
     List<ScheduleItem> walkIns,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _PullTab(
-        open: _isMonthExpanded,
-        onTap: _toggleCalendarView,
-        onDragStart: _dragBegin,
-        onDragUpdate: _dragUpdate,
-        onDragEnd: _dragEnd,
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(
-          CruSpace.s16,
-          CruSpace.s4,
-          CruSpace.s12,
-          CruSpace.s10,
+  ) => GestureDetector(
+    // The whole top of the card is the handle, not just the little bar.
+    behavior: HitTestBehavior.opaque,
+    onVerticalDragStart: (_) => _dragBegin(),
+    onVerticalDragUpdate: (d) => _dragUpdate(d.delta.dy),
+    onVerticalDragEnd: (d) => _dragEnd(d.primaryVelocity ?? 0),
+    onVerticalDragCancel: () => _dragEnd(0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PullTab(
+          open: _isMonthExpanded,
+          onTap: _toggleCalendarView,
+          onDragStart: _dragBegin,
+          onDragUpdate: _dragUpdate,
+          onDragEnd: _dragEnd,
         ),
-        child: Row(
-          children: [
-            // The day takes what the counts leave, and gives way first.
-            Expanded(
-              child: Text(
-                isToday
-                    ? 'Today, ${DateFormat('d MMM').format(day)}'
-                    : DateFormat('EEE, d MMM').format(day),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: MobileType.headline.tint(c.label),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            CruSpace.s16,
+            CruSpace.s4,
+            CruSpace.s12,
+            CruSpace.s10,
+          ),
+          child: Row(
+            children: [
+              // The day takes what the counts leave, and gives way first.
+              Expanded(
+                child: Text(
+                  isToday
+                      ? 'Today, ${DateFormat('d MMM').format(day)}'
+                      : DateFormat('EEE, d MMM').format(day),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MobileType.headline.tint(c.label),
+                ),
               ),
-            ),
-            if (!isToday) ...[
-              const SizedBox(width: CruSpace.s8),
-              CruCapsuleButton(
-                label: 'Today',
-                height: 30,
-                onPressed: () => _select(now),
-              ),
+              if (!isToday) ...[
+                const SizedBox(width: CruSpace.s8),
+                CruCapsuleButton(
+                  label: 'Today',
+                  height: 30,
+                  onPressed: () => _select(now),
+                ),
+              ],
+              if (items.isNotEmpty || walkIns.isNotEmpty) ...[
+                const SizedBox(width: CruSpace.s8),
+                _Summary(items: items, walkIns: walkIns, isToday: isToday),
+              ],
             ],
-            if (items.isNotEmpty || walkIns.isNotEmpty) ...[
-              const SizedBox(width: CruSpace.s8),
-              _Summary(items: items, walkIns: walkIns, isToday: isToday),
-            ],
-          ],
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 
   /// The day as a timeline: visits and walk-ins in time order, the free
@@ -688,7 +698,7 @@ class _Rail extends StatelessWidget {
               child: SizedBox(
                 width: 1.5,
                 height: double.infinity,
-                child: ColoredBox(color: c.separator),
+                child: CustomPaint(painter: _DashPainter(c.separator)),
               ),
             )
           : const SizedBox.shrink(),
@@ -722,6 +732,41 @@ class _Rail extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// A soft frosted pane behind the calendar: the backdrop blurred, a faint
+/// wash of the ink over it and a hairline edge.
+class _Glass extends StatelessWidget {
+  const _Glass({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = mobileInk(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(CruRadius.card),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: ink.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(CruRadius.card),
+            border: Border.all(color: ink.withValues(alpha: 0.10)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s8,
+              CruSpace.s12,
+              CruSpace.s8,
+              CruSpace.s4,
+            ),
+            child: child,
+          ),
+        ),
       ),
     );
   }
@@ -799,6 +844,32 @@ class _SweepTransform extends GradientTransform {
   @override
   Matrix4? transform(Rect bounds, {ui.TextDirection? textDirection}) =>
       Matrix4.translationValues(bounds.width * (p * 2 - 1), 0, 0);
+}
+
+/// The timeline's track: short round-capped dashes instead of a solid line.
+class _DashPainter extends CustomPainter {
+  const _DashPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    final x = size.width / 2;
+    for (var y = 1.0; y < size.height; y += 7) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(x, (y + 3).clamp(0, size.height)),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashPainter old) => old.color != color;
 }
 
 /// Left padding of every timeline row, before the rail.
@@ -1192,8 +1263,7 @@ class _DayCell extends ConsumerWidget {
     final accent = eve ? Colors.white : MobileBlue.neon;
     final isSel = ApptsBuilder.sameDay(day, selected);
     final isToday = ApptsBuilder.sameDay(day, today);
-    final booked =
-        ref.watch(apptDayItemsProvider(day)).value?.isNotEmpty ?? false;
+    final count = ref.watch(apptDayItemsProvider(day)).value?.length ?? 0;
     final dayInk = ink.withValues(alpha: 1 - 0.72 * fade);
     return CruPressable(
       onTap: () => onSelect(day),
@@ -1220,19 +1290,27 @@ class _DayCell extends ConsumerWidget {
               child: Text(
                 '${day.day}',
                 style: MobileType.date.tabular
-                    .copyWith(fontSize: 19, fontWeight: FontWeight.w500)
+                    .copyWith(fontSize: 19, fontWeight: FontWeight.w400)
                     .tint(isSel ? selText : (isToday ? accent : dayInk)),
               ),
             ),
             const SizedBox(height: CruSpace.s4),
-            Container(
-              width: 5,
-              height: 5,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: booked
-                    ? accent.withValues(alpha: 0.7 * (1 - fade))
-                    : Colors.transparent,
+            SizedBox(
+              height: 4,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < count.clamp(0, 3); i++)
+                    Container(
+                      width: 4,
+                      height: 4,
+                      margin: EdgeInsets.only(left: i == 0 ? 0 : 3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accent.withValues(alpha: 0.7 * (1 - fade)),
+                      ),
+                    ),
+                ],
               ),
             ),
           ],

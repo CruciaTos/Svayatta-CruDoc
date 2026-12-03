@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:ui' as ui;
 import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
@@ -64,10 +65,8 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     vsync: this,
     duration: CruMotion.standard,
   );
-  late final Animation<double> _t = CurvedAnimation(
-    parent: _expand,
-    curve: CruMotion.curve,
-  );
+  // Linear on purpose: while a finger drives it, the calendar must track
+  // the finger 1:1. The easing is applied only when it settles.
 
   /// Month pages, made each time the month finishes opening (on the month
   /// then on screen); null until the month first opens.
@@ -164,6 +163,11 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     }
     // Open on the month of the week in view, with that week as the row
     // that moves.
+    _prepareOpen();
+    _settle(open: true);
+  }
+
+  void _prepareOpen() {
     final week = _weekStart(_page);
     final day = ref.read(mobileScheduleDayProvider);
     final inWeek = !day.isBefore(week) && day.difference(week).inDays < 7;
@@ -173,13 +177,84 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
       _monthDate = DateTime(pivot.year, pivot.month);
       _anchorRow = _rowOf(_monthDate, week);
     });
-    _expand.duration = CruMotion.of(context, CruMotion.standard);
-    _expand.forward();
+  }
+
+  /// Runs the month to open or closed from wherever it is now, easing out
+  /// and carrying the finger's speed (so a flick is quick, a slow let-go
+  /// is calm).
+  void _settle({required bool open, double velocity = 0}) {
+    final base = CruMotion.of(context, CruMotion.standard);
+    if (base == Duration.zero) {
+      _expand.value = open ? 1 : 0;
+      return;
+    }
+    final remaining = (open ? 1 - _expand.value : _expand.value).clamp(
+      0.0,
+      1.0,
+    );
+    var ms = base.inMilliseconds * (0.45 + 0.55 * remaining);
+    // Speed in the direction of travel shortens it, within sane bounds.
+    final along = open ? velocity : -velocity;
+    if (along > 0) ms = (ms * (1 - (along / 4000).clamp(0.0, 0.4)));
+    _expand.animateTo(
+      open ? 1 : 0,
+      duration: Duration(milliseconds: ms.round().clamp(120, 320)),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  // ---- finger-driven open/close (grip and list pull) ----
+  bool _driving = false;
+  double _travel = 1;
+
+  void _dragBegin() {
+    _expand.stop();
+    _driving = true;
+    if (!_isMonthExpanded && _expand.value == 0) {
+      _prepareOpen();
+    } else if (_isMonthExpanded && _expand.isCompleted) {
+      _prepareCollapse();
+    }
+    final rows = ApptsBuilder.monthGrid(_monthDate).length ~/ 7;
+    _travel = (rows - 1) * _DayCell.rowHeight + 44;
+  }
+
+  void _dragUpdate(double dy) {
+    if (!_driving) return;
+    _expand.value = (_expand.value + dy / _travel).clamp(0.0, 1.0);
+  }
+
+  void _dragEnd(double velocity) {
+    if (!_driving) return;
+    _driving = false;
+    final open = velocity > 400
+        ? true
+        : velocity < -400
+        ? false
+        : _expand.value > 0.5;
+    if (open) {
+      if (!_isMonthExpanded) {
+        // Released back open after starting a fold.
+        setState(() => _isMonthExpanded = true);
+      }
+      MobileHaptics.tap();
+      _settle(open: true, velocity: velocity);
+    } else {
+      if (_isMonthExpanded) {
+        _prepareCollapse();
+      }
+      _settle(open: false, velocity: velocity);
+    }
   }
 
   /// Folds the month back to the selected day's week (or its first week
   /// when the selected day is not on this page).
   void _collapse() {
+    _prepareCollapse();
+    _settle(open: false);
+  }
+
+  void _prepareCollapse() {
     final day = ref.read(mobileScheduleDayProvider);
     final grid = ApptsBuilder.monthGrid(_monthDate);
     final row = grid.any((d) => ApptsBuilder.sameDay(d, day))
@@ -193,8 +268,6 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
       _page = page;
       _weeks = PageController(initialPage: page);
     });
-    _expand.duration = CruMotion.of(context, CruMotion.standard);
-    _expand.reverse();
   }
 
   Future<void> _book(DateTime day) async {
@@ -292,7 +365,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                     ),
                     const SizedBox(height: CruSpace.s6),
                     AnimatedBuilder(
-                      animation: _t,
+                      animation: _expand,
                       builder: (context, _) {
                         if (_expand.isDismissed && !_isMonthExpanded) {
                           return SizedBox(
@@ -329,7 +402,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                         return _MonthGrid(
                           month: _monthDate,
                           anchorRow: _anchorRow,
-                          t: _t.value,
+                          t: _expand.value,
                           selected: day,
                           today: now,
                           onSelect: _pickFromMonth,
@@ -422,20 +495,24 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
   /// Pulling the list down past its top opens the month; pushing it up
   /// folds the month away.
   bool _pulled = false;
-  double _pull = 0;
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0) return false;
     if (n is ScrollEndNotification) {
+      _dragEnd(n.dragDetails?.primaryVelocity ?? 0);
       _pulled = false;
-      _pull = 0;
     } else if (n is OverscrollNotification &&
         n.dragDetails != null &&
         n.overscroll < 0) {
-      _pull -= n.overscroll;
-      if (!_pulled && !_isMonthExpanded && _pull > 36) {
-        _pulled = true;
-        _toggleCalendarView();
+      // The month follows the finger while the list is pulled down.
+      if (!_driving && !_pulled && !_isMonthExpanded && _expand.value == 0) {
+        _dragBegin();
       }
+      _dragUpdate(-n.overscroll);
+    } else if (_driving &&
+        n is ScrollUpdateNotification &&
+        n.dragDetails != null) {
+      // Finger coming back up: the month follows it closed.
+      _dragUpdate(-(n.scrollDelta ?? 0));
     } else if (n is ScrollUpdateNotification && n.dragDetails != null) {
       if (!_pulled && _isMonthExpanded && n.metrics.pixels > 24) {
         _pulled = true;
@@ -458,7 +535,13 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _PullTab(open: _isMonthExpanded, onTap: _toggleCalendarView),
+      _PullTab(
+        open: _isMonthExpanded,
+        onTap: _toggleCalendarView,
+        onDragStart: _dragBegin,
+        onDragUpdate: _dragUpdate,
+        onDragEnd: _dragEnd,
+      ),
       Padding(
         padding: const EdgeInsets.fromLTRB(
           CruSpace.s16,
@@ -555,6 +638,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                 last: last,
                 divider: divider,
                 gapLabel: free,
+                next: i == nowAt,
               )
             : _WalkInRow(
                 item: s.walkIn!,
@@ -579,11 +663,19 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
 /// the status dot from Today's schedule, ringed in the card's surface so
 /// the line stops short of it.
 class _Rail extends StatelessWidget {
-  const _Rail({required this.top, required this.bottom, this.dot});
+  const _Rail({
+    required this.top,
+    required this.bottom,
+    this.dot,
+    this.next = false,
+  });
 
   final bool top;
   final bool bottom;
   final CruDotKind? dot;
+
+  /// The next visit in line: a bigger dot with a light sweeping across it.
+  final bool next;
 
   static const double width = CruSpace.s24;
 
@@ -607,7 +699,18 @@ class _Rail extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Column(children: [half(top), half(bottom)]),
-          if (dot != null)
+          if (dot != null && next)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: c.surface,
+              ),
+              child: const Padding(
+                padding: EdgeInsets.all(CruSpace.s2),
+                child: _NextDot(),
+              ),
+            )
+          else if (dot != null)
             DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -622,6 +725,80 @@ class _Rail extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The dot of the next visit in line: bigger than the others, filled in the
+/// accent, with a soft light sweeping across it left to right.
+class _NextDot extends StatefulWidget {
+  const _NextDot();
+
+  @override
+  State<_NextDot> createState() => _NextDotState();
+}
+
+class _NextDotState extends State<_NextDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    const size = 18.0;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          final p = Curves.easeInOut.transform(_c.value);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                colors: [
+                  c.accent,
+                  Color.lerp(c.accent, Colors.white, 0.65)!,
+                  c.accent,
+                ],
+                stops: const [0.0, 0.5, 1.0],
+                transform: _SweepTransform(p),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Slides a gradient's light band from the left edge to the right edge.
+class _SweepTransform extends GradientTransform {
+  const _SweepTransform(this.p);
+
+  final double p;
+
+  @override
+  Matrix4? transform(Rect bounds, {ui.TextDirection? textDirection}) =>
+      Matrix4.translationValues(bounds.width * (p * 2 - 1), 0, 0);
 }
 
 /// Left padding of every timeline row, before the rail.
@@ -654,6 +831,7 @@ class _TimelineTile extends StatefulWidget {
     required this.onMore,
     this.status,
     this.badge,
+    this.next = false,
     this.struck = false,
     this.gapLabel,
     this.swipe,
@@ -674,6 +852,9 @@ class _TimelineTile extends StatefulWidget {
 
   /// The status mark on the right.
   final Widget? status;
+
+  /// Next in line: its dot is bigger and lit.
+  final bool next;
   final bool struck;
   final bool first;
   final bool last;
@@ -729,7 +910,7 @@ class _TimelineTileState extends State<_TimelineTile> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const SizedBox(width: _rowLead),
-                      _Rail(top: !first, bottom: !last, dot: dot),
+                      _Rail(top: !first, bottom: !last, dot: dot, next: w.next),
                       SizedBox(
                         width: _timeColumn,
                         child: Align(
@@ -1039,7 +1220,7 @@ class _DayCell extends ConsumerWidget {
               child: Text(
                 '${day.day}',
                 style: MobileType.date.tabular
-                    .copyWith(fontSize: 19, fontWeight: FontWeight.w700)
+                    .copyWith(fontSize: 19, fontWeight: FontWeight.w500)
                     .tint(isSel ? selText : (isToday ? accent : dayInk)),
               ),
             ),
@@ -1360,8 +1541,10 @@ class _ApptRow extends ConsumerWidget {
     required this.last,
     required this.divider,
     this.gapLabel,
+    this.next = false,
   });
 
+  final bool next;
   final ApptItem item;
   final bool today;
   final bool first;
@@ -1519,6 +1702,7 @@ class _ApptRow extends ConsumerWidget {
     return _TimelineTile(
       time: item.start,
       dot: dot,
+      next: next && item.status == ApptStatus.booked,
       title: item.name,
       status: item.isHomeVisit
           ? Row(
@@ -1559,8 +1743,9 @@ class _ApptRow extends ConsumerWidget {
   }
 }
 
-/// What opens under a visit row when tapped: the full reason and address,
-/// the phone, and the way into the visit.
+/// What opens under a visit row when tapped: the time, the reason, the
+/// phone, each on one line behind a small icon, and the way into the visit
+/// (with a call button beside it when there is a number).
 class _ApptMore extends StatelessWidget {
   const _ApptMore({required this.item, required this.onOpen});
 
@@ -1570,25 +1755,71 @@ class _ApptMore extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final phone = item.patient?.phone.trim() ?? '';
-    final lines = <(IconData?, String)>[
-      (null, '${DashFormat.time(item.start)} – ${DashFormat.time(item.end)}'),
-      if (item.reason != null) (null, item.reason!),
-      if (item.detailLine != null && item.detailLine != item.reason)
-        (null, item.detailLine!),
-      if (phone.isNotEmpty) (null, phone),
+    final p = item.patient;
+    final phone = p?.phone.trim() ?? '';
+    final reason = item.reason ?? item.detailLine;
+    final lines = <(CruIconData, String)>[
+      (
+        CruIcons.clock,
+        '${DashFormat.time(item.start)} – ${DashFormat.time(item.end)}',
+      ),
+      if (reason != null && reason.isNotEmpty) (CruIcons.fileText, reason),
+      if (phone.isNotEmpty) (CruIcons.phone, phone),
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final l in lines)
-          Padding(
-            padding: const EdgeInsets.only(bottom: CruSpace.s4),
-            child: Text(l.$2, style: MobileType.caption.tabular.tint(c.label2)),
+    return Padding(
+      padding: const EdgeInsets.only(top: CruSpace.s4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: CruSpace.s8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: CruIcon(
+                      l.$1,
+                      size: 14,
+                      strokeWidth: 2,
+                      color: c.label3,
+                    ),
+                  ),
+                  const SizedBox(width: CruSpace.s8),
+                  Expanded(
+                    child: Text(
+                      l.$2,
+                      style: MobileType.caption.tabular.tint(c.label),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: CruSpace.s4),
+          Row(
+            children: [
+              Expanded(
+                child: CruCapsuleButton(
+                  label: 'Open visit',
+                  height: 34,
+                  kind: CruCapsuleKind.tinted,
+                  onPressed: onOpen,
+                ),
+              ),
+              if (p != null && phone.isNotEmpty) ...[
+                const SizedBox(width: CruSpace.s8),
+                CruCapsuleButton(
+                  label: 'Call',
+                  icon: CruIcons.phone,
+                  height: 34,
+                  onPressed: () => PatientActions.call(context, p),
+                ),
+              ],
+            ],
           ),
-        const SizedBox(height: CruSpace.s4),
-        CruCapsuleButton(label: 'Open visit', height: 30, onPressed: onOpen),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1617,10 +1848,19 @@ extension on String {
 /// The grip under the calendar: pull the list down to open the month,
 /// or tap it. A small bar, so it reads as something to drag.
 class _PullTab extends StatelessWidget {
-  const _PullTab({required this.open, required this.onTap});
+  const _PullTab({
+    required this.open,
+    required this.onTap,
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+  });
 
   final bool open;
   final VoidCallback onTap;
+  final VoidCallback onDragStart;
+  final ValueChanged<double> onDragUpdate;
+  final ValueChanged<double> onDragEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -1628,11 +1868,10 @@ class _PullTab extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      onVerticalDragEnd: (d) {
-        final v = d.primaryVelocity ?? 0;
-        if (v > 150 && !open) onTap();
-        if (v < -150 && open) onTap();
-      },
+      onVerticalDragStart: (_) => onDragStart(),
+      onVerticalDragUpdate: (d) => onDragUpdate(d.delta.dy),
+      onVerticalDragEnd: (d) => onDragEnd(d.primaryVelocity ?? 0),
+      onVerticalDragCancel: () => onDragEnd(0),
       child: Semantics(
         button: true,
         label: open ? 'Fold the month' : 'Show the month',

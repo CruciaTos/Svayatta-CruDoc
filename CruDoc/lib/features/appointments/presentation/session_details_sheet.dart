@@ -274,9 +274,9 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showIsland(
-          const SnackBar(content: Text('Could not open the link')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showIsland(const SnackBar(content: Text('Could not open the link')));
       }
     } catch (_) {
       if (!mounted) return;
@@ -318,17 +318,17 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
             ),
             const SizedBox(height: CruSpace.s20),
             Text(
-              _isVisitation ? 'Visitation Details' : 'Appointment Details',
-              style: CruType.title2.tint(c.label),
+              _isVisitation ? 'Visitation' : 'Appointment',
+              style: CruType.caption.tint(c.label3),
             ),
-            const SizedBox(height: CruSpace.s14),
+            const SizedBox(height: CruSpace.s2),
             Text(
               patient?.fullName ?? 'Unknown patient',
-              style: CruType.headline.w700.tint(c.label),
+              style: CruType.title2.tint(c.label),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            const SizedBox(height: CruSpace.s10),
+            const SizedBox(height: CruSpace.s12),
             Wrap(
               spacing: CruSpace.s8,
               runSpacing: CruSpace.s8,
@@ -351,16 +351,53 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: CruSpace.s24),
-            const _SectionLabel(text: 'SCHEDULE'),
-            const SizedBox(height: CruSpace.s10),
-            _ScheduleInfo(visit: _visit),
             const SizedBox(height: CruSpace.s20),
-            const _SectionLabel(text: 'PHONE'),
-            const SizedBox(height: CruSpace.s10),
-            _PhoneRow(phone: patient?.phone, onTap: _callPatient),
-            const SizedBox(height: CruSpace.s14),
-            _WhatsAppNotificationSection(visit: _visit, patient: patient),
+            // One card: when, how long, the phone, and the WhatsApp state.
+            Container(
+              decoration: BoxDecoration(
+                color: c.inset,
+                borderRadius: BorderRadius.circular(CruRadius.card),
+              ),
+              child: Column(
+                children: [
+                  _DetailRow(
+                    icon: CruIcons.calendar,
+                    text: DateFormat(
+                      'EEEE, d MMM yyyy',
+                    ).format(_visit.scheduledStart),
+                  ),
+                  const _RowDivider(),
+                  _DetailRow(
+                    icon: CruIcons.clock,
+                    text:
+                        '${DateFormat('h:mm a').format(_visit.scheduledStart)} – '
+                        '${DateFormat('h:mm a').format(_visit.scheduledEnd)}'
+                        ' · ${_visit.durationMinutes} min',
+                  ),
+                  const _RowDivider(),
+                  _DetailRow(
+                    icon: CruIcons.phone,
+                    text: (patient?.phone.trim().isNotEmpty ?? false)
+                        ? patient!.phone.trim()
+                        : 'No phone number on file',
+                    muted: !(patient?.phone.trim().isNotEmpty ?? false),
+                    onTap: (patient?.phone.trim().isNotEmpty ?? false)
+                        ? _callPatient
+                        : null,
+                    trailing: (patient?.phone.trim().isNotEmpty ?? false)
+                        ? CruIcon(
+                            CruIcons.chevronRight,
+                            size: 16,
+                            strokeWidth: 2,
+                            color: c.label3,
+                          )
+                        : null,
+                  ),
+                  const _RowDivider(),
+                  _WhatsAppNotificationSection(visit: _visit, patient: patient),
+                ],
+              ),
+            ),
 
             if (_isVisitation) ...[
               const SizedBox(height: CruSpace.s20),
@@ -374,47 +411,31 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
               ),
             ],
 
-            const SizedBox(height: CruSpace.s20),
+            const SizedBox(height: CruSpace.s24),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const _SectionLabel(text: 'SESSION NOTE'),
-                TextButton.icon(
+                CruCapsuleButton(
+                  label: 'AI Voice Scribe',
+                  icon: CruIcons.mic,
+                  kind: CruCapsuleKind.inset,
                   onPressed: _openScribe,
-                  icon: Icon(
-                    Icons.mic_none_rounded,
-                    size: 16,
-                    color: c.ai,
-                  ),
-                  label: Text(
-                    'AI Voice Scribe',
-                    style: CruType.caption.w700.tint(c.ai),
-                  ),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s12,
-                      vertical: CruSpace.s6,
-                    ),
-                    backgroundColor: c.aiTint,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(CruRadius.full),
-                      side: BorderSide(
-                        color: c.ai.withValues(alpha: 0.2),
-                      ),
-                    ),
-                  ),
                 ),
               ],
             ),
             const SizedBox(height: CruSpace.s10),
             _buildNoteField(),
-            const SizedBox(height: CruSpace.s20),
-            const _SectionLabel(text: 'CLINICAL & BILLING DOCUMENTS'),
+            const SizedBox(height: CruSpace.s24),
+            const _SectionLabel(text: 'DOCUMENTS'),
             const SizedBox(height: CruSpace.s10),
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: CruButton(
+                    label: 'Generate bill',
+                    kind: CruButtonKind.inset,
+                    expand: true,
                     onPressed: () {
                       showDesktopCreateInvoiceDialog(
                         context,
@@ -424,30 +445,14 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                             : null,
                       );
                     },
-                    icon: Icon(
-                      Icons.receipt_long_rounded,
-                      size: 16,
-                      color: c.tealText,
-                    ),
-                    label: Text(
-                      'Generate Bill',
-                      style: CruType.subhead.w700.tint(c.tealText),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: CruSpace.s12,
-                      ),
-                      side: BorderSide(color: c.tealText.withValues(alpha: 0.3)),
-                      backgroundColor: c.tealTint,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(CruRadius.control),
-                      ),
-                    ),
                   ),
                 ),
-                const SizedBox(width: CruSpace.s10),
+                const SizedBox(width: CruSpace.s8),
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: CruButton(
+                    label: 'Generate Rx',
+                    kind: CruButtonKind.inset,
+                    expand: true,
                     onPressed: () {
                       final profile = ref.read(doctorProfileProvider).value;
                       final user = FirebaseAuth.instance.currentUser;
@@ -466,51 +471,18 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                         ),
                       );
                     },
-                    icon: Icon(
-                      Icons.medication_rounded,
-                      size: 16,
-                      color: c.accentText,
-                    ),
-                    label: Text(
-                      'Generate Rx',
-                      style: CruType.subhead.w700.tint(c.accentText),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: CruSpace.s12,
-                      ),
-                      side: BorderSide(
-                        color: c.accentText.withValues(alpha: 0.3),
-                      ),
-                      backgroundColor: c.accentTint,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(CruRadius.control),
-                      ),
-                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: CruSpace.s24),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: OutlinedButton.icon(
+            const SizedBox(height: CruSpace.s20),
+            Center(
+              child: TextButton(
                 onPressed: _deleteVisit,
-                icon: Icon(
-                  Icons.delete_outline,
-                  color: c.redText,
-                  size: 20,
-                ),
-                label: Text(
-                  'Delete Appointment',
+                style: TextButton.styleFrom(foregroundColor: c.redText),
+                child: Text(
+                  'Delete appointment',
                   style: CruType.row.tint(c.redText),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: c.redText, width: 1.2),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(CruRadius.control),
-                  ),
                 ),
               ),
             ),
@@ -546,10 +518,11 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
         ),
         const SizedBox(height: CruSpace.s10),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             if (_patient != null)
-              OutlinedButton.icon(
+              CruCapsuleButton(
+                label: 'Session photos',
+                kind: CruCapsuleKind.inset,
                 onPressed: () {
                   showDialog<void>(
                     context: context,
@@ -559,39 +532,19 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                     ),
                   );
                 },
-                icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                label: const Text('Session Photos'),
-                style: OutlinedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(CruRadius.iconTile),
-                  ),
-                ),
-              )
-            else
-              const SizedBox.shrink(),
-            ElevatedButton(
-              onPressed: (_noteDirty && !_savingNote) ? _saveNote : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.accent,
-                foregroundColor: c.onAccent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CruSpace.s20,
-                  vertical: CruSpace.s10,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.iconTile),
-                ),
               ),
-              child: _savingNote
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: c.onAccent,
-                      ),
+            const Spacer(),
+            // Save only appears once there is something to save.
+            AnimatedSize(
+              duration: CruMotion.of(context, CruMotion.standard),
+              curve: CruMotion.curve,
+              alignment: Alignment.centerRight,
+              child: (_noteDirty || _savingNote)
+                  ? CruButton(
+                      label: _savingNote ? 'Saving…' : 'Save note',
+                      onPressed: _savingNote ? null : _saveNote,
                     )
-                  : const Text('Save Note'),
+                  : const SizedBox.shrink(),
             ),
           ],
         ),
@@ -676,99 +629,64 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-class _ScheduleInfo extends StatelessWidget {
-  final Visit visit;
-  const _ScheduleInfo({required this.visit});
+/// One line of the details card: a small icon, the text, and whatever sits
+/// at the end.
+class _DetailRow extends StatelessWidget {
+  final CruIconData icon;
+  final String text;
+  final Color? tone;
+  final bool muted;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  const _DetailRow({
+    required this.icon,
+    required this.text,
+    this.tone,
+    this.muted = false,
+    this.trailing,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final dateStr = DateFormat(
-      'EEEE, MMM d, yyyy',
-    ).format(visit.scheduledStart);
-    final timeStr =
-        '${DateFormat('h:mm a').format(visit.scheduledStart)} – '
-        '${DateFormat('h:mm a').format(visit.scheduledEnd)}';
-
     final c = context.cru;
-    return Container(
-      padding: const EdgeInsets.all(CruSpace.s16),
-      decoration: BoxDecoration(
-        color: c.inset,
-        borderRadius: BorderRadius.circular(CruRadius.card),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.calendar_today, size: 16, color: c.label2),
-              const SizedBox(width: CruSpace.s10),
-              Expanded(child: Text(dateStr, style: CruType.text.tint(c.label))),
-            ],
+    return InkWell(
+      borderRadius: BorderRadius.circular(CruRadius.card),
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: CruSpace.s16,
+            vertical: CruSpace.s8,
           ),
-          const SizedBox(height: CruSpace.s10),
-          Row(
+          child: Row(
             children: [
-              Icon(Icons.access_time, size: 16, color: c.label2),
-              const SizedBox(width: CruSpace.s10),
-              Expanded(child: Text(timeStr, style: CruType.text.tint(c.label))),
-            ],
-          ),
-          const SizedBox(height: CruSpace.s10),
-          Row(
-            children: [
-              Icon(Icons.timelapse, size: 16, color: c.label2),
-              const SizedBox(width: CruSpace.s10),
-              Text(
-                '${visit.durationMinutes} min',
-                style: CruType.text.tint(c.label),
+              CruIcon(icon, size: 18, strokeWidth: 2, color: tone ?? c.label3),
+              const SizedBox(width: CruSpace.s12),
+              Expanded(
+                child: Text(
+                  text,
+                  style: CruType.text.tabular.tint(
+                    tone ?? (muted ? c.label3 : c.label),
+                  ),
+                ),
               ),
+              ?trailing,
             ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _PhoneRow extends StatelessWidget {
-  final String? phone;
-  final VoidCallback onTap;
-  const _PhoneRow({required this.phone, required this.onTap});
+class _RowDivider extends StatelessWidget {
+  const _RowDivider();
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    final trimmed = phone?.trim();
-    final hasPhone = trimmed != null && trimmed.isNotEmpty;
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(CruRadius.card),
-      onTap: hasPhone ? onTap : null,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(CruSpace.s16),
-        decoration: BoxDecoration(
-          color: c.inset,
-          borderRadius: BorderRadius.circular(CruRadius.card),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.call_outlined, size: 16, color: c.label2),
-            const SizedBox(width: CruSpace.s10),
-            Expanded(
-              child: Text(
-                hasPhone ? trimmed : 'No phone number on file',
-                style: CruType.text.tint(c.label),
-              ),
-            ),
-            if (hasPhone)
-              Icon(Icons.chevron_right, size: 18, color: c.label3),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const CruSeparator(indent: CruSpace.s16 + 18 + CruSpace.s12);
 }
 
 class _LocationInfo extends StatelessWidget {
@@ -819,18 +737,11 @@ class _LocationInfo extends StatelessWidget {
           const SizedBox(height: CruSpace.s12),
           SizedBox(
             width: double.infinity,
-            child: OutlinedButton.icon(
+            child: CruButton(
+              label: 'Open in Google Maps',
+              kind: CruButtonKind.secondary,
+              expand: true,
               onPressed: onOpenMaps,
-              icon: const Icon(Icons.map_outlined, size: 16),
-              label: const Text('Open in Google Maps'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: c.label,
-                side: BorderSide(color: c.separator),
-                padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.iconTile),
-                ),
-              ),
             ),
           ),
         ],
@@ -909,108 +820,51 @@ class _WhatsAppNotificationSection extends ConsumerWidget {
         WhatsAppTemplateService.isValidWhatsAppPhone(patient?.phone);
 
     Color badgeColor = context.cru.label2;
-    IconData badgeIcon = Icons.check_circle_outline;
     String badgeLabel = 'WhatsApp Notified';
 
     if (log != null) {
       switch (log.status) {
         case WhatsAppNotificationStatus.delivered:
           badgeColor = context.cru.green;
-          badgeIcon = Icons.done_all_rounded;
           badgeLabel = 'WhatsApp: Delivered';
           break;
         case WhatsAppNotificationStatus.read:
           badgeColor = context.cru.green;
-          badgeIcon = Icons.done_all_rounded;
           badgeLabel = 'WhatsApp: Read by Patient';
           break;
         case WhatsAppNotificationStatus.sent:
           badgeColor = context.cru.label2;
-          badgeIcon = Icons.check_rounded;
           badgeLabel = 'WhatsApp: Sent';
           break;
         case WhatsAppNotificationStatus.pending:
           badgeColor = context.cru.amber;
-          badgeIcon = Icons.hourglass_top_rounded;
           badgeLabel = 'WhatsApp: Sending...';
           break;
         case WhatsAppNotificationStatus.failed:
           badgeColor = context.cru.label2;
-          badgeIcon = Icons.error_outline_rounded;
           badgeLabel = 'WhatsApp: Delivery Failed';
           break;
         case WhatsAppNotificationStatus.skipped:
           badgeColor = context.cru.label2;
-          badgeIcon = Icons.phone_disabled_outlined;
           badgeLabel = 'WhatsApp: Skipped (No Mobile)';
           break;
       }
     } else if (!hasPhone) {
       badgeColor = context.cru.label2;
-      badgeIcon = Icons.phone_disabled_outlined;
       badgeLabel = 'WhatsApp: No Mobile Number';
     }
 
-    final c = context.cru;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(CruSpace.s16),
-      decoration: BoxDecoration(
-        color: c.inset,
-        borderRadius: BorderRadius.circular(CruRadius.card),
-        border: Border.all(color: c.separator),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CruSpace.s10,
-                  vertical: CruSpace.s4,
-                ),
-                decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(CruRadius.full),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(badgeIcon, size: 14, color: badgeColor),
-                    const SizedBox(width: CruSpace.s6),
-                    Text(
-                      badgeLabel,
-                      style: CruType.caption.w600.tint(badgeColor),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              if (log?.recipientPhone != null && log!.recipientPhone.isNotEmpty)
-                Text(
-                  WhatsAppTemplateService.formatDisplayPhone(
-                    log.recipientPhone,
-                  ),
-                  style: CruType.caption.tint(c.label2),
-                ),
-            ],
-          ),
-          if (hasPhone) ...[
-            const SizedBox(height: CruSpace.s12),
-            SizedBox(
-              width: double.infinity,
-              child: CruButton(
-                label: 'Chat or resend on WhatsApp',
-                icon: CruIcons.whatsapp,
-                kind: CruButtonKind.secondary,
-                expand: true,
-                onPressed: () => _openDirectWhatsApp(context),
-              ),
-            ),
-          ],
-        ],
-      ),
+    return _DetailRow(
+      icon: CruIcons.whatsapp,
+      tone: badgeColor,
+      text: badgeLabel,
+      trailing: hasPhone
+          ? CruCapsuleButton(
+              label: 'Chat',
+              height: 32,
+              onPressed: () => _openDirectWhatsApp(context),
+            )
+          : null,
     );
   }
 }

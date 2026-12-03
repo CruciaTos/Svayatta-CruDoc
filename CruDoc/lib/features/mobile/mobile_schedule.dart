@@ -246,8 +246,10 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
       child: CustomScrollView(
+        // No stretch past the top: the pull only opens the month (read from
+        // the overscroll notification), the screen itself stays put.
         physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
+          parent: ClampingScrollPhysics(),
         ),
         slivers: [
           SliverToBoxAdapter(

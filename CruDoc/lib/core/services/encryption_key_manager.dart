@@ -55,15 +55,23 @@ class EncryptionKeyManager {
     if (doc.exists && doc.data()?['wrappedKey'] is String) {
       dek = _unwrap(doc.data()!['wrappedKey'] as String, kek);
     } else {
-      dek = enc.Key.fromSecureRandom(32);
-      final wrapped = _wrap(dek, kek);
-      await FirebaseFirestore.instance
+      // A transaction, so two devices starting at once cannot each make a
+      // key and overwrite the other's: whoever commits first wins, and the
+      // other reads that key. Data encrypted with a lost key is unreadable.
+      final ref = FirebaseFirestore.instance
           .collection('doctor_keys')
-          .doc(doctorId)
-          .set({
-            'wrappedKey': wrapped,
-            'createdAt': FieldValue.serverTimestamp(),
-          });
+          .doc(doctorId);
+      dek = await FirebaseFirestore.instance.runTransaction((tx) async {
+        final latest = await tx.get(ref);
+        final existing = latest.data()?['wrappedKey'];
+        if (latest.exists && existing is String) return _unwrap(existing, kek);
+        final fresh = enc.Key.fromSecureRandom(32);
+        tx.set(ref, {
+          'wrappedKey': _wrap(fresh, kek),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        return fresh;
+      });
     }
 
     await _secureStorage.write(key: cacheKey, value: base64Encode(dek.bytes));
@@ -81,7 +89,9 @@ class EncryptionKeyManager {
     String cacheKey,
     String cachedRawKey,
   ) async {
-    final flag = '${cacheKey}_checked';
+    // "_checked2": the first version of this check ran against a server key
+    // that was later put back to the original, so every device looks again.
+    final flag = '${cacheKey}_checked2';
     try {
       if (await _secureStorage.read(key: flag) == 'yes') return;
       final doc = await FirebaseFirestore.instance

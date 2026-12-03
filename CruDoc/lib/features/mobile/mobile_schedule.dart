@@ -342,9 +342,6 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
               ),
             ),
           ),
-          SliverToBoxAdapter(
-            child: _PullTab(open: _isMonthExpanded, onTap: _toggleCalendarView),
-          ),
           const SliverToBoxAdapter(child: SizedBox(height: CruSpace.s8)),
           ...switch (items) {
             AsyncData(:final value) when value.isEmpty && walkIns.isEmpty => [
@@ -963,11 +960,17 @@ class _WeekdayInitials extends StatelessWidget {
               child: Text(
                 _letters[i],
                 textAlign: TextAlign.center,
-                style: MobileType.micro.tint(
-                  today?.weekday == i + 1
-                      ? accent
-                      : ink.withValues(alpha: 0.55),
-                ),
+                style: MobileType.micro
+                    .copyWith(
+                      fontSize: 14,
+                      height: 18 / 14,
+                      fontWeight: FontWeight.w700,
+                    )
+                    .tint(
+                      today?.weekday == i + 1
+                          ? accent
+                          : ink.withValues(alpha: 0.55),
+                    ),
               ),
             ),
         ],
@@ -1033,9 +1036,9 @@ class _DayCell extends ConsumerWidget {
               ),
               child: Text(
                 '${day.day}',
-                style: MobileType.date.tabular.tint(
-                  isSel ? selText : (isToday ? accent : dayInk),
-                ),
+                style: MobileType.date.tabular
+                    .copyWith(fontSize: 19, fontWeight: FontWeight.w700)
+                    .tint(isSel ? selText : (isToday ? accent : dayInk)),
               ),
             ),
             const SizedBox(height: CruSpace.s4),

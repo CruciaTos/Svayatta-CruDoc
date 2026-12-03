@@ -20,7 +20,9 @@ class GithubReleaseSource implements UpdateSource {
     : _client = client ?? http.Client(),
       _repoSlug = repoSlug ?? _defaultRepoSlug;
 
-  static const String _defaultRepoSlug = 'CruciaTos/Svayatta-CruDoc';
+  // A public repo that only holds release binaries; the source repo is
+  // private, so its releases would 404 for anonymous requests.
+  static const String _defaultRepoSlug = 'CruciaTos/crudoc-releases';
   static const String _updateManifestAssetName = 'update.json';
   static const Duration _requestTimeout = Duration(seconds: 15);
 

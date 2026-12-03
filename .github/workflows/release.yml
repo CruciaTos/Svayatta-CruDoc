@@ -388,3 +388,22 @@ jobs:
           args=("$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CruDoc $VERSION")
           if [ -n "$NOTES" ]; then args+=(--notes "$NOTES"); else args+=(--generate-notes); fi
           gh release create "${args[@]}"
+
+      # The source repo is private, so phones cannot read its releases. The
+      # same files go to a public repo that holds nothing but binaries; the
+      # apps check that one (github_release_source.dart). The built-in token
+      # only reaches this repo, so a token for the public one is a secret.
+      - name: Mirror the release to the public repo
+        env:
+          PUBLIC_REPO: CruciaTos/crudoc-releases
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          NOTES: ${{ inputs.notes || needs.prepare.outputs.notes }}
+        run: |
+          if [ -z "$RELEASES_TOKEN" ]; then
+            echo "::error::Secret RELEASES_TOKEN is not set (fine-grained token with Contents: read/write on $PUBLIC_REPO). Phones will not see this release."
+            exit 1
+          fi
+          export GH_TOKEN="$RELEASES_TOKEN"
+          args=("$TAG" dist/* --repo "$PUBLIC_REPO" --title "CruDoc $VERSION")
+          if [ -n "$NOTES" ]; then args+=(--notes "$NOTES"); else args+=(--generate-notes); fi
+          gh release create "${args[@]}"

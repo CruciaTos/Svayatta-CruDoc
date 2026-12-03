@@ -277,9 +277,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
         SliverToBoxAdapter(
           child: LayoutBuilder(
             builder: (context, box) => Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: box.maxWidth * (1 - _calendarWidth) / 2,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
               child: Column(
                 children: [
                   _WeekdayInitials(
@@ -591,10 +589,6 @@ class _Rail extends StatelessWidget {
   }
 }
 
-/// How wide the week strip and the month grid are, as a share of the
-/// page: pulled in from the edges so the days sit closer together.
-const double _calendarWidth = 0.88;
-
 /// Left padding of every timeline row, before the rail.
 const double _rowLead = CruSpace.s8;
 
@@ -612,7 +606,7 @@ const double _textInset = _rowLead + _Rail.width + _timeColumn + _timeGap;
 /// cards: an optional "1 h free" line above, then the dot, the time, the
 /// name and reason, the status on the right and the more button. The
 /// visit with the doctor is washed in the accent, as on the dashboard.
-class _TimelineTile extends StatelessWidget {
+class _TimelineTile extends StatefulWidget {
   const _TimelineTile({
     required this.time,
     required this.dot,
@@ -628,7 +622,12 @@ class _TimelineTile extends StatelessWidget {
     this.struck = false,
     this.gapLabel,
     this.swipe,
+    this.more,
   });
+
+  /// Shown under the row when it is tapped open. Without it a tap runs
+  /// [onTap] as before.
+  final Widget? more;
 
   final DateTime time;
   final CruDotKind dot;
@@ -652,7 +651,19 @@ class _TimelineTile extends StatelessWidget {
   final MobileSwipeAction? swipe;
 
   @override
+  State<_TimelineTile> createState() => _TimelineTileState();
+}
+
+class _TimelineTileState extends State<_TimelineTile> {
+  bool _open = false;
+
+  @override
   Widget build(BuildContext context) {
+    final w = widget;
+    final time = w.time, dot = w.dot, title = w.title, detail = w.detail;
+    final badge = w.badge, status = w.status, struck = w.struck;
+    final first = w.first, last = w.last, divider = w.divider;
+    final gapLabel = w.gapLabel, swipe = w.swipe, onMore = w.onMore;
     final c = context.cru;
     final (hm, meridiem) = DashFormat.timeParts(time);
     final now = dot == CruDotKind.now;
@@ -661,7 +672,12 @@ class _TimelineTile extends StatelessWidget {
     final row = Material(
       color: now ? c.accentWash : c.surface,
       child: InkWell(
-        onTap: onTap,
+        onTap: w.more == null
+            ? w.onTap
+            : () {
+                MobileHaptics.select();
+                setState(() => _open = !_open);
+              },
         onLongPress: () {
           MobileHaptics.commit();
           onMore();
@@ -670,109 +686,128 @@ class _TimelineTile extends StatelessWidget {
         highlightColor: c.hoverFill,
         child: Stack(
           children: [
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(width: _rowLead),
-                  _Rail(top: !first, bottom: !last, dot: dot),
-                  SizedBox(
-                    width: _timeColumn,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(width: _rowLead),
+                      _Rail(top: !first, bottom: !last, dot: dot),
+                      SizedBox(
+                        width: _timeColumn,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text.rich(
                               TextSpan(
-                                text: hm,
-                                style: MobileType.rowTime.tabular.tint(
-                                  now
-                                      ? c.accentText
-                                      : (quiet ? c.label2 : c.label),
-                                ),
-                              ),
-                              TextSpan(
-                                text: ' $meridiem',
-                                style: MobileType.micro.tint(c.label3),
-                              ),
-                            ],
-                          ),
-                          maxLines: 1,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: _timeGap),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: CruSpace.s12,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: MobileType.row.copyWith(
-                              color: struck
-                                  ? c.label3
-                                  : (quiet ? c.label2 : c.label),
-                              decoration: struck
-                                  ? TextDecoration.lineThrough
-                                  : null,
-                              decorationColor: c.label3,
-                            ),
-                          ),
-                          if (detail != null || badge != null) ...[
-                            const SizedBox(height: CruSpace.s2),
-                            Row(
-                              children: [
-                                if (badge != null) ...[
-                                  badge!,
-                                  const SizedBox(width: CruSpace.s6),
-                                ],
-                                if (detail != null)
-                                  Flexible(
-                                    child: Text(
-                                      detail!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: MobileType.caption.tabular.tint(
-                                        c.label2,
-                                      ),
+                                children: [
+                                  TextSpan(
+                                    text: hm,
+                                    style: MobileType.rowTime.tabular.tint(
+                                      now
+                                          ? c.accentText
+                                          : (quiet ? c.label2 : c.label),
                                     ),
                                   ),
-                              ],
+                                  TextSpan(
+                                    text: ' $meridiem',
+                                    style: MobileType.micro.tint(c.label3),
+                                  ),
+                                ],
+                              ),
+                              maxLines: 1,
                             ),
-                          ],
-                        ],
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: _timeGap),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: CruSpace.s12,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: MobileType.row.copyWith(
+                                  color: struck
+                                      ? c.label3
+                                      : (quiet ? c.label2 : c.label),
+                                  decoration: struck
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                  decorationColor: c.label3,
+                                ),
+                              ),
+                              if (detail != null || badge != null) ...[
+                                const SizedBox(height: CruSpace.s2),
+                                Row(
+                                  children: [
+                                    if (badge != null) ...[
+                                      badge,
+                                      const SizedBox(width: CruSpace.s6),
+                                    ],
+                                    if (detail != null)
+                                      Flexible(
+                                        child: Text(
+                                          detail,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: MobileType.caption.tabular
+                                              .tint(c.label2),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (status != null) ...[
+                        const SizedBox(width: CruSpace.s8),
+                        Center(child: status),
+                      ],
+                      Center(
+                        child: CruIconButton(
+                          icon: CruIcons.chevronRight,
+                          semanticLabel: 'More for $title',
+                          size: CruSize.squareButton,
+                          iconSize: 18,
+                          onPressed: () {
+                            MobileHaptics.tap();
+                            onMore();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s4),
+                    ],
                   ),
-                  if (status != null) ...[
-                    const SizedBox(width: CruSpace.s8),
-                    Center(child: status),
-                  ],
-                  Center(
-                    child: CruIconButton(
-                      icon: CruIcons.chevronRight,
-                      semanticLabel: 'More for $title',
-                      size: CruSize.squareButton,
-                      iconSize: 18,
-                      onPressed: () {
-                        MobileHaptics.tap();
-                        onMore();
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: CruSpace.s4),
-                ],
-              ),
+                ),
+                AnimatedSize(
+                  duration: CruMotion.of(context, CruMotion.standard),
+                  curve: CruMotion.curve,
+                  alignment: Alignment.topCenter,
+                  child: _open && w.more != null
+                      ? Padding(
+                          padding: const EdgeInsets.only(
+                            left: _textInset,
+                            right: CruSpace.s16,
+                            bottom: CruSpace.s12,
+                          ),
+                          child: w.more,
+                        )
+                      : const SizedBox(width: double.infinity),
+                ),
+              ],
             ),
             if (divider)
               const Positioned(
@@ -810,7 +845,7 @@ class _TimelineTile extends StatelessWidget {
                       ),
                       const SizedBox(width: CruSpace.s4),
                       Text(
-                        gapLabel!,
+                        gapLabel,
                         style: MobileType.micro.tabular.tint(c.label3),
                       ),
                     ],
@@ -876,7 +911,7 @@ class _WeekdayInitials extends StatelessWidget {
 
   final DateTime? today;
 
-  static const _letters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _letters = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   @override
   Widget build(BuildContext context) {
@@ -1220,7 +1255,16 @@ class _WalkInRow extends ConsumerWidget {
   }
 }
 
-enum _Status { withYou, called, waiting, booked, done, missed, notHere }
+enum _Status {
+  withYou,
+  called,
+  waiting,
+  booked,
+  homeVisit,
+  done,
+  missed,
+  notHere,
+}
 
 /// A row's status on the right, as a round mark rather than a word: the
 /// same glyphs and the same status colours the desktop uses, so a row
@@ -1249,7 +1293,8 @@ class _StatusMark extends StatelessWidget {
       _Status.done => ('Done', CruIcons.check, MobileTone.green),
       _Status.missed => ('Missed', CruIcons.warning, MobileTone.slate),
       _Status.notHere => ('Not here', CruIcons.close, MobileTone.slate),
-      _ => ('Booked', CruIcons.calendar, MobileTone.slate),
+      _Status.homeVisit => ('Home visit', CruIcons.home, MobileTone.green),
+      _ => ('Booked', CruIcons.calendar, MobileTone.blue),
     };
     final (bg, fg) = mobileTone(context.cru, tone);
     return Semantics(
@@ -1434,8 +1479,26 @@ class _ApptRow extends ConsumerWidget {
       time: item.start,
       dot: dot,
       title: item.name,
-      status: _StatusMark(status, waitMinutes: item.waitMinutes),
+      status: item.isHomeVisit
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (item.status != ApptStatus.booked) ...[
+                  const _StatusMark(_Status.homeVisit),
+                  const SizedBox(width: CruSpace.s6),
+                ],
+                _StatusMark(
+                  item.status == ApptStatus.booked ? _Status.homeVisit : status,
+                  waitMinutes: item.waitMinutes,
+                ),
+              ],
+            )
+          : _StatusMark(status, waitMinutes: item.waitMinutes),
       struck: item.status == ApptStatus.missed,
+      more: _ApptMore(
+        item: item,
+        onOpen: () => ApptActions.openVisit(context, item),
+      ),
       // Only a first visit is tagged; everyone else carries nothing.
       badge: item.isNewPatient ? const _NewPatientTag() : null,
       detail: [
@@ -1451,6 +1514,40 @@ class _ApptRow extends ConsumerWidget {
       swipe: _swipe(context, ref),
       onTap: () => ApptActions.openVisit(context, item),
       onMore: () => _sheet(context, ref),
+    );
+  }
+}
+
+/// What opens under a visit row when tapped: the full reason and address,
+/// the phone, and the way into the visit.
+class _ApptMore extends StatelessWidget {
+  const _ApptMore({required this.item, required this.onOpen});
+
+  final ApptItem item;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final phone = item.patient?.phone.trim() ?? '';
+    final lines = <(IconData?, String)>[
+      (null, '${DashFormat.time(item.start)} – ${DashFormat.time(item.end)}'),
+      if (item.reason != null) (null, item.reason!),
+      if (item.detailLine != null && item.detailLine != item.reason)
+        (null, item.detailLine!),
+      if (phone.isNotEmpty) (null, phone),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final l in lines)
+          Padding(
+            padding: const EdgeInsets.only(bottom: CruSpace.s4),
+            child: Text(l.$2, style: MobileType.caption.tabular.tint(c.label2)),
+          ),
+        const SizedBox(height: CruSpace.s4),
+        CruCapsuleButton(label: 'Open visit', height: 30, onPressed: onOpen),
+      ],
     );
   }
 }

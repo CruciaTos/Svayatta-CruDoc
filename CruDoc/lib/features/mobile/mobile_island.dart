@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
+import 'package:doctor_management_app/core/update/models/update_progress.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
@@ -22,6 +23,7 @@ import 'package:doctor_management_app/features/patients/domain/patients_builder.
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
+import 'package:doctor_management_app/features/update/providers/update_providers.dart';
 import 'package:doctor_management_app/features/voice/voice_controller.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -179,6 +181,10 @@ enum _K {
   peekPatient,
   peekSchedule,
   peekQueue,
+  // An app update is downloading: the resting pill carries its progress, and
+  // a tap grows it to show the bar.
+  updateRest,
+  peekUpdate,
   rest,
 }
 
@@ -287,7 +293,7 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
 
   /// The state to show, by priority: ask, listening, thinking, reply,
   /// notice, peek, rest.
-  _K _kind(IslandContext c) {
+  _K _kind(IslandContext c, UpdateProgress? update) {
     final v = widget.voice;
     if (v.ask != null) return _K.ask;
     if (v.listening) return _K.listening;
@@ -295,6 +301,7 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
     if (u == 'Thinking…') return _K.thinking;
     if (u != null && u.isNotEmpty) return _K.reply;
     if (_notice != null) return _K.notice;
+    if (_updating(update)) return _peek ? _K.peekUpdate : _K.updateRest;
     if (_peek) {
       if (c.tab == MobileTab.patients && c.patient != null) {
         return _K.peekPatient;
@@ -304,6 +311,12 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
     }
     return _K.rest;
   }
+
+  /// An update is in flight (not idle, not failed: the sheet reports failures).
+  static bool _updating(UpdateProgress? p) =>
+      p != null &&
+      p.state != UpdateProgressState.idle &&
+      p.state != UpdateProgressState.failed;
 
   void _closeTransient() {
     _noticeTimer?.cancel();
@@ -358,12 +371,14 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
       platform: defaultTargetPlatform,
       cornerRadius: DisplayCorners.resolve(pad.top),
     );
-    final kind = _kind(ctx);
-    final rest = kind == _K.rest;
+    final update = ref.watch(updateProgressProvider);
+    final kind = _kind(ctx, update);
+    final rest = kind == _K.rest || kind == _K.updateRest;
     final peeking =
         kind == _K.peekPatient ||
         kind == _K.peekSchedule ||
-        kind == _K.peekQueue;
+        kind == _K.peekQueue ||
+        kind == _K.peekUpdate;
 
     final shape = rest
         ? IslandShape(
@@ -385,7 +400,7 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
           );
 
     final canTap =
-        rest || peeking || kind == _K.notice; // other states ignore taps
+        rest || peeking || kind == _K.notice; // other states ignore taps (rest includes the update pill)
     return Material(
       type: MaterialType.transparency,
       child: Stack(
@@ -434,7 +449,7 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
                 stateKey: kind,
                 shape: shape,
                 superellipse: geo.useSuperellipse,
-                child: _content(kind, ctx, geo),
+                child: _content(kind, ctx, geo, update),
               ),
             ),
           ),
@@ -445,11 +460,20 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
 
   // ---- Content -----------------------------------------------------------
 
-  Widget _content(_K kind, IslandContext c, IslandGeometry geo) {
+  Widget _content(
+    _K kind,
+    IslandContext c,
+    IslandGeometry geo,
+    UpdateProgress? update,
+  ) {
     final v = widget.voice;
     switch (kind) {
       case _K.rest:
         return _rest(c.queue, geo);
+      case _K.updateRest:
+        return _updateRest(update!, geo);
+      case _K.peekUpdate:
+        return _peekUpdate(update!, geo);
       case _K.ask:
         return _ask(v.ask!, geo);
       case _K.listening:
@@ -663,7 +687,118 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
       right = _caption('waiting', _white, tabular: true);
     }
     // Nothing live: the bare pill over the camera (hold still talks).
+    return _restHalves(left, right, geo);
+  }
 
+  /// The resting pill while an update downloads: a progress ring and the
+  /// percent on the left, "Updating" on the right.
+  Widget _updateRest(UpdateProgress p, IslandGeometry geo) {
+    final known = p.state == UpdateProgressState.downloading && p.totalBytes > 0;
+    final value = _updateValue(p);
+    return _restHalves(
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ring(value, 12),
+          if (known) ...[
+            const SizedBox(width: 6),
+            _caption('${(p.percent * 100).floor()}%', _white, tabular: true),
+          ],
+        ],
+      ),
+      _caption('Updating', _white60),
+      geo,
+    );
+  }
+
+  /// 0..1 while the size is known and the bytes are coming in; null (a
+  /// spinning ring / moving bar) while waiting, verifying or installing.
+  static double? _updateValue(UpdateProgress p) {
+    switch (p.state) {
+      case UpdateProgressState.downloading:
+        if (p.waitingForNetwork || p.totalBytes <= 0) return null;
+        return p.percent.clamp(0.0, 1.0);
+      case UpdateProgressState.readyToInstall:
+      case UpdateProgressState.installing:
+        return 1;
+      default:
+        return null;
+    }
+  }
+
+  Widget _ring(double? value, double size) => SizedBox(
+    width: size,
+    height: size,
+    child: CircularProgressIndicator(
+      value: value,
+      strokeWidth: 2,
+      strokeCap: StrokeCap.round,
+      color: _white,
+      backgroundColor: _white10,
+    ),
+  );
+
+  static String _megabytes(int bytes) =>
+      '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+
+  /// The island grown for an update: title and percent in the band, a bar
+  /// below, and what is happening underneath it.
+  Widget _peekUpdate(UpdateProgress p, IslandGeometry geo) {
+    final value = _updateValue(p);
+    final String status;
+    switch (p.state) {
+      case UpdateProgressState.downloading:
+        status = p.waitingForNetwork
+            ? 'Waiting for a connection'
+            : p.totalBytes > 0
+            ? '${_megabytes(p.bytesDownloaded)} of ${_megabytes(p.totalBytes)}'
+            : 'Downloading';
+      case UpdateProgressState.verifying:
+        status = 'Checking the download';
+      case UpdateProgressState.readyToInstall:
+      case UpdateProgressState.installing:
+        status = p.needsInstallPermission
+            ? 'Allow installs from CruDoc to continue'
+            : 'Installing';
+      default:
+        status = '';
+    }
+    return _grown(
+      geo,
+      left: _lead(_ring(value, 14), 'Updating CruDoc', _white),
+      right: value == null || p.state != UpdateProgressState.downloading
+          ? null
+          : _caption('${(value * 100).floor()}%', _white, tabular: true),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: value,
+              minHeight: 4,
+              color: _white,
+              backgroundColor: _white10,
+            ),
+          ),
+          if (status.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              status,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: MobileType.subhead.tabular.tint(_white60),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// The pill's two halves around the camera, [left] and [right] each in
+  /// half of equal width so the gap is exactly under the camera.
+  Widget _restHalves(Widget? left, Widget? right, IslandGeometry geo) {
     Widget ghost(Widget? w) => w == null
         ? const SizedBox.shrink()
         : Visibility(

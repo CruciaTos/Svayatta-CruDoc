@@ -24,6 +24,7 @@ import 'features/dental/dental_features.dart';
 import 'core/router/app_router.dart';
 import 'core/services/account_server_check.dart';
 import 'core/utils/plan_modules.dart';
+import 'core/services/cipher_heal.dart';
 import 'core/services/encryption_key_manager.dart';
 import 'core/services/device_session_service.dart';
 import 'core/services/firestore_account_reset.dart';
@@ -230,6 +231,8 @@ void _wireDoctorScopedStartup() {
       await LocalDatabaseService.instance.ensureLocalDataMatchesSignedInDoctor(
         LocalDatabaseService.scopeFor(access.clinicId, user.uid),
       );
+      // Turns any unreadable ciphertext left in the local rows back into text.
+      await CipherHeal.run();
       // The first pull of a clinic's data (migration) needs the network, and
       // offline it can take a long while to give up. Only that case runs in
       // the background; once a device has done it, this is a quick local

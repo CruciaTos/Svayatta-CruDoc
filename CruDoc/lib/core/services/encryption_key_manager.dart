@@ -41,6 +41,7 @@ class EncryptionKeyManager {
     if (cachedRawKey != null) {
       _activeKey = enc.Key(base64Decode(cachedRawKey));
       _activeDoctorId = doctorId;
+      await _checkCachedKeyOnce(doctorId, cacheKey, cachedRawKey);
       return;
     }
 
@@ -68,6 +69,41 @@ class EncryptionKeyManager {
     await _secureStorage.write(key: cacheKey, value: base64Encode(dek.bytes));
     _activeKey = dek;
     _activeDoctorId = doctorId;
+  }
+
+  /// Once per install: compares the key cached on this device with the one
+  /// the server holds. If they differ, everything downloaded with the cached
+  /// one came out unreadable ("enc:v1:..." instead of names), so the server's
+  /// key replaces it. Offline or on any error nothing changes and the check
+  /// runs again next time.
+  Future<void> _checkCachedKeyOnce(
+    String doctorId,
+    String cacheKey,
+    String cachedRawKey,
+  ) async {
+    final flag = '${cacheKey}_checked';
+    try {
+      if (await _secureStorage.read(key: flag) == 'yes') return;
+      final doc = await FirebaseFirestore.instance
+          .collection('doctor_keys')
+          .doc(doctorId)
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 6));
+      final wrapped = doc.data()?['wrappedKey'];
+      if (!doc.exists || wrapped is! String) return;
+      final serverKey = _unwrap(wrapped, _deriveKek(doctorId));
+      if (base64Encode(serverKey.bytes) != cachedRawKey) {
+        await _secureStorage.write(
+          key: cacheKey,
+          value: base64Encode(serverKey.bytes),
+        );
+        _activeKey = serverKey;
+        debugPrint('[EncryptionKeyManager] replaced a stale cached key');
+      }
+      await _secureStorage.write(key: flag, value: 'yes');
+    } catch (e) {
+      debugPrint('[EncryptionKeyManager] key check skipped: $e');
+    }
   }
 
   /// Clears the in-memory key (called on sign-out). The wrapped key and the

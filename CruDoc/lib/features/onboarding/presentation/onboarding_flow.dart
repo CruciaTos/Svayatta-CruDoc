@@ -366,8 +366,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     );
   }
 
-  /// A warm line above the question, and the sprout that grows a leaf
-  /// for every finished step.
+  /// A warm line above the question, and the Svayatta mark that fills a
+  /// little more with every finished step.
   Widget _heading(String greeting, String title) {
     final c = context.cru;
     return Padding(
@@ -389,7 +389,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
             ),
           ),
           const SizedBox(width: CruSpace.s12),
-          OnboardingSprout(growth: _index + 1, of: _steps.length),
+          SvayattaMark(progress: (_index + 1) / _steps.length),
         ],
       ),
     );
@@ -577,11 +577,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
                 const SizedBox(height: CruSpace.s16),
                 Center(
                   child: CelebrationBurst(
-                    child: OnboardingSprout(
-                      growth: _steps.length,
-                      of: _steps.length,
-                      size: 96,
-                    ),
+                    child: const SvayattaMark(progress: 1, height: 112),
                   ),
                 ),
                 const SizedBox(height: CruSpace.s16),

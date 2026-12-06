@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -446,127 +447,329 @@ Path _partial(Path path, double t) {
 }
 
 // ---------------------------------------------------------------------------
-// The sprout: reacts to every finished step
+// The Svayatta mark: fills a little with every finished step
 
-/// A small line-drawn plant that grows a leaf for each finished step and
-/// blooms when onboarding is done. [growth] is the number of finished
-/// steps; it animates between values on its own.
-class OnboardingSprout extends StatelessWidget {
-  const OnboardingSprout({
-    super.key,
-    required this.growth,
-    required this.of,
-    this.size = 64,
-  });
+/// The Svayatta logo's outline (public/images/Svayatta.svg on the website),
+/// in its own 88 × 163 box.
+const String _kSvayattaPathData =
+    'M0 0 C3.44416862 -0.28867309 5.42931249 -0.34793529 8.421875 1.4765625 C22.63020524 14.58827665 35.49856668 33.39843724 37.2734375 53.0234375 C37.74752202 67.20950503 32.53438018 79.12050528 23.25 89.6875 C17.38218349 95.82520124 11.42801975 101.20963498 3.91796875 105.24609375 C3.20012207 105.63200684 2.48227539 106.01791992 1.74267578 106.41552734 C0.32146763 107.16321334 -1.11099074 107.89000564 -2.55517578 108.59228516 C-6.33439467 110.5477523 -7.80027344 111.64909701 -9.9765625 115.47265625 C-12.34318092 123.62936021 -9.9075823 130.73801723 -6 138 C-3.18381363 143.0376926 -0.26119834 148.00265156 2.8203125 152.8828125 C3.37460937 153.76710937 3.92890625 154.65140625 4.5 155.5625 C5.25796875 156.74005859 5.25796875 156.74005859 6.03125 157.94140625 C7 160 7 160 6 163 C-2.43846614 163.56007519 -8.86517945 158.76269009 -15.09375 153.4375 C-17.65936073 151.15224564 -20.13428817 148.78109397 -22.5859375 146.37451172 C-23.90767652 145.08974123 -25.26522142 143.84209647 -26.625 142.59765625 C-36.84972748 132.9959981 -44.46685838 121.2826988 -49 108 C-49.36544922 106.99646484 -49.36544922 106.99646484 -49.73828125 105.97265625 C-53.45042325 94.02814492 -51.14045045 80.98055734 -45.4921875 70.09375 C-36.79590589 55.69432557 -24.93200303 45.74279218 -10.19921875 38.0546875 C-5.72888311 35.18362945 -3.10840219 32.21016724 -0.6953125 27.3984375 C0.37869996 22.14905077 0.20678226 16.96601055 0.125 11.625 C0.11597656 10.50738281 0.10695312 9.38976562 0.09765625 8.23828125 C0.07418346 5.49196538 0.04134728 2.74609528 0 0 Z';
+const Size _kSvayattaBox = Size(88, 163);
 
-  final int growth;
-  final int of;
-  final double size;
+Path? _svayattaPath;
+
+/// Parses the logo's path data (absolute M, C and Z only), shifted as the
+/// SVG's translate(51, 0) does.
+Path _svayatta() {
+  if (_svayattaPath != null) return _svayattaPath!;
+  final tokens = RegExp(
+    r'[MCZ]|-?\d*\.?\d+(?:e-?\d+)?',
+  ).allMatches(_kSvayattaPathData).map((m) => m.group(0)!).toList();
+  final path = Path();
+  var i = 0;
+  double n() => double.parse(tokens[i++]);
+  String cmd = 'M';
+  while (i < tokens.length) {
+    final t = tokens[i];
+    if (t == 'M' || t == 'C' || t == 'Z') {
+      cmd = t;
+      i++;
+      if (cmd == 'Z') path.close();
+      continue;
+    }
+    if (cmd == 'M') {
+      path.moveTo(n() + 51, n());
+      cmd = 'C';
+    } else {
+      path.cubicTo(n() + 51, n(), n() + 51, n(), n() + 51, n());
+    }
+  }
+  return _svayattaPath = path;
+}
+
+/// The Svayatta mark as onboarding's companion. It fills with ink from the
+/// bottom as steps are finished ([progress], 0–1), rippling each time the
+/// level rises; the surface waves gently while it waits. A tap spins it a
+/// full turn, sloshes the ink and throws a few sparks.
+class SvayattaMark extends StatefulWidget {
+  const SvayattaMark({super.key, required this.progress, this.height = 64});
+
+  final double progress;
+  final double height;
+
+  @override
+  State<SvayattaMark> createState() => _SvayattaMarkState();
+}
+
+class _SvayattaMarkState extends State<SvayattaMark>
+    with TickerProviderStateMixin {
+  /// The liquid surface, always moving (when motion is on).
+  late final AnimationController _wave = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2800),
+  );
+
+  /// The level, eased between steps.
+  late final AnimationController _level = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+    value: 0,
+  );
+  double _from = 0, _to = 0;
+
+  /// The ring that pulses out when the level rises.
+  late final AnimationController _ripple = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 650),
+  );
+
+  /// A tap: spin, slosh and sparks.
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  bool _motion = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _to = widget.progress;
+    _from = (widget.progress - 0.2).clamp(0.0, 1.0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _motion = onboardingMotionOn(context);
+    if (_motion) {
+      if (!_wave.isAnimating) _wave.repeat();
+      if (_level.value == 0) _level.forward();
+    } else {
+      _wave.stop();
+      _level.value = 1;
+    }
+  }
+
+  @override
+  void didUpdateWidget(SvayattaMark old) {
+    super.didUpdateWidget(old);
+    if (widget.progress != old.progress) {
+      _from = _currentLevel;
+      _to = widget.progress;
+      if (_motion) {
+        _level.forward(from: 0);
+        if (_to > _from) _ripple.forward(from: 0);
+      } else {
+        _level.value = 1;
+      }
+    }
+  }
+
+  double get _currentLevel =>
+      ui.lerpDouble(_from, _to, Curves.easeOutCubic.transform(_level.value))!;
+
+  void _tap() {
+    HapticFeedback.lightImpact();
+    if (_motion) _spin.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _wave.dispose();
+    _level.dispose();
+    _ripple.dispose();
+    _spin.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final motion = onboardingMotionOn(context);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: growth.toDouble()),
-      duration: motion ? const Duration(milliseconds: 600) : Duration.zero,
-      curve: Curves.easeOutCubic,
-      builder: (_, g, _) => CustomPaint(
-        size: Size.square(size),
-        painter: _SproutPainter(
-          g / of,
-          stem: c.label2,
-          leaf: c.green,
-          bloom: c.accent,
+    final h = widget.height;
+    final w = h * _kSvayattaBox.width / _kSvayattaBox.height;
+    return Semantics(
+      label: 'Svayatta, ${(widget.progress * 100).round()} percent set up',
+      button: true,
+      child: GestureDetector(
+        onTap: _tap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_wave, _level, _ripple, _spin]),
+          builder: (context, _) {
+            final spin = Curves.easeOutCubic.transform(_spin.value);
+            // Slosh: a big wave right after a tap that settles back.
+            final slosh = math.sin(_spin.value * math.pi) * (1 - _spin.value);
+            return SizedBox(
+              width: h,
+              height: h,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  CustomPaint(
+                    size: Size.square(h),
+                    painter: _RipplePainter(_ripple.value, c.accent),
+                  ),
+                  if (_spin.isAnimating)
+                    CustomPaint(
+                      size: Size.square(h * 1.8),
+                      painter: _SparkPainter(_spin.value, c.accent, c.green),
+                    ),
+                  Transform.rotate(
+                    angle: spin * 2 * math.pi,
+                    child: Transform.scale(
+                      scale: 1 + 0.12 * math.sin(_spin.value * math.pi),
+                      child: CustomPaint(
+                        size: Size(w, h),
+                        painter: _MarkPainter(
+                          level: _currentLevel,
+                          wave: _wave.value,
+                          slosh: slosh,
+                          ink: c.accent,
+                          outline: c.accent,
+                          empty: c.surface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _SproutPainter extends CustomPainter {
-  _SproutPainter(
-    this.g, {
-    required this.stem,
-    required this.leaf,
-    required this.bloom,
+class _MarkPainter extends CustomPainter {
+  _MarkPainter({
+    required this.level,
+    required this.wave,
+    required this.slosh,
+    required this.ink,
+    required this.outline,
+    required this.empty,
   });
 
-  /// 0 (seed) to 1 (in bloom).
-  final double g;
-  final Color stem;
-  final Color leaf;
-  final Color bloom;
+  final double level;
+  final double wave;
+  final double slosh;
+  final Color ink;
+  final Color outline;
+  final Color empty;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width;
+    final sx = size.width / _kSvayattaBox.width;
+    final sy = size.height / _kSvayattaBox.height;
+    final shape = _svayatta().transform(
+      Matrix4.diagonal3Values(sx, sy, 1).storage,
+    );
+    canvas.drawPath(shape, Paint()..color = empty);
+    canvas.save();
+    canvas.clipPath(shape);
+    // The ink: full at level 1; a wave on its surface.
+    final top = size.height * (1 - level);
+    final amp = size.height * (0.025 + 0.06 * slosh.abs());
+    final phase = wave * 2 * math.pi;
+    final liquid = Path()..moveTo(0, size.height);
+    for (var x = 0.0; x <= size.width; x += 2) {
+      final y =
+          top +
+          math.sin(phase + x / size.width * 2 * math.pi) * amp +
+          slosh * (x / size.width - 0.5) * size.height * 0.2;
+      liquid.lineTo(x, level >= 1 ? -amp * 4 : y);
+    }
+    liquid
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(liquid, Paint()..color = ink);
+    // A paler second wave behind, for depth.
+    final back = Path()..moveTo(0, size.height);
+    for (var x = 0.0; x <= size.width; x += 2) {
+      final y =
+          top -
+          amp * 0.6 +
+          math.sin(phase * 1.3 + 1.7 + x / size.width * 2 * math.pi) * amp;
+      back.lineTo(x, level >= 1 ? -amp * 4 : y);
+    }
+    back
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(back, Paint()..color = ink.withValues(alpha: ink.a * 0.35));
+    canvas.restore();
+    canvas.drawPath(
+      shape,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.4, size.height / 60)
+        ..strokeJoin = StrokeJoin.round
+        ..color = outline,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter old) =>
+      old.level != level ||
+      old.wave != wave ||
+      old.slosh != slosh ||
+      old.ink != ink;
+}
+
+class _RipplePainter extends CustomPainter {
+  _RipplePainter(this.t, this.color);
+
+  final double t;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (t == 0 || t == 1) return;
+    final v = Curves.easeOutCubic.transform(t);
+    canvas.drawCircle(
+      size.center(Offset.zero),
+      size.width * (0.3 + 0.45 * v),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2 * (1 - v) + 0.5
+        ..color = color.withValues(alpha: color.a * 0.5 * (1 - v)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RipplePainter old) => old.t != t;
+}
+
+class _SparkPainter extends CustomPainter {
+  _SparkPainter(this.t, this.a, this.b);
+
+  final double t;
+  final Color a;
+  final Color b;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final v = Curves.easeOutCubic.transform(t);
+    final fade = 1 - t;
+    final centre = size.center(Offset.zero);
+    final r = size.width / 2;
     final p = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(1.6, s / 30)
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = stem;
-    // Pot.
-    final pot = Path()
-      ..moveTo(s * 0.3, s * 0.78)
-      ..lineTo(s * 0.7, s * 0.78)
-      ..lineTo(s * 0.64, s * 0.96)
-      ..lineTo(s * 0.36, s * 0.96)
-      ..close();
-    canvas.drawPath(pot, p);
-    // Stem grows from 0.06 s to 0.56 s tall.
-    final top = s * 0.78 - (s * 0.08 + s * 0.48 * g);
-    final stemPath = Path()
-      ..moveTo(s * 0.5, s * 0.78)
-      ..quadraticBezierTo(s * 0.46, (s * 0.78 + top) / 2, s * 0.5, top);
-    canvas.drawPath(stemPath, p);
-    // Leaves: one pair per quarter of growth, each scales in.
-    p.color = leaf;
-    for (var i = 0; i < 3; i++) {
-      final at = (i + 0.6) / 4;
-      final k = ((g - at) * 4).clamp(0.0, 1.0);
-      if (k == 0) continue;
-      final y = s * 0.74 - s * 0.14 * i;
-      final left = i.isEven;
-      canvas.save();
-      canvas.translate(s * 0.5, y);
-      canvas.scale(left ? -k : k, k);
-      final l = Path()
-        ..moveTo(0, 0)
-        ..quadraticBezierTo(s * 0.06, -s * 0.16, s * 0.22, -s * 0.12)
-        ..quadraticBezierTo(s * 0.14, s * 0.02, 0, 0)
-        ..moveTo(0, 0)
-        ..lineTo(s * 0.14, -s * 0.08);
-      canvas.drawPath(l, p);
-      canvas.restore();
-    }
-    // Bloom over the last stretch.
-    final b = ((g - 0.85) / 0.15).clamp(0.0, 1.0);
-    if (b > 0) {
-      p.color = bloom;
-      final centre = Offset(s * 0.5, top);
-      for (var i = 0; i < 6; i++) {
-        final a = i * math.pi / 3 - math.pi / 2;
-        canvas.drawCircle(
-          centre + Offset(math.cos(a), math.sin(a)) * s * 0.09 * b,
-          s * 0.06 * b,
-          p,
-        );
-      }
-      canvas.drawCircle(centre, s * 0.035 * b, p..style = PaintingStyle.fill);
-    } else {
-      // A bud at the tip.
-      p
-        ..color = leaf
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(Offset(s * 0.5, top), s * 0.03, p);
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 8; i++) {
+      final ang = i * math.pi / 4 + t * 1.5;
+      final dir = Offset(math.cos(ang), math.sin(ang));
+      final colour = i.isEven ? a : b;
+      p.color = colour.withValues(alpha: colour.a * fade);
+      final from = centre + dir * r * (0.35 + 0.5 * v);
+      canvas.drawLine(from, from + dir * r * 0.12 * fade, p);
     }
   }
 
   @override
-  bool shouldRepaint(_SproutPainter old) =>
-      old.g != g || old.stem != stem || old.leaf != leaf || old.bloom != bloom;
+  bool shouldRepaint(_SparkPainter old) => old.t != t;
 }
 
 // ---------------------------------------------------------------------------

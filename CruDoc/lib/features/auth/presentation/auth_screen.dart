@@ -21,6 +21,7 @@ import 'package:doctor_management_app/core/services/device_session_service.dart'
 import 'package:doctor_management_app/core/services/firestore_account_reset.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/auth/presentation/phone_auth_sheet.dart';
+import 'package:doctor_management_app/features/onboarding/presentation/onboarding_flow.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -42,6 +43,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   bool? _getStarted;
   static const _kSeenGetStarted = 'seen_get_started';
   bool _obscurePassword = true;
+
+  /// Sign up leads with Google, Apple and phone; the email form opens
+  /// only when asked for.
+  bool _emailForm = false;
   bool _isLoading = false;
 
   /// A sign-in problem, or a confirmation ("reset link sent"), shown in
@@ -721,6 +726,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   void _switchMode() => setState(() {
     _mobileMode = _isLogin ? _AuthMode.signup : _AuthMode.login;
+    _emailForm = false;
     _notice = null;
   });
 
@@ -756,6 +762,46 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     return v.trim().length < 6 ? 'Use at least 6 characters.' : null;
   }
 
+  /// Google, Apple (Apple devices only) and phone (phones only). On the
+  /// first sign-up screen Google is the one filled button.
+  List<Widget> _socialButtons(bool busy, {required bool googleFirst}) => [
+    CruButton(
+      label: 'Continue with Google',
+      kind: googleFirst ? CruButtonKind.primary : CruButtonKind.secondary,
+      large: true,
+      expand: true,
+      onPressed: busy ? null : _handleGoogleSignIn,
+    ),
+    if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) ...[
+      const SizedBox(height: CruSpace.s12),
+      SizedBox(
+        width: double.infinity,
+        height: 44,
+        child: SignInWithAppleButton(
+          height: 44,
+          borderRadius: const BorderRadius.all(
+            Radius.circular(CruRadius.control),
+          ),
+          style: Theme.of(context).brightness == Brightness.dark
+              ? SignInWithAppleButtonStyle.white
+              : SignInWithAppleButtonStyle.black,
+          onPressed: busy ? null : _handleAppleSignIn,
+        ),
+      ),
+    ],
+    if (_phoneSignInAvailable) ...[
+      const SizedBox(height: CruSpace.s12),
+      CruButton(
+        label: 'Continue with phone number',
+        icon: CruIcons.phone,
+        kind: CruButtonKind.secondary,
+        large: true,
+        expand: true,
+        onPressed: busy ? null : _handlePhoneSignIn,
+      ),
+    ],
+  ];
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -783,6 +829,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   children: [
                     const _AppMark(),
                     const SizedBox(height: CruSpace.s32),
+                    if (!login) ...[
+                      const OnboardingProgress(step: 0),
+                      const SizedBox(height: CruSpace.s24),
+                    ],
                     Semantics(
                       header: true,
                       child: Text(
@@ -794,138 +844,118 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     Text(
                       login
                           ? 'Welcome back to CruDoc.'
-                          : 'Next, set up your practice or join your clinic.',
+                          : 'Free for $kTrialDays days.',
                       style: CruType.lead.tint(c.label2),
                     ),
                     const SizedBox(height: CruSpace.s24),
-                    CruCard(
-                      child: Form(
-                        key: _form,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Keyed, by mode where the rules differ, so
-                            // switching starts the fields clean.
-                            if (!login) ...[
+                    if (login || _emailForm) ...[
+                      CruCard(
+                        child: Form(
+                          key: _form,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Keyed, by mode where the rules differ, so
+                              // switching starts the fields clean.
+                              if (!login) ...[
+                                CruTextField(
+                                  key: const ValueKey('name'),
+                                  label: 'Your name',
+                                  controller: _nameController,
+                                  autofocus: typeAtOnce,
+                                  textCapitalization: TextCapitalization.words,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [AutofillHints.name],
+                                ),
+                                const SizedBox(height: CruSpace.s16),
+                              ],
                               CruTextField(
-                                key: const ValueKey('name'),
-                                label: 'Your name',
-                                controller: _nameController,
-                                autofocus: typeAtOnce,
-                                textCapitalization: TextCapitalization.words,
+                                key: ValueKey('email-${_mobileMode.name}'),
+                                label: 'Email',
+                                controller: _emailController,
+                                autofocus: typeAtOnce && login,
+                                keyboardType: TextInputType.emailAddress,
+                                autofillHints: const [AutofillHints.email],
                                 textInputAction: TextInputAction.next,
-                                autofillHints: const [AutofillHints.name],
+                                // Past the Show link, to the password.
+                                onSubmitted: (_) =>
+                                    _passwordFocus.requestFocus(),
+                                validator: _emailError,
+                                showValid: !login,
                               ),
                               const SizedBox(height: CruSpace.s16),
-                            ],
-                            CruTextField(
-                              key: ValueKey('email-${_mobileMode.name}'),
-                              label: 'Email',
-                              controller: _emailController,
-                              autofocus: typeAtOnce && login,
-                              keyboardType: TextInputType.emailAddress,
-                              autofillHints: const [AutofillHints.email],
-                              textInputAction: TextInputAction.next,
-                              // Past the Show link, to the password.
-                              onSubmitted: (_) => _passwordFocus.requestFocus(),
-                              validator: _emailError,
-                              showValid: !login,
-                            ),
-                            const SizedBox(height: CruSpace.s16),
-                            CruTextField(
-                              key: ValueKey('password-${_mobileMode.name}'),
-                              label: 'Password',
-                              controller: _passwordController,
-                              focusNode: _passwordFocus,
-                              obscureText: _obscurePassword,
-                              keyboardType: TextInputType.visiblePassword,
-                              autofillHints: [
-                                login
-                                    ? AutofillHints.password
-                                    : AutofillHints.newPassword,
+                              CruTextField(
+                                key: ValueKey('password-${_mobileMode.name}'),
+                                label: 'Password',
+                                controller: _passwordController,
+                                focusNode: _passwordFocus,
+                                obscureText: _obscurePassword,
+                                keyboardType: TextInputType.visiblePassword,
+                                autofillHints: [
+                                  login
+                                      ? AutofillHints.password
+                                      : AutofillHints.newPassword,
+                                ],
+                                textInputAction: TextInputAction.done,
+                                onSubmitted: (_) => _submit(),
+                                validator: _passwordError,
+                                showValid: !login,
+                                trailing: CruLink(
+                                  label: _obscurePassword ? 'Show' : 'Hide',
+                                  onPressed: () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
+                                ),
+                              ),
+                              if (login)
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: CruSpace.s8,
+                                    ),
+                                    child: CruLink(
+                                      label: 'Forgot password?',
+                                      onPressed: _handleForgotPassword,
+                                    ),
+                                  ),
+                                ),
+                              if (_notice != null) ...[
+                                const SizedBox(height: CruSpace.s12),
+                                Text(
+                                  _notice!,
+                                  style: CruType.text.tint(
+                                    _noticeIsError ? c.label : c.greenText,
+                                  ),
+                                ),
                               ],
-                              textInputAction: TextInputAction.done,
-                              onSubmitted: (_) => _submit(),
-                              validator: _passwordError,
-                              showValid: !login,
-                              trailing: CruLink(
-                                label: _obscurePassword ? 'Show' : 'Hide',
-                                onPressed: () => setState(
-                                  () => _obscurePassword = !_obscurePassword,
-                                ),
-                              ),
-                            ),
-                            if (login)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: CruSpace.s8,
-                                  ),
-                                  child: CruLink(
-                                    label: 'Forgot password?',
-                                    onPressed: _handleForgotPassword,
-                                  ),
-                                ),
-                              ),
-                            if (_notice != null) ...[
-                              const SizedBox(height: CruSpace.s12),
-                              Text(
-                                _notice!,
-                                style: CruType.text.tint(
-                                  _noticeIsError ? c.label : c.greenText,
-                                ),
+                              const SizedBox(height: CruSpace.s20),
+                              CruButton(
+                                label: busy
+                                    ? 'Please wait…'
+                                    : (login ? 'Sign in' : 'Create account'),
+                                large: true,
+                                expand: true,
+                                onPressed: busy ? null : _submit,
                               ),
                             ],
-                            const SizedBox(height: CruSpace.s20),
-                            CruButton(
-                              label: busy
-                                  ? 'Please wait…'
-                                  : (login ? 'Sign in' : 'Create account'),
-                              large: true,
-                              expand: true,
-                              onPressed: busy ? null : _submit,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: CruSpace.s20),
-                    const _OrDivider(),
-                    const SizedBox(height: CruSpace.s20),
-                    CruButton(
-                      label: 'Continue with Google',
-                      kind: CruButtonKind.secondary,
-                      large: true,
-                      expand: true,
-                      onPressed: busy ? null : _handleGoogleSignIn,
-                    ),
-                    if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) ...[
-                      const SizedBox(height: CruSpace.s12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 44,
-                        child: SignInWithAppleButton(
-                          height: 44,
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(CruRadius.control),
                           ),
-                          style: Theme.of(context).brightness == Brightness.dark
-                              ? SignInWithAppleButtonStyle.white
-                              : SignInWithAppleButtonStyle.black,
-                          onPressed: busy ? null : _handleAppleSignIn,
                         ),
                       ),
-                    ],
-                    if (_phoneSignInAvailable) ...[
-                      const SizedBox(height: CruSpace.s12),
-                      CruButton(
-                        label: 'Continue with phone number',
-                        icon: CruIcons.phone,
-                        kind: CruButtonKind.secondary,
-                        large: true,
-                        expand: true,
-                        onPressed: busy ? null : _handlePhoneSignIn,
+                      const SizedBox(height: CruSpace.s20),
+                      const _OrDivider(),
+                      const SizedBox(height: CruSpace.s20),
+                      ..._socialButtons(busy, googleFirst: false),
+                    ] else ...[
+                      ..._socialButtons(busy, googleFirst: true),
+                      const SizedBox(height: CruSpace.s16),
+                      Center(
+                        child: CruLink(
+                          label: 'Use email instead',
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => _emailForm = true),
+                        ),
                       ),
                     ],
                     const SizedBox(height: CruSpace.s24),

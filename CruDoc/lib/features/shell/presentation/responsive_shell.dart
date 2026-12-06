@@ -59,7 +59,6 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
   Widget build(BuildContext context) => ClinicInviteWatcher(
     // Joining from the pop-up (or the Join step) leaves onboarding.
     onJoined: () => setState(() {
-      OnboardingAnswers.pending = null;
       _onboarded = true;
       _stampChecked = true;
     }),
@@ -84,8 +83,6 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
       if (_needsOnboarding(profile)) {
         return _onboardingFlow(profile);
       }
-      // An existing account never takes answers given before sign-in.
-      if (profile != null) OnboardingAnswers.pending = null;
       // Doctors who joined before the loyalty card get their first stamp
       // on entering. The card is the clinic owner's, not their team's.
       if (!_stampChecked && !DemoSessionService.isDemoMode) {
@@ -125,13 +122,11 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
   Widget _onboardingFlow(Map<String, dynamic>? profile) {
     _onboarding = true;
     return OnboardingFlow(
-      answers: OnboardingAnswers.pending,
       initialName: switch (profile?['displayName']) {
         final String n when n != 'Doctor' => n,
         _ => null,
       },
       onDone: () => setState(() {
-        OnboardingAnswers.pending = null;
         _onboarded = true;
         _stampChecked = true;
       }),

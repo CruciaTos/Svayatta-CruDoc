@@ -24,6 +24,8 @@ import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/auth_service.dart';
 import 'package:doctor_management_app/core/services/device_session_service.dart';
+import 'package:doctor_management_app/core/update/models/app_release.dart';
+import 'package:doctor_management_app/features/update/presentation/update_progress_sheet.dart';
 import 'package:doctor_management_app/core/update/models/update_check_result.dart';
 import 'package:doctor_management_app/core/utils/device_info_helper.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
@@ -1392,6 +1394,7 @@ class _AboutSectionState extends ConsumerState<_AboutSection> {
   String? _device;
   bool _checking = false;
   String? _status;
+  AppRelease? _release;
 
   @override
   void initState() {
@@ -1413,6 +1416,7 @@ class _AboutSectionState extends ConsumerState<_AboutSection> {
     setState(() {
       _checking = true;
       _status = null;
+      _release = null;
     });
     try {
       await ref
@@ -1421,6 +1425,7 @@ class _AboutSectionState extends ConsumerState<_AboutSection> {
       final result = ref.read(updateControllerProvider).checkResult;
       if (!mounted) return;
       setState(() {
+        _release = result is UpdateAvailable ? result.release : null;
         _status = switch (result) {
           UpToDate() => 'You have the latest version.',
           UpdateAvailable(:final release) =>
@@ -1448,11 +1453,16 @@ class _AboutSectionState extends ConsumerState<_AboutSection> {
         child: _ActionRow(
           title: 'Updates',
           detail: _status,
-          action: CruButton(
-            label: _checking ? 'Checking…' : 'Check for updates',
-            kind: CruButtonKind.secondary,
-            onPressed: _checking ? null : _check,
-          ),
+          action: _release != null
+              ? CruButton(
+                  label: 'Update to ${_release!.version}',
+                  onPressed: () => showUpdateProgressSheet(context, _release!),
+                )
+              : CruButton(
+                  label: _checking ? 'Checking…' : 'Check for updates',
+                  kind: CruButtonKind.secondary,
+                  onPressed: _checking ? null : _check,
+                ),
         ),
       ),
       _SettingsCard(

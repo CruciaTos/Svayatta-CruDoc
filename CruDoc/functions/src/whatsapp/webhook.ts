@@ -5,6 +5,8 @@ import {getWebhookAppSecret, getWebhookVerifyToken} from "./config";
 import {applyStatusEvent, lastClinicFor, LogStatus} from "./logs";
 import {classifyReply, optIn, optOut} from "./optouts";
 import {sendSessionText} from "./send";
+import {WhatsAppConfig, getMode} from "./config";
+import {getTenantCreds} from "./tenants";
 
 /**
  * Meta's callbacks: delivery receipts, and anything a patient writes back.
@@ -136,9 +138,40 @@ async function mayAutoReply(phone: string): Promise<boolean> {
   });
 }
 
-async function replySafely(to: string, text: string): Promise<void> {
+/**
+ * The clinic whose own (coexistence) number received this callback, if any.
+ * Replies to it must go out from that number with that clinic's token, not
+ * from the shared CruDoc number.
+ */
+async function tenantSendConfigFor(
+  phoneNumberId: string,
+): Promise<WhatsAppConfig | null> {
+  if (!phoneNumberId) return null;
   try {
-    await sendSessionText({to, text});
+    const snap = await getDb().collection("whatsapp_tenants")
+      .where("phoneNumberId", "==", phoneNumberId).limit(1).get();
+    if (snap.empty) return null;
+    const creds = await getTenantCreds(snap.docs[0].id);
+    return {
+      token: creds.token,
+      phoneNumberId: creds.phoneNumberId,
+      graphVersion: (process.env.WHATSAPP_GRAPH_VERSION || "v23.0").trim(),
+      templateName: "",
+      mode: getMode(),
+    };
+  } catch (err) {
+    console.error("[WhatsApp Webhook] tenant lookup failed", err);
+    return null;
+  }
+}
+
+async function replySafely(
+  to: string,
+  text: string,
+  config?: WhatsAppConfig | null,
+): Promise<void> {
+  try {
+    await sendSessionText({to, text, config: config ?? undefined});
   } catch (err) {
     // A reply failing must not fail the webhook: Meta disables a callback that
     // keeps returning errors.
@@ -174,7 +207,10 @@ async function recordReply(
 
 async function handleInbound(
   messages: Array<Record<string, any>>,
+  phoneNumberId = "",
 ): Promise<void> {
+  const tenantConfig = await tenantSendConfigFor(phoneNumberId);
+
   for (const m of messages) {
     const from = String(m.from || "").replace(/\D/g, "");
     if (!from) continue;
@@ -197,6 +233,7 @@ async function handleInbound(
         from,
         "You won't get reminders from CruDoc any more. " +
         "Reply START to turn them back on.",
+        tenantConfig,
       );
       console.log(`[WhatsApp] ${from} opted out`);
       continue;
@@ -207,10 +244,15 @@ async function handleInbound(
       await replySafely(
         from,
         "Appointment reminders are back on. Reply STOP at any time to stop them.",
+        tenantConfig,
       );
       console.log(`[WhatsApp] ${from} opted back in`);
       continue;
     }
+
+    // A clinic's own number is watched by the clinic in its WhatsApp Business
+    // app, so only the shared CruDoc number sends the "not monitored" notice.
+    if (tenantConfig) continue;
 
     // Anything else: tell them this number is not watched, and point them at
     // the clinic that last messaged them.
@@ -283,7 +325,10 @@ export async function processWebhook(body: any): Promise<void> {
           await handleStatuses(value.statuses);
         }
         if (Array.isArray(value.messages) && value.messages.length) {
-          await handleInbound(value.messages);
+          await handleInbound(
+            value.messages,
+            String(value.metadata?.phone_number_id ?? ""),
+          );
         }
       } catch (err) {
         console.error("[WhatsApp Webhook] change failed", err);

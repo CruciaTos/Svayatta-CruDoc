@@ -12,8 +12,10 @@ import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
 import 'package:doctor_management_app/features/campaigns/presentation/connect_whatsapp_sheet.dart';
 import 'package:doctor_management_app/features/dental/dental_features.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 import 'package:doctor_management_app/features/onboarding/data/loyalty_card.dart';
 import 'package:doctor_management_app/features/onboarding/presentation/loyalty_card_view.dart';
+import 'package:doctor_management_app/features/onboarding/presentation/onboarding_art.dart';
 import 'package:doctor_management_app/features/team/presentation/join_clinic_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -28,14 +30,14 @@ const Duration _kMotion = Duration(milliseconds: 220);
 /// How the person works. Saved to the profile by name, except [invited]
 /// (joining a clinic skips the rest of onboarding).
 enum WorkMode {
-  solo('On my own', CruIcons.user),
-  clinicDoctor('I run a clinic and see patients', CruIcons.patients),
-  clinicManager('I manage a clinic', CruIcons.settings),
-  invited('A clinic invited me', CruIcons.userPlus);
+  solo('On my own', LineArt.solo),
+  clinicDoctor('I run a clinic and see patients', LineArt.clinic),
+  clinicManager('I manage a clinic', LineArt.manager),
+  invited('A clinic invited me', LineArt.invite);
 
-  const WorkMode(this.label, this.icon);
+  const WorkMode(this.label, this.art);
   final String label;
-  final CruIconData icon;
+  final LineArt art;
 
   bool get isClinic => this == clinicDoctor || this == clinicManager;
 }
@@ -253,59 +255,89 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
       },
       child: Scaffold(
         backgroundColor: c.canvas,
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _kMaxWidth),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  CruSpace.s16,
-                  CruSpace.s16,
-                  CruSpace.s16,
-                  CruSpace.s16,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!welcome) _topBar(),
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: _kMotion,
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeOutCubic,
-                        layoutBuilder: (current, previous) => Stack(
-                          alignment: Alignment.topCenter,
-                          children: [...previous, ?current],
+        body: Stack(
+          children: [
+            // The app's own background, as behind the tabs.
+            const Positioned.fill(child: MobileBackdrop()),
+            SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: _kMaxWidth),
+                  child: Padding(
+                    padding: const EdgeInsets.all(CruSpace.s16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!welcome) _topBar(),
+                        Expanded(
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 250),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeOutCubic,
+                            transitionBuilder: (child, a) => FadeTransition(
+                              opacity: a,
+                              child: SlideTransition(
+                                position: Tween(
+                                  begin: const Offset(0.05, 0),
+                                  end: Offset.zero,
+                                ).animate(a),
+                                child: child,
+                              ),
+                            ),
+                            layoutBuilder: (current, previous) => Stack(
+                              alignment: Alignment.topCenter,
+                              children: [...previous, ?current],
+                            ),
+                            child: KeyedSubtree(
+                              key: ValueKey(_step),
+                              child: switch (_step) {
+                                _Step.name => _nameStep(),
+                                _Step.work => _workStep(),
+                                _Step.specialty => _specialtyStep(),
+                                _Step.whatsapp => _whatsAppStep(),
+                                _Step.welcome => _welcomeStep(),
+                              },
+                            ),
+                          ),
                         ),
-                        child: KeyedSubtree(
-                          key: ValueKey(_step),
-                          child: switch (_step) {
-                            _Step.name => _nameStep(),
-                            _Step.work => _workStep(),
-                            _Step.specialty => _specialtyStep(),
-                            _Step.whatsapp => _whatsAppStep(),
-                            _Step.welcome => _welcomeStep(),
-                          },
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
+  }
+
+  /// "Priya" from "Dr. Priya Sharma".
+  String get _firstName {
+    final parts = _name.text
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .where((p) => !{'dr', 'dr.', 'doctor'}.contains(p.toLowerCase()));
+    return parts.isEmpty ? '' : parts.first;
+  }
+
+  String get _dayGreeting {
+    final h = DateTime.now().hour;
+    return h < 12
+        ? 'Good morning'
+        : h < 17
+        ? 'Good afternoon'
+        : 'Good evening';
   }
 
   /// Back (where allowed) and progress: the account was step one.
   Widget _topBar() {
     final c = context.cru;
     return Padding(
-      padding: const EdgeInsets.only(bottom: CruSpace.s24),
+      padding: const EdgeInsets.only(bottom: CruSpace.s20),
       child: SizedBox(
-        height: CruSize.iconTile,
+        height: CruSpace.s24,
         child: Row(
           children: [
             AnimatedOpacity(
@@ -330,13 +362,31 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     );
   }
 
-  Widget _heading(String title) {
+  /// A warm line above the question, and the sprout that grows a leaf
+  /// for every finished step.
+  Widget _heading(String greeting, String title) {
     final c = context.cru;
     return Padding(
       padding: const EdgeInsets.only(bottom: CruSpace.s24),
-      child: Semantics(
-        header: true,
-        child: Text(title, style: CruType.largeTitle.tint(c.label)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(greeting, style: CruType.lead.tint(c.label2)),
+                const SizedBox(height: CruSpace.s4),
+                Semantics(
+                  header: true,
+                  child: Text(title, style: CruType.largeTitle.tint(c.label)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: CruSpace.s12),
+          OnboardingSprout(growth: _index + 1, of: _steps.length),
+        ],
       ),
     );
   }
@@ -344,7 +394,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   Widget _nameStep() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _heading('What should patients call you?'),
+      _heading('Hi there, welcome to CruDoc', 'What should patients call you?'),
       CruTextField(
         label: 'Your name',
         controller: _name,
@@ -367,23 +417,29 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     ],
   );
 
-  Widget _workStep() => SingleChildScrollView(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _heading('How do you work?'),
-        for (final m in WorkMode.values) ...[
-          _OptionTile(
-            icon: m.icon,
-            title: m.label,
-            selected: _mode == m,
-            onTap: () => _pickMode(m),
+  Widget _workStep() {
+    final first = _firstName;
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _heading(
+            first.isEmpty ? _dayGreeting : '$_dayGreeting, $first',
+            'How do you work?',
           ),
-          const SizedBox(height: CruSpace.s12),
+          for (final m in WorkMode.values) ...[
+            _OptionTile(
+              art: m.art,
+              title: m.label,
+              selected: _mode == m,
+              onTap: () => _pickMode(m),
+            ),
+            const SizedBox(height: CruSpace.s12),
+          ],
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 
   Widget _specialtyStep() {
     final c = context.cru;
@@ -392,6 +448,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _heading(
+            'Nice. One more tap',
             _mode == WorkMode.clinicManager
                 ? 'What does your clinic practise?'
                 : 'What do you practise?',
@@ -402,11 +459,12 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: CruSpace.s12,
             crossAxisSpacing: CruSpace.s12,
-            childAspectRatio: 1.35,
+            childAspectRatio: 1.1,
             children: [
               for (final s in DoctorSpecialty.all)
                 _SpecialtyTile(
                   spec: s,
+                  art: _artFor(s.type),
                   selected: _specialty == s.type,
                   busy: _saving && _specialty == s.type,
                   onTap: () => _pickSpecialty(s.type),
@@ -422,46 +480,55 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     );
   }
 
+  static LineArt _artFor(DoctorSpecialtyType t) => switch (t) {
+    DoctorSpecialtyType.dentist => LineArt.tooth,
+    DoctorSpecialtyType.physiotherapy => LineArt.physio,
+    DoctorSpecialtyType.homeopathy => LineArt.homeo,
+    _ => LineArt.stethoscope,
+  };
+
   Widget _whatsAppStep() {
     final c = context.cru;
     final connected =
         ref.watch(whatsAppConnectionProvider).value?.connected ?? false;
+    final first = _firstName;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _heading('Send reminders from your own WhatsApp'),
-        CruCard(
-          padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
-          child: Column(
-            children: const [
-              _ValueRow(
-                icon: CruIcons.whatsapp,
-                text: 'Keep using WhatsApp on your phone',
-              ),
-              CruSeparator(indent: CruSpace.s16),
-              _ValueRow(
-                icon: CruIcons.calendar,
-                text: 'Visit reminders go out by themselves',
-              ),
-              CruSeparator(indent: CruSpace.s16),
-              _ValueRow(
-                icon: CruIcons.rupee,
-                text: 'Bills reach patients on WhatsApp',
-              ),
-            ],
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _heading(
+                  first.isEmpty ? 'One last thing' : 'One last thing, $first',
+                  'Remind patients from your own WhatsApp',
+                ),
+                _ReminderPreview(doctor: _name.text.trim()),
+                const SizedBox(height: CruSpace.s16),
+                Text(
+                  'Sent by itself the evening before. You keep using WhatsApp '
+                  'on your phone as usual.',
+                  style: CruType.text.tint(c.label2),
+                ),
+                if (connected) ...[
+                  const SizedBox(height: CruSpace.s16),
+                  Row(
+                    children: [
+                      const DrawnCheck(progress: 1),
+                      const SizedBox(width: CruSpace.s8),
+                      Text(
+                        'WhatsApp connected',
+                        style: CruType.row.tint(c.label),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
-        if (connected) ...[
-          const SizedBox(height: CruSpace.s16),
-          Row(
-            children: [
-              CruIcon(CruIcons.check, size: 18, color: c.green),
-              const SizedBox(width: CruSpace.s8),
-              Text('WhatsApp connected', style: CruType.row.tint(c.label)),
-            ],
-          ),
-        ],
-        const Spacer(),
+        const SizedBox(height: CruSpace.s16),
         CruButton(
           label: connected ? 'Continue' : 'Connect WhatsApp',
           icon: connected ? null : CruIcons.whatsapp,
@@ -488,7 +555,9 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   }
 
   Widget _welcomeStep() {
+    final c = context.cru;
     final name = _name.text.trim();
+    final first = _firstName;
     final spec = _spec;
     final connected =
         ref.watch(whatsAppConnectionProvider).value?.connected ?? false;
@@ -501,8 +570,32 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const SizedBox(height: CruSpace.s16),
+                Center(
+                  child: CelebrationBurst(
+                    child: OnboardingSprout(
+                      growth: _steps.length,
+                      of: _steps.length,
+                      size: 96,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: CruSpace.s16),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    first.isEmpty ? "You're all set" : "You're all set, $first",
+                    textAlign: TextAlign.center,
+                    style: CruType.largeTitle.tint(c.label),
+                  ),
+                ),
+                const SizedBox(height: CruSpace.s4),
+                Text(
+                  'Your practice is ready on CruDoc.',
+                  textAlign: TextAlign.center,
+                  style: CruType.lead.tint(c.label2),
+                ),
                 const SizedBox(height: CruSpace.s24),
-                _heading(name.isEmpty ? 'Welcome' : 'Welcome, $name'),
                 LoyaltyCardView(
                   card:
                       _card ??
@@ -560,7 +653,7 @@ class OnboardingProgress extends StatelessWidget {
             if (i > 0) const SizedBox(width: CruSpace.s4),
             Expanded(
               child: AnimatedContainer(
-                duration: _kMotion,
+                duration: const Duration(milliseconds: 250),
                 curve: Curves.easeOutCubic,
                 height: CruSpace.s4,
                 decoration: ShapeDecoration(
@@ -576,7 +669,75 @@ class OnboardingProgress extends StatelessWidget {
   }
 }
 
-/// Green ticks that fill in one after another: the finishing reward.
+/// What a patient receives: a WhatsApp-style bubble built from the real
+/// reminder wording and the doctor's own name.
+class _ReminderPreview extends StatelessWidget {
+  const _ReminderPreview({required this.doctor});
+
+  final String doctor;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final who = doctor.isEmpty ? 'your doctor' : doctor;
+    return CruCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CruMonogram(
+                name: who,
+                size: CruSize.monogramRow,
+                background: c.inset,
+                foreground: c.label2,
+                showRing: false,
+              ),
+              const SizedBox(width: CruSpace.s12),
+              Expanded(
+                child: Text(
+                  who,
+                  style: CruType.row.w600.tint(c.label),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              CruIcon(CruIcons.whatsapp, size: 18, color: c.label3),
+            ],
+          ),
+          const SizedBox(height: CruSpace.s12),
+          Container(
+            padding: const EdgeInsets.all(CruSpace.s12),
+            decoration: ShapeDecoration(
+              color: c.inset,
+              shape: cruShape(CruRadius.control),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  'Hi, this is a reminder of your appointment with $who '
+                  'tomorrow. If you need to reschedule, please call the '
+                  'clinic.',
+                  style: CruType.text.tint(c.label),
+                ),
+                const SizedBox(height: CruSpace.s4),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CruIcon(CruIcons.checkDouble, size: 14, color: c.label3),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Green ticks that draw in one after another: the finishing reward.
 class _ReadyTicks extends StatefulWidget {
   const _ReadyTicks({required this.lines});
 
@@ -590,8 +751,18 @@ class _ReadyTicksState extends State<_ReadyTicks>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: Duration(milliseconds: 220 * (widget.lines.length + 1)),
-  )..forward();
+    duration: Duration(milliseconds: 250 * (widget.lines.length + 2)),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!onboardingMotionOn(context)) {
+      _c.value = 1;
+    } else if (_c.value == 0 && !_c.isAnimating) {
+      _c.forward();
+    }
+  }
 
   @override
   void dispose() {
@@ -603,93 +774,48 @@ class _ReadyTicksState extends State<_ReadyTicks>
   Widget build(BuildContext context) {
     final c = context.cru;
     final n = widget.lines.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < n; i++)
-          FadeTransition(
-            opacity: CurvedAnimation(
-              parent: _c,
-              curve: Interval(
-                i / (n + 1),
-                (i + 1) / (n + 1),
-                curve: Curves.easeOutCubic,
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: CruSpace.s12),
-              child: Row(
-                children: [
-                  Container(
-                    width: CruSpace.s22,
-                    height: CruSpace.s22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: c.green,
-                    ),
-                    child: CruIcon(
-                      CruIcons.check,
-                      size: 14,
-                      color: c.onAccent,
-                      strokeWidth: 2.4,
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < n; i++)
+            Builder(
+              builder: (context) {
+                final t = ((_c.value * (n + 2) - i - 1) / 1.5).clamp(0.0, 1.0);
+                return Opacity(
+                  opacity: Curves.easeOutCubic.transform(
+                    (t * 2).clamp(0.0, 1.0),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: CruSpace.s12),
+                    child: Row(
+                      children: [
+                        DrawnCheck(progress: t),
+                        const SizedBox(width: CruSpace.s12),
+                        Text(widget.lines[i], style: CruType.row.tint(c.label)),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: CruSpace.s12),
-                  Text(widget.lines[i], style: CruType.row.tint(c.label)),
-                ],
-              ),
+                );
+              },
             ),
-          ),
-      ],
-    );
-  }
-}
-
-class _ValueRow extends StatelessWidget {
-  const _ValueRow({required this.icon, required this.text});
-
-  final CruIconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: CruSpace.s16,
-        vertical: CruSpace.s12,
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: CruSize.iconTile,
-            height: CruSize.iconTile,
-            alignment: Alignment.center,
-            decoration: ShapeDecoration(
-              color: c.inset,
-              shape: cruShape(CruRadius.iconTile),
-            ),
-            child: CruIcon(icon, size: 18, color: c.label2),
-          ),
-          const SizedBox(width: CruSpace.s12),
-          Expanded(child: Text(text, style: CruType.row.tint(c.label))),
         ],
       ),
     );
   }
 }
 
-/// A one-tap choice row: icon tile and title.
+/// A one-tap choice row: drawn art, title, chevron.
 class _OptionTile extends StatelessWidget {
   const _OptionTile({
-    required this.icon,
+    required this.art,
     required this.title,
     required this.selected,
     required this.onTap,
   });
 
-  final CruIconData icon;
+  final LineArt art;
   final String title;
   final bool selected;
   final VoidCallback onTap;
@@ -703,7 +829,10 @@ class _OptionTile extends StatelessWidget {
       builder: (context, hovered) => AnimatedContainer(
         duration: _kMotion,
         curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.all(CruSpace.s16),
+        padding: const EdgeInsets.symmetric(
+          horizontal: CruSpace.s16,
+          vertical: CruSpace.s14,
+        ),
         decoration: ShapeDecoration(
           color: hovered && !selected ? c.hoverFill : c.surface,
           shape: cruShape(
@@ -717,20 +846,21 @@ class _OptionTile extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: CruSize.iconTile,
-              height: CruSize.iconTile,
+              width: CruSize.monogramList + CruSpace.s8,
+              height: CruSize.monogramList + CruSpace.s8,
               alignment: Alignment.center,
               decoration: ShapeDecoration(
-                color: selected ? c.label : c.inset,
+                color: c.inset,
                 shape: cruShape(CruRadius.iconTile),
               ),
-              child: CruIcon(
-                icon,
-                size: 18,
-                color: selected ? c.surface : c.label2,
+              child: LineArtView(
+                art: art,
+                size: CruSize.monogramList - CruSpace.s4,
+                color: selected ? c.label : c.label2,
+                accent: c.accent,
               ),
             ),
-            const SizedBox(width: CruSpace.s12),
+            const SizedBox(width: CruSpace.s16),
             Expanded(child: Text(title, style: CruType.row.w600.tint(c.label))),
             CruIcon(CruIcons.chevronRight, size: 18, color: c.label3),
           ],
@@ -743,12 +873,14 @@ class _OptionTile extends StatelessWidget {
 class _SpecialtyTile extends StatelessWidget {
   const _SpecialtyTile({
     required this.spec,
+    required this.art,
     required this.selected,
     required this.busy,
     required this.onTap,
   });
 
   final DoctorSpecialty spec;
+  final LineArt art;
   final bool selected;
   final bool busy;
   final VoidCallback onTap;
@@ -766,7 +898,7 @@ class _SpecialtyTile extends StatelessWidget {
         decoration: ShapeDecoration(
           color: hovered && !selected ? c.hoverFill : c.surface,
           shape: cruShape(
-            CruRadius.control,
+            CruRadius.card,
             side: BorderSide(
               color: selected ? c.label : c.cardBorder,
               width: selected ? 1.5 : 1,
@@ -776,25 +908,26 @@ class _SpecialtyTile extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            SizedBox(
-              height: CruSpace.s32,
+            SizedBox.square(
+              dimension: CruSize.monogramUpNext,
               child: Center(
                 child: busy
                     ? SizedBox.square(
-                        dimension: CruSpace.s20,
+                        dimension: CruSpace.s24,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
                           color: c.accent,
                         ),
                       )
-                    : Icon(
-                        spec.icon,
-                        size: CruSpace.s32,
+                    : LineArtView(
+                        art: art,
+                        size: CruSize.monogramUpNext,
                         color: selected ? c.label : c.label2,
+                        accent: c.accent,
                       ),
               ),
             ),
-            const SizedBox(height: CruSpace.s8),
+            const SizedBox(height: CruSpace.s12),
             Text(
               spec.label,
               textAlign: TextAlign.center,
@@ -804,7 +937,7 @@ class _SpecialtyTile extends StatelessWidget {
                   .copyWith(
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   )
-                  .tint(selected ? c.label : c.label2),
+                  .tint(c.label),
             ),
           ],
         ),

@@ -87,7 +87,7 @@ void main() {
         await shot(
           '${names[i]}_$tag',
           size,
-          i == names.length - 1
+          i > 0
               ? OnboardingFlow(
                   onDone: () {},
                   initialName: 'Dr. Priya Sharma',

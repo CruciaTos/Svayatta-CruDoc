@@ -341,7 +341,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     return Padding(
       padding: const EdgeInsets.only(bottom: CruSpace.s20),
       child: SizedBox(
-        height: CruSpace.s24,
+        height: CruSpace.s32,
         child: Row(
           children: [
             AnimatedOpacity(
@@ -360,14 +360,19 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
             Expanded(
               child: OnboardingProgress(step: _index + 1, total: _steps.length),
             ),
+            const SizedBox(width: CruSpace.s12),
+            // Fills a little with every finished step; tap to spin it.
+            SvayattaMark(
+              progress: (_index + 1) / _steps.length,
+              height: CruSpace.s32,
+            ),
           ],
         ),
       ),
     );
   }
 
-  /// A warm line above the question, and the Svayatta mark that fills a
-  /// little more with every finished step.
+  /// A warm line above the question.
   Widget _heading(String greeting, String title) {
     final c = context.cru;
     return Padding(
@@ -388,8 +393,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
               ],
             ),
           ),
-          const SizedBox(width: CruSpace.s12),
-          SvayattaMark(progress: (_index + 1) / _steps.length),
         ],
       ),
     );

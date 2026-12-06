@@ -662,6 +662,13 @@ class _MarkPainter extends CustomPainter {
       Matrix4.diagonal3Values(sx, sy, 1).storage,
     );
     final shader = _kSvayattaGradient.createShader(Offset.zero & size);
+    // A soft shadow under the shape, tinted with the logo's blue.
+    canvas.drawShadow(
+      shape,
+      const Color(0x662384C6),
+      math.max(1.5, size.height / 28),
+      true,
+    );
     // Not yet filled: a faint ghost of the logo.
     canvas.drawPath(
       shape,
@@ -706,6 +713,15 @@ class _MarkPainter extends CustomPainter {
         ..color = const Color(0x73000000),
     );
     canvas.restore();
+    // A fine border in a faint logo blue, so the pale side keeps its edge.
+    canvas.drawPath(
+      shape,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.8, size.height / 110)
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0x592384C6),
+    );
   }
 
   @override

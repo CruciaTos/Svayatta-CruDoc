@@ -40,6 +40,10 @@ enum WorkMode {
   final LineArt art;
 
   bool get isClinic => this == clinicDoctor || this == clinicManager;
+
+  /// A clinic owner who manages but doesn't see patients never opens
+  /// medical records; every other owner (and every solo doctor) does.
+  bool get ownerIsDoctor => this != clinicManager;
 }
 
 /// Paid modules switched on for the trial, so nothing is asked up front.
@@ -191,7 +195,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
           'practiceType': mode.isClinic ? 'clinic' : 'solo',
           'featureChoice': 'suggested',
           'chosenModules': modules,
-          if (mode.isClinic) 'ownerIsDoctor': mode == WorkMode.clinicDoctor,
+          if (mode.isClinic) 'ownerIsDoctor': mode.ownerIsDoctor,
           'completedAt': FieldValue.serverTimestamp(),
         },
         'updatedAt': FieldValue.serverTimestamp(),
@@ -225,7 +229,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     WorkMode mode,
   ) async {
     try {
-      final ownerIsDoctor = mode == WorkMode.clinicDoctor;
+      final ownerIsDoctor = mode.ownerIsDoctor;
       await ClinicTeamApi.instance.ensureClinic(
         clinicName: name,
         ownerName: name,

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
+import 'package:doctor_management_app/features/campaigns/presentation/connect_whatsapp_sheet.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/messaging/data/providers/clinic_gmail_providers.dart';
 import 'package:doctor_management_app/features/messaging/data/providers/reminder_settings_providers.dart';
@@ -186,8 +187,19 @@ class _ChannelsCardState extends ConsumerState<_ChannelsCard> {
     final c = context.cru;
     final order = ref.watch(reminderChannelOrderProvider);
     final gmail = ref.watch(clinicGmailStatusProvider).value;
-    final whatsApp = ref.watch(whatsAppConnectionProvider).value;
+    final whatsAppAsync = ref.watch(whatsAppConnectionProvider);
+    final whatsApp = whatsAppAsync.value;
     final whatsAppReady = whatsApp?.canSend ?? false;
+
+    final whatsAppLine = !whatsAppAsync.hasValue
+        ? ''
+        : whatsAppReady
+        ? 'Sending from ${whatsApp?.displayPhoneNumber ?? whatsApp?.verifiedName ?? 'your number'}'
+        : whatsApp?.needsReauth == true
+        ? 'WhatsApp needs to be connected again'
+        : whatsApp?.status == 'pending_register'
+        ? 'WhatsApp setup incomplete'
+        : 'Not connected';
 
     final gmailLine = gmail == null
         ? ''
@@ -220,10 +232,26 @@ class _ChannelsCardState extends ConsumerState<_ChannelsCard> {
           _ChannelRow(
             icon: CruIcons.whatsapp,
             name: 'WhatsApp',
-            status: whatsAppReady
-                ? 'Sending from ${whatsApp?.displayPhoneNumber ?? 'your number'}'
-                : 'Waiting for WhatsApp connection',
-            waiting: !whatsAppReady,
+            status: whatsAppLine,
+            waiting: whatsAppAsync.hasValue && !whatsAppReady,
+            action: !whatsAppAsync.hasValue
+                ? null
+                : whatsAppReady
+                ? CruButton(
+                    label: 'Manage',
+                    kind: CruButtonKind.inset,
+                    onPressed: _busy
+                        ? null
+                        : () => ConnectWhatsAppSheet.show(context),
+                  )
+                : CruButton(
+                    label: whatsApp?.needsReauth == true
+                        ? 'Connect again'
+                        : 'Connect WhatsApp',
+                    onPressed: _busy
+                        ? null
+                        : () => ConnectWhatsAppSheet.show(context),
+                  ),
           ),
           const SizedBox(height: CruSpace.s16),
           _ChannelRow(

@@ -247,8 +247,38 @@ export async function processWebhook(body: any): Promise<void> {
 
     for (const change of changes) {
       const value = change?.value || {};
+      const field = typeof change?.field === "string" ? change.field : "";
 
       try {
+        // Coexistence sync & echo webhooks: log and ignore safely on first pass.
+        if (field === "smb_message_echoes" || Array.isArray(value.message_echoes)) {
+          const echoes = Array.isArray(value.message_echoes) ?
+            value.message_echoes :
+            [];
+          console.log(
+            "[WhatsApp Webhook] smb_message_echoes ignored " +
+            `(${echoes.length} item(s), phone_number_id=${value.metadata?.phone_number_id ?? "unknown"})`,
+          );
+          continue;
+        }
+        if (field === "smb_app_state_sync" || Array.isArray(value.state_sync)) {
+          const items = Array.isArray(value.state_sync) ?
+            value.state_sync :
+            [];
+          console.log(
+            "[WhatsApp Webhook] smb_app_state_sync ignored " +
+            `(${items.length} item(s), phone_number_id=${value.metadata?.phone_number_id ?? "unknown"})`,
+          );
+          continue;
+        }
+        if (field === "history" || Array.isArray(value.history)) {
+          const items = Array.isArray(value.history) ? value.history : [];
+          console.log(
+            "[WhatsApp Webhook] history ignored " +
+            `(${items.length} chunk(s), phone_number_id=${value.metadata?.phone_number_id ?? "unknown"})`,
+          );
+          continue;
+        }
         if (Array.isArray(value.statuses) && value.statuses.length) {
           await handleStatuses(value.statuses);
         }

@@ -703,6 +703,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Single-use nonces created by startWhatsAppConnect and consumed by
+    // completeWhatsAppConnect. Server-only: a readable nonce would let
+    // someone hijack another clinic's WhatsApp connect flow.
+    match /whatsapp_connect_states/{state} {
+      allow read, write: if false;
+    }
+
     // What the app shows on the Connect WhatsApp screen: connection state, the
     // clinic's own number, template approval. No secrets. Server writes only,
     // so a doctor cannot mark themselves connected.

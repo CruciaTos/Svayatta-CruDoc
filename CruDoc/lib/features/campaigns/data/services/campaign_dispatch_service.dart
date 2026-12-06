@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import 'package:doctor_management_app/core/errors/gmail_exceptions.dart';
 import 'package:doctor_management_app/features/messaging/data/services/gmail_auth_service.dart';
@@ -21,23 +19,11 @@ class CampaignDispatchService {
   final CampaignRepository _campaignRepository;
   final GmailAuthService _gmailAuthService;
   final GmailSendService _gmailSendService;
-  final http.Client _httpClient;
 
   /// Whether the debug delivery simulator may stand in for a real provider.
   /// Defaults to `!kReleaseMode`, so release builds never fake a delivery.
   /// Injectable so tests can exercise the production (fail-honestly) path.
   final bool allowSimulation;
-
-  static const _devMetaToken = String.fromEnvironment(
-    'WHATSAPP_DEV_TOKEN',
-    defaultValue: '',
-  );
-  // No baked-in default: the developer escape hatch below is inert unless both
-  // this and WHATSAPP_DEV_TOKEN are supplied via --dart-define.
-  static const _metaPhoneId = String.fromEnvironment(
-    'WHATSAPP_PHONE_NUMBER_ID',
-    defaultValue: '',
-  );
 
   /// Email throttling to stay under Gmail's ~60 sends/min per-user quota:
   /// at most [_emailChunkSize] concurrent sends, then pause [_emailBatchPause]
@@ -61,7 +47,6 @@ class CampaignDispatchService {
     CampaignRepository? campaignRepository,
     GmailAuthService? gmailAuthService,
     GmailSendService? gmailSendService,
-    http.Client? httpClient,
     bool? allowSimulation,
   }) : _campaignRepository = campaignRepository ?? CampaignRepository(),
        _gmailAuthService = gmailAuthService ?? GmailAuthService(),
@@ -70,7 +55,6 @@ class CampaignDispatchService {
            GmailSendService(
              authService: gmailAuthService ?? GmailAuthService(),
            ),
-       _httpClient = httpClient ?? http.Client(),
        allowSimulation = allowSimulation ?? !kReleaseMode;
 
   static const _uuid = Uuid();
@@ -595,18 +579,10 @@ class CampaignDispatchService {
 
   /// Attempts to send a campaign WhatsApp message.
   ///
-  /// There is deliberately no production route here. CruDoc's WhatsApp number
-  /// is shared across every clinic and is reminders-only; broadcasting
-  /// marketing from it would risk Meta's quality rating for all clinics at
-  /// once, so the campaign Cloud Function was removed on the backend (see
-  /// handoff/whatsapp_shared_number.md §5, §8). Campaigns become available per
-  /// clinic once a clinic connects its own number.
-  ///
-  /// The only real send below is a developer escape hatch gated on
-  /// WHATSAPP_DEV_TOKEN (never set in production), used to exercise the flow
-  /// against a test number. `simulated` is true only when the debug simulator
-  /// produced the result; it is never true in release builds, where the
-  /// absence of a route fails honestly instead.
+  /// Real WhatsApp campaigns are dispatched server-side through the per-clinic
+  /// outbox (`enqueueCampaign`). `simulated` is true only when the debug
+  /// simulator produced the result; it is never true in release builds, where
+  /// the absence of a route fails honestly instead.
   Future<({bool success, String? messageId, String? error, bool simulated})>
   _dispatchWhatsAppDirect({
     required String phone,
@@ -615,59 +591,7 @@ class CampaignDispatchService {
     final normalizedPhone =
         WhatsAppTemplateService.normalizePhone(phone) ?? phone;
 
-    // Developer-only direct Meta dispatch against a test number.
-    if (_devMetaToken.isNotEmpty && _metaPhoneId.isNotEmpty) {
-      final metaUrl = Uri.parse(
-        'https://graph.facebook.com/v20.0/$_metaPhoneId/messages',
-      );
-      String? lastError;
-
-      try {
-        final textBody = jsonEncode({
-          'messaging_product': 'whatsapp',
-          'recipient_type': 'individual',
-          'to': normalizedPhone,
-          'type': 'text',
-          'text': {'preview_url': true, 'body': formattedText},
-        });
-
-        final response = await _httpClient
-            .post(
-              metaUrl,
-              headers: {
-                'Authorization': 'Bearer $_devMetaToken',
-                'Content-Type': 'application/json',
-              },
-              body: textBody,
-            )
-            .timeout(const Duration(seconds: 12));
-
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        if (response.statusCode == 200) {
-          final messages = data['messages'] as List<dynamic>?;
-          final id = (messages != null && messages.isNotEmpty)
-              ? messages[0]['id'] as String?
-              : null;
-          return (success: true, messageId: id, error: null, simulated: false);
-        } else {
-          lastError =
-              data['error']?['message'] as String? ??
-              'HTTP ${response.statusCode} from Meta';
-        }
-      } catch (e) {
-        lastError = e.toString();
-      }
-
-      return (
-        success: false,
-        messageId: null,
-        error: 'Meta API: $lastError',
-        simulated: false,
-      );
-    }
-
-    // No real delivery route available (the expected production state until a
-    // clinic connects its own WhatsApp number). Never fake a delivery.
+    // No real delivery route available when called directly on the client.
     if (!allowSimulation) {
       return (
         success: false,

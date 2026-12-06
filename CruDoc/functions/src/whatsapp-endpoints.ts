@@ -10,6 +10,12 @@ import {
   processWebhook, verifySignature, verifySubscription,
 } from "./whatsapp/webhook";
 
+export {
+  completeWhatsAppConnect,
+  disconnectWhatsApp,
+  startWhatsAppConnect,
+} from "./whatsapp/connect";
+
 /**
  * WhatsApp appointment reminders, sent from one CruDoc number on behalf of
  * every clinic. See docs/whatsapp_shared_number.md.

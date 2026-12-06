@@ -20,8 +20,32 @@ Future<T?> showDialog<T>({
   return Navigator.of(context, rootNavigator: useRootNavigator).push<T>(
     RawDialogRoute<T>(
       pageBuilder: (ctx, _, __) {
-        Widget child = Builder(builder: builder);
-        if (useSafeArea) child = SafeArea(child: child);
+        final size = MediaQuery.sizeOf(ctx);
+        final wide = size.width >= 700;
+        final base = Theme.of(ctx);
+        // Dialogs sit on the bottom edge as a sheet: full width on phones,
+        // a centred 640px-wide sheet on PC/tablet, rounded on top only.
+        Widget child = Theme(
+          data: base.copyWith(
+            dialogTheme: base.dialogTheme.copyWith(
+              alignment: Alignment.bottomCenter,
+              insetPadding: wide
+                  ? const EdgeInsets.only(top: 40)
+                  : EdgeInsets.zero,
+              constraints: BoxConstraints(
+                minWidth: wide ? 640 : size.width,
+                maxWidth: wide ? 640 : size.width,
+              ),
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+            ),
+          ),
+          child: Builder(builder: builder),
+        );
+        if (useSafeArea) {
+          child = SafeArea(bottom: false, child: child);
+        }
         return Semantics(
           scopesRoute: true,
           explicitChildNodes: true,
@@ -41,7 +65,7 @@ Future<T?> showDialog<T>({
         );
         return SlideTransition(
           position: Tween<Offset>(
-            begin: const Offset(0, 0.6),
+            begin: const Offset(0, 1),
             end: Offset.zero,
           ).animate(curved),
           child: FadeTransition(opacity: curved, child: child),

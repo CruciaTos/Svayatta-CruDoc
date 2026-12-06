@@ -1,9 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -13,8 +10,9 @@ import 'package:doctor_management_app/features/campaigns/data/providers/campaign
 import 'package:doctor_management_app/features/campaigns/data/services/whatsapp_campaign_service.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// Shows the clinic's WhatsApp Business connection status and embeds Meta's
-/// coexistence onboarding flow (with an external-browser fallback).
+/// Shows the clinic's WhatsApp Business connection status and opens Meta's
+/// coexistence onboarding flow in the phone's own browser, where the user is
+/// usually already signed in to Facebook.
 class ConnectWhatsAppSheet extends ConsumerStatefulWidget {
   const ConnectWhatsAppSheet({super.key, required this.asDialog});
 
@@ -54,9 +52,6 @@ class _ConnectWhatsAppSheetState extends ConsumerState<ConnectWhatsAppSheet> {
   bool _busy = false;
   String? _error;
   String? _connectUrl;
-  int _progress = 0;
-
-  bool get _supportsEmbeddedWebView => !kIsWeb && !Platform.isLinux;
 
   Future<void> _startConnect() async {
     setState(() {
@@ -70,13 +65,8 @@ class _ConnectWhatsAppSheetState extends ConsumerState<ConnectWhatsAppSheet> {
         throw const CallableException('internal', 'No connect URL returned.');
       }
       if (!mounted) return;
-      setState(() {
-        _connectUrl = url;
-        _progress = 0;
-      });
-      if (!_supportsEmbeddedWebView) {
-        await _openExternal();
-      }
+      setState(() => _connectUrl = url);
+      await _openExternal();
     } on CallableException catch (e) {
       if (mounted) {
         setState(() {
@@ -145,74 +135,13 @@ class _ConnectWhatsAppSheetState extends ConsumerState<ConnectWhatsAppSheet> {
     }
   }
 
-  Future<bool?> _openPopupWindow(CreateWindowAction action) async {
-    if (!mounted) return false;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (popupCtx) => Dialog(
-          backgroundColor: context.cru.surface,
-          insetPadding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480, maxHeight: 660),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Facebook sign-in',
-                          style: CruType.row.tint(context.cru.label),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Close',
-                        icon: CruIcon(
-                          CruIcons.close,
-                          size: 18,
-                          color: context.cru.label2,
-                        ),
-                        onPressed: () => Navigator.of(popupCtx).pop(),
-                      ),
-                    ],
-                  ),
-                ),
-                const CruSeparator(),
-                Expanded(
-                  child: InAppWebView(
-                    windowId: action.windowId,
-                    initialSettings: InAppWebViewSettings(
-                      javaScriptEnabled: true,
-                      domStorageEnabled: true,
-                      thirdPartyCookiesEnabled: true,
-                      disableContextMenu: true,
-                      isInspectable: kDebugMode,
-                    ),
-                    onCloseWindow: (_) {
-                      if (Navigator.of(popupCtx).canPop()) {
-                        Navigator.of(popupCtx).pop();
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    return true;
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     final conn = ref.watch(whatsAppConnectionProvider).value;
     final connected = conn?.canSend ?? false;
 
-    // Close the embedded webview once Firestore confirms the connection.
+    // Reset the waiting view once Firestore confirms the connection.
     if (_connectUrl != null && connected) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _connectUrl != null) {
@@ -250,14 +179,11 @@ class _ConnectWhatsAppSheetState extends ConsumerState<ConnectWhatsAppSheet> {
             ),
             const SizedBox(height: CruSpace.s16),
             if (_connectUrl != null) ...[
-              if (_supportsEmbeddedWebView)
-                _buildWebView(context, _connectUrl!)
-              else
-                _buildExternalWait(context),
+              _buildExternalWait(context),
               const SizedBox(height: CruSpace.s12),
               Row(
                 children: [
-                  CruLink(label: 'Open in browser', onPressed: _openExternal),
+                  CruLink(label: 'Open again', onPressed: _openExternal),
                   const Spacer(),
                   CruButton(
                     label: 'Back',
@@ -279,59 +205,6 @@ class _ConnectWhatsAppSheetState extends ConsumerState<ConnectWhatsAppSheet> {
 
     if (widget.asDialog) return body;
     return SafeArea(top: false, child: body);
-  }
-
-  Widget _buildWebView(BuildContext context, String url) {
-    final c = context.cru;
-    final web = Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(CruRadius.card),
-        border: Border.all(color: c.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          if (_progress < 100)
-            LinearProgressIndicator(
-              value: _progress > 0 ? _progress / 100 : null,
-              minHeight: 2,
-            ),
-          Expanded(
-            child: InAppWebView(
-              initialUrlRequest: URLRequest(url: WebUri(url)),
-              initialSettings: InAppWebViewSettings(
-                javaScriptEnabled: true,
-                domStorageEnabled: true,
-                thirdPartyCookiesEnabled: true,
-                javaScriptCanOpenWindowsAutomatically: true,
-                supportMultipleWindows: true,
-                disableContextMenu: true,
-                isInspectable: kDebugMode,
-              ),
-              onProgressChanged: (_, p) {
-                if (mounted) setState(() => _progress = p);
-              },
-              onCreateWindow: (_, action) => _openPopupWindow(action),
-              onReceivedError: (_, request, error) {
-                if (request.isForMainFrame == true && mounted) {
-                  setState(() {
-                    _error =
-                        "Couldn't load the WhatsApp setup page. "
-                        'You can open it in your browser instead.';
-                  });
-                }
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (widget.asDialog) return Expanded(child: web);
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.65,
-      child: web,
-    );
   }
 
   Widget _buildExternalWait(BuildContext context) {

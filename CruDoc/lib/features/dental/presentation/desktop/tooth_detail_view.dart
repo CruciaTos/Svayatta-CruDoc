@@ -136,11 +136,16 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
   String? _notice;
   String? _carryNote;
 
+  /// Phones: the form's sections are pages you swipe between.
+  final _pager = PageController();
+  int _page = 0;
+
   Patient get p => widget.patient;
 
   @override
   void dispose() {
     _notes.dispose();
+    _pager.dispose();
     super.dispose();
   }
 
@@ -826,6 +831,82 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
     final size = MediaQuery.sizeOf(context);
     // Phones: the dialog fills the screen.
     final phone = !usesDesktopLayout(context);
+
+    // Phones: header and section switch stay put; the sections slide
+    // sideways instead of one long scroll down.
+    Widget phonePages() {
+      final inset = MediaQuery.paddingOf(context);
+      Widget page(List<Widget> children) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          CruSpace.s12,
+          CruSpace.s12,
+          CruSpace.s12,
+          inset.bottom + CruSpace.s16,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              CruSpace.s12,
+              inset.top + CruSpace.s8,
+              CruSpace.s12,
+              0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: CruSpace.s12),
+                Center(
+                  child: CruSegmentedControl<int>(
+                    semanticLabel: 'Section',
+                    segments: const [
+                      CruSegment(0, 'Tooth'),
+                      CruSegment(1, 'Finding'),
+                      CruSegment(2, 'History'),
+                      CruSegment(3, 'More'),
+                    ],
+                    selected: _page,
+                    onChanged: (i) {
+                      setState(() => _page = i);
+                      _pager.animateToPage(
+                        i,
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOutCubic,
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: PageView(
+              controller: _pager,
+              onPageChanged: (i) => setState(() => _page = i),
+              children: [
+                page([left.child!]),
+                page([tiles, gap, record]),
+                page([historyCard, gap, planCard]),
+                page([
+                  endoCard,
+                  gap,
+                  perioCard,
+                  ToothImagesStrip(patient: p, tooth: int.tryParse(_tooth) ?? 0),
+                ]),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
@@ -853,7 +934,9 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
               maxWidth: phone ? size.width : 1280,
               maxHeight: phone ? size.height : size.height - CruSpace.s24 * 2,
             ),
-            child: fill
+            child: phone && !fill
+                ? phonePages()
+                : fill
                 ? Padding(
                     padding: const EdgeInsets.all(CruSpace.s16),
                     child: Column(

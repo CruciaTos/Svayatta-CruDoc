@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';

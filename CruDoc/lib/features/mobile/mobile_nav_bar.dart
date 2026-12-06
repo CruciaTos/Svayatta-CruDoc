@@ -4,6 +4,7 @@ import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
 
 class MobileNavItem {
   const MobileNavItem(this.label, this.icon, {this.tutorialTarget});
@@ -220,6 +221,12 @@ class _MobileNavBarState extends State<MobileNavBar> {
     pos.jumpTo((p + stretch) * pos.viewportDimension);
   }
 
+  /// The live cursor can tap the app's main tabs (the pager-driven bar,
+  /// not Charting's selection bar, which has its own tabs).
+  Widget _cursorTarget(int index, Widget child) => widget.controller == null
+      ? child
+      : LiveCursorTarget(id: LiveCursorIds.mobileTab(index), child: child);
+
   void _settle() {
     setState(() => _dragging = false);
     _lastTick = -1;
@@ -273,16 +280,19 @@ class _MobileNavBarState extends State<MobileNavBar> {
                         for (var i = 0; i < _count; i++)
                           SizedBox(
                             width: slot,
-                            child: TutorialAnchor.maybe(
-                              target: widget.items[i].tutorialTarget,
-                              shape: TutorialShape.circle,
-                              child: _Item(
-                                item: widget.items[i],
-                                // 1 on the tab, 0 one tab away or more.
-                                focus: (1 - (page.clamp(0.0, _count - 1.0) - i).abs())
-                                    .clamp(0.0, 1.0),
-                                badge: widget.badges[i] ?? 0,
-                                showLabel: widget.showLabels,
+                            child: _cursorTarget(
+                              i,
+                              TutorialAnchor.maybe(
+                                target: widget.items[i].tutorialTarget,
+                                shape: TutorialShape.circle,
+                                child: _Item(
+                                  item: widget.items[i],
+                                  // 1 on the tab, 0 one tab away or more.
+                                  focus: (1 - (page.clamp(0.0, _count - 1.0) - i).abs())
+                                      .clamp(0.0, 1.0),
+                                  badge: widget.badges[i] ?? 0,
+                                  showLabel: widget.showLabels,
+                                ),
                               ),
                             ),
                           ),

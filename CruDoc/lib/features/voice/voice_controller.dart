@@ -43,6 +43,7 @@ import 'package:doctor_management_app/features/settings/data/appearance_provider
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
 
 import 'domain/name_matcher.dart';
 import 'domain/voice_command.dart';
@@ -107,7 +108,7 @@ class VoiceController {
     context: _context,
     say: (text) => understood.value = text,
     askYesNo: _askYesNo,
-    openTarget: _navigate,
+    openTarget: (target) => unawaited(_navigate(target)),
     onPatientOpened: (p) => _focus = p,
   );
 
@@ -1006,7 +1007,7 @@ class VoiceController {
       if (!isFinal) {
         understood.value = '$label…';
       } else if (intent == VoiceIntent.openPatient && hits > 2) {
-        _showPatientSearch(q, hits);
+        await _showPatientSearch(q, hits);
       } else if (match.runnerUp != null) {
         final tied = match.tied.take(4).toList();
         _askPatient(tied, (p) async {
@@ -2204,12 +2205,16 @@ class VoiceController {
         }
         if (!target.sameAs(_navNow)) {
           _navNow = target;
-          _navigate(target, who: who, amount: cmd.payment);
           // "Add Paracetamol 500mg, 100 tablets": the details go into the
-          // form that just opened.
+          // form that opens, once the cursor has landed and it has.
           final form = _actionForms[action];
+          final opened = _navigate(target, who: who, amount: cmd.payment);
           if (form != null && _hasDetails(t.text, action!)) {
-            _fillFields(form, t.text, thenSave: cmd.confirmAtEnd);
+            unawaited(
+              opened.then(
+                (_) => _fillFields(form, t.text, thenSave: cmd.confirmAtEnd),
+              ),
+            );
           }
         }
         return true;
@@ -2276,7 +2281,48 @@ class VoiceController {
   static String? _spotLabel(String id) =>
       voiceSpots.where((s) => s.id == id).firstOrNull?.label;
 
-  void _navigate(NavTarget target, {Patient? who, double? amount}) {
+  /// Opens [target]. When a sidebar item or nav tab leads there, the live
+  /// cursor glides to it and taps it first; the screen changes as it lands.
+  /// Completes once the screen has changed (at once without a cursor).
+  Future<void> _navigate(NavTarget target, {Patient? who, double? amount}) {
+    final done = Completer<void>();
+    void go() {
+      try {
+        _navigateNow(target, who: who, amount: amount);
+        done.complete();
+      } catch (e, st) {
+        done.completeError(e, st);
+      }
+    }
+
+    final cursor = _cursorTargetFor(target.tab);
+    if (cursor == null) {
+      go();
+    } else {
+      unawaited(LiveCursor.pressOn(cursor, go));
+    }
+    return done.future;
+  }
+
+  /// The id of the nav item the cursor should press to reach [tab], or null
+  /// when it is already showing or has no button on this layout.
+  String? _cursorTargetFor(int? tab) {
+    if (tab == null) return null;
+    if (_ref.read(shellNavigatorProvider) != null) {
+      final shown = tab == DesktopTab.queue ? DesktopTab.appointments : tab;
+      if (_ref.read(shellCurrentTabProvider) == shown) return null;
+      return LiveCursorIds.desktopTab(shown);
+    }
+    final phone = _phoneTabFor(tab);
+    if (phone == null || _ref.read(mobileTabSwitcherProvider) == null) {
+      return null;
+    }
+    final here = _ref.read(mobileCurrentTabProvider);
+    if (phone == here && tab != DesktopTab.revenue) return null;
+    return LiveCursorIds.mobileTab(phone);
+  }
+
+  void _navigateNow(NavTarget target, {Patient? who, double? amount}) {
     final tab = target.tab;
     String? name;
     if (tab != null) {
@@ -2315,19 +2361,22 @@ class VoiceController {
     ].join(' · ');
   }
 
+  /// The phone tab that shows [tab], if it has one of its own.
+  static int? _phoneTabFor(int tab) => switch (tab) {
+    DesktopTab.dashboard => MobileTab.home,
+    DesktopTab.appointments || DesktopTab.queue => MobileTab.schedule,
+    DesktopTab.patients => MobileTab.patients,
+    // Revenue opens in place inside More.
+    DesktopTab.revenue => MobileTab.more,
+    _ => null,
+  };
+
   /// The phone: its own tabs, and the rest as pages over them, as More
   /// opens them. False when the phone shell isn't up or has no such page.
   bool _navigatePhone(int tab) {
     final switchTab = _ref.read(mobileTabSwitcherProvider);
     if (switchTab == null) return false;
-    final phoneTab = switch (tab) {
-      DesktopTab.dashboard => MobileTab.home,
-      DesktopTab.appointments || DesktopTab.queue => MobileTab.schedule,
-      DesktopTab.patients => MobileTab.patients,
-      // Revenue opens in place inside More.
-      DesktopTab.revenue => MobileTab.more,
-      _ => null,
-    };
+    final phoneTab = _phoneTabFor(tab);
     if (phoneTab == null && mobileDestinationScreen(tab) == null) {
       return false;
     }
@@ -2474,8 +2523,8 @@ class VoiceController {
   }
 
   /// "Find Sharma" with several Sharmas: the Patients list, searched.
-  void _showPatientSearch(String query, int count) {
-    _navigate(const NavTarget(tab: DesktopTab.patients));
+  Future<void> _showPatientSearch(String query, int count) async {
+    await _navigate(const NavTarget(tab: DesktopTab.patients));
     final patients = _ref.read(patientsListControllerProvider.notifier);
     patients.closeDetails();
     patients.setFilter(PatientFilter.all);
@@ -2494,7 +2543,7 @@ class VoiceController {
     if (hit == null || hit.$2 < 0.5) return false;
     final target = targetFromOption(hit.$1);
     if (target == null) return false;
-    _navigate(target);
+    await _navigate(target);
     return true;
   }
 
@@ -2510,13 +2559,27 @@ class VoiceController {
       // The phone: Back from a tab goes Home, like the system gesture.
       final switchTab = _ref.read(mobileTabSwitcherProvider);
       if (switchTab == null) return;
-      _ref.read(mobileRevenueOpenProvider.notifier).state = false;
-      switchTab(MobileTab.home);
+      void home() {
+        _ref.read(mobileRevenueOpenProvider.notifier).state = false;
+        switchTab(MobileTab.home);
+      }
+
+      if (_ref.read(mobileCurrentTabProvider) == MobileTab.home) {
+        home();
+      } else {
+        unawaited(
+          LiveCursor.pressOn(LiveCursorIds.mobileTab(MobileTab.home), home),
+        );
+      }
       understood.value = 'Back to Home';
       return;
     }
     final tab = _history.isEmpty ? DesktopTab.dashboard : _history.removeLast();
-    go(tab);
+    if (_ref.read(shellCurrentTabProvider) == tab) {
+      go(tab);
+    } else {
+      unawaited(LiveCursor.pressOn(LiveCursorIds.desktopTab(tab), () => go(tab)));
+    }
     understood.value = 'Back to ${DesktopTab.label(tab)}';
   }
 

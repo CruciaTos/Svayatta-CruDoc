@@ -45,6 +45,7 @@ import 'features/scribe/presentation/consultation_scribe_launcher.dart';
 import 'core/theme/cru_theme.dart';
 import 'features/settings/data/appearance_provider.dart';
 import 'features/voice/presentation/voice_overlay.dart';
+import 'shared/widgets/live_cursor/live_cursor_overlay.dart';
 import 'features/tutorial/presentation/tutorial_overlay.dart';
 import 'features/files/data/files_cloud_sync.dart';
 import 'features/files/data/files_repository.dart';
@@ -533,9 +534,13 @@ class MoodyDashboardApp extends ConsumerWidget {
         final systemScale = mediaQuery.textScaler.scale(1);
         // The first-run tour dims everything, the voice pill included.
         final app = TutorialHost(
-          child: VoiceOverlay(
-            child: ConsultationScribeLauncher(
-              child: child ?? const SizedBox.shrink(),
+          // The live cursor floats above everything, the voice pill and
+          // island included, and never takes a touch.
+          child: LiveCursorOverlay(
+            child: VoiceOverlay(
+              child: ConsultationScribeLauncher(
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
         );

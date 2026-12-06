@@ -8,6 +8,7 @@ import 'package:doctor_management_app/features/dashboard/data/providers/dashboar
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dental/dental_features.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
@@ -446,22 +447,27 @@ class CruSidebar extends ConsumerWidget {
                             TutorialAnchor.maybe(
                               target:
                                   _tourTargets[groups[g].items[i].tab],
-                              child: _SidebarItem(
-                                item: groups[g].items[i],
-                                selected: _isSelected(
-                                  groups[g].items[i],
-                                  currentTab,
-                                ),
-                                collapsed: collapsed,
-                                progress: progress,
-                                badge:
-                                    groups[g].items[i].tab ==
-                                            DesktopTab.appointments &&
-                                        waiting > 0
-                                    ? waiting
-                                    : null,
-                                onTap: () => callbacks.onNavigate(
+                              child: LiveCursorTarget(
+                                id: LiveCursorIds.desktopTab(
                                   groups[g].items[i].tab,
+                                ),
+                                child: _SidebarItem(
+                                  item: groups[g].items[i],
+                                  selected: _isSelected(
+                                    groups[g].items[i],
+                                    currentTab,
+                                  ),
+                                  collapsed: collapsed,
+                                  progress: progress,
+                                  badge:
+                                      groups[g].items[i].tab ==
+                                              DesktopTab.appointments &&
+                                          waiting > 0
+                                      ? waiting
+                                      : null,
+                                  onTap: () => callbacks.onNavigate(
+                                    groups[g].items[i].tab,
+                                  ),
                                 ),
                               ),
                             ),
@@ -472,17 +478,20 @@ class CruSidebar extends ConsumerWidget {
                       final bottomWidgets = <Widget>[
                         const SizedBox(height: CruSpace.s10),
                         if (emergency) ...[
-                          _SidebarItem(
-                            item: const _NavItem(
-                              DesktopTab.emergency,
-                              'Emergency',
-                              CruIcons.warning,
+                          LiveCursorTarget(
+                            id: LiveCursorIds.desktopTab(DesktopTab.emergency),
+                            child: _SidebarItem(
+                              item: const _NavItem(
+                                DesktopTab.emergency,
+                                'Emergency',
+                                CruIcons.warning,
+                              ),
+                              selected: currentTab == DesktopTab.emergency,
+                              collapsed: collapsed,
+                              progress: progress,
+                              onTap: () =>
+                                  callbacks.onNavigate(DesktopTab.emergency),
                             ),
-                            selected: currentTab == DesktopTab.emergency,
-                            collapsed: collapsed,
-                            progress: progress,
-                            onTap: () =>
-                                callbacks.onNavigate(DesktopTab.emergency),
                           ),
                           const SizedBox(height: CruSpace.s8),
                         ],

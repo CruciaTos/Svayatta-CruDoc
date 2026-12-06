@@ -12,6 +12,7 @@ import 'package:doctor_management_app/features/appointments/presentation/widgets
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/voice/presentation/ai_blur_reveal.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_field_mentions.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 
 /// Opens Reschedule for [item]. Returns the new start when the visit was
@@ -121,29 +122,11 @@ class _RescheduleVisitDialogState extends ConsumerState<RescheduleVisitDialog>
     setState(() {
       // 1. Live speech detection (dissolve into smoke)
       if (f.date == null &&
-          (raw.contains('date') ||
-              raw.contains('tomorrow') ||
-              raw.contains('today') ||
-              raw.contains('monday') ||
-              raw.contains('tuesday') ||
-              raw.contains('wednesday') ||
-              raw.contains('thursday') ||
-              raw.contains('friday') ||
-              raw.contains('saturday') ||
-              raw.contains('sunday') ||
-              raw.contains('next week') ||
-              raw.contains('this week'))) {
+          VoiceFieldMentions.date(raw)) {
         _pendingDate = true;
       }
       if (f.time == null &&
-          (raw.contains('time') ||
-              raw.contains('at ') ||
-              raw.contains('pm') ||
-              raw.contains('am') ||
-              raw.contains('morning') ||
-              raw.contains('afternoon') ||
-              raw.contains('evening') ||
-              raw.contains("o'clock"))) {
+          VoiceFieldMentions.time(raw)) {
         _pendingTime = true;
       }
 

@@ -14,6 +14,7 @@ import 'package:doctor_management_app/features/appointments/presentation/widgets
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_format.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/voice/domain/medical_conditions.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_field_mentions.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
@@ -243,55 +244,23 @@ class _DesktopScheduleVisitDialogState
     setState(() {
       // 1. Live speech / field mention detection (dissolve into smoke)
       if (f.date == null &&
-          (raw.contains('date') ||
-              raw.contains('tomorrow') ||
-              raw.contains('today') ||
-              raw.contains('monday') ||
-              raw.contains('tuesday') ||
-              raw.contains('wednesday') ||
-              raw.contains('thursday') ||
-              raw.contains('friday') ||
-              raw.contains('saturday') ||
-              raw.contains('sunday') ||
-              raw.contains('next week') ||
-              raw.contains('this week'))) {
+          VoiceFieldMentions.date(raw)) {
         _pendingDate = true;
       }
       if (f.time == null &&
-          (raw.contains('time') ||
-              raw.contains('at ') ||
-              raw.contains('pm') ||
-              raw.contains('am') ||
-              raw.contains('morning') ||
-              raw.contains('afternoon') ||
-              raw.contains('evening') ||
-              raw.contains("o'clock"))) {
+          VoiceFieldMentions.time(raw)) {
         _pendingTime = true;
       }
       if (f.reason == null &&
-          (raw.contains('reason') ||
-              raw.contains('because') ||
-              raw.contains('for ') ||
-              raw.contains('pain') ||
-              raw.contains('complaint') ||
-              raw.contains('checkup') ||
-              raw.contains('consultation'))) {
+          VoiceFieldMentions.reason(raw)) {
         if (_reason.text.isEmpty) _pendingReason = true;
       }
       if (f.notes == null &&
-          (raw.contains('note') ||
-              raw.contains('notes') ||
-              raw.contains('allerg') ||
-              raw.contains('remark'))) {
+          VoiceFieldMentions.visitNotes(raw)) {
         if (_notes.text.isEmpty) _pendingNotes = true;
       }
       if (f.address == null &&
-          (raw.contains('address') ||
-              raw.contains('street') ||
-              raw.contains('road') ||
-              raw.contains('flat') ||
-              raw.contains('sector') ||
-              raw.contains('nagar'))) {
+          VoiceFieldMentions.address(raw)) {
         if (_address.text.isEmpty) _pendingAddress = true;
       }
 

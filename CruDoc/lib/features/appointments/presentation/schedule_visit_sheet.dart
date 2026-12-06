@@ -17,6 +17,9 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/appointments/presentation/desktop_schedule_visit_dialog.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_field_mentions.dart';
+import 'package:doctor_management_app/features/voice/presentation/ai_blur_reveal.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 export 'package:doctor_management_app/features/appointments/presentation/desktop_schedule_visit_dialog.dart';
 
 /// Opens a bottom sheet (or desktop dialog on desktop viewports) to schedule a visit for [patient].
@@ -77,7 +80,8 @@ class ScheduleVisitSheet extends ConsumerStatefulWidget {
   ConsumerState<ScheduleVisitSheet> createState() => _ScheduleVisitSheetState();
 }
 
-class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
+class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
+    with VoiceDialogHook<ScheduleVisitSheet> {
   final _addressController = TextEditingController();
   final _mapsLinkController = TextEditingController();
 
@@ -93,6 +97,15 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
   // repository can skip its separate geocoding call entirely.
   double? _resolvedLat;
   double? _resolvedLng;
+
+  // Live voice: a mentioned field waits in fog (pending), then its value
+  // comes in out of a blur (reveal), as on the PC form.
+  int _revealDate = 0;
+  int _revealTime = 0;
+  int _revealAddress = 0;
+  bool _pendingDate = false;
+  bool _pendingTime = false;
+  bool _pendingAddress = false;
 
   @override
   void initState() {
@@ -154,6 +167,72 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
     );
     if (picked != null) setState(() => _selectedTime = picked);
   }
+
+  @override
+  void onVoiceFill(VoiceFill f) {
+    final raw = (f.rawText ?? '').toLowerCase();
+    setState(() {
+      if (f.date == null && VoiceFieldMentions.date(raw)) _pendingDate = true;
+      if (f.time == null && VoiceFieldMentions.time(raw)) _pendingTime = true;
+      if (f.address == null &&
+          VoiceFieldMentions.address(raw) &&
+          _addressController.text.isEmpty) {
+        _pendingAddress = true;
+      }
+
+      if (f.date != null && _selectedDate != f.date) {
+        _selectedDate = f.date!;
+        _pendingDate = false;
+        _revealDate++;
+      }
+      if (f.time != null && _selectedTime != f.time) {
+        _selectedTime = f.time!;
+        _pendingTime = false;
+        _revealTime++;
+      }
+      final address = f.address;
+      if (address != null &&
+          address.isNotEmpty &&
+          _addressController.text != address) {
+        _addressController.text = address;
+        _pendingAddress = false;
+        _revealAddress++;
+      }
+
+      // Toggles and the duration list change directly, with no blur.
+      final minutes = f.durationMinutes;
+      if (minutes != null) {
+        final nearest = _durations
+            .map((d) => int.parse(d.split(' ').first))
+            .reduce(
+              (a, b) => (a - minutes).abs() <= (b - minutes).abs() ? a : b,
+            );
+        _selectedDuration = '$nearest min';
+      }
+      if (f.homeVisit != null && PlanModules.instance.isOn('home_visits')) {
+        _selectedType = f.homeVisit! ? VisitType.home : VisitType.clinic;
+      }
+
+      if (f.isFinal) {
+        _pendingDate = false;
+        _pendingTime = false;
+        _pendingAddress = false;
+      }
+    });
+  }
+
+  @override
+  void onVoiceConfirm() => _submit();
+
+  @override
+  List<String> voiceMissing() => [
+    if (_selectedType == VisitType.home &&
+        _addressController.text.trim().isEmpty)
+      'address',
+  ];
+
+  @override
+  String get voiceKind => 'appointment';
 
   Future<void> _submit({bool acknowledgeOverlap = false}) async {
     if (_isSaving) return;
@@ -379,6 +458,8 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
               onTap: () {
                 if (!_isSaving) _pickDate();
               },
+              aiRevealKey: _revealDate,
+              aiPending: _pendingDate,
             ),
             const SizedBox(height: CruSpace.s16),
             CruPickerField(
@@ -389,6 +470,9 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
               onTap: () {
                 if (!_isSaving) _pickTime();
               },
+              aiRevealKey: _revealTime,
+              aiPending: _pendingTime,
+              aiStagger: const Duration(milliseconds: 60),
             ),
             const SizedBox(height: CruSpace.s16),
             CruDropdownField<String>(
@@ -424,18 +508,22 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet> {
               CruFieldFrame(
                 label: 'Home address',
                 optional: true,
-                child: PlacesAutocompleteField(
-                  controller: _addressController,
-                  enabled: !_isSaving,
-                  hint: 'Start typing to search places',
-                  onPlaceSelected: (selection) {
-                    setState(() {
-                      _resolvedLat = selection.latitude;
-                      _resolvedLng = selection.longitude;
-                      _mapsLinkController.text =
-                          'https://www.google.com/maps/search/?api=1&query=${selection.latitude},${selection.longitude}';
-                    });
-                  },
+                child: AiBlurReveal(
+                  revealKey: _revealAddress,
+                  isPending: _pendingAddress,
+                  child: PlacesAutocompleteField(
+                    controller: _addressController,
+                    enabled: !_isSaving,
+                    hint: 'Start typing to search places',
+                    onPlaceSelected: (selection) {
+                      setState(() {
+                        _resolvedLat = selection.latitude;
+                        _resolvedLng = selection.longitude;
+                        _mapsLinkController.text =
+                            'https://www.google.com/maps/search/?api=1&query=${selection.latitude},${selection.longitude}';
+                      });
+                    },
+                  ),
                 ),
               ),
               const SizedBox(height: CruSpace.s16),

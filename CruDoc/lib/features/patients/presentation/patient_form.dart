@@ -9,6 +9,9 @@ import 'package:doctor_management_app/features/patients/presentation/desktop_add
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_voice_fill_bar.dart';
 import 'package:doctor_management_app/features/patients/services/patient_voice_fill_service.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_field_mentions.dart';
+import 'package:doctor_management_app/features/voice/presentation/ai_blur_reveal.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 export 'package:doctor_management_app/features/patients/presentation/desktop_add_edit_patient_dialog.dart';
 
 // ==============================================================================
@@ -66,9 +69,13 @@ class PatientForm extends StatefulWidget {
     this.enableVoiceFill = false,
     this.voiceFillService,
     this.showDiagnosis = true,
+    this.editing = false,
   });
 
   final GlobalKey<FormState> formKey;
+
+  /// Editing an existing patient (tells live voice which form this is).
+  final bool editing;
 
   /// False hides the diagnosis fields and hands back [initialDiagnoses]
   /// untouched, for someone editing a patient without clinical access.
@@ -102,7 +109,8 @@ class PatientForm extends StatefulWidget {
   State<PatientForm> createState() => PatientFormState();
 }
 
-class PatientFormState extends State<PatientForm> {
+class PatientFormState extends State<PatientForm>
+    with VoiceDialogHook<PatientForm> {
   static const _genderOptions = ['Male', 'Female', 'Other'];
   static const _maxDiagnoses = Patient.maxDiagnoses;
 
@@ -113,6 +121,20 @@ class PatientFormState extends State<PatientForm> {
 
   late String _gender;
   DateTime? _dateOfBirth;
+
+  // Bumped when voice fills a field: the value comes in out of a blur,
+  // like on the PC form.
+  int _revealName = 0;
+  int _revealPhone = 0;
+  int _revealEmail = 0;
+  int _revealDob = 0;
+
+  // True while a field was mentioned in speech but has no value yet: it
+  // waits in fog until the value arrives (as on the PC form).
+  bool _pendingName = false;
+  bool _pendingPhone = false;
+  bool _pendingEmail = false;
+  bool _pendingDob = false;
 
   @override
   void initState() {
@@ -166,29 +188,110 @@ class PatientFormState extends State<PatientForm> {
     });
   }
 
-  /// Puts what was heard into the form. Only fields that were heard are
-  /// changed; heard conditions are added to the ones already typed.
+  /// Puts what the voice bar heard into the form (same path as live voice).
   void applyVoiceFill(PatientVoiceFill fill) {
+    onVoiceFill(
+      VoiceFill(
+        isFinal: true,
+        firstName: fill.firstName.isEmpty ? null : fill.firstName,
+        lastName: fill.lastName.isEmpty ? null : fill.lastName,
+        phone: fill.phone.isEmpty ? null : fill.phone,
+        email: fill.email.isEmpty ? null : fill.email,
+        gender: fill.gender,
+        dateOfBirth: fill.dateOfBirthOr(DateTime.now()),
+        conditions: fill.conditions,
+      ),
+    );
+  }
+
+  /// Live voice. Only fields that were heard are changed; heard conditions
+  /// are added to the ones already typed. A field mentioned but not yet
+  /// heard dissolves into fog; its value then comes in out of a blur.
+  @override
+  void onVoiceFill(VoiceFill f) {
+    final raw = (f.rawText ?? '').toLowerCase();
     setState(() {
-      final spokenName = [
-        fill.firstName,
-        fill.lastName,
-      ].where((s) => s.trim().isNotEmpty).map((s) => s.trim()).join(' ');
-      if (spokenName.isNotEmpty) _nameController.text = spokenName;
-      if (fill.phone.isNotEmpty) _phoneController.text = fill.phone;
-      if (fill.email.isNotEmpty) _emailController.text = fill.email;
-      if (fill.gender != null && _genderOptions.contains(fill.gender)) {
-        _gender = fill.gender!;
+      if (f.firstName == null &&
+          f.lastName == null &&
+          VoiceFieldMentions.name(raw) &&
+          _nameController.text.isEmpty) {
+        _pendingName = true;
       }
-      _dateOfBirth = fill.dateOfBirthOr(DateTime.now()) ?? _dateOfBirth;
-      if (fill.conditions.isNotEmpty) {
+      if (f.dateOfBirth == null &&
+          f.age == null &&
+          (VoiceFieldMentions.dob(raw) || VoiceFieldMentions.age(raw)) &&
+          _dateOfBirth == null) {
+        _pendingDob = true;
+      }
+      if (f.phone == null &&
+          VoiceFieldMentions.phone(raw) &&
+          _phoneController.text.isEmpty) {
+        _pendingPhone = true;
+      }
+      if (f.email == null &&
+          VoiceFieldMentions.email(raw) &&
+          _emailController.text.isEmpty) {
+        _pendingEmail = true;
+      }
+
+      // The name waits until the doctor has moved past it, so half-heard
+      // syllables don't flicker in.
+      final movedPastName =
+          f.isFinal ||
+          f.gender != null ||
+          f.dateOfBirth != null ||
+          f.age != null ||
+          f.phone != null ||
+          f.email != null ||
+          f.conditions.isNotEmpty ||
+          f.notes != null ||
+          VoiceFieldMentions.movedPastName(raw);
+      if (movedPastName) {
+        final spokenName = [f.firstName, f.lastName]
+            .where((s) => s != null && s.trim().isNotEmpty)
+            .map((s) => s!.trim())
+            .join(' ');
+        if (spokenName.isNotEmpty && _nameController.text != spokenName) {
+          _nameController.text = spokenName;
+          _pendingName = false;
+          _revealName++;
+        }
+      }
+      final phone = f.phone;
+      if (phone != null && phone.isNotEmpty && _phoneController.text != phone) {
+        _phoneController.text = phone;
+        _pendingPhone = false;
+        _revealPhone++;
+      }
+      final email = f.email;
+      if (email != null && email.isNotEmpty && _emailController.text != email) {
+        _emailController.text = email;
+        _pendingEmail = false;
+        _revealEmail++;
+      }
+      // Gender toggles directly, with no blur.
+      if (f.gender != null && _genderOptions.contains(f.gender)) {
+        _gender = f.gender!;
+      }
+      final now = DateTime.now();
+      final heardDob =
+          f.dateOfBirth ??
+          (f.age == null
+              ? null
+              : DateTime(now.year - f.age!, now.month, now.day));
+      if (heardDob != null && heardDob != _dateOfBirth) {
+        _dateOfBirth = heardDob;
+        _pendingDob = false;
+        _revealDob++;
+      }
+      if (f.conditions.isNotEmpty) {
         final existing = _diagnosisControllers
             .map((c) => c.text.trim())
             .where((t) => t.isNotEmpty);
         final seen = <String>{};
         final merged = [
           ...existing,
-          ...fill.conditions,
+          ...f.conditions,
         ].where((d) => seen.add(d.toLowerCase())).take(_maxDiagnoses).toList();
         for (final c in _diagnosisControllers) {
           c.dispose();
@@ -197,8 +300,27 @@ class PatientFormState extends State<PatientForm> {
           for (final d in merged) TextEditingController(text: d),
         ];
       }
+      // The utterance is over: nothing is waiting any more.
+      if (f.isFinal) {
+        _pendingName = false;
+        _pendingPhone = false;
+        _pendingEmail = false;
+        _pendingDob = false;
+      }
     });
   }
+
+  @override
+  void onVoiceConfirm() => submit();
+
+  @override
+  List<String> voiceMissing() => [
+    if (_nameController.text.trim().isEmpty) 'name',
+    if (_phoneController.text.trim().length < 7) 'mobile',
+  ];
+
+  @override
+  String get voiceKind => widget.editing ? 'editPatient' : 'addPatient';
 
   /// Validates the form and, if valid, invokes [PatientForm.onSubmit]
   /// with the collected data. Returns true if validation passed.
@@ -264,6 +386,8 @@ class PatientFormState extends State<PatientForm> {
           _FormField(
             label: 'Name',
             controller: _nameController,
+            revealKey: _revealName,
+            pending: _pendingName,
             validator: (value) =>
                 (value == null || value.trim().isEmpty) ? 'Required' : null,
           ),
@@ -271,6 +395,8 @@ class PatientFormState extends State<PatientForm> {
           _FormField(
             label: 'Phone Number',
             controller: _phoneController,
+            revealKey: _revealPhone,
+            pending: _pendingPhone,
             keyboardType: TextInputType.phone,
             tabular: true,
             validator: (value) {
@@ -291,18 +417,26 @@ class PatientFormState extends State<PatientForm> {
           const SizedBox(height: 16),
           const _SectionLabel(text: 'Date of Birth (optional)'),
           const SizedBox(height: 8),
-          _DateOfBirthField(date: _dateOfBirth, onTap: _pickDateOfBirth),
+          _DateOfBirthField(
+            date: _dateOfBirth,
+            onTap: _pickDateOfBirth,
+            revealKey: _revealDob,
+            pending: _pendingDob,
+          ),
           const SizedBox(height: CruSpace.s16),
           CruMoreFields(
             label: widget.showDiagnosis ? 'Email, diagnosis' : 'Email',
             open:
                 _emailController.text.isNotEmpty ||
+                _pendingEmail ||
                 (widget.showDiagnosis &&
                     _diagnosisControllers.any((c) => c.text.isNotEmpty)),
             children: [
               _FormField(
                 label: 'Email (optional)',
                 controller: _emailController,
+                revealKey: _revealEmail,
+                pending: _pendingEmail,
                 keyboardType: TextInputType.emailAddress,
                 validator: (value) {
                   final trimmed = value?.trim() ?? '';
@@ -373,6 +507,8 @@ class _FormField extends StatelessWidget {
   final TextInputType? keyboardType;
   final String? Function(String?)? validator;
   final bool tabular;
+  final Object? revealKey;
+  final bool pending;
 
   const _FormField({
     required this.label,
@@ -380,11 +516,15 @@ class _FormField extends StatelessWidget {
     this.keyboardType,
     this.validator,
     this.tabular = false,
+    this.revealKey,
+    this.pending = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return CruTextField(
+      aiRevealKey: revealKey,
+      aiPending: pending,
       label: label,
       controller: controller,
       keyboardType: keyboardType,
@@ -521,8 +661,15 @@ class _GenderSelector extends StatelessWidget {
 class _DateOfBirthField extends StatelessWidget {
   final DateTime? date;
   final VoidCallback onTap;
+  final Object? revealKey;
+  final bool pending;
 
-  const _DateOfBirthField({required this.date, required this.onTap});
+  const _DateOfBirthField({
+    required this.date,
+    required this.onTap,
+    this.revealKey,
+    this.pending = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -554,13 +701,17 @@ class _DateOfBirthField extends StatelessWidget {
             ),
             const SizedBox(width: CruSpace.s10),
             Expanded(
-              child: Text(
-                label,
-                style: CruType.input.tabular.tint(
-                  date == null ? c.label3 : c.label,
+              child: AiBlurReveal(
+                revealKey: revealKey,
+                isPending: pending,
+                child: Text(
+                  label,
+                  style: CruType.input.tabular.tint(
+                    date == null ? c.label3 : c.label,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
             CruIcon(CruIcons.chevronDown, size: 16, color: c.label3),
@@ -910,6 +1061,7 @@ class _EditPatientSheetState extends State<EditPatientSheet> {
                         child: PatientForm(
                           key: _formStateKey,
                           formKey: _formKey,
+                          editing: true,
                           initialFirstName: widget.patient.firstName,
                           initialLastName: widget.patient.lastName,
                           initialPhone: widget.patient.phone,

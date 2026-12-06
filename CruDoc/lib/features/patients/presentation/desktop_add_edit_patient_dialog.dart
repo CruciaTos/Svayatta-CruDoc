@@ -12,6 +12,7 @@ import 'package:doctor_management_app/features/abdm/domain/abha_input.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_flow_dialog.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_linked_dialog.dart';
 import 'package:doctor_management_app/features/voice/domain/medical_conditions.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_field_mentions.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -284,58 +285,38 @@ class _DesktopAddEditPatientDialogState
       // dissolve it into smoke immediately so it is waiting in fog.
       if (f.firstName == null &&
           f.lastName == null &&
-          (raw.contains('name') ||
-              raw.contains('called') ||
-              raw.contains('patient') ||
-              raw.contains('mr ') ||
-              raw.contains('mrs '))) {
+          VoiceFieldMentions.name(raw)) {
         if (_name.text.isEmpty) _pendingName = true;
       }
 
       if (f.dateOfBirth == null &&
-          (raw.contains('birth') ||
-              raw.contains('born') ||
-              raw.contains('dob'))) {
+          VoiceFieldMentions.dob(raw)) {
         if (_dateOfBirth == null) {
           _pendingDob = true;
           _pendingAge = true;
         }
       } else if (f.age == null &&
-          (raw.contains('age') ||
-              raw.contains('years old') ||
-              raw.contains('year old'))) {
+          VoiceFieldMentions.age(raw)) {
         if (_age.text.isEmpty) _pendingAge = true;
       }
 
       if (f.phone == null &&
-          (raw.contains('phone') ||
-              raw.contains('mobile') ||
-              raw.contains('contact') ||
-              raw.contains('number'))) {
+          VoiceFieldMentions.phone(raw)) {
         if (_phone.text.isEmpty) _pendingPhone = true;
       }
 
       if (f.email == null &&
-          (raw.contains('email') ||
-              raw.contains('mail') ||
-              raw.contains('@'))) {
+          VoiceFieldMentions.email(raw)) {
         if (_email.text.isEmpty) _pendingEmail = true;
       }
 
       if (f.conditions.isEmpty &&
-          (raw.contains('suffer') ||
-              raw.contains('condition') ||
-              raw.contains('diagnos') ||
-              raw.contains('pain') ||
-              raw.contains('complains'))) {
+          VoiceFieldMentions.conditions(raw)) {
         _pendingConditions = true;
       }
 
       if (f.notes == null &&
-          (raw.contains('note') ||
-              raw.contains('allerg') ||
-              raw.contains('medicine') ||
-              raw.contains('surger'))) {
+          VoiceFieldMentions.patientNotes(raw)) {
         _pendingNotes = true;
       }
 
@@ -352,20 +333,7 @@ class _DesktopAddEditPatientDialogState
           f.email != null ||
           f.conditions.isNotEmpty ||
           f.notes != null ||
-          raw.contains('years') ||
-          raw.contains('year old') ||
-          raw.contains('age') ||
-          raw.contains('born') ||
-          raw.contains('dob') ||
-          raw.contains('male') ||
-          raw.contains('female') ||
-          raw.contains('phone') ||
-          raw.contains('contact') ||
-          raw.contains('email') ||
-          raw.contains('note') ||
-          raw.contains('allerg') ||
-          raw.contains('diagnos') ||
-          raw.contains('suffer');
+          VoiceFieldMentions.movedPastName(raw);
 
       if (!_lockName && movedPastName) {
         final spokenName = [f.firstName, f.lastName]

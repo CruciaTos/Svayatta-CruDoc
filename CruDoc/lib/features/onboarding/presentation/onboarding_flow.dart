@@ -340,8 +340,19 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     final c = context.cru;
     return Padding(
       padding: const EdgeInsets.only(bottom: CruSpace.s20),
-      child: SizedBox(
-        height: CruSpace.s32,
+      // One white pill, so the logo's pale side reads on any background.
+      child: Container(
+        height: CruSpace.s32 + CruSpace.s12,
+        padding: const EdgeInsets.fromLTRB(
+          CruSpace.s12,
+          CruSpace.s6,
+          CruSpace.s8,
+          CruSpace.s6,
+        ),
+        decoration: ShapeDecoration(
+          color: c.surface,
+          shape: StadiumBorder(side: BorderSide(color: c.cardBorder)),
+        ),
         child: Row(
           children: [
             AnimatedOpacity(

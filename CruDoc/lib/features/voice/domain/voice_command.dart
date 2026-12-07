@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart' show TimeOfDay;
 
-import 'medical_conditions.dart';
-export 'medical_conditions.dart';
+import 'package:doctor_management_app/features/voice/domain/medical_conditions.dart';
+export 'package:doctor_management_app/features/voice/domain/medical_conditions.dart';
 
 /// What the doctor is asking for. Keyword rules, not a model: the demo has
 /// four commands, and rules are instant, predictable and easy to tune.

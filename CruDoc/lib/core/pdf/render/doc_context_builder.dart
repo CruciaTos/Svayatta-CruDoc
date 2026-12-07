@@ -16,13 +16,13 @@ import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 
-import '../data/branding_image_store.dart';
-import '../data/doc_repository.dart';
-import '../data/doc_settings_models.dart';
-import '../models/pdf_document_models.dart';
-import '../templates/doc_template.dart';
-import 'doc_context.dart';
-import 'pdf_text.dart';
+import 'package:doctor_management_app/core/pdf/data/branding_image_store.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
+import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_context.dart';
+import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 
 Future<DocScriptImage?> _rasterizeScript(
   String s, {

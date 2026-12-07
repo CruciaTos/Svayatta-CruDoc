@@ -5,8 +5,8 @@ import 'package:doctor_management_app/features/appointments/domain/appointments_
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/skeleton.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'month_metrics.dart';
-import 'month_tile.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_tile.dart';
 
 /// Weekday labels and the Monday-first tiles of [month]. No container
 /// card: every date is its own rounded tile.

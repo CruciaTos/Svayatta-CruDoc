@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'tooth_dims.dart';
-import 'vector_tooth.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/vector_teeth/tooth_dims.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/vector_teeth/vector_tooth.dart';
 
 /// The biting-surface (top) view of one tooth, in mm.
 ///

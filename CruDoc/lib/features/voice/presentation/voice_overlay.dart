@@ -15,9 +15,9 @@ import 'package:doctor_management_app/features/mobile/mobile_island.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_controller.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
 
-import '../services/speech_engine.dart';
-import '../voice_controller.dart';
-import 'voice_bubble.dart';
+import 'package:doctor_management_app/features/voice/services/speech_engine.dart';
+import 'package:doctor_management_app/features/voice/voice_controller.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_bubble.dart';
 
 /// Hold F2 anywhere in the app to talk. A pill at the top shows the words
 /// live while talking, then what the app understood, and prompts for

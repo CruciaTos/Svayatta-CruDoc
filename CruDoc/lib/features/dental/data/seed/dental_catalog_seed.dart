@@ -1,6 +1,6 @@
 import 'package:uuid/uuid.dart';
-import '../models/dental_procedure_catalog_model.dart';
-import '../repositories/dental_repository.dart';
+import 'package:doctor_management_app/features/dental/data/models/dental_procedure_catalog_model.dart';
+import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
 
 /// Idempotent starter catalog seed for new dental clinics.
 class DentalCatalogSeed {

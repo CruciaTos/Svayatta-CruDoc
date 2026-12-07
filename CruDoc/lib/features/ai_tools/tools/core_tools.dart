@@ -10,8 +10,8 @@ import 'package:doctor_management_app/features/queue/data/model/queue_entry_mode
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
 
-import '../core/ai_tool.dart';
-import 'patient_tools.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
+import 'package:doctor_management_app/features/ai_tools/tools/patient_tools.dart';
 
 /// Screen name the model may pick, mapped to a voice-navigation target id:
 /// `tab:<DesktopTab>` or `spot:<VoiceSpot.id>` (same ids the voice

@@ -6,8 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 
-import 'clinic_models.dart';
-import 'clinic_team_api.dart';
+import 'package:doctor_management_app/core/clinic/clinic_models.dart';
+import 'package:doctor_management_app/core/clinic/clinic_team_api.dart';
 
 /// Where the invite message sends someone who isn't on CruDoc yet.
 const kPlayStoreLink =

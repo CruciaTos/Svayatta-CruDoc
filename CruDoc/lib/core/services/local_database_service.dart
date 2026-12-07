@@ -12,10 +12,10 @@ import 'package:sqflite_common/sqlite_api.dart' as sqflite_common;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as sqflite_ffi;
 import 'package:sqflite_sqlcipher/sqflite.dart' as sqlcipher;
 
-import '../clinic/clinic_session.dart';
-import '../database/local_database.dart';
-import '../database/sqlcipher_local_database.dart';
-import '../database/windows_local_database.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/database/local_database.dart';
+import 'package:doctor_management_app/core/database/sqlcipher_local_database.dart';
+import 'package:doctor_management_app/core/database/windows_local_database.dart';
 
 /// Singleton SQLite database service for CruDoc's local-first data layer.
 ///

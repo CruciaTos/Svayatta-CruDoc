@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import '../models/pdf_document_models.dart';
-import '../templates/doc_template.dart';
-import 'pdf_text.dart';
+import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 
 class DocClinicInfo {
   const DocClinicInfo({

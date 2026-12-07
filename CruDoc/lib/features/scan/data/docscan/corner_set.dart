@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'geometry.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/geometry.dart';
 
 /// The four corners while the person is placing them by hand, in the
 /// picture's pixels and in tl, tr, br, bl order. [pinned] marks the ones

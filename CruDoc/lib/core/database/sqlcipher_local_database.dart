@@ -1,6 +1,6 @@
 import 'package:sqflite_sqlcipher/sqflite.dart' as sqlcipher;
 
-import 'local_database.dart';
+import 'package:doctor_management_app/core/database/local_database.dart';
 
 /// [LocalDatabase] adapter around the existing `sqflite_sqlcipher` backend
 /// used on Android/iOS.

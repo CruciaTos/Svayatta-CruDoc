@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-import 'ai_tool.dart';
-import 'ai_tool_registry.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool_registry.dart';
 
 /// Asks the user to approve a [AiToolRisk.confirm] call. Returns true to run.
 typedef AiConfirm = Future<bool> Function(AiTool tool, String text);

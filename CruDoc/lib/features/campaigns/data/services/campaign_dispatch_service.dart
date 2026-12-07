@@ -7,11 +7,11 @@ import 'package:doctor_management_app/features/messaging/data/services/gmail_aut
 import 'package:doctor_management_app/features/messaging/data/services/gmail_send_service.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
-import '../models/campaign_model.dart';
-import '../models/campaign_recipient_log.dart';
-import '../models/campaign_enums.dart';
-import '../repo/campaign_repository.dart';
-import 'campaign_audience_helper.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_model.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_recipient_log.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_enums.dart';
+import 'package:doctor_management_app/features/campaigns/data/repo/campaign_repository.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/campaign_audience_helper.dart';
 
 /// Service orchestrating asynchronous dual-channel campaign dispatching,
 /// batch processing, partial failure resilience, and idempotency protection.

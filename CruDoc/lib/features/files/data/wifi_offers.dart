@@ -6,9 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'file_offer_model.dart';
-import 'file_offers_repository.dart';
-import '../lan/lan_server.dart';
+import 'package:doctor_management_app/features/files/data/file_offer_model.dart';
+import 'package:doctor_management_app/features/files/data/file_offers_repository.dart';
+import 'package:doctor_management_app/features/files/lan/lan_server.dart';
 
 /// Wi-Fi offers travel only over clinic Wi-Fi, whenever both devices are on
 /// it, so a send never waits for the colleague.

@@ -6,9 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'local_database_service.dart';
-import 'medical_storage_service.dart';
-import 'storage_sync_queue.dart';
+import 'package:doctor_management_app/core/services/local_database_service.dart';
+import 'package:doctor_management_app/core/services/medical_storage_service.dart';
+import 'package:doctor_management_app/core/services/storage_sync_queue.dart';
 
 /// One file this device holds that may be removed to save space: a copy of
 /// something already in the cloud (an original), or a cache the app can

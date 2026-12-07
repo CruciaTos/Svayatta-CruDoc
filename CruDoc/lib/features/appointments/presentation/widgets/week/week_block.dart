@@ -8,7 +8,7 @@ import 'package:doctor_management_app/features/appointments/presentation/widgets
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'week_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_metrics.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_context_region.dart';
 
 /// One visit in the Week grid: 22 px tall, "First L." in the status

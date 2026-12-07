@@ -6,9 +6,9 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'device_identity.dart';
-import 'lan_device_model.dart';
-import 'lan_ip_helper.dart';
+import 'package:doctor_management_app/features/files/lan/device_identity.dart';
+import 'package:doctor_management_app/features/files/lan/lan_device_model.dart';
+import 'package:doctor_management_app/features/files/lan/lan_ip_helper.dart';
 
 /// Manages registration, discovery and presence of trusted devices in Firestore (Tasks K2, K3).
 class DeviceRegistryService {

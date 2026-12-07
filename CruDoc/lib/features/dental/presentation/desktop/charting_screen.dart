@@ -56,7 +56,7 @@ import 'package:doctor_management_app/features/patients/presentation/widgets/det
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 
-export 'charting_records.dart' show ChartingTab;
+export 'package:doctor_management_app/features/dental/presentation/desktop/charting_records.dart' show ChartingTab;
 
 /// Opens [patient]'s Charting on [tab].
 Future<void> openCharting(

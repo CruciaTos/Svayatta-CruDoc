@@ -7,7 +7,7 @@ import 'package:doctor_management_app/features/appointments/domain/appointments_
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'month_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_metrics.dart';
 
 /// Where a tile sits relative to today and the shown month.
 enum MonthTileKind { otherMonth, past, today, future }

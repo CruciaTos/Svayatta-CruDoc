@@ -1,13 +1,13 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'corner_set.dart';
-import 'corner_tracker.dart';
-import 'detector.dart';
-import 'geometry.dart';
-import 'page_render.dart';
-import 'pixels.dart';
-import 'quality.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/corner_set.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/corner_tracker.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/detector.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/geometry.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/page_render.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/pixels.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/quality.dart';
 
 /// Where the scanner is between "nothing in view" and "page saved".
 enum ScanPhase {

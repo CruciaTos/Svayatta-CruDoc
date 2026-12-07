@@ -1,5 +1,5 @@
-import 'clinic_models.dart';
-import 'clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_models.dart';
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 
 /// The five built-in roles seeded into every clinic.
 const List<ClinicRole> builtInRoles = [

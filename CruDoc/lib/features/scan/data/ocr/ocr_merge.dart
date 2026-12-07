@@ -5,7 +5,7 @@ library;
 import 'dart:math' as math;
 import 'dart:ui' show Rect;
 
-import 'ocr_models.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/ocr_models.dart';
 
 /// A line is taken as Hindi or Marathi from this share of Devanagari.
 const double kMeaningfulDevanagari = 0.3;

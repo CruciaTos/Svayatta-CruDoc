@@ -1,6 +1,6 @@
 import 'package:pdf/pdf.dart';
 
-import 'doc_body_sections.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_body_sections.dart';
 
 /// Bump when the stored shape changes in a way older apps can't read.
 const int kDocSchemaVersion = 1;

@@ -9,8 +9,8 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/files/data/file_offer_model.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
-import 'device_identity.dart';
-import 'device_registry_service.dart';
+import 'package:doctor_management_app/features/files/lan/device_identity.dart';
+import 'package:doctor_management_app/features/files/lan/device_registry_service.dart';
 
 class _LanSession {
   const _LanSession({

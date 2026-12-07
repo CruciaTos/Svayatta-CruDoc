@@ -9,11 +9,11 @@ import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/features/files/data/file_types.dart';
 
-import 'medical_storage_service.dart';
-import 'storage_upload_store.dart';
+import 'package:doctor_management_app/core/services/medical_storage_service.dart';
+import 'package:doctor_management_app/core/services/storage_upload_store.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 
-export 'storage_upload_store.dart'
+export 'package:doctor_management_app/core/services/storage_upload_store.dart'
     show PendingUpload, UploadKind, UploadLink, UploadStatus;
 
 /// Stand-in doctor id used while signed out; nothing is ever uploaded for it.

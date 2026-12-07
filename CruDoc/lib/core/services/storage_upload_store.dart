@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import '../database/local_database.dart';
-import 'local_database_service.dart';
+import 'package:doctor_management_app/core/database/local_database.dart';
+import 'package:doctor_management_app/core/services/local_database_service.dart';
 
 /// What is being uploaded. Each value maps to one `MedicalStorageService`
 /// upload method (see `StorageSyncQueue`).

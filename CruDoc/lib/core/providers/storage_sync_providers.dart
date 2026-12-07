@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../services/storage_sync_queue.dart';
+import 'package:doctor_management_app/core/services/storage_sync_queue.dart';
 
 /// Files waiting to upload (or uploading) for the signed-in doctor.
 final pendingUploadCountProvider = StreamProvider<int>(

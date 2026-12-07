@@ -11,11 +11,11 @@ import 'package:doctor_management_app/shared/widgets/swipe_pages.dart';
 
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 
-import 'month_day_panel.dart';
-import 'month_metrics.dart';
-import 'month_tile.dart';
-import 'month_grid.dart';
-import 'month_sheet.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_day_panel.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_tile.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_grid.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_sheet.dart';
 
 /// Appointments, Month: weekday labels, one rounded tile per date (no
 /// container card) and a 384 px day panel on the right. Below 1200 px the

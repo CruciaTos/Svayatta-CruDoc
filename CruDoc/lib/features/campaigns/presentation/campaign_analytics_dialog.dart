@@ -3,12 +3,12 @@ import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
-import '../data/models/campaign_model.dart';
-import '../data/models/campaign_recipient_log.dart';
-import '../data/models/campaign_enums.dart';
-import '../data/providers/campaign_providers.dart';
-import '../data/repo/campaign_repository.dart';
-import '../data/services/campaign_dispatch_service.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_model.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_recipient_log.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_enums.dart';
+import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
+import 'package:doctor_management_app/features/campaigns/data/repo/campaign_repository.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/campaign_dispatch_service.dart';
 
 /// Detailed inspection dialog displaying real-time delivery logs, channel breakdowns,
 /// error diagnostics, and a 1-click retry option for failed recipients.

@@ -45,14 +45,14 @@ import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
 
-import 'domain/name_matcher.dart';
-import 'domain/voice_command.dart';
-import 'domain/voice_navigation.dart';
-import 'forms/voice_form_filler.dart';
-import 'forms/voice_form_scan.dart';
-import 'presentation/voice_dialog_hook.dart';
-import 'services/speech_engine.dart';
-import 'services/voice_form_ai.dart';
+import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_navigation.dart';
+import 'package:doctor_management_app/features/voice/forms/voice_form_filler.dart';
+import 'package:doctor_management_app/features/voice/forms/voice_form_scan.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
+import 'package:doctor_management_app/features/voice/services/speech_engine.dart';
+import 'package:doctor_management_app/features/voice/services/voice_form_ai.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/ai_tools/voice/voice_ai_bridge.dart';

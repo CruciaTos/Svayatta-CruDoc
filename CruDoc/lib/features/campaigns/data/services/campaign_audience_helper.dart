@@ -1,5 +1,5 @@
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
-import '../models/campaign_enums.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_enums.dart';
 
 /// Helper for filtering patient cohorts, interpolating template tokens,
 /// and building sanitized dual-channel message payloads.

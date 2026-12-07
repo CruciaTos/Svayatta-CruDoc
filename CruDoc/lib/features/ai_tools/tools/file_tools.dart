@@ -5,7 +5,7 @@ import 'package:doctor_management_app/features/files/data/files_providers.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 
-import '../core/ai_tool.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
 
 const _maxItems = 15;
 

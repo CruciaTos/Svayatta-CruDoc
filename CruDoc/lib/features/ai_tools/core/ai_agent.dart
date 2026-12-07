@@ -5,9 +5,9 @@ import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 
-import 'ai_tool.dart';
-import 'ai_tool_executor.dart';
-import 'ai_tool_registry.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool_executor.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool_registry.dart';
 
 /// One step the agent took, for the UI (tool chips, Undo buttons).
 class AiAgentStep {

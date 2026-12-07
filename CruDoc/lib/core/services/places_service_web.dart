@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js';
-import 'google_places_service.dart';
+import 'package:doctor_management_app/core/services/google_places_service.dart';
 
 Future<List<PlacePrediction>> getWebAutocomplete(String input) {
   final completer = Completer<List<PlacePrediction>>();

@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 
 /// Kind of member in a clinic: doctor or staff.
 enum MemberKind {

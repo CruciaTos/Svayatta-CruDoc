@@ -6,11 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
-import 'file_ocr_engine.dart';
-import 'ocr_config.dart';
-import 'ocr_merge.dart';
-import 'ocr_models.dart';
-import 'ocr_orientation.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/file_ocr_engine.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/ocr_config.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/ocr_merge.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/ocr_models.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/ocr_orientation.dart';
 
 class MlKitOcrEngine extends FileOcrEngine {
   MlKitOcrEngine({super.temporaryFolder});

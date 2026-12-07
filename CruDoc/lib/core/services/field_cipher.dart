@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:encrypt/encrypt.dart' as enc;
 
-import 'encryption_key_manager.dart';
+import 'package:doctor_management_app/core/services/encryption_key_manager.dart';
 
 /// Encrypts/decrypts individual sensitive string fields (patient name,
 /// phone, diagnosis, notes, etc.) using the current doctor's DEK from

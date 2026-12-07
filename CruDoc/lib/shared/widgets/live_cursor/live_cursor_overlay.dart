@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'live_cursor.dart';
-import 'live_cursor_path.dart';
+import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
+import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor_path.dart';
 
 /// Mount once at the app root, above everything. Draws the live cursor over
 /// [child] (dialogs and sheets included) and never takes a touch.

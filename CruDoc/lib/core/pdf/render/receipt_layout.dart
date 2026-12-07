@@ -1,9 +1,9 @@
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../models/pdf_document_models.dart';
-import 'doc_renderer.dart';
-import 'pdf_text.dart';
+import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_renderer.dart';
+import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 
 class ReceiptLayout {
   ReceiptLayout(this.r);

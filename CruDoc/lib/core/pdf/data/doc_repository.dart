@@ -10,9 +10,9 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/storage_sync_queue.dart';
 
-import '../templates/doc_presets.dart';
-import '../templates/doc_template.dart';
-import 'doc_settings_models.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_presets.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
 
 class DocTemplateConflict implements Exception {
   const DocTemplateConflict([

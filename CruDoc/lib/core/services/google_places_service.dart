@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
 
-import 'places_service_stub.dart'
+import 'package:doctor_management_app/core/services/places_service_stub.dart'
     if (dart.library.js) 'places_service_web.dart'
     as web_impl;
 

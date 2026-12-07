@@ -6,7 +6,7 @@ import 'package:flutter/painting.dart';
 
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'vector_tooth.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/vector_teeth/vector_tooth.dart';
 
 /// Paints [VectorTooth] views in the CruDoc look: ivory crowns with a soft
 /// highlight band and a rim shade, warm roots, enamel fading into the root

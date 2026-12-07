@@ -3,9 +3,9 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../render/pdf_text.dart';
-import '../templates/doc_template.dart';
-import 'doc_repository.dart';
+import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
 
 class DocNumbering {
   static Future<String> next(DocKind kind, DateTime date) async {

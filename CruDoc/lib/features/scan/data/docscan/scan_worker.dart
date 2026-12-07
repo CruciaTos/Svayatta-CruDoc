@@ -4,10 +4,10 @@ import 'dart:isolate';
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 
-import 'geometry.dart';
-import 'page_render.dart';
-import 'pixels.dart';
-import 'scan_engine.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/geometry.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/page_render.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/pixels.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/scan_engine.dart';
 
 /// What the scanner screen hears back for each frame it sent.
 class WorkerUpdate {

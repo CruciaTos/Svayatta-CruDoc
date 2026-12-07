@@ -1,11 +1,11 @@
 import 'dart:typed_data';
 
-import '../data/doc_repository.dart';
-import '../models/pdf_document_models.dart';
-import '../render/doc_context.dart';
-import '../render/doc_context_builder.dart';
-import '../render/doc_renderer.dart';
-import '../templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
+import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_context.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_context_builder.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_renderer.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 
 class RenderedDoc {
   const RenderedDoc({

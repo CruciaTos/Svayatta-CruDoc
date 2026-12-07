@@ -6,7 +6,7 @@ import 'package:printing/printing.dart';
 
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import '../data/abdm_api.dart';
+import 'package:doctor_management_app/features/abdm/data/abdm_api.dart';
 
 /// Displays and prints the clinic's ABHA Scan and Share counter QR.
 class CounterQrScreen extends StatefulWidget {

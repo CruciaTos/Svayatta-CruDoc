@@ -7,9 +7,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'ocr_images.dart';
-import 'ocr_models.dart';
-import 'ocr_orientation.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/ocr_images.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/ocr_models.dart';
+import 'package:doctor_management_app/features/scan/data/ocr/ocr_orientation.dart';
 
 /// An [OcrEngine] whose native reader takes a picture file.
 abstract class FileOcrEngine implements OcrEngine {

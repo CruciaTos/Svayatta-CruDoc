@@ -9,11 +9,11 @@ import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/features/files/data/file_types.dart';
 
-import '../errors/storage_exceptions.dart';
-import 'access_audit_service.dart';
+import 'package:doctor_management_app/core/errors/storage_exceptions.dart';
+import 'package:doctor_management_app/core/services/access_audit_service.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 
-export '../errors/storage_exceptions.dart';
+export 'package:doctor_management_app/core/errors/storage_exceptions.dart';
 
 /// What kind of clinical file is being stored for a patient.
 enum ClinicalMediaKind {

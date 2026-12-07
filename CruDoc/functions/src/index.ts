@@ -38,5 +38,7 @@ export * from "./blobs";
 export * from "./file_offers";
 export * from "./todos";
 export {onSupportTicketResolved} from "./support_tickets";
+export {notifyTest} from "./notify/test";
+export {sweepPlanExpiryNotices} from "./notify/plan_expiry";
 export {abdm} from "./abdm";
 export {abdmCallback, onAbdmShare} from "./abdm/share";

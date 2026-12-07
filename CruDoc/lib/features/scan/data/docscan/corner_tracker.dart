@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'detector.dart';
-import 'geometry.dart';
-import 'pixels.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/detector.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/geometry.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/pixels.dart';
 
 /// The four corners once the person has set one by hand, kept stuck to the
 /// page while the camera stays live.

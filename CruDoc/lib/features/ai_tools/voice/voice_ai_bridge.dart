@@ -16,10 +16,10 @@ import 'package:doctor_management_app/features/patients/data/providers/patient_p
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_navigation.dart';
 
-import '../core/ai_agent.dart';
-import '../core/ai_tool.dart';
-import '../core/ai_tool_executor.dart';
-import '../tools/all_tools.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_agent.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool_executor.dart';
+import 'package:doctor_management_app/features/ai_tools/tools/all_tools.dart';
 
 /// Hands speech the keyword rules did not understand to the AI tool agent.
 /// Created by the voice controller, which supplies the pill's hooks (what to

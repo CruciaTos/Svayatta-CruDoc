@@ -1,7 +1,7 @@
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 
-import 'voice_command.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
 
 /// A place to go: a screen, optionally with a Schedule view and day, and
 /// in-screen spots (a Settings section, an Inventory tab, a filter, the

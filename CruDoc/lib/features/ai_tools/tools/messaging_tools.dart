@@ -14,7 +14,7 @@ import 'package:doctor_management_app/features/messaging/data/services/whatsapp_
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/team/data/team_providers.dart';
 
-import '../core/ai_tool.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
 
 const _maxItems = 15;
 

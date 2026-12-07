@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:bonsoir/bonsoir.dart';
 import 'package:flutter/foundation.dart';
 
-import 'device_identity.dart';
+import 'package:doctor_management_app/features/files/lan/device_identity.dart';
 
 /// Manages mDNS / DNS-SD advertising and discovery for offline Wi-Fi peer finding (Task M1).
 class LanMdnsService {

@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../../../core/services/field_cipher.dart';
+import 'package:doctor_management_app/core/services/field_cipher.dart';
 
 /// Supported dental tooth notation systems.
 enum ToothNotationSystem {

@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/models/dental_procedure_catalog_model.dart';
-import '../../data/models/tooth_chart_entry_model.dart';
-import '../../data/models/dental_procedure_log_model.dart';
-import '../../data/models/sterilization_log_model.dart';
-import '../../data/models/treatment_plan_line_item_model.dart';
-import '../../data/repositories/dental_repository.dart';
+import 'package:doctor_management_app/features/dental/data/models/dental_procedure_catalog_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/dental_procedure_log_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/sterilization_log_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
+import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
 
 /// Provider for [DentalRepository].
 final dentalRepositoryProvider = Provider<DentalRepository>((ref) {

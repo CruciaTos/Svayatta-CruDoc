@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 import 'package:doctor_management_app/core/services/callable_client.dart';
 
-import 'clinic_models.dart';
-import 'clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_models.dart';
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 
 /// What happened when the admin added someone with [ClinicTeamApi.createMember].
 enum CreateMemberResult {

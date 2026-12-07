@@ -2,9 +2,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/messaging/data/providers/gmail_auth_providers.dart';
-import '../repo/campaign_repository.dart';
-import '../services/campaign_dispatch_service.dart';
-import '../services/whatsapp_campaign_service.dart';
+import 'package:doctor_management_app/features/campaigns/data/repo/campaign_repository.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/campaign_dispatch_service.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/whatsapp_campaign_service.dart';
 
 /// Shared [CampaignRepository] instance for the campaigns feature.
 final campaignRepositoryProvider = Provider<CampaignRepository>((ref) {

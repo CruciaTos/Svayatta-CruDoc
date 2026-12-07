@@ -13,8 +13,8 @@ import 'package:doctor_management_app/features/appointments/presentation/widgets
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'appt_time_label.dart';
-import 'month_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/appt_time_label.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/month/month_metrics.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_context_region.dart';
 
 /// The Month view's right day panel (384 px): eyebrow, date, summary, one

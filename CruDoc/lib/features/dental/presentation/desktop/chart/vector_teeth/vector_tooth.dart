@@ -4,8 +4,8 @@ import 'dart:ui';
 
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_model_shapes.dart';
 
-import 'tooth_dims.dart';
-import 'vector_occlusal.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/vector_teeth/tooth_dims.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/vector_teeth/vector_occlusal.dart';
 
 /// What a hint line is drawn as.
 enum GrooveKind {

@@ -8,12 +8,12 @@ import 'package:doctor_management_app/features/appointments/domain/appointments_
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import '../day/day_grid_metrics.dart';
-import 'week_focus.dart';
-import 'week_grid.dart';
-import 'week_header.dart';
-import 'week_metrics.dart';
-import 'week_skeleton.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/day/day_grid_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_focus.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_grid.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_header.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_skeleton.dart';
 
 /// Appointments, Week: one full-width card with columns Monday to Sunday
 /// for the week containing the controller's anchor. Every column shares

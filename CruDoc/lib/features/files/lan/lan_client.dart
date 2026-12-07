@@ -10,9 +10,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:doctor_management_app/features/files/data/file_fingerprint.dart';
 import 'package:doctor_management_app/features/files/data/file_offer_model.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
-import 'device_identity.dart';
-import 'lan_device_model.dart';
-import 'lan_ip_helper.dart';
+import 'package:doctor_management_app/features/files/lan/device_identity.dart';
+import 'package:doctor_management_app/features/files/lan/lan_device_model.dart';
+import 'package:doctor_management_app/features/files/lan/lan_ip_helper.dart';
 
 /// Progress information for an active file transfer.
 @immutable

@@ -1,4 +1,4 @@
-import 'ai_tool.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
 
 /// Every tool the in-app AI can call. Tool group files add themselves in
 /// [AiToolRegistry.all] (see `tools/all_tools.dart`).

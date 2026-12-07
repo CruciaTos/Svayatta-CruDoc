@@ -1,14 +1,14 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../records/recall_rule_sync.dart';
-import '../../../../core/database/local_database.dart';
-import '../../../../core/services/local_database_service.dart';
-import '../models/dental_procedure_catalog_model.dart';
-import '../models/tooth_chart_entry_model.dart';
-import '../models/dental_procedure_log_model.dart';
-import '../models/sterilization_log_model.dart';
-import '../models/treatment_plan_line_item_model.dart';
+import 'package:doctor_management_app/features/dental/records/recall_rule_sync.dart';
+import 'package:doctor_management_app/core/database/local_database.dart';
+import 'package:doctor_management_app/core/services/local_database_service.dart';
+import 'package:doctor_management_app/features/dental/data/models/dental_procedure_catalog_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/dental_procedure_log_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/sterilization_log_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 
 /// Local-first Data Repository for Dental Specialization features.
 ///

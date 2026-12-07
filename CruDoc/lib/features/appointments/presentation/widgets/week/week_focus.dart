@@ -6,9 +6,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import '../day/day_grid_metrics.dart';
-import '../shell/appt_drag.dart';
-import 'week_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/day/day_grid_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_drag.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_metrics.dart';
 
 /// One Week column opening into its Day. [t] 0 is the plain week; at 1
 /// that column fills the grid and the other six are squeezed to nothing.

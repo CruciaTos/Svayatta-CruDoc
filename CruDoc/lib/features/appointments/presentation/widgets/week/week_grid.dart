@@ -12,10 +12,10 @@ import 'package:doctor_management_app/features/appointments/presentation/widgets
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import '../day/day_block.dart';
-import 'week_block.dart';
-import 'week_focus.dart';
-import 'week_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/day/day_block.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_block.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_focus.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_metrics.dart';
 
 /// One drawn session of the Week grid (the whole day while working hours
 /// aren't stored): the hour gutter plus seven day columns that share the

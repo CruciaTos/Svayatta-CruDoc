@@ -1,7 +1,7 @@
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/features/team/data/team_providers.dart';
 
-import '../core/ai_tool.dart';
+import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
 
 const _maxItems = 15;
 

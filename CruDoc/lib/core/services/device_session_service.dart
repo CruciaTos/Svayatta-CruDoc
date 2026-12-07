@@ -4,10 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
-import '../models/device_session.dart';
-import '../utils/device_info_helper.dart';
-import '../utils/doctor_feature_guard.dart';
-import 'demo_session_service.dart';
+import 'package:doctor_management_app/core/models/device_session.dart';
+import 'package:doctor_management_app/core/utils/device_info_helper.dart';
+import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
+import 'package:doctor_management_app/core/services/demo_session_service.dart';
 
 /// Manages active device sessions for doctors and enforces single-device
 /// vs. multi-device login policy based on Super Admin access permissions,

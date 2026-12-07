@@ -1,6 +1,6 @@
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 
-import '../templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 
 enum PdfMedicalDocumentType {
   invoice,

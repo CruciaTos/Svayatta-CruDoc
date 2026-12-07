@@ -1,6 +1,6 @@
-import '../models/pdf_document_models.dart';
-import '../templates/doc_template.dart';
-import 'doc_context.dart';
+import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_context.dart';
 
 /// Sample data for previews. [templateId] previews that template instead of
 /// the default for [kind].

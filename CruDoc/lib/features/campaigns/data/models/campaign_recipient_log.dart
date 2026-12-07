@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
-import 'campaign_enums.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_enums.dart';
 
 /// Represents a single recipient's delivery status and diagnostic log in a campaign.
 class CampaignRecipientLog {

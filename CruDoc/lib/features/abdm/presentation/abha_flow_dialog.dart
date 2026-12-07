@@ -12,10 +12,10 @@ import 'package:share_plus/share_plus.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import '../data/abdm_api.dart';
-import '../domain/abha_consent.dart';
-import '../domain/abha_input.dart';
-import '../domain/abha_profile.dart';
+import 'package:doctor_management_app/features/abdm/data/abdm_api.dart';
+import 'package:doctor_management_app/features/abdm/domain/abha_consent.dart';
+import 'package:doctor_management_app/features/abdm/domain/abha_input.dart';
+import 'package:doctor_management_app/features/abdm/domain/abha_profile.dart';
 
 /// Result returned when the user completes an ABHA verify or create flow.
 class AbhaResult {

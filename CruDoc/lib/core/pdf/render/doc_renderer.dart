@@ -4,13 +4,13 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../models/pdf_document_models.dart';
-import '../templates/doc_fields.dart';
-import '../templates/doc_template.dart';
-import 'doc_body.dart';
-import 'doc_context.dart';
-import 'pdf_text.dart';
-import 'receipt_layout.dart';
+import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_fields.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_body.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_context.dart';
+import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
+import 'package:doctor_management_app/core/pdf/render/receipt_layout.dart';
 
 class DocRenderer {
   DocRenderer(this.t, this.ctx, this.fonts, {this.forPrint = false});

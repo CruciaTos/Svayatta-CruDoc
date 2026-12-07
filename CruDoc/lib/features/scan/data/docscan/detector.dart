@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'geometry.dart';
-import 'pixels.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/geometry.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/pixels.dart';
 
 /// What the detector made of one frame.
 enum DetectionStatus {

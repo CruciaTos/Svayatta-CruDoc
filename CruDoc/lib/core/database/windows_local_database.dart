@@ -1,6 +1,6 @@
 import 'package:sqflite_common/sqlite_api.dart' as sqflite_common;
 
-import 'local_database.dart';
+import 'package:doctor_management_app/core/database/local_database.dart';
 
 /// [LocalDatabase] adapter around the `sqflite_common_ffi` backend used on
 /// Windows.

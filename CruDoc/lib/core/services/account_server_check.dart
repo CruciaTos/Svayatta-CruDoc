@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 
-import 'demo_session_service.dart';
+import 'package:doctor_management_app/core/services/demo_session_service.dart';
 
 /// Asks the Firebase Auth server whether the signed-in account may still be
 /// used, so access is decided by the backend and not by what this device

@@ -3,11 +3,11 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
-import 'detector.dart';
-import 'geometry.dart';
-import 'merge.dart';
-import 'pixels.dart';
-import 'quality.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/detector.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/geometry.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/merge.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/pixels.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/quality.dart';
 
 /// What a page is cut from, kept while the camera is open so its corners
 /// can be moved afterwards.

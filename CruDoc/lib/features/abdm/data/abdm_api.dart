@@ -1,7 +1,7 @@
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 
-import '../domain/abha_profile.dart';
+import 'package:doctor_management_app/features/abdm/domain/abha_profile.dart';
 
 /// An ABDM action the server refused, with a message to show.
 class AbdmException implements Exception {

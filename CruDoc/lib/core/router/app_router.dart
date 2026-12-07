@@ -5,9 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
 
-import '../../features/auth/presentation/auth_screen.dart';
-import '../../features/shell/presentation/responsive_shell.dart';
-import '../../features/subscription/presentation/subscription_billing_page.dart';
+import 'package:doctor_management_app/features/auth/presentation/auth_screen.dart';
+import 'package:doctor_management_app/features/shell/presentation/responsive_shell.dart';
+import 'package:doctor_management_app/features/subscription/presentation/subscription_billing_page.dart';
 
 final GoRouter appRouter = _createAppRouter();
 

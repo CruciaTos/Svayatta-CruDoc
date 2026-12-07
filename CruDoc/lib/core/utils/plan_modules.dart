@@ -4,7 +4,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import 'doctor_feature_guard.dart';
+import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 
 /// The modules in the signed-in clinic's plan, kept current, for the
 /// actions that open from anywhere (booking a visit, a home visit, AI call

@@ -10,8 +10,8 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_drag.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_format.dart';
 
-import 'week_focus.dart';
-import 'week_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_focus.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_metrics.dart';
 
 /// Column headers Mon–Sun above the Week grid, lined up with its columns,
 /// with ‹ (over the hour column) and › (at the end of Sunday) to step a

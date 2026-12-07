@@ -12,12 +12,12 @@ import 'package:doctor_management_app/features/messaging/data/services/whatsapp_
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
-import '../data/models/campaign_model.dart';
-import '../data/models/campaign_enums.dart';
-import '../data/providers/campaign_providers.dart';
-import '../data/services/campaign_audience_helper.dart';
-import '../data/services/campaign_dispatch_service.dart';
-import '../data/services/whatsapp_campaign_service.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_model.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_enums.dart';
+import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/campaign_audience_helper.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/campaign_dispatch_service.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/whatsapp_campaign_service.dart';
 
 /// Touch-friendly Campaign composer bottom sheet modal.
 /// Fully respects CruColors day/evening (light/dark) theme.

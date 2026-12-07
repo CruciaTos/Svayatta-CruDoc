@@ -1,8 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import '../models/campaign_model.dart';
-import '../models/campaign_recipient_log.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_model.dart';
+import 'package:doctor_management_app/features/campaigns/data/models/campaign_recipient_log.dart';
 
 /// Repository managing multi-tenant Campaign persistence and audit log subcollections.
 ///

@@ -1,4 +1,4 @@
-import '../templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 
 String _s(Object? v, [String fallback = '']) => v is String ? v : fallback;
 bool _b(Object? v, bool fallback) => v is bool ? v : fallback;

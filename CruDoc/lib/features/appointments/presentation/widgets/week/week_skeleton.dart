@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/skeleton.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'week_metrics.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/week/week_metrics.dart';
 
 /// The Week card while visits load: header placeholders and quiet
 /// columns, the same size as the loaded card so nothing jumps.

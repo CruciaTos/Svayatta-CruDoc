@@ -3,11 +3,11 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../models/pdf_document_models.dart';
-import '../templates/doc_body_sections.dart';
-import '../templates/doc_template.dart';
-import 'doc_renderer.dart';
-import 'pdf_text.dart';
+import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_body_sections.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/pdf/render/doc_renderer.dart';
+import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 
 class DocBody {
   DocBody(this.r);

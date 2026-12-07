@@ -1,5 +1,5 @@
-import 'doc_body_sections.dart';
-import 'doc_template.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_body_sections.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 
 DocBlock _f(
   String id,

@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
-import 'geometry.dart';
+import 'package:doctor_management_app/features/scan/data/docscan/geometry.dart';
 
 /// An 8-bit grey picture, row-major, no padding.
 class GrayImage {

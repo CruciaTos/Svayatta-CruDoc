@@ -1,4 +1,4 @@
-import 'doc_template.dart';
+import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 
 /// Body section ids. The renderer has one builder per id.
 abstract final class DocSection {

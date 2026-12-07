@@ -11,7 +11,7 @@ import 'package:doctor_management_app/features/appointments/presentation/widgets
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'agenda_row.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/agenda/agenda_row.dart';
 
 /// Appointments, Agenda: a card listing visits from the anchor date
 /// forward (the next 30 days) under date headers. Clicking a row opens

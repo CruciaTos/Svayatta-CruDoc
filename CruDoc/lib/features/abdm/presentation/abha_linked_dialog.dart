@@ -7,7 +7,7 @@ import 'package:doctor_management_app/features/patients/data/repo/patient_reposi
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import '../domain/abha_profile.dart';
+import 'package:doctor_management_app/features/abdm/domain/abha_profile.dart';
 
 /// Shows the VRFY_ABHA_308 side-by-side comparison when an ABHA profile is
 /// already linked to a CruDoc patient. Returns `true` if the user chose

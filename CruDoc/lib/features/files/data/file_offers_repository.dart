@@ -6,12 +6,12 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/core/services/access_audit_service.dart';
-import 'file_models.dart';
-import 'file_offer_model.dart';
-import 'files_repository.dart';
-import '../lan/device_registry_service.dart';
-import '../lan/lan_client.dart';
-import '../lan/offline_offer_queue.dart';
+import 'package:doctor_management_app/features/files/data/file_models.dart';
+import 'package:doctor_management_app/features/files/data/file_offer_model.dart';
+import 'package:doctor_management_app/features/files/data/files_repository.dart';
+import 'package:doctor_management_app/features/files/lan/device_registry_service.dart';
+import 'package:doctor_management_app/features/files/lan/lan_client.dart';
+import 'package:doctor_management_app/features/files/lan/offline_offer_queue.dart';
 
 /// Manages sending and receiving file offers between colleagues in a clinic.
 class FileOffersRepository {

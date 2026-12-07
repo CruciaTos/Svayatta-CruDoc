@@ -9,9 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
 
-import 'clinic_access.dart';
-import 'clinic_models.dart';
-import 'clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_access.dart';
+import 'package:doctor_management_app/core/clinic/clinic_models.dart';
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 
 /// Which clinic the signed-in person works in and what they may do there.
 ///

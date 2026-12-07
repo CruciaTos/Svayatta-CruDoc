@@ -61,6 +61,45 @@ class PatientAvatar extends StatelessWidget {
   }
 }
 
+class _PosterCameraButton extends StatelessWidget {
+  const _PosterCameraButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  static const _cameraIcon = CruIconData(
+    'M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5l1.5 2h2a2 2 0 0 1 2 2V17'
+    'a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
+    circles: [(12, 12.5, 3.5)],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return CruPressable(
+      onTap: onTap,
+      semanticLabel: 'Add patient photo',
+      tooltip: 'Add photo',
+      builder: (context, hovered) => AnimatedContainer(
+        duration: CruMotion.of(context, CruMotion.fast),
+        curve: CruMotion.curve,
+        width: CruSize.squareButton,
+        height: CruSize.squareButton,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: hovered ? cruHoverShade(c.surface, c) : c.surface,
+          shape: CircleBorder(side: BorderSide(color: c.cardBorder)),
+        ),
+        child: CruIcon(
+          _cameraIcon,
+          size: 18,
+          strokeWidth: 1.8,
+          color: c.label2,
+        ),
+      ),
+    );
+  }
+}
+
 /// Phone Patient details: large portrait poster card (nearly full width,
 /// ~4:5 capped so the next section peeks on screen, radius 32). With a
 /// [photo] the image fills the card with a soft bottom dark gradient and
@@ -73,6 +112,7 @@ class PatientPosterHero extends StatelessWidget {
     required this.allergies,
     required this.onEditPending,
     this.photo,
+    this.onPickPhoto,
     this.onEditName,
     this.onEditAge,
     this.onEditSex,
@@ -89,6 +129,9 @@ class PatientPosterHero extends StatelessWidget {
 
   /// Optional patient portrait image.
   final ImageProvider? photo;
+
+  /// Opens the photo sheet (camera / gallery / remove). Null when editing is disallowed.
+  final VoidCallback? onPickPhoto;
 
   /// Direct-edit callbacks when tapping individual fields on the poster.
   final VoidCallback? onEditName;
@@ -174,27 +217,54 @@ class PatientPosterHero extends StatelessWidget {
                       fit: StackFit.expand,
                       children: [
                         if (hasPhoto) ...[
-                          Image(image: photo!, fit: BoxFit.cover),
+                          Image(
+                            image: photo!,
+                            fit: BoxFit.cover,
+                            alignment: const Alignment(0, -0.35),
+                            gaplessPlayback: true,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
                           Positioned(
                             left: 0,
                             right: 0,
                             bottom: 0,
                             height: posterH * 0.48,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.transparent,
-                                    Colors.black.withValues(alpha: 0.35),
-                                    Colors.black.withValues(alpha: 0.72),
-                                  ],
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.transparent,
+                                      Colors.black.withValues(alpha: 0.35),
+                                      Colors.black.withValues(alpha: 0.72),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ],
+                          if (onPickPhoto != null)
+                            Positioned.fill(
+                              child: Semantics(
+                                button: true,
+                                label: 'Change patient photo',
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: onPickPhoto,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ] else if (onPickPhoto != null)
+                          Positioned(
+                            top: CruSpace.s16,
+                            right: CruSpace.s16,
+                            child: _PosterCameraButton(onTap: onPickPhoto!),
+                          ),
                         Positioned(
                           left: CruSpace.s20,
                           right: CruSpace.s20,

@@ -172,13 +172,20 @@ class FilesRepository {
     final me = uid;
     return [
       for (final f in rows.map(FileFolder.fromLocalMap))
-        if (filesVisibleTo(f.visibleTo, me)) f,
+        if (filesVisibleTo(f.visibleTo, me) &&
+            !f.id.startsWith(kProfilePhotoFolderPrefix))
+          f,
     ];
   }
 
   /// Every file this person may see, newest first. [patientId] limits it
-  /// to one patient; [limit] to the newest few.
-  Future<List<PatientFile>> files({String? patientId, int? limit}) async {
+  /// to one patient; [limit] to the newest few. Profile photo files are
+  /// hidden unless [includeProfilePhotos] is true.
+  Future<List<PatientFile>> files({
+    String? patientId,
+    int? limit,
+    bool includeProfilePhotos = false,
+  }) async {
     _backfillPreviews();
     FilesCloudSync.instance.ensureStarted();
     final db = await _db.localDatabase;
@@ -195,10 +202,120 @@ class FilesRepository {
     for (final r in rows) {
       final f = PatientFile.fromLocalMap(r);
       if (!filesVisibleTo(f.visibleTo, me)) continue;
+      if (!includeProfilePhotos && f.isProfilePhoto) continue;
       out.add(f);
       if (limit != null && out.length >= limit) break;
     }
     return out;
+  }
+
+  Future<List<PatientFile>> _profilePhotos(String patientId) async {
+    FilesCloudSync.instance.ensureStarted();
+    final db = await _db.localDatabase;
+    final rows = await db.query(
+      _files,
+      where: 'doctorId = ? AND patientId = ? AND isDeleted = 0',
+      whereArgs: [doctorId, patientId],
+      orderBy: 'createdAt DESC',
+    );
+    final me = uid;
+    return [
+      for (final r in rows)
+        if (PatientFile.fromLocalMap(r) case final f
+            when filesVisibleTo(f.visibleTo, me) &&
+                f.isProfilePhoto &&
+                PatientFileTypes.isViewableImage(f.contentType))
+          f,
+    ];
+  }
+
+  /// The newest profile photo file for [patientId] visible to this person, or null.
+  Future<PatientFile?> patientProfilePhoto(String patientId) async {
+    final photos = await _profilePhotos(patientId);
+    return photos.firstOrNull;
+  }
+
+  /// This person's hidden profile-photo folder, made on first use.
+  Future<String> _profilePhotoFolderId() async {
+    final me = uid;
+    final id = '$kProfilePhotoFolderPrefix${doctorId}_$me';
+    final existing = await folder(id);
+    if (existing != null && !existing.isDeleted) return id;
+    final now = DateTime.now();
+    await _putFolder(
+      FileFolder(
+        id: id,
+        doctorId: doctorId,
+        ownerUid: me,
+        parentId: '',
+        rootId: id,
+        name: 'Patient photos',
+        sharing: FolderSharing.team,
+        visibleTo: [me, kFilesTeam],
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    return id;
+  }
+
+  /// Saves [source] as [patientId]'s profile photo and removes older marked
+  /// profile photos for that patient.
+  Future<PatientFile?> setPatientProfilePhoto(
+    String patientId,
+    FileSource source,
+  ) async {
+    final type = source.contentType;
+    if (type == null ||
+        source.problem != null ||
+        !PatientFileTypes.isViewableImage(type)) {
+      throw const FilesException('Please choose a valid image.');
+    }
+    final existing = await _profilePhotos(patientId);
+    final ids = await addFilesWithIds(
+      [
+        FileSource(
+          name: source.name,
+          sizeBytes: source.sizeBytes,
+          path: source.path,
+          bytes: source.bytes,
+          note: kPatientProfilePhotoMarker,
+        ),
+      ],
+      patientId: patientId,
+      folderId: await _profilePhotoFolderId(),
+    );
+    if (ids.isEmpty) return null;
+    final newId = ids.first;
+    final me = uid;
+    final now = DateTime.now();
+    for (final old in existing) {
+      if (old.id != newId && (old.ownerUid == me || _isAdmin)) {
+        await _deleteFileRow(old, now);
+      }
+    }
+    if (existing.isNotEmpty) _changed();
+    return file(newId);
+  }
+
+  /// Soft-deletes all marked profile photo files for [patientId] that this
+  /// person can manage.
+  Future<void> removePatientProfilePhoto(String patientId) async {
+    final photos = await _profilePhotos(patientId);
+    if (photos.isEmpty) return;
+    final me = uid;
+    if (!_isAdmin && photos.any((f) => f.ownerUid != me)) {
+      throw const FilesException('Only the person who added it can remove it.');
+    }
+    final now = DateTime.now();
+    var removed = false;
+    for (final f in photos) {
+      if (f.ownerUid == me || _isAdmin) {
+        await _deleteFileRow(f, now);
+        removed = true;
+      }
+    }
+    if (removed) _changed();
   }
 
   Future<PatientFile?> file(String id) async {
@@ -507,10 +624,9 @@ class FilesRepository {
     String folderId = '',
   }) async {
     final me = uid;
-    final resolvedPatientId =
-        (patientId != null && patientId.trim().isNotEmpty)
-            ? patientId.trim()
-            : unassignedPatientIdFor(me.isNotEmpty ? me : doctorId);
+    final resolvedPatientId = (patientId != null && patientId.trim().isNotEmpty)
+        ? patientId.trim()
+        : unassignedPatientIdFor(me.isNotEmpty ? me : doctorId);
     final dir = await _clinicDir();
     final parent = await folder(folderId);
     if (folderId.isNotEmpty && (parent == null || parent.isDeleted)) {

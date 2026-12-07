@@ -1,6 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as pkg_path;
 import 'package:doctor_management_app/core/services/access_audit_service.dart';
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/files/data/file_models.dart';
+import 'package:doctor_management_app/features/files/data/file_types.dart';
+import 'package:doctor_management_app/features/files/data/files_providers.dart';
+import 'package:doctor_management_app/features/files/data/files_repository.dart';
+import 'package:doctor_management_app/features/files/presentation/widgets/progressive_picture.dart';
 import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 
@@ -624,9 +634,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
             children: [
               KeyedSubtree(
                 key: _posterKey,
-                child: PatientPosterHero(
+                child: _PatientPosterSection(
                   summary: s,
                   allergies: allergies,
+                  canEdit: canEdit,
                   onEditPending: () => showEditPatientSheet(context, patient: p),
                   onEditName: canEdit
                       ? () => _editNameSheet(context, ref, p)
@@ -1800,4 +1811,356 @@ Future<void> _editNotesSheet(
     ),
   );
   ctrl.dispose();
+}
+
+enum _PhotoAction { camera, gallery, remove }
+
+class _PatientPosterSection extends ConsumerStatefulWidget {
+  const _PatientPosterSection({
+    required this.summary,
+    required this.allergies,
+    required this.canEdit,
+    required this.onEditPending,
+    this.onEditName,
+    this.onEditAge,
+    this.onEditSex,
+    this.onEditPhone,
+  });
+
+  final PatientSummary summary;
+  final KnownAllergies? allergies;
+  final bool canEdit;
+  final VoidCallback onEditPending;
+  final VoidCallback? onEditName;
+  final VoidCallback? onEditAge;
+  final VoidCallback? onEditSex;
+  final VoidCallback? onEditPhone;
+
+  @override
+  ConsumerState<_PatientPosterSection> createState() =>
+      _PatientPosterSectionState();
+}
+
+class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
+  static const _cameraIcon = CruIconData(
+    'M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5l1.5 2h2a2 2 0 0 1 2 2V17'
+    'a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
+    circles: [(12, 12.5, 3.5)],
+  );
+  static const _galleryIcon = CruIconData(
+    'M20.5 15.5l-4.5-4.5-8.5 8.5',
+    rects: [(3.5, 4.5, 17, 15, 2.5)],
+    circles: [(9, 9.5, 1.6)],
+  );
+  static const _trashIcon = CruIconData(
+    'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5',
+  );
+
+  PatientFile? _lastFile;
+  String? _resolvedForId;
+  String? _downloadingFileId;
+  String? _pendingSavedId;
+  ImageProvider? _resolvedPhoto;
+  ImageProvider? _optimisticPhoto;
+  bool _optimisticRemoved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _onFileChanged(
+        ref.read(patientProfilePhotoProvider(widget.summary.id)).value,
+      );
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _PatientPosterSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.summary.id != widget.summary.id) {
+      _lastFile = null;
+      _resolvedForId = null;
+      _downloadingFileId = null;
+      _pendingSavedId = null;
+      _resolvedPhoto = null;
+      _optimisticPhoto = null;
+      _optimisticRemoved = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _onFileChanged(
+          ref.read(patientProfilePhotoProvider(widget.summary.id)).value,
+        );
+      });
+    }
+  }
+
+  Future<void> _onFileChanged(PatientFile? file) async {
+    _lastFile = file;
+    final patientId = widget.summary.id;
+    if (file == null) {
+      if (!mounted) return;
+      setState(() {
+        _resolvedPhoto = null;
+        _resolvedForId = null;
+      });
+      return;
+    }
+
+    final repo = FilesRepository.instance;
+    final local = await repo.existingLocalCopy(file);
+    if (!mounted ||
+        widget.summary.id != patientId ||
+        _lastFile?.id != file.id) {
+      return;
+    }
+    if (local != null) {
+      setState(() {
+        _resolvedPhoto = FileImage(local);
+        _resolvedForId = file.id;
+        if (_pendingSavedId == file.id) {
+          _optimisticPhoto = null;
+          _pendingSavedId = null;
+        }
+      });
+      return;
+    }
+
+    if (_resolvedForId != file.id || _resolvedPhoto == null) {
+      final thumb = fileThumbBytes(file);
+      setState(() {
+        _resolvedPhoto = thumb != null ? MemoryImage(thumb) : null;
+        _resolvedForId = file.id;
+      });
+    }
+
+    if (file.storagePath.isEmpty || _downloadingFileId == file.id) return;
+    _downloadingFileId = file.id;
+    try {
+      final downloaded = await repo.localCopy(file);
+      if (!mounted ||
+          widget.summary.id != patientId ||
+          _lastFile?.id != file.id ||
+          _optimisticRemoved) {
+        return;
+      }
+      setState(() {
+        _resolvedPhoto = FileImage(downloaded);
+        _resolvedForId = file.id;
+      });
+    } catch (e) {
+      debugPrint('[PatientPhoto] download failed for ${file.id}: $e');
+    } finally {
+      if (_downloadingFileId == file.id) _downloadingFileId = null;
+    }
+  }
+
+  void _showMessage(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showIsland(
+      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  Future<void> _openPhotoSheet(bool hasPhoto) async {
+    if (!widget.canEdit) return;
+    _PhotoAction? chosen;
+    await _showFieldSheet(
+      context,
+      title: 'Patient photo',
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _PhotoSheetOption(
+            icon: _cameraIcon,
+            label: 'Take photo',
+            onTap: () {
+              chosen = _PhotoAction.camera;
+              Navigator.of(ctx).pop();
+            },
+          ),
+          _PhotoSheetOption(
+            icon: _galleryIcon,
+            label: 'Choose from gallery',
+            onTap: () {
+              chosen = _PhotoAction.gallery;
+              Navigator.of(ctx).pop();
+            },
+          ),
+          if (hasPhoto)
+            _PhotoSheetOption(
+              icon: _trashIcon,
+              label: 'Remove photo',
+              onTap: () {
+                chosen = _PhotoAction.remove;
+                Navigator.of(ctx).pop();
+              },
+            ),
+        ],
+      ),
+    );
+    if (!mounted || chosen == null) return;
+    switch (chosen!) {
+      case _PhotoAction.camera:
+        await _pickPhoto(ImageSource.camera);
+      case _PhotoAction.gallery:
+        await _pickPhoto(ImageSource.gallery);
+      case _PhotoAction.remove:
+        await _removePhoto();
+    }
+  }
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    final XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+    } catch (e) {
+      debugPrint('[PatientPhoto] pick failed: $e');
+      _showMessage(
+        source == ImageSource.camera
+            ? "Couldn't open the camera."
+            : "Couldn't open your photos.",
+      );
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    try {
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _optimisticRemoved = false;
+        _optimisticPhoto = MemoryImage(bytes);
+      });
+
+      final ext = pkg_path.extension(picked.path).toLowerCase();
+      final candidateType = PatientFileTypes.contentTypeFor('photo$ext');
+      final safeExt =
+          candidateType != null &&
+              PatientFileTypes.isViewableImage(candidateType)
+          ? ext
+          : '.jpg';
+      final saved = await FilesRepository.instance.setPatientProfilePhoto(
+        widget.summary.id,
+        FileSource(
+          name: 'profile_photo$safeExt',
+          sizeBytes: bytes.lengthInBytes,
+          bytes: bytes,
+          note: kPatientProfilePhotoMarker,
+        ),
+      );
+      if (!mounted) return;
+      if (saved == null) {
+        setState(() => _optimisticPhoto = null);
+        _showMessage("Couldn't save the photo.");
+        return;
+      }
+      _pendingSavedId = saved.id;
+      unawaited(_onFileChanged(saved));
+    } catch (e) {
+      debugPrint('[PatientPhoto] save failed: $e');
+      if (!mounted) return;
+      setState(() => _optimisticPhoto = null);
+      _showMessage("Couldn't save the photo.");
+    }
+  }
+
+  Future<void> _removePhoto() async {
+    final prevOptimistic = _optimisticPhoto;
+    final prevResolved = _resolvedPhoto;
+    setState(() {
+      _optimisticPhoto = null;
+      _pendingSavedId = null;
+      _optimisticRemoved = true;
+      _resolvedPhoto = null;
+    });
+    try {
+      await FilesRepository.instance.removePatientProfilePhoto(
+        widget.summary.id,
+      );
+      if (mounted) setState(() => _optimisticRemoved = false);
+    } catch (e) {
+      debugPrint('[PatientPhoto] remove failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _optimisticRemoved = false;
+        _optimisticPhoto = prevOptimistic;
+        _resolvedPhoto = prevResolved;
+      });
+      _showMessage("Couldn't remove the photo.");
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final patientId = widget.summary.id;
+    ref.listen<AsyncValue<PatientFile?>>(
+      patientProfilePhotoProvider(patientId),
+      (_, next) => _onFileChanged(next.value),
+    );
+    final file = ref.watch(patientProfilePhotoProvider(patientId)).value;
+    if (file != null && _lastFile?.id != file.id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _lastFile?.id != file.id) _onFileChanged(file);
+      });
+    }
+
+    final photo = _optimisticRemoved
+        ? null
+        : (_optimisticPhoto ?? (file != null ? _resolvedPhoto : null));
+
+    return PatientPosterHero(
+      summary: widget.summary,
+      allergies: widget.allergies,
+      photo: photo,
+      onPickPhoto: widget.canEdit ? () => _openPhotoSheet(photo != null) : null,
+      onEditPending: widget.onEditPending,
+      onEditName: widget.onEditName,
+      onEditAge: widget.onEditAge,
+      onEditSex: widget.onEditSex,
+      onEditPhone: widget.onEditPhone,
+    );
+  }
+}
+
+class _PhotoSheetOption extends StatelessWidget {
+  const _PhotoSheetOption({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final CruIconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return CruPressable(
+      onTap: onTap,
+      scaleOnPress: false,
+      semanticLabel: label,
+      builder: (ctx, hovered) => Container(
+        height: CruSize.collapsedRow,
+        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
+        decoration: ShapeDecoration(
+          color: hovered ? c.hoverFill : Colors.transparent,
+          shape: cruShape(CruRadius.control),
+        ),
+        child: Row(
+          children: [
+            CruIcon(icon, size: 20, color: c.label2),
+            const SizedBox(width: CruSpace.s12),
+            Expanded(child: Text(label, style: CruType.body.tint(c.label))),
+          ],
+        ),
+      ),
+    );
+  }
 }

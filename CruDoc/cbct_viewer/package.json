@@ -26,5 +26,12 @@
   "devDependencies": {
     "@playwright/test": "1.65.0",
     "vite": "8.3.5"
+  },
+  "overrides": {
+    "adm-zip": "^0.6.1",
+    "@kitware/vtk.js": {
+      "fflate": "^0.7.5",
+      "shelljs": "^0.10.0"
+    }
   }
 }

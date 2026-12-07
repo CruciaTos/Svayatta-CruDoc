@@ -83,4 +83,31 @@ void main() {
     expect(ids, isNot(contains('spot:action.recordPayment')));
     expect(ids, isNot(contains('spot:action.addItem')));
   });
+
+  group('tolerates a mis-transcribed word (STT typo guardrail)', () {
+    const cases = {
+      'open revenu': DesktopTab.revenue,
+      'go to inventary': DesktopTab.inventory,
+      'show setings': DesktopTab.settings,
+      'open campain': DesktopTab.campaigns,
+    };
+    cases.forEach((text, tab) {
+      test(text, () {
+        expect(_target(text)?.tab, tab);
+      });
+    });
+
+    test('does not tolerate a short, unrelated word', () {
+      // "go" / "to" / "it" etc. must never fuzzy-match a screen name just
+      // because they're short; the guardrail only kicks in on long words.
+      expect(_target('go to it'), isNull);
+    });
+
+    test('does not blur two different real words into each other', () {
+      // "patients" and "patient" are already handled by singularisation;
+      // the typo guardrail must not let a totally different, same-length
+      // word (e.g. "settings" vs "sealants") slip through.
+      expect(_target('open sealants')?.tab, isNot(DesktopTab.settings));
+    });
+  });
 }

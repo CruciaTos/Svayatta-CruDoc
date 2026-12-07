@@ -528,6 +528,32 @@ String _singular(String w) =>
 
 List<String> _words(String phrase) => phrase.split(' ').map(_singular).toList();
 
+/// Edit distance, capped at 2 (anything past that just means "far").
+int _editDistance(String a, String b) {
+  if (a == b) return 0;
+  final la = a.length, lb = b.length;
+  if ((la - lb).abs() > 2) return 3;
+  var prev = List<int>.generate(lb + 1, (j) => j);
+  for (var i = 1; i <= la; i++) {
+    final cur = List<int>.filled(lb + 1, 0);
+    cur[0] = i;
+    for (var j = 1; j <= lb; j++) {
+      cur[j] = a[i - 1] == b[j - 1]
+          ? prev[j - 1]
+          : 1 + [prev[j - 1], prev[j], cur[j - 1]].reduce((x, y) => x < y ? x : y);
+    }
+    prev = cur;
+  }
+  return prev[lb];
+}
+
+/// Whether a misheard word from speech-to-text should still count as [b]:
+/// same word, or one typo/mis-transcription away, only once both words are
+/// long enough that a stray letter can't turn one real word into another
+/// ("go" vs "to" never counts; "revenue" vs "revenu" does).
+bool _wordClose(String a, String b) =>
+    a == b || (a.length >= 5 && b.length >= 5 && _editDistance(a, b) <= 1);
+
 /// The spots this login can reach: in-screen places of visible screens,
 /// Dental / Radiology settings only for those specialists, and the theme.
 List<VoiceSpot> visibleSpots(List<({int tab, String label})> visible) {
@@ -609,7 +635,7 @@ NavResult resolveNavigation(
     for (var i = 0; i + ws.length <= t.length; i++) {
       var ok = true;
       for (var k = 0; k < ws.length; k++) {
-        if (t[i + k] != ws[k]) {
+        if (!_wordClose(t[i + k], ws[k])) {
           ok = false;
           break;
         }
@@ -708,11 +734,11 @@ NavResult resolveNavigation(
   // small words between.
   bool loose(List<String> ws) {
     for (var i = 0; i < t.length; i++) {
-      if (t[i] != ws.first) continue;
+      if (!_wordClose(t[i], ws.first)) continue;
       var j = i + 1;
       var k = 1;
       while (k < ws.length && j < t.length) {
-        if (t[j] == ws[k]) {
+        if (_wordClose(t[j], ws[k])) {
           k++;
         } else if (!_fillers.contains(t[j]) && !_isNumber(t[j])) {
           break;

@@ -280,7 +280,8 @@ class PatientPosterHero extends StatelessWidget {
             .clamp(240.0, 480.0);
 
     return Padding(
-      padding: const EdgeInsets.only(top: CruSpace.s4, bottom: CruSpace.s12),
+      // The page's card gap follows; no extra space of its own.
+      padding: const EdgeInsets.only(top: CruSpace.s4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

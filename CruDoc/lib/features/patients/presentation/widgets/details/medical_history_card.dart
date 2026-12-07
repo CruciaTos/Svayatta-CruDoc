@@ -25,7 +25,11 @@ class MedicalHistoryCard extends StatefulWidget {
     this.onEditPastIllnesses,
     this.onEditNotes,
     this.height,
+    this.noteUpdated,
   });
+
+  /// When the patient note was last saved.
+  final DateTime? noteUpdated;
 
   /// Phone: the card is this tall and shows as much text as fits.
   final double? height;
@@ -95,9 +99,10 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
         _Row('Notes', summary.patient.notes.trim(), onTap: widget.onEditNotes),
       // Last when filling: its long text must not push the others out.
       if (d != null && widget.height != null)
-        _Row('Dental history', d.line, onTap: d.onOpen, block: true),
+        _Row('Patient note', d.line, onTap: d.onOpen, block: true),
     ];
-    final updated = caseSheet?.updatedAt ?? summary.patient.updatedAt;
+    final updated =
+        widget.noteUpdated ?? caseSheet?.updatedAt ?? summary.patient.updatedAt;
 
     final phone = !usesDesktopLayout(context);
     final hasOverflow = phone && widget.height == null && rows.length > 3;
@@ -110,7 +115,7 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DetailsCardHeader(
-            title: 'Medical history',
+            title: widget.height != null ? 'Patient note' : 'Medical history',
             trailing: phone
                 ? Text(
                     'Updated ${PatientFormat.weekdayDate(updated)}',
@@ -165,7 +170,7 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
     );
     final height = widget.height;
     return CruCard(
-      semanticLabel: 'Medical history',
+      semanticLabel: widget.height != null ? 'Patient note' : 'Medical history',
       padding: EdgeInsets.zero,
       child: height == null
           ? content
@@ -242,28 +247,21 @@ class _HistoryRow extends StatelessWidget {
             )
           : null,
       child: row.block
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        row.label,
-                        style: CruType.text.tint(c.label2),
-                      ),
+                Expanded(
+                  child: Text(
+                    row.value,
+                    style: CruType.text.tabular.tint(
+                      hovered ? c.accentText : c.label,
                     ),
-                    if (tap != null)
-                      CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Text(
-                  row.value,
-                  style: CruType.text.tabular.tint(
-                    hovered ? c.accentText : c.label,
                   ),
                 ),
+                if (tap != null) ...[
+                  const SizedBox(width: CruSpace.s8),
+                  CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+                ],
               ],
             )
           : Row(

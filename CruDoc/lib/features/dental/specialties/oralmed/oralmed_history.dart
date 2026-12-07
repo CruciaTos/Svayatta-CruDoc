@@ -590,6 +590,11 @@ class _PhoneDentalHistoryPage extends ConsumerStatefulWidget {
 class _PhoneDentalHistoryPageState
     extends ConsumerState<_PhoneDentalHistoryPage>
     with WidgetsBindingObserver {
+  static const _copyIcon = CruIconData(
+    'M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15',
+    rects: [(9, 9, 11, 11, 2)],
+  );
+
   static const _headings = [
     'Chief complaint',
     'Past dental treatment',
@@ -854,24 +859,22 @@ class _PhoneDentalHistoryPageState
                         onBack: () => Navigator.of(context).maybePop(),
                       ),
                     ),
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        'Patient note',
-                        style: MobileType.largeTitle.tint(c.label),
-                      ),
-                    ),
-                    Text(
-                      widget.patient.fullName,
-                      style: MobileType.title2.w700.tint(c.label),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: CruSpace.s12),
                     Row(
                       children: [
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              'Patient note',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: MobileType.largeTitle.tint(c.label),
+                            ),
+                          ),
+                        ),
                         _NoteMenu(
                           label: 'Headings',
+                          icon: CruIcons.queue,
                           items: () => [
                             (label: 'All', on: false, onTap: _insertAll),
                             for (final h in _headings)
@@ -885,6 +888,7 @@ class _PhoneDentalHistoryPageState
                         const SizedBox(width: CruSpace.s8),
                         _NoteMenu(
                           label: 'Format',
+                          text: 'Aa',
                           items: () => [
                             for (final (label, flag) in const [
                               ('Bold', NoteController.bold),
@@ -898,8 +902,6 @@ class _PhoneDentalHistoryPageState
                               ),
                           ],
                         ),
-                        const Spacer(),
-                        CruCapsuleButton(label: 'Copy', onPressed: _copy),
                       ],
                     ),
                     const SizedBox(height: CruSpace.s12),
@@ -916,6 +918,25 @@ class _PhoneDentalHistoryPageState
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    widget.patient.fullName,
+                                    style: MobileType.title2.w700.tint(c.label),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                CruIconButton(
+                                  icon: _copyIcon,
+                                  semanticLabel: 'Copy note',
+                                  tooltip: 'Copy',
+                                  onPressed: _copy,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: CruSpace.s8),
                             Expanded(
                               child: TextField(
                                 controller: _ctrl,
@@ -957,9 +978,17 @@ class _PhoneDentalHistoryPageState
 
 /// A capsule button with a drop-down list.
 class _NoteMenu extends StatelessWidget {
-  const _NoteMenu({required this.label, required this.items});
+  const _NoteMenu({
+    required this.label,
+    required this.items,
+    this.icon,
+    this.text,
+  });
 
+  /// Spoken name; the button shows [icon] or [text].
   final String label;
+  final CruIconData? icon;
+  final String? text;
 
   /// Read when the menu opens, so ticks match the selection then.
   final List<({String label, bool on, VoidCallback onTap})> Function() items;
@@ -1001,20 +1030,19 @@ class _NoteMenu extends StatelessWidget {
       scaleOnPress: false,
       semanticLabel: label,
       builder: (context, hovered) => Container(
+        width: CruSize.control,
         height: CruSize.control,
-        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s14),
+        alignment: Alignment.center,
         decoration: ShapeDecoration(
           color: hovered ? c.hoverFill : c.surface,
-          shape: StadiumBorder(side: BorderSide(color: c.cardBorder)),
+          shape: cruShape(
+            CruRadius.control,
+            side: BorderSide(color: c.hairline),
+          ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label, style: MobileType.chip.w500.tint(c.label)),
-            const SizedBox(width: CruSpace.s6),
-            CruIcon(CruIcons.chevronDown, size: 14, color: c.label2),
-          ],
-        ),
+        child: icon != null
+            ? CruIcon(icon!, size: 18, color: c.label2)
+            : Text(text!, style: CruType.body.w600.tint(c.label2)),
       ),
     );
   }

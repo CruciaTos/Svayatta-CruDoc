@@ -565,6 +565,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                                 MobileMetrics.bottom(context))
                             .clamp(240.0, 520.0)
                       : null,
+                  noteUpdated: phone ? omHistory?.recordedAt : null,
                   summary: s,
                   caseSheet: caseSheet,
                   allergies: allergies,
@@ -572,12 +573,14 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   dental: isDentist
                       ? (
                           // The phone card shows the notes themselves.
-                          line:
-                              phone &&
-                                  '${omHistory?.data['notesText'] ?? ''}'
-                                      .trim()
-                                      .isNotEmpty
+                          line: !phone
+                              ? omCardLine(omHistory)
+                              : '${omHistory?.data['notesText'] ?? ''}'
+                                    .trim()
+                                    .isNotEmpty
                               ? '${omHistory!.data['notesText']}'.trim()
+                              : omHistory?.data['notesText'] != null
+                              ? 'Nothing written yet'
                               : omCardLine(omHistory),
                           onOpen: () => showOmHistoryDialog(
                             context,

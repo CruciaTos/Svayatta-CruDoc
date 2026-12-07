@@ -19,6 +19,11 @@ class MedicalHistoryCard extends StatefulWidget {
     required this.allergies,
     required this.onEdit,
     this.dental,
+    this.onEditCondition,
+    this.onEditAllergies,
+    this.onEditMedications,
+    this.onEditPastIllnesses,
+    this.onEditNotes,
   });
 
   final PatientSummary summary;
@@ -30,6 +35,13 @@ class MedicalHistoryCard extends StatefulWidget {
 
   /// Dentists: the oral medicine history in a line, and the way into it.
   final ({String line, VoidCallback onOpen})? dental;
+
+  /// Direct-edit callbacks for tapping individual rows (used on phone).
+  final VoidCallback? onEditCondition;
+  final VoidCallback? onEditAllergies;
+  final VoidCallback? onEditMedications;
+  final VoidCallback? onEditPastIllnesses;
+  final VoidCallback? onEditNotes;
 
   @override
   State<MedicalHistoryCard> createState() => _MedicalHistoryCardState();
@@ -48,22 +60,45 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
     final d = widget.dental;
     final rows = <_Row>[
       if (summary.condition != null)
-        _Row('Condition', summary.condition!, emphasis: true),
-      if (a != null) _Row('Allergies', a.none ? 'None known' : a.text),
+        _Row(
+          'Condition',
+          summary.condition!,
+          emphasis: true,
+          onTap: widget.onEditCondition,
+        ),
+      if (a != null)
+        _Row(
+          'Allergies',
+          a.none ? 'None known' : a.text,
+          onTap: widget.onEditAllergies,
+        ),
       if (history != null && history.pastMedications.trim().isNotEmpty)
-        _Row('Medications', history.pastMedications.trim()),
+        _Row(
+          'Medications',
+          history.pastMedications.trim(),
+          onTap: widget.onEditMedications,
+        ),
       if (history != null && history.pastIllnesses.trim().isNotEmpty)
-        _Row('Past illnesses', history.pastIllnesses.trim()),
+        _Row(
+          'Past illnesses',
+          history.pastIllnesses.trim(),
+          onTap: widget.onEditPastIllnesses,
+        ),
       if (d != null) _Row('Dental history', d.line, onTap: d.onOpen),
       // Visit notes live on their visits; this is the note on the record.
       if (summary.patient.notes.trim().isNotEmpty)
-        _Row('Notes', summary.patient.notes.trim()),
+        _Row(
+          'Notes',
+          summary.patient.notes.trim(),
+          onTap: widget.onEditNotes,
+        ),
     ];
     final updated = caseSheet?.updatedAt ?? summary.patient.updatedAt;
 
     final phone = !usesDesktopLayout(context);
     final hasOverflow = phone && rows.length > 3;
     final shown = hasOverflow && !_expanded ? rows.take(3).toList() : rows;
+    final emptyTap = phone ? (d?.onOpen ?? widget.onEditNotes) : null;
 
     return CruCard(
       semanticLabel: 'Medical history',
@@ -73,15 +108,29 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
         children: [
           DetailsCardHeader(
             title: 'Medical history',
-            trailing: CruLink(label: 'Edit', onPressed: widget.onEdit),
+            trailing: phone
+                ? Text(
+                    'Updated ${PatientFormat.weekdayDate(updated)}',
+                    style: CruType.caption.tabular.tint(c.label3),
+                  )
+                : CruLink(label: 'Edit', onPressed: widget.onEdit),
           ),
           const SizedBox(height: CruSpace.s6),
           if (rows.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
-              child: Text(
-                'Nothing recorded yet',
-                style: CruType.text.tint(c.label2),
+            CruPressable(
+              onTap: emptyTap,
+              scaleOnPress: false,
+              semanticLabel: emptyTap != null
+                  ? 'Nothing recorded yet. Add medical history.'
+                  : null,
+              builder: (context, hovered) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
+                child: Text(
+                  'Nothing recorded yet',
+                  style: CruType.text.tint(
+                    hovered && emptyTap != null ? c.accentText : c.label2,
+                  ),
+                ),
               ),
             )
           else ...[
@@ -101,11 +150,13 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
               ),
             ],
           ],
-          const SizedBox(height: CruSpace.s6),
-          Text(
-            'Updated ${PatientFormat.weekdayDate(updated)}',
-            style: CruType.caption.tabular.tint(c.label3),
-          ),
+          if (!phone) ...[
+            const SizedBox(height: CruSpace.s6),
+            Text(
+              'Updated ${PatientFormat.weekdayDate(updated)}',
+              style: CruType.caption.tabular.tint(c.label3),
+            ),
+          ],
         ],
       ),
     );

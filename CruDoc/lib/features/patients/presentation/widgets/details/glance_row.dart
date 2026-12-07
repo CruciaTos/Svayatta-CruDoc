@@ -11,10 +11,8 @@ import 'package:doctor_management_app/features/patients/domain/patients_models.d
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// Phone Patient details' glance card: one card, three cells (Last, Next,
-/// Due) with hairline dividers. Last is the latest visit, Next is what
-/// happens next (the booked visit, else a dentist's recall, else "Book"),
-/// Due is what the patient owes ("Paid up" when nothing).
+/// Phone Patient details' glance lines: three quiet aligned lines (Last,
+/// Next, Due) straight on the page background with no box or dividers.
 class PatientGlanceCard extends ConsumerWidget {
   const PatientGlanceCard({
     super.key,
@@ -47,10 +45,10 @@ class PatientGlanceCard extends ConsumerWidget {
   /// Null when the person can't take payments.
   final VoidCallback? onRecordPayment;
 
-  /// Billing roles only; without it the card is two cells.
+  /// Billing roles only; without it only Last and Next show.
   final bool showDue;
 
-  /// Names the last visit's treatment (clinical roles only).
+  /// Names the last/next visit's treatment (clinical roles only).
   final bool showClinical;
 
   @override
@@ -72,42 +70,45 @@ class PatientGlanceCard extends ConsumerWidget {
           )
         : null;
 
-    final _Cell lastCell = last == null
-        ? const _Cell(
+    final Widget lastLine = last == null
+        ? _GlanceLine(
             label: 'Last',
-            value: '—',
-            caption: 'No visits yet',
+            value: 'No visits yet',
+            valueColor: c.label2,
             semantic: 'Last visit: none yet',
           )
-        : _Cell(
+        : _GlanceLine(
             label: 'Last',
-            value: DashFormat.shortDate(last.scheduledStart),
-            caption: showClinical ? visitTitle(last) : null,
+            value: showClinical
+                ? '${DashFormat.shortDate(last.scheduledStart)} · ${visitTitle(last)}'
+                : DashFormat.shortDate(last.scheduledStart),
             semantic:
                 'Last visit ${DashFormat.shortDate(last.scheduledStart)}'
                 '${showClinical ? ', ${visitTitle(last)}' : ''}. Open it.',
             onTap: () => onOpenVisit(last),
           );
 
-    final _Cell nextCell;
+    final Widget nextLine;
     if (next != null) {
+      final day = PatientFormat.day(next.scheduledStart, now);
       final time = DashFormat.time(next.scheduledStart);
-      nextCell = _Cell(
+      nextLine = _GlanceLine(
         label: 'Next',
-        value: PatientFormat.day(next.scheduledStart, now),
+        value: showClinical
+            ? '$day · $time · ${visitTitle(next)}'
+            : '$day · $time',
         valueColor: c.accentText,
-        caption: showClinical ? '$time · ${visitTitle(next)}' : time,
         semantic:
             'Next visit ${PatientFormat.dayTimeInline(next.scheduledStart, now)}.'
             ' Open it.',
         onTap: () => onOpenVisit(next),
       );
     } else if (recall != null && recall.due != null) {
-      nextCell = _Cell(
+      nextLine = _GlanceLine(
         label: 'Next',
-        value: DashFormat.shortDate(recall.due!),
-        valueColor: recall.overdue ? c.amberText : null,
-        caption: recall.overdue ? 'Recall overdue' : 'Recall',
+        value:
+            '${recall.overdue ? 'Recall overdue' : 'Recall'} · ${DashFormat.shortDate(recall.due!)}',
+        valueColor: recall.overdue ? c.amberText : c.label,
         semantic: '${recall.label}. Change it.',
         onTap: () => showSetRecallDialog(
           context,
@@ -116,75 +117,69 @@ class PatientGlanceCard extends ConsumerWidget {
         ),
       );
     } else if (onNewVisit != null) {
-      nextCell = _Cell(
+      nextLine = _GlanceLine(
         label: 'Next',
-        value: 'Book',
+        value: 'Book a visit',
         valueColor: c.accentText,
         leading: CruIcon(
           CruIcons.plus,
-          size: 14,
+          size: 13,
           strokeWidth: 2.2,
           color: c.accentText,
         ),
-        caption: 'No visit booked',
         semantic: 'No visit booked. Book a visit.',
         onTap: onNewVisit,
       );
     } else {
-      nextCell = const _Cell(
+      nextLine = _GlanceLine(
         label: 'Next',
-        value: '—',
-        caption: 'No visit booked',
+        value: 'No visit booked',
+        valueColor: c.label2,
         semantic: 'No visit booked',
       );
     }
 
-    final _Cell dueCell = due > 0
-        ? _Cell(
+    final Widget dueLine = due > 0
+        ? _GlanceLine(
             label: 'Due',
-            value: PatientFormat.rupees(due),
+            value:
+                '${PatientFormat.rupees(due)} · ${DashFormat.plural(dueCount, 'item')}',
             valueColor: c.amberText,
-            caption: DashFormat.plural(dueCount, 'item'),
             semantic: '${PatientFormat.rupees(due)} due. Record a payment.',
             onTap: onRecordPayment,
           )
-        : _Cell(
+        : _GlanceLine(
             label: 'Due',
             value: 'Paid up',
             leading: CruIcon(
               CruIcons.check,
-              size: 14,
+              size: 13,
               strokeWidth: 2.4,
               color: c.greenText,
             ),
             semantic: 'Paid up. Nothing due.',
           );
 
-    final cells = [lastCell, nextCell, if (showDue) dueCell];
-    return MobileCard(
-      padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < cells.length; i++) ...[
-              if (i > 0) Container(width: 1, color: c.separator),
-              Expanded(child: cells[i]),
-            ],
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: CruSpace.s4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          lastLine,
+          nextLine,
+          if (showDue) dueLine,
+        ],
       ),
     );
   }
 }
 
-/// One cell: label, value, caption. Pressable when it has [onTap].
-class _Cell extends StatelessWidget {
-  const _Cell({
+class _GlanceLine extends StatelessWidget {
+  const _GlanceLine({
     required this.label,
     required this.value,
     required this.semantic,
-    this.caption,
     this.valueColor,
     this.leading,
     this.onTap,
@@ -192,7 +187,6 @@ class _Cell extends StatelessWidget {
 
   final String label;
   final String value;
-  final String? caption;
   final String semantic;
   final Color? valueColor;
   final Widget? leading;
@@ -201,56 +195,43 @@ class _Cell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    final valueStyle = MobileType.subhead.w500.tabular.tint(
+      valueColor ?? c.label,
+    );
     return CruPressable(
       onTap: onTap,
       scaleOnPress: false,
       semanticLabel: semantic,
       builder: (context, hovered) => Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: CruSpace.s12,
-          vertical: CruSpace.s4,
-        ),
-        child: Column(
+        padding: const EdgeInsets.symmetric(vertical: CruSpace.s6),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              label.toUpperCase(),
-              maxLines: 1,
-              style: MobileType.micro
-                  .tint(c.label3)
-                  .copyWith(letterSpacing: 0.4),
+            SizedBox(
+              width: 48,
+              child: Text(label, style: MobileType.subhead.tint(c.label3)),
             ),
-            const SizedBox(height: CruSpace.s4),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (leading != null) ...[
-                    leading!,
-                    const SizedBox(width: CruSpace.s4),
-                  ],
-                  Text(
-                    value,
-                    maxLines: 1,
-                    style: MobileType.callout.w600.tabular.tint(
-                      valueColor ?? c.label,
+            const SizedBox(width: CruSpace.s12),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: CruSpace.s4,
+                  children: [
+                    if (leading != null) leading!,
+                    Text(
+                      value,
+                      textAlign: TextAlign.end,
+                      style: hovered && onTap != null
+                          ? valueStyle.tint(c.accentText)
+                          : valueStyle,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-            if (caption != null) ...[
-              const SizedBox(height: CruSpace.s2),
-              Text(
-                caption!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: MobileType.caption.tint(c.label2),
-              ),
-            ],
           ],
         ),
       ),

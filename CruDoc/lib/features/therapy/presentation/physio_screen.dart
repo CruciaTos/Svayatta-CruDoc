@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart' hide showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
@@ -6,9 +7,17 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/ui/pop_from_below.dart';
+import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
+import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
+import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/charting_records.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/charting_screen.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
+import 'package:doctor_management_app/features/files/presentation/patient_files_card.dart';
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -16,11 +25,23 @@ import 'package:doctor_management_app/features/mobile/mobile_nav_bar.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
-import 'package:doctor_management_app/features/patients/domain/quick_patient.dart';
+import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_top_bar.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/details/poster_hero.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/payments_block.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/visit_session_dialog.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
+import 'package:doctor_management_app/features/reports/presentation/certificate_dialog.dart';
+import 'package:doctor_management_app/features/reports/presentation/medical_report_generation_sheet.dart';
+import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
+import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
+import 'package:doctor_management_app/features/scribe/presentation/prescription_generation_sheet.dart';
+import 'package:doctor_management_app/features/therapy/presentation/exercise_library_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_icons.dart';
+import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
+import 'package:doctor_management_app/features/therapy/presentation/progress_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/rom_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/special_tests_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/goals_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/hep_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/modality_card.dart';
@@ -44,6 +65,23 @@ enum PhysioTab {
 
   const PhysioTab(this.label);
   final String label;
+}
+
+enum _PhonePhysioTab {
+  chart('Chart'),
+  plan('Plan'),
+  records('Records'),
+  wrapUp('Wrap-up');
+
+  const _PhonePhysioTab(this.label);
+  final String label;
+
+  static _PhonePhysioTab fromPhysioTab(PhysioTab tab) => switch (tab) {
+    PhysioTab.assess => chart,
+    PhysioTab.treat => plan,
+    PhysioTab.records => records,
+    PhysioTab.progress => wrapUp,
+  };
 }
 
 /// Opens [patient]'s Physio workspace on [tab].
@@ -87,23 +125,34 @@ class PhysioScreen extends ConsumerStatefulWidget {
 
 class _PhysioScreenState extends ConsumerState<PhysioScreen> {
   late PhysioTab _tab = widget.initialTab;
+  late _PhonePhysioTab _phoneTab =
+      _PhonePhysioTab.fromPhysioTab(widget.initialTab);
 
   void _go(PhysioTab tab) {
     if (_tab == tab) return;
     setState(() => _tab = tab);
   }
 
+  void _goPhone(_PhonePhysioTab tab) {
+    if (_phoneTab == tab) return;
+    setState(() => _phoneTab = tab);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     final phone = !usesDesktopLayout(context);
-    final p =
-        ref.watch(patientSummaryProvider(widget.patient.id)).value?.patient ??
-        widget.patient;
+    final summary = ref.watch(patientSummaryProvider(widget.patient.id)).value;
+    final p = summary?.patient ?? widget.patient;
+    final now = ref.watch(dashboardNowProvider);
 
     final clinical = ref.watch(
       clinicCanProvider(ClinicPermission.clinicalView),
     );
+    final canBook = ref.watch(clinicCanProvider(ClinicPermission.schedule));
+    final canEdit = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
+    final canBill = ref.watch(clinicCanProvider(ClinicPermission.billing));
+    final showImaging = ref.watch(hasDentalRadiologyProvider);
     final specialty = ref.watch(activeDoctorSpecialtyProvider).value?.type;
     final isDentist = clinical && ref.watch(isDentistProvider);
     final isHomeopath = clinical && specialty == DoctorSpecialtyType.homeopathy;
@@ -159,53 +208,26 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
 
     final Widget topRow;
     if (phone) {
-      topRow = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              backLink,
-              const SizedBox(width: CruSpace.s8),
-              PatientAvatar(
-                name: p.fullName,
-                size: 40,
-                allergic: allergies != null && !allergies.none,
-                detailsPending: patientDetailsPending(p),
-              ),
-              const SizedBox(width: CruSpace.s10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      p.fullName,
-                      style: CruType.title2.tint(c.label),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      PatientFormat.ageSexLong(p),
-                      style: CruType.micro.tint(c.label2),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ],
+      final phoneMenu = ChartPhoneMenu(
+        items: [
+          (
+            label: 'Red & yellow flags',
+            onPressed: () => showScreeningSheet(context, ref, p),
           ),
-          if (allergyPill != null) ...[
-            const SizedBox(height: CruSpace.s8),
-            Wrap(
-              spacing: CruSpace.s8,
-              runSpacing: CruSpace.s8,
-              children: [allergyPill],
+          if (widget.picker != null)
+            (
+              label: 'Switch patient',
+              onPressed: () =>
+                  showChartSwitchPatientSheet(context, widget.picker!),
             ),
-          ],
         ],
+      );
+      topRow = ChartPhoneHeader(
+        backLink: backLink,
+        patient: p,
+        allergic: allergies != null && !allergies.none,
+        menu: phoneMenu,
+        pills: [?allergyPill],
       );
     } else {
       topRow = Row(
@@ -275,14 +297,252 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
     );
 
     final phoneBottomInset = phone ? MobileMetrics.bottom(context) : 0.0;
+    final fullBleedPhone = phone && !widget.embedded;
+    final stripInset = fullBleedPhone ? CruSpace.s16 : 0.0;
+    Widget phonePad(Widget child) => fullBleedPhone
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
+            child: child,
+          )
+        : child;
     Widget scroll(Widget child) => SingleChildScrollView(
       padding: EdgeInsets.only(bottom: phoneBottomInset),
       child: child,
     );
 
+    DoctorLetterheadConfig letterhead() =>
+        DoctorLetterheadConfig.fromProfileData(
+          ref.read(doctorProfileProvider).value,
+          FirebaseAuth.instance.currentUser,
+        );
+    void sheet(Widget child) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => child,
+    );
+    void newVisit() => PatientActions.newVisit(context, ref, p);
+
     final content = LayoutBuilder(
       builder: (context, box) {
         final wide = !phone && box.maxWidth >= CruBreakpoint.detailsTwoColumn;
+
+        if (phone) {
+          final recordTiles = [
+            ActionTile(
+              'Photos',
+              RecIcons.camera,
+              'Posture and movement photos.',
+              () => showDialog<void>(
+                context: context,
+                builder: (_) => PhysioPhotosDialog(patient: p),
+              ),
+            ).asRecord(),
+            ActionTile(
+              'ROM',
+              CruIcons.queue,
+              'Joint range and muscle grades.',
+              () => pickRomRegion(context, p),
+            ).asRecord(),
+            ActionTile(
+              'Neuro',
+              CruIcons.scan,
+              'Power, sensation and reflexes.',
+              () => pickNeuroRegion(context, ref, p),
+            ).asRecord(),
+            ActionTile(
+              'Tests',
+              CruIcons.check,
+              'Orthopaedic special tests.',
+              () => Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SpecialTestsScreen(patient: p),
+                ),
+              ),
+            ).asRecord(),
+            ActionTile(
+              'Measures',
+              CruIcons.arrowDown,
+              'Scored outcome measures.',
+              () => pickOutcomeScale(context, ref, p),
+            ).asRecord(),
+            ActionTile(
+              'Library',
+              CruIcons.search,
+              'Browse exercise library.',
+              () => Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ExerciseLibraryScreen(),
+                ),
+              ),
+            ).asRecord(),
+            ActionTile(
+              'Scan',
+              CruIcons.scan,
+              'Scan a paper into records or files.',
+              () => startScanFlow(
+                context,
+                patient: p,
+                clinical: true,
+                inventory: false,
+                revenue: false,
+              ),
+            ).asRecord(),
+          ];
+
+          final wrapUpTiles = [
+            if (canEdit)
+              ActionTile(
+                'Prescription',
+                CruIcons.fileText,
+                'Write and print a prescription.',
+                () => sheet(
+                  PrescriptionGenerationSheet(
+                    letterheadConfig: letterhead(),
+                    initialPatient: p,
+                  ),
+                ),
+              ).asRecord(),
+            if (canBill)
+              ActionTile(
+                'Bill',
+                CruIcons.rupee,
+                'Bill today\'s work.',
+                () => showDesktopCreateInvoiceDialog(
+                  context,
+                  initialPatient: p,
+                ),
+              ).asRecord(),
+            if (canEdit) ...[
+              ActionTile(
+                'Certificate',
+                RecIcons.consent,
+                'Fitness or leave certificate.',
+                () => showCertificateDialog(context, patient: p),
+              ).asRecord(),
+              ActionTile(
+                'Report',
+                RecIcons.form,
+                'A report for the patient or another doctor.',
+                () => sheet(
+                  MedicalReportGenerationSheet(
+                    letterheadConfig: letterhead(),
+                    initialPatient: p,
+                  ),
+                ),
+              ).asRecord(),
+            ],
+            ActionTile(
+              'Progress',
+              CruIcons.arrowUpRight,
+              'Pain and daily function over time.',
+              () => Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ProgressScreen(patient: p),
+                ),
+              ),
+            ).asRecord(),
+          ];
+
+          Widget phoneWorkspace(_PhonePhysioTab t) => switch (t) {
+            _PhonePhysioTab.chart => scroll(
+              DetailsStack([
+                phonePad(MuscleChartCard(patient: p)),
+                phonePad(ScreeningCard(patient: p)),
+                phonePad(RomCard(patient: p)),
+                phonePad(NeuroScreenCard(patient: p)),
+                phonePad(SpecialTestsCard(patient: p)),
+              ]),
+            ),
+            _PhonePhysioTab.plan => scroll(
+              DetailsStack([
+                phonePad(GoalsCard(patient: p)),
+                phonePad(HepCard(patient: p)),
+                phonePad(ModalityCard(patient: p)),
+                phonePad(SessionsCard(patient: p)),
+                phonePad(
+                  PatientFilesCard(
+                    patient: p,
+                    showImaging: showImaging,
+                    full: true,
+                    visits: summary?.visits ?? const [],
+                  ),
+                ),
+              ]),
+            ),
+            _PhonePhysioTab.records => scroll(
+              DetailsStack([
+                RecordTileStrip(
+                  horizontalInset: stripInset,
+                  records: recordTiles,
+                ),
+                if (summary != null)
+                  phonePad(
+                    PatientPaymentsCard(
+                      summary: summary,
+                      onRecordPayment: () => PatientActions.recordPayment(
+                        context,
+                        ref,
+                        summary,
+                      ),
+                      onNewBill: canBill
+                          ? () => showDesktopCreateInvoiceDialog(
+                              context,
+                              initialPatient: p,
+                            )
+                          : null,
+                      showRecords: canBill,
+                    ),
+                  ),
+                phonePad(OutcomeScalesCard(patient: p)),
+                phonePad(PhysioPhotosCard(patient: p)),
+              ]),
+            ),
+            _PhonePhysioTab.wrapUp => scroll(
+              DetailsStack([
+                if (summary != null)
+                  phonePad(
+                    VisitsList(
+                      summary: summary,
+                      now: now,
+                      showClinical: true,
+                      title: 'Visits',
+                      onNew: canBook ? newVisit : null,
+                      showFilter: false,
+                      onOpen: (v) =>
+                          showVisitSessionDialog(context, visit: v, patient: p),
+                    ),
+                  ),
+                RecordTileStrip(
+                  horizontalInset: stripInset,
+                  records: wrapUpTiles,
+                ),
+                phonePad(ProgressCard(patient: p)),
+              ]),
+            ),
+          };
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              phonePad(topRow),
+              const SizedBox(height: CruSpace.s12),
+              phonePad(ScreeningBanner(patient: p)),
+              Expanded(
+                child: SwipePages<_PhonePhysioTab>(
+                  values: _PhonePhysioTab.values,
+                  value: _phoneTab,
+                  onChanged: _goPhone,
+                  keepAlive: true,
+                  builder: (context, t) => ExcludeFocus(
+                    excluding: t != _phoneTab,
+                    child: phoneWorkspace(t),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
 
         Widget workspace(PhysioTab t) => switch (t) {
           PhysioTab.assess => scroll(
@@ -360,7 +620,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
                   bottom: false,
                   child: Padding(
                     padding: phone
-                        ? CruSpace.mainPaddingPhone
+                        ? const EdgeInsets.only(top: CruSpace.s8)
                         : const EdgeInsets.fromLTRB(
                             CruSpace.s24,
                             CruSpace.s20,
@@ -382,7 +642,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             left: MobileMetrics.gutter,
             right: MobileMetrics.gutter,
             bottom: MobileMetrics.navBottom(context),
-            child: _PhysioBottomBar(selected: _tab, onSelect: _go),
+            child: _PhysioBottomBar(selected: _phoneTab, onSelect: _goPhone),
           ),
         ],
       );
@@ -403,25 +663,27 @@ Widget physioTitle(BuildContext context, {bool phone = false}) => Semantics(
   ),
 );
 
-/// The phone's floating tab bar for Physio (Assess, Progress, Treat, Records).
+/// The phone's floating tab bar for Physio (Chart, Plan, Records, Wrap-up).
 class _PhysioBottomBar extends StatelessWidget {
   const _PhysioBottomBar({required this.selected, required this.onSelect});
 
-  final PhysioTab selected;
-  final ValueChanged<PhysioTab> onSelect;
+  final _PhonePhysioTab selected;
+  final ValueChanged<_PhonePhysioTab> onSelect;
 
   static const _items = [
-    MobileNavItem('Assess', PhysioIcons.physio),
-    MobileNavItem('Progress', CruIcons.arrowUpRight),
-    MobileNavItem('Treat', CruIcons.check),
+    MobileNavItem('Chart', PhysioIcons.physio),
+    MobileNavItem('Plan', DentalIcons.plan),
     MobileNavItem('Records', CruIcons.fileText),
+    MobileNavItem('Wrap-up', CruIcons.check),
   ];
 
   @override
   Widget build(BuildContext context) => MobileNavBar.selection(
     showLabels: true,
     items: _items,
-    selected: PhysioTab.values.indexOf(selected).clamp(0, _items.length - 1),
-    onSelect: (i) => onSelect(PhysioTab.values[i]),
+    selected: _PhonePhysioTab.values
+        .indexOf(selected)
+        .clamp(0, _items.length - 1),
+    onSelect: (i) => onSelect(_PhonePhysioTab.values[i]),
   );
 }

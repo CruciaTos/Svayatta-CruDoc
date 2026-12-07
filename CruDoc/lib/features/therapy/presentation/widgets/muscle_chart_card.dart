@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
@@ -135,7 +136,7 @@ class _MuscleChartCardState extends ConsumerState<MuscleChartCard> {
           ),
           const SizedBox(height: CruSpace.s12),
           SizedBox(
-            height: 700,
+            height: usesDesktopLayout(context) ? 700 : 460,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(CruRadius.control),
               child: recordsAsync.isLoading && _record == null

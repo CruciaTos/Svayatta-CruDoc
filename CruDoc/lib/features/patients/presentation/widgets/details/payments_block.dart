@@ -296,6 +296,205 @@ class PaymentsTab extends ConsumerWidget {
   }
 }
 
+/// Phone chart Records tab: one Payments card combining dues, bills and
+/// received payments in the same style as the Visits card on Wrap-up.
+class PatientPaymentsCard extends ConsumerWidget {
+  const PatientPaymentsCard({
+    super.key,
+    required this.summary,
+    required this.onRecordPayment,
+    required this.onNewBill,
+    this.showRecords = true,
+  });
+
+  final PatientSummary summary;
+  final VoidCallback onRecordPayment;
+  final VoidCallback? onNewBill;
+  final bool showRecords;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.cru;
+    final billing = ref.watch(patientBillingProvider(summary.id));
+    final now = ref.watch(dashboardNowProvider);
+    final unpaid = billing.unpaid ?? const <PendingPayment>[];
+    final bills = billing.bills;
+    final received = billing.received;
+    final loading =
+        !summary.hasBalance &&
+        billing.unpaid == null &&
+        (!showRecords || (bills == null && received == null));
+    final hasAny =
+        summary.hasBalance ||
+        unpaid.isNotEmpty ||
+        (showRecords &&
+            ((bills != null && bills.isNotEmpty) ||
+                (received != null && received.isNotEmpty)));
+    final receivedTotal = (received ?? const <RevenueEntry>[]).fold<double>(
+      0,
+      (s, e) => s + e.amount,
+    );
+
+    return CruCard(
+      semanticLabel: 'Payments',
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: CruSpace.s4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: CruSpace.s12),
+                    child: Text(
+                      'Payments',
+                      style: CruType.headline.tint(c.label),
+                    ),
+                  ),
+                ),
+                if (onNewBill != null)
+                  CruIconButton(
+                    icon: CruIcons.plus,
+                    semanticLabel: 'New bill',
+                    tooltip: 'New bill',
+                    onPressed: onNewBill,
+                  ),
+              ],
+            ),
+          ),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(12, 12, 12, 8),
+              child: SkeletonBox(width: 200, height: 12),
+            )
+          else if (!hasAny)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+              child: Text(
+                'No bills or payments yet.',
+                style: CruType.text.tint(c.label2),
+              ),
+            )
+          else ...[
+            if (summary.hasBalance)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                child: PackageBalancePanel(
+                  summary: summary,
+                  onRecordPayment: onRecordPayment,
+                ),
+              ),
+            if (unpaid.isNotEmpty) ...[
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  summary.hasBalance ? 14 : 12,
+                  12,
+                  6,
+                ),
+                child: Row(
+                  children: [
+                    const Expanded(child: DetailsSectionLabel('Unpaid fees')),
+                    CruCapsuleButton(
+                      label: 'Mark paid',
+                      semanticLabel:
+                          'Mark ${PatientFormat.rupees(billing.unpaidTotal)} '
+                          'as paid',
+                      onPressed: () {
+                        final group = RevenueBuilder.pendingGroups(unpaid, [
+                          summary.patient,
+                        ], now).firstOrNull;
+                        if (group != null) {
+                          PendingActions.markPaid(context, ref, group);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              for (var i = 0; i < unpaid.length; i++) ...[
+                if (i > 0)
+                  const CruSeparator(
+                    indent: CruSpace.s12,
+                    endIndent: CruSpace.s12,
+                  ),
+                _MoneyRow(
+                  title: unpaid[i].description.trim().isEmpty
+                      ? 'Fee'
+                      : unpaid[i].description.trim(),
+                  subtitle: PatientFormat.weekdayDate(unpaid[i].date),
+                  amount: unpaid[i].amount,
+                  tone: _MoneyTone.due,
+                ),
+              ],
+            ],
+            if (showRecords && bills != null && bills.isNotEmpty) ...[
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  (summary.hasBalance || unpaid.isNotEmpty) ? 18 : 12,
+                  12,
+                  6,
+                ),
+                child: const DetailsSectionLabel('Bills'),
+              ),
+              for (var i = 0; i < bills.length; i++) ...[
+                if (i > 0)
+                  const CruSeparator(
+                    indent: CruSpace.s12,
+                    endIndent: CruSpace.s12,
+                  ),
+                _BillRow(bill: bills[i]),
+              ],
+            ],
+            if (showRecords && received != null && received.isNotEmpty) ...[
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  (summary.hasBalance ||
+                          unpaid.isNotEmpty ||
+                          (bills != null && bills.isNotEmpty))
+                      ? 18
+                      : 12,
+                  12,
+                  6,
+                ),
+                child: Row(
+                  children: [
+                    const Expanded(child: DetailsSectionLabel('Received')),
+                    if (receivedTotal > 0)
+                      Text(
+                        PatientFormat.rupees(receivedTotal),
+                        style: CruType.subhead.w600.tabular.tint(c.greenText),
+                      ),
+                  ],
+                ),
+              ),
+              for (var i = 0; i < received.length; i++) ...[
+                if (i > 0)
+                  const CruSeparator(
+                    indent: CruSpace.s12,
+                    endIndent: CruSpace.s12,
+                  ),
+                _MoneyRow(
+                  title: received[i].description.trim().isEmpty
+                      ? 'Payment'
+                      : received[i].description.trim(),
+                  subtitle: PatientFormat.weekdayDate(received[i].date),
+                  amount: received[i].amount,
+                  tone: _MoneyTone.received,
+                ),
+              ],
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// "Nothing due" in green.
 class _NothingDue extends StatelessWidget {
   const _NothingDue();

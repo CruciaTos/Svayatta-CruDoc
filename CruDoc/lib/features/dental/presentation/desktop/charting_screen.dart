@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
+import 'package:doctor_management_app/features/files/presentation/patient_files_card.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
@@ -40,6 +42,7 @@ import 'package:doctor_management_app/features/patients/domain/patients_builder.
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/payments_block.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/treatment_plan_card.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visit_session_dialog.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
@@ -241,6 +244,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
     final canBook = ref.watch(clinicCanProvider(ClinicPermission.schedule));
     final canEdit = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
     final canBill = ref.watch(clinicCanProvider(ClinicPermission.billing));
+    final showImaging = ref.watch(hasDentalRadiologyProvider);
 
     final omHistory = omHistoryOf(
       ref
@@ -395,176 +399,35 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
               tone: CruInfoPillTone.outlined,
             );
 
-      void showSwitchPatientSheet() {
-        if (widget.picker == null) return;
-        showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          backgroundColor: Colors.transparent,
-          builder: (sheetContext) => Container(
-            decoration: ShapeDecoration(
-              color: c.surface,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(CruRadius.card),
-                ),
-              ),
-            ),
-            padding: EdgeInsets.fromLTRB(
-              CruSpace.s16,
-              CruSpace.s16,
-              CruSpace.s16,
-              CruSpace.s24 + MediaQuery.viewPaddingOf(sheetContext).bottom,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Switch patient',
-                      style: CruType.callout.w600.tint(c.label),
-                    ),
-                    const Spacer(),
-                    CruIconButton(
-                      icon: CruIcons.close,
-                      semanticLabel: 'Close',
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                widget.picker!,
-              ],
-            ),
-          ),
-        );
-      }
-
-      final phoneMenu = MenuAnchor(
-        alignmentOffset: const Offset(0, CruSpace.s6),
-        style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(c.surface),
-          surfaceTintColor: WidgetStatePropertyAll(
-            c.surface.withValues(alpha: 0),
-          ),
-          elevation: const WidgetStatePropertyAll(0),
-          shadowColor: WidgetStatePropertyAll(c.label.withValues(alpha: 0.12)),
-          padding: const WidgetStatePropertyAll(EdgeInsets.all(CruSpace.s6)),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(CruRadius.control),
-              side: BorderSide(color: c.hairline),
-            ),
-          ),
-        ),
-        menuChildren: [
-          MenuItemButton(
-            style: ButtonStyle(
-              textStyle: WidgetStatePropertyAll(CruType.text.w500),
-              foregroundColor: WidgetStatePropertyAll(c.label),
-              overlayColor: WidgetStatePropertyAll(c.hoverFill),
-              padding: const WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: CruSpace.s14),
-              ),
-              shape: WidgetStatePropertyAll(
-                RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.keycap),
-                ),
-              ),
-            ),
+      final phoneMenu = ChartPhoneMenu(
+        items: [
+          (
+            label: 'Medical history',
             onPressed: () =>
                 showOmHistoryDialog(context, p, existing: omHistory),
-            child: const Text('Medical history'),
           ),
           if (widget.picker != null)
-            MenuItemButton(
-              style: ButtonStyle(
-                textStyle: WidgetStatePropertyAll(CruType.text.w500),
-                foregroundColor: WidgetStatePropertyAll(c.label),
-                overlayColor: WidgetStatePropertyAll(c.hoverFill),
-                padding: const WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: CruSpace.s14),
-                ),
-                shape: WidgetStatePropertyAll(
-                  RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(CruRadius.keycap),
-                  ),
-                ),
-              ),
-              onPressed: showSwitchPatientSheet,
-              child: const Text('Switch patient'),
+            (
+              label: 'Switch patient',
+              onPressed: () =>
+                  showChartSwitchPatientSheet(context, widget.picker!),
             ),
         ],
-        builder: (context, controller, _) => CruSquareButton(
-          icon: CruIcons.more,
-          secondary: true,
-          semanticLabel: 'More actions',
-          tooltip: 'More',
-          onPressed: () =>
-              controller.isOpen ? controller.close() : controller.open(),
-        ),
       );
 
-      topRow = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              backLink,
-              const SizedBox(width: CruSpace.s8),
-              PatientAvatar(
-                name: p.fullName,
-                size: 40,
-                allergic: allergies != null && !allergies.none,
-                detailsPending: patientDetailsPending(p),
-              ),
-              const SizedBox(width: CruSpace.s10),
-              Expanded(
-                // The patient is who this screen is about, so the name
-                // carries it and age/sex drop back to a quiet second line.
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      p.fullName,
-                      style: CruType.title2.tint(c.label),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      PatientFormat.ageSexLong(p),
-                      style: CruType.micro.tint(c.label2),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              phoneMenu,
-            ],
-          ),
-          const SizedBox(height: CruSpace.s8),
-          // Safety row: allergies always; medical conditions only when the
-          // patient has some (they change what is safe to do today).
-          Wrap(
-            spacing: CruSpace.s8,
-            runSpacing: CruSpace.s8,
-            children: [
-              allergyPill,
-              if (omHistory?.data['systemic'] is List &&
-                  (omHistory!.data['systemic'] as List).isNotEmpty)
-                _Chip(
-                  text: omCardLine(omHistory).split(' · ').first,
-                  onTap: () =>
-                      showOmHistoryDialog(context, p, existing: omHistory),
-                ),
-            ],
-          ),
+      topRow = ChartPhoneHeader(
+        backLink: backLink,
+        patient: p,
+        allergic: allergies != null && !allergies.none,
+        menu: phoneMenu,
+        pills: [
+          allergyPill,
+          if (omHistory?.data['systemic'] is List &&
+              (omHistory!.data['systemic'] as List).isNotEmpty)
+            _Chip(
+              text: omCardLine(omHistory).split(' · ').first,
+              onTap: () => showOmHistoryDialog(context, p, existing: omHistory),
+            ),
         ],
       );
     } else {
@@ -775,12 +638,21 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
     );
 
     final phoneBottomInset = phone ? MobileMetrics.bottom(context) : 0.0;
+    final fullBleedPhone = phone && !widget.embedded;
+    final stripInset = fullBleedPhone ? CruSpace.s16 : 0.0;
+    Widget phonePad(Widget child) => fullBleedPhone
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
+            child: child,
+          )
+        : child;
     Widget scroll(Widget child) => SingleChildScrollView(
       padding: EdgeInsets.only(bottom: phoneBottomInset),
       child: child,
     );
 
-    // Wrap-up's actions: icons on phone and tablet, cards on the PC.
+    // Wrap-up's actions: swipeable portrait tiles on phone, icon grid on
+    // tablet, cards on the PC.
     Widget wrapTiles(bool studio) {
       final tiles = [
         if (canEdit)
@@ -822,9 +694,11 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
           ).asRecord(),
         ],
       ];
-      return studio
-          ? RecordGrid(records: tiles)
-          : RecordIconGrid(records: tiles);
+      if (studio) return RecordGrid(records: tiles);
+      if (phone) {
+        return RecordTileStrip(records: tiles, horizontalInset: stripInset);
+      }
+      return RecordIconGrid(records: tiles);
     }
 
     final studio = LayoutBuilder(
@@ -835,32 +709,45 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
           ChartingTab.teeth => scroll(
             DetailsStack([
               if (phone && session != null)
-                _PhoneSessionBar(
-                  visit: timeline.sessionOf(session)!,
-                  onNotes: () => showVisitSessionDialog(
-                    context,
+                phonePad(
+                  _PhoneSessionBar(
                     visit: timeline.sessionOf(session)!,
-                    patient: p,
+                    onNotes: () => showVisitSessionDialog(
+                      context,
+                      visit: timeline.sessionOf(session)!,
+                      patient: p,
+                    ),
+                    onLatest: () =>
+                        ref.read(chartSessionProvider(p.id).notifier).state =
+                            null,
                   ),
-                  onLatest: () =>
-                      ref.read(chartSessionProvider(p.id).notifier).state = null,
                 ),
               // The exams sit above the chart so they are always in view
               // (the chart scrolls under the nav, the dock never does).
               if (!studio)
-                ExamDock(
-                  records: pick(['perio', 'endo', 'pain', 'ortho', 'eruption']),
-                  perioKey: _perioTile,
+                phonePad(
+                  ExamDock(
+                    records: pick([
+                      'perio',
+                      'endo',
+                      'pain',
+                      'ortho',
+                      'eruption',
+                    ]),
+                    perioKey: _perioTile,
+                  ),
                 ),
-              ToothChartCard(
-                patient: p,
-                fullScreen: true,
-                topTrailing: phone && needsCare.isNotEmpty
-                    ? _NeedsCarePill(
-                        count: needsCare.length,
-                        onTap: openNeedsCare,
-                      )
-                    : null,
+              phonePad(
+                ToothChartCard(
+                  patient: p,
+                  fullScreen: true,
+                  topTrailing: phone && needsCare.isNotEmpty
+                      ? _NeedsCarePill(
+                          count: needsCare.length,
+                          onTap: openNeedsCare,
+                        )
+                      : null,
+                ),
               ),
               if (!studio && !phone) needsCareCard,
             ]),
@@ -869,15 +756,26 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
             DetailsStack([
               if (!phone) historyCard,
               if (summary != null)
-                items.isEmpty
-                    ? NoPlanCard(patient: p, onCreatePlan: editPlan)
-                    : TreatmentPlanCard(
-                        summary: summary,
-                        items: items,
-                        onEditPlan: editPlan,
-                        onBook: newVisit,
-                      ),
-              DentalProceduresCard(patient: p),
+                phonePad(
+                  items.isEmpty
+                      ? NoPlanCard(patient: p, onCreatePlan: editPlan)
+                      : TreatmentPlanCard(
+                          summary: summary,
+                          items: items,
+                          onEditPlan: editPlan,
+                          onBook: newVisit,
+                        ),
+                ),
+              phonePad(DentalProceduresCard(patient: p)),
+              if (phone)
+                phonePad(
+                  PatientFilesCard(
+                    patient: p,
+                    showImaging: showImaging,
+                    full: true,
+                    visits: summary?.visits ?? const [],
+                  ),
+                ),
             ]),
           ),
           // Not a tab: the Perio button opens it full screen.
@@ -898,27 +796,40 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
             studio
                 ? RecordGrid(records: pick(['forms', 'scan']))
                 : phone
-                // The grid is short, so the space under it carries what
-                // was actually recorded for this patient lately.
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      RecordIconGrid(
-                        records: pick([
-                          'la',
-                          'srp',
-                          'consent',
-                          'checklist',
-                          'sedation',
-                          'forms',
-                          'scan',
-                          'behaviour',
-                        ]),
+                ? DetailsStack([
+                    RecordTileStrip(
+                      horizontalInset: stripInset,
+                      records: pick([
+                        'la',
+                        'srp',
+                        'consent',
+                        'checklist',
+                        'sedation',
+                        'forms',
+                        'scan',
+                        'behaviour',
+                      ]),
+                    ),
+                    if (summary != null)
+                      phonePad(
+                        PatientPaymentsCard(
+                          summary: summary,
+                          onRecordPayment: () => PatientActions.recordPayment(
+                            context,
+                            ref,
+                            summary,
+                          ),
+                          onNewBill: canBill
+                              ? () => showDesktopCreateInvoiceDialog(
+                                  context,
+                                  initialPatient: p,
+                                )
+                              : null,
+                          showRecords: canBill,
+                        ),
                       ),
-                      const SizedBox(height: CruSpace.s8),
-                      RecentRecords(patient: p),
-                    ],
-                  )
+                    phonePad(RecentRecords(patient: p)),
+                  ])
                 : DetailsStack([
                     _RecordSection(
                       title: 'Treat',
@@ -939,12 +850,31 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
           ),
           ChartingTab.wrapUp => scroll(
             DetailsStack([
-              if (!studio) visitsCard,
+              if (!studio)
+                phone && summary != null
+                    ? phonePad(
+                        VisitsList(
+                          summary: summary,
+                          now: now,
+                          showClinical: true,
+                          title: 'Visits',
+                          onNew: canBook ? newVisit : null,
+                          showFilter: false,
+                          onOpen: (v) => showVisitSessionDialog(
+                            context,
+                            visit: v,
+                            patient: p,
+                          ),
+                        ),
+                      )
+                    : visitsCard,
               wrapTiles(studio),
               if (!studio)
-                _FollowUps(
-                  referral: findRecord(records, 'referral'),
-                  lab: findRecord(records, 'lab'),
+                phonePad(
+                  _FollowUps(
+                    referral: findRecord(records, 'referral'),
+                    lab: findRecord(records, 'lab'),
+                  ),
                 ),
             ]),
           ),
@@ -1002,7 +932,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
         final body = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            topRow,
+            phonePad(topRow),
             const SizedBox(height: CruSpace.s12),
             Expanded(
               child: LayoutBuilder(
@@ -1092,7 +1022,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
                   bottom: false,
                   child: Padding(
                     padding: phone
-                        ? CruSpace.mainPaddingPhone
+                        ? const EdgeInsets.only(top: CruSpace.s8)
                         : const EdgeInsets.fromLTRB(
                             CruSpace.s24,
                             CruSpace.s20,
@@ -1663,6 +1593,188 @@ class _SessionBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shared phone header for Charting and Physio chart screens: back link,
+/// avatar, patient name + age/sex, more menu, and safety pills.
+class ChartPhoneHeader extends StatelessWidget {
+  const ChartPhoneHeader({
+    super.key,
+    required this.backLink,
+    required this.patient,
+    required this.allergic,
+    required this.menu,
+    this.pills = const [],
+  });
+
+  final Widget backLink;
+  final Patient patient;
+  final bool allergic;
+  final Widget menu;
+  final List<Widget> pills;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            backLink,
+            const SizedBox(width: CruSpace.s8),
+            PatientAvatar(
+              name: patient.fullName,
+              size: 40,
+              allergic: allergic,
+              detailsPending: patientDetailsPending(patient),
+            ),
+            const SizedBox(width: CruSpace.s10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    patient.fullName,
+                    style: CruType.title2.tint(c.label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    PatientFormat.ageSexLong(patient),
+                    style: CruType.micro.tint(c.label2),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            menu,
+          ],
+        ),
+        if (pills.isNotEmpty) ...[
+          const SizedBox(height: CruSpace.s8),
+          Wrap(
+            spacing: CruSpace.s8,
+            runSpacing: CruSpace.s8,
+            children: pills,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Shared phone more-actions menu button for Charting and Physio chart screens.
+class ChartPhoneMenu extends StatelessWidget {
+  const ChartPhoneMenu({super.key, required this.items});
+
+  final List<({String label, VoidCallback onPressed})> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return MenuAnchor(
+      alignmentOffset: const Offset(0, CruSpace.s6),
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(c.surface),
+        surfaceTintColor: WidgetStatePropertyAll(
+          c.surface.withValues(alpha: 0),
+        ),
+        elevation: const WidgetStatePropertyAll(0),
+        shadowColor: WidgetStatePropertyAll(c.label.withValues(alpha: 0.12)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(CruSpace.s6)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CruRadius.control),
+            side: BorderSide(color: c.hairline),
+          ),
+        ),
+      ),
+      menuChildren: [
+        for (final item in items)
+          MenuItemButton(
+            style: ButtonStyle(
+              textStyle: WidgetStatePropertyAll(CruType.text.w500),
+              foregroundColor: WidgetStatePropertyAll(c.label),
+              overlayColor: WidgetStatePropertyAll(c.hoverFill),
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: CruSpace.s14),
+              ),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(CruRadius.keycap),
+                ),
+              ),
+            ),
+            onPressed: item.onPressed,
+            child: Text(item.label),
+          ),
+      ],
+      builder: (context, controller, _) => CruSquareButton(
+        icon: CruIcons.more,
+        secondary: true,
+        semanticLabel: 'More actions',
+        tooltip: 'More',
+        onPressed: () =>
+            controller.isOpen ? controller.close() : controller.open(),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet to switch patients from a phone chart screen.
+Future<void> showChartSwitchPatientSheet(
+  BuildContext context,
+  Widget picker,
+) {
+  final c = context.cru;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetContext) => Container(
+      decoration: ShapeDecoration(
+        color: c.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(CruRadius.card),
+          ),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        CruSpace.s16,
+        CruSpace.s16,
+        CruSpace.s16,
+        CruSpace.s24 + MediaQuery.viewPaddingOf(sheetContext).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Switch patient',
+                style: CruType.callout.w600.tint(c.label),
+              ),
+              const Spacer(),
+              CruIconButton(
+                icon: CruIcons.close,
+                semanticLabel: 'Close',
+                onPressed: () => Navigator.of(sheetContext).pop(),
+              ),
+            ],
+          ),
+          const SizedBox(height: CruSpace.s12),
+          picker,
+        ],
+      ),
+    ),
+  );
 }
 
 /// The phone's tab bar for Charting (Chart, Plan, Records, Wrap-up): the

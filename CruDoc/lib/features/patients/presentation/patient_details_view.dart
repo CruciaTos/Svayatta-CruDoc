@@ -104,7 +104,7 @@ class PatientDetailsView extends ConsumerWidget {
     AccessAuditService.instance.patientViewed(patientId);
     final summary = ref.watch(patientSummaryProvider(patientId));
     return summary.when(
-      loading: () => _DetailsSkeleton(onBack: onBack),
+      loading: () => SafeArea(child: _DetailsSkeleton(onBack: onBack)),
       error: (_, _) => _Missing(
         onBack: onBack,
         message: "This patient couldn't be loaded. Try again in a moment.",
@@ -140,7 +140,9 @@ class PatientDetailsScreen extends ConsumerWidget {
                 // Phones: the same background as the main screens.
                 if (phone) const Positioned.fill(child: MobileBackdrop()),
                 SafeArea(
-                  // the floating action bar handles the bottom inset itself
+                  // Phone: the poster runs under the status bar, and the
+                  // floating action bar handles the bottom inset itself.
+                  top: !phone,
                   bottom: !phone,
                   child: PatientDetailsView(
                     patientId: patientId,
@@ -241,7 +243,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
     final px = _overviewScroll.positions.last.pixels;
     final box = _posterKey.currentContext?.findRenderObject();
     final h = box is RenderBox && box.hasSize ? box.size.height : 360.0;
-    final start = (h - 96).clamp(80.0, 440.0);
+    final start = (h - 168).clamp(80.0, 440.0);
     _identity.value = ((px - start) / 40).clamp(0.0, 1.0);
   }
 
@@ -559,12 +561,16 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
 
           final history = clinical
               ? MedicalHistoryCard(
-                  // Phone: the lower half of the screen, down to the bar.
+                  // Phone: the lower half of the screen, to its bottom edge.
                   height: phone
-                      ? (MediaQuery.sizeOf(context).height * 0.5 -
-                                MobileMetrics.bottom(context))
-                            .clamp(240.0, 520.0)
+                      ? (MediaQuery.sizeOf(context).height * 0.5).clamp(
+                          280.0,
+                          600.0,
+                        )
                       : null,
+                  bottomInset: showBottomBar
+                      ? MobileMetrics.bottom(context)
+                      : 0,
                   noteUpdated: phone ? omHistory?.recordedAt : null,
                   summary: s,
                   caseSheet: caseSheet,
@@ -640,6 +646,18 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
           // quiet glance lines, the chart dock (dentists, once a record has
           // data), and medical history. Visits, Payments and Files live on
           // the chart tabs.
+          // Phone: what covers the top of the page (status bar, pinned bar,
+          // and the Overview | Clinical switch where there is one).
+          final barBottom = phone
+              ? MediaQuery.paddingOf(context).top + PatientPinnedBar.height
+              : 0.0;
+          final topChrome = !phone
+              ? 0.0
+              : barBottom +
+                    (tabs.length < 2
+                        ? 0.0
+                        : CruSize.segmentHeight + CruSpace.s12);
+
           final dock =
               dockClusters != null && PatientChartDock.hasData(dockClusters)
               ? PatientChartDock(clusters: dockClusters)
@@ -650,6 +668,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               KeyedSubtree(
                 key: _posterKey,
                 child: _PatientPosterSection(
+                  top: topChrome,
                   summary: s,
                   allergies: allergies,
                   canEdit: canEdit,
@@ -672,15 +691,32 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                       : null,
                 ),
               ),
-              if (canPhysio) ScreeningBanner(patient: p),
-              for (final w in <Widget?>[dock, history].whereType<Widget>()) ...[
-                const SizedBox(height: CruSpace.cardGap),
-                w,
+              // The first of these rides up over the poster's bottom.
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: padding.left),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (canPhysio) ScreeningBanner(patient: p),
+                    ?dock,
+                  ],
+                ),
+              ),
+              // Edge to edge, unlike the cards around it.
+              if (history != null) ...[
+                if (dock != null) const SizedBox(height: CruSpace.cardGap),
+                history,
               ],
-              if (assignedDoctors != null) ...[
-                const SizedBox(height: CruSpace.cardGap),
-                assignedDoctors,
-              ],
+              if (assignedDoctors != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    padding.left,
+                    CruSpace.cardGap,
+                    padding.right,
+                    0,
+                  ),
+                  child: assignedDoctors,
+                ),
             ],
           );
 
@@ -696,7 +732,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
 
           Widget screen(_Sub sub) => SingleChildScrollView(
             key: PageStorageKey<String>('patient-${s.id}-${sub.name}'),
-            padding: padding.copyWith(top: 0),
+            padding: padding.copyWith(top: topChrome),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -749,39 +785,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   onChanged: _go,
                 );
 
-          final body = Column(
+          final page = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (phone) ...[
-                // Phone: a pinned bar (back, mini identity, menu) over the
-                // Overview | Clinical switch; the poster scrolls below.
-                PatientPinnedBar(
-                  summary: s,
-                  allergic: allergies != null && !allergies.none,
-                  onBack: open == null ? widget.onBack : _close,
-                  backLabel: open == null ? null : 'Overview',
-                  menu: menu,
-                  identity: _identity,
-                  identityShown: _tab == _Tab.clinical || open != null,
-                ),
-                if (tabsControl != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      MobileMetrics.gutter,
-                      0,
-                      MobileMetrics.gutter,
-                      CruSpace.s12,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: tabsControl,
-                      ),
-                    ),
-                  ),
-              ] else
+              if (!phone)
                 Padding(
                   padding: padding.copyWith(bottom: CruSpace.s16),
                   child: PatientDetailsHeader(
@@ -842,12 +849,23 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                                   ? _overviewScroll
                                   : null,
                               padding: padding.copyWith(
-                                top: 0,
+                                left: phone && t == _Tab.overview ? 0 : null,
+                                right: phone && t == _Tab.overview ? 0 : null,
+                                top: phone && t == _Tab.clinical
+                                    ? topChrome
+                                    : 0,
                                 // bar: large button + 2 x 12 padding, plus
                                 // the phone's gesture/nav bar inset
                                 // clears the floating action bar, like
                                 // the main screens clear their nav bar
-                                bottom: showBottomBar
+                                // The note sheet reaches the bottom itself.
+                                bottom:
+                                    phone &&
+                                        t == _Tab.overview &&
+                                        history != null &&
+                                        assignedDoctors == null
+                                    ? 0
+                                    : showBottomBar
                                     ? MobileMetrics.bottom(context)
                                     : padding.bottom,
                               ),
@@ -916,6 +934,60 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               ),
             ],
           );
+
+          final body = !phone
+              ? page
+              : Stack(
+                  children: [
+                    page,
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: barBottom,
+                      child: PatientPinnedBar.glass(context),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: MediaQuery.paddingOf(context).top,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Phone: a pinned bar (back, mini identity, menu) over the
+                          // Overview | Clinical switch; the poster scrolls below.
+                          PatientPinnedBar(
+                            summary: s,
+                            allergic: allergies != null && !allergies.none,
+                            onBack: open == null ? widget.onBack : _close,
+                            backLabel: open == null ? null : 'Overview',
+                            menu: menu,
+                            identity: _identity,
+                            identityShown:
+                                _tab == _Tab.clinical || open != null,
+                          ),
+                          if (tabsControl != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                MobileMetrics.gutter,
+                                0,
+                                MobileMetrics.gutter,
+                                CruSpace.s12,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: tabsControl,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
 
           if (!showBottomBar) return body;
 
@@ -1336,17 +1408,19 @@ class _Missing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return Padding(
-      padding: _padding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          DetailsBackLink(onBack: onBack),
-          const SizedBox(height: CruSpace.s32),
-          Text(message, style: CruType.body.tint(c.label2)),
-          const SizedBox(height: CruSpace.s12),
-          CruLink(label: 'Back to patients', onPressed: onBack),
-        ],
+    return SafeArea(
+      child: Padding(
+        padding: _padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DetailsBackLink(onBack: onBack),
+            const SizedBox(height: CruSpace.s32),
+            Text(message, style: CruType.body.tint(c.label2)),
+            const SizedBox(height: CruSpace.s12),
+            CruLink(label: 'Back to patients', onPressed: onBack),
+          ],
+        ),
       ),
     );
   }
@@ -1548,8 +1622,10 @@ class _PatientPosterSection extends ConsumerStatefulWidget {
     required this.onEditPending,
     required this.glance,
     this.onEditDetails,
+    this.top = 0,
   });
 
+  final double top;
   final PatientSummary summary;
   final KnownAllergies? allergies;
   final bool canEdit;
@@ -1846,6 +1922,8 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
       onEditAge: widget.onEditDetails,
       onEditSex: widget.onEditDetails,
       onEditPhone: widget.onEditDetails,
+      onEditEmail: widget.onEditDetails,
+      top: widget.top,
     );
   }
 }

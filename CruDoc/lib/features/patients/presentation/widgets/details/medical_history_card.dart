@@ -25,6 +25,7 @@ class MedicalHistoryCard extends StatefulWidget {
     this.onEditPastIllnesses,
     this.onEditNotes,
     this.height,
+    this.bottomInset = 0,
     this.noteUpdated,
   });
 
@@ -33,6 +34,9 @@ class MedicalHistoryCard extends StatefulWidget {
 
   /// Phone: the card is this tall and shows as much text as fits.
   final double? height;
+
+  /// Room the floating bar takes at the sheet's bottom.
+  final double bottomInset;
 
   final PatientSummary summary;
   final HomeopathyCaseSheet? caseSheet;
@@ -169,43 +173,57 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
       ),
     );
     final height = widget.height;
-    return CruCard(
-      semanticLabel: widget.height != null ? 'Patient note' : 'Medical history',
-      padding: EdgeInsets.zero,
-      child: height == null
-          ? content
-          // Longer text is cut at the card's edge and fades out; tapping
-          // the row opens all of it.
-          : SizedBox(
-              height: height,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: SingleChildScrollView(
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: content,
-                    ),
-                  ),
-                  Positioned(
-                    left: CruSpace.s24,
-                    right: CruSpace.s24,
-                    bottom: 0,
-                    height: CruSpace.s32,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [c.surface.withValues(alpha: 0), c.surface],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+    if (height == null) {
+      return CruCard(
+        semanticLabel: 'Medical history',
+        padding: EdgeInsets.zero,
+        child: content,
+      );
+    }
+    // Phone: a sheet that runs to the sides and the bottom of the screen.
+    // Longer text is cut above the floating bar and fades out; tapping the
+    // row opens all of it.
+    return Semantics(
+      container: true,
+      label: 'Patient note',
+      child: Container(
+        height: height,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(CruRadius.card),
+          ),
+        ),
+        padding: EdgeInsets.only(bottom: widget.bottomInset),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: content,
               ),
             ),
+            Positioned(
+              left: CruSpace.s24,
+              right: CruSpace.s24,
+              bottom: 0,
+              height: CruSpace.s32,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [c.surface.withValues(alpha: 0), c.surface],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

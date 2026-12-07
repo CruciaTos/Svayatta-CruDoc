@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show FragmentProgram, FragmentShader, ImageFilter;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -47,8 +47,60 @@ class PatientPinnedBar extends StatelessWidget {
   /// Height of the bar.
   static const double height = CruSize.control + CruSpace.s8;
 
-  /// The prism glass band behind the status bar and this bar.
-  static Widget glass(BuildContext context) => const _PrismGlass();
+  /// How far the glow fades out below the bar.
+  static const double glowFade = CruSpace.s32 * 4;
+
+  /// The glow behind the status bar and this bar, like a video's ambient
+  /// light: the photo's own colours, blurred right out and fading away
+  /// downwards, with no edge.
+  static Widget glow(BuildContext context, ImageProvider? photo) {
+    final c = context.cru;
+    return IgnorePointer(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          // Only the alpha counts: an S curve, so the glow has no point
+          // where it visibly starts or stops fading.
+          colors: [
+            for (var i = 0; i <= 12; i++)
+              Colors.black.withValues(
+                alpha: 0.75 * (1 - Curves.easeInOutSine.transform(i / 12)),
+              ),
+          ],
+          stops: [for (var i = 0; i <= 12; i++) 0.1 + 0.9 * i / 12],
+        ).createShader(bounds),
+        child: ClipRect(
+          child: photo == null
+              ? ColoredBox(color: c.inset, child: const SizedBox.expand())
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RepaintBoundary(
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: 28,
+                          sigmaY: 28,
+                          tileMode: TileMode.clamp,
+                        ),
+                        child: Image(
+                          image: photo,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                    // Keeps the status bar's dark icons readable.
+                    ColoredBox(color: c.surface.withValues(alpha: 0.2)),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -134,69 +186,6 @@ class PatientPinnedBar extends StatelessWidget {
             menu,
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Frosted glass that warps what is behind it like a prism. Where shader
-/// filters aren't available it stays a plain frosted band.
-class _PrismGlass extends StatefulWidget {
-  const _PrismGlass();
-
-  @override
-  State<_PrismGlass> createState() => _PrismGlassState();
-}
-
-class _PrismGlassState extends State<_PrismGlass> {
-  static Future<FragmentProgram>? _program;
-  FragmentShader? _shader;
-
-  @override
-  void initState() {
-    super.initState();
-    if (!ImageFilter.isShaderFilterSupported) return;
-    _program ??= FragmentProgram.fromAsset('shaders/prism_glass.frag');
-    _program!.then((program) {
-      if (mounted) setState(() => _shader = program.fragmentShader());
-    }, onError: (Object e) => debugPrint('[PrismGlass] $e'));
-  }
-
-  @override
-  void dispose() {
-    _shader?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    final shader = _shader;
-    return IgnorePointer(
-      child: LayoutBuilder(
-        builder: (context, box) {
-          ImageFilter filter = ImageFilter.blur(sigmaX: 24, sigmaY: 24);
-          if (shader != null) {
-            // 0 and 1 are the size, which the engine fills in.
-            shader
-              ..setFloat(2, box.maxHeight * dpr)
-              ..setFloat(3, dpr);
-            filter = ImageFilter.compose(
-              outer: ImageFilter.shader(shader),
-              inner: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            );
-          }
-          return ClipRect(
-            child: BackdropFilter(
-              filter: filter,
-              child: ColoredBox(
-                color: context.cru.surface.withValues(
-                  alpha: shader == null ? 0.4 : 0.22,
-                ),
-              ),
-            ),
-          );
-        },
       ),
     );
   }

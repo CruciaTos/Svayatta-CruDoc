@@ -215,6 +215,9 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
   final ValueNotifier<double> _identity = ValueNotifier<double>(0);
   final GlobalKey _posterKey = GlobalKey(debugLabel: 'poster hero');
 
+  /// The poster's picture, for the glow behind the pinned bar.
+  final ValueNotifier<ImageProvider?> _photo = ValueNotifier(null);
+
   _Tab _tab = _Tab.overview;
   _Sub? _open;
 
@@ -252,6 +255,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
     _overviewScroll.removeListener(_onOverviewScroll);
     _overviewScroll.dispose();
     _identity.dispose();
+    _photo.dispose();
     _t.dispose();
     _morph.dispose();
     super.dispose();
@@ -669,6 +673,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                 key: _posterKey,
                 child: _PatientPosterSection(
                   top: topChrome,
+                  onPhoto: (photo) => _photo.value = photo,
                   summary: s,
                   allergies: allergies,
                   canEdit: canEdit,
@@ -944,8 +949,12 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                       left: 0,
                       right: 0,
                       top: 0,
-                      height: barBottom,
-                      child: PatientPinnedBar.glass(context),
+                      height: barBottom + PatientPinnedBar.glowFade,
+                      child: ValueListenableBuilder<ImageProvider?>(
+                        valueListenable: _photo,
+                        builder: (context, photo, _) =>
+                            PatientPinnedBar.glow(context, photo),
+                      ),
                     ),
                     Positioned(
                       left: 0,
@@ -1623,9 +1632,13 @@ class _PatientPosterSection extends ConsumerStatefulWidget {
     required this.glance,
     this.onEditDetails,
     this.top = 0,
+    this.onPhoto,
   });
 
   final double top;
+
+  /// Told the picture shown, whenever it changes.
+  final ValueChanged<ImageProvider?>? onPhoto;
   final PatientSummary summary;
   final KnownAllergies? allergies;
   final bool canEdit;
@@ -1910,6 +1923,9 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
     final photo = _optimisticRemoved
         ? null
         : (_optimisticPhoto ?? (file != null ? _resolvedPhoto : null));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onPhoto?.call(photo);
+    });
 
     return PatientPosterHero(
       summary: widget.summary,

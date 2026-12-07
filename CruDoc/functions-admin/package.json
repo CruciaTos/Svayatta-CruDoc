@@ -9,7 +9,7 @@
     "test": "npm run build && node test/profile-defaults.test.js"
   },
   "dependencies": {
-    "firebase-admin": "^13.6.0",
+    "firebase-admin": "^14.5.1",
     "firebase-functions": "^7.0.0"
   },
   "devDependencies": {

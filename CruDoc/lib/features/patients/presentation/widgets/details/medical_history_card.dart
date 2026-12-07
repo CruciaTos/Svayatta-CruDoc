@@ -24,7 +24,11 @@ class MedicalHistoryCard extends StatefulWidget {
     this.onEditMedications,
     this.onEditPastIllnesses,
     this.onEditNotes,
+    this.height,
   });
+
+  /// Phone: the card is this tall and shows as much text as fits.
+  final double? height;
 
   final PatientSummary summary;
   final HomeopathyCaseSheet? caseSheet;
@@ -84,24 +88,23 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
           history.pastIllnesses.trim(),
           onTap: widget.onEditPastIllnesses,
         ),
-      if (d != null) _Row('Dental history', d.line, onTap: d.onOpen),
+      if (d != null && widget.height == null)
+        _Row('Dental history', d.line, onTap: d.onOpen),
       // Visit notes live on their visits; this is the note on the record.
       if (summary.patient.notes.trim().isNotEmpty)
-        _Row(
-          'Notes',
-          summary.patient.notes.trim(),
-          onTap: widget.onEditNotes,
-        ),
+        _Row('Notes', summary.patient.notes.trim(), onTap: widget.onEditNotes),
+      // Last when filling: its long text must not push the others out.
+      if (d != null && widget.height != null)
+        _Row('Dental history', d.line, onTap: d.onOpen, block: true),
     ];
     final updated = caseSheet?.updatedAt ?? summary.patient.updatedAt;
 
     final phone = !usesDesktopLayout(context);
-    final hasOverflow = phone && rows.length > 3;
+    final hasOverflow = phone && widget.height == null && rows.length > 3;
     final shown = hasOverflow && !_expanded ? rows.take(3).toList() : rows;
     final emptyTap = phone ? (d?.onOpen ?? widget.onEditNotes) : null;
 
-    return CruCard(
-      semanticLabel: 'Medical history',
+    final content = Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -160,11 +163,59 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
         ],
       ),
     );
+    final height = widget.height;
+    return CruCard(
+      semanticLabel: 'Medical history',
+      padding: EdgeInsets.zero,
+      child: height == null
+          ? content
+          // Longer text is cut at the card's edge and fades out; tapping
+          // the row opens all of it.
+          : SizedBox(
+              height: height,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: SingleChildScrollView(
+                      physics: const NeverScrollableScrollPhysics(),
+                      child: content,
+                    ),
+                  ),
+                  Positioned(
+                    left: CruSpace.s24,
+                    right: CruSpace.s24,
+                    bottom: 0,
+                    height: CruSpace.s32,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [c.surface.withValues(alpha: 0), c.surface],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
   }
 }
 
 class _Row {
-  const _Row(this.label, this.value, {this.emphasis = false, this.onTap});
+  const _Row(
+    this.label,
+    this.value, {
+    this.emphasis = false,
+    this.onTap,
+    this.block = false,
+  });
+
+  /// The value sits under the label, full width.
+  final bool block;
   final String label;
   final String value;
   final bool emphasis;
@@ -190,27 +241,53 @@ class _HistoryRow extends StatelessWidget {
               border: Border(bottom: BorderSide(color: c.separator)),
             )
           : null,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: CruSize.historyKeyColumn,
-            child: Text(row.label, style: CruType.text.tint(c.label2)),
-          ),
-          const SizedBox(width: CruSpace.s12),
-          Expanded(
-            child: Text(
-              row.value,
-              style: (row.emphasis ? CruType.text.w500 : CruType.text).tabular
-                  .tint(hovered ? c.accentText : c.label),
+      child: row.block
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        row.label,
+                        style: CruType.text.tint(c.label2),
+                      ),
+                    ),
+                    if (tap != null)
+                      CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+                  ],
+                ),
+                const SizedBox(height: CruSpace.s8),
+                Text(
+                  row.value,
+                  style: CruType.text.tabular.tint(
+                    hovered ? c.accentText : c.label,
+                  ),
+                ),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: CruSize.historyKeyColumn,
+                  child: Text(row.label, style: CruType.text.tint(c.label2)),
+                ),
+                const SizedBox(width: CruSpace.s12),
+                Expanded(
+                  child: Text(
+                    row.value,
+                    style: (row.emphasis ? CruType.text.w500 : CruType.text)
+                        .tabular
+                        .tint(hovered ? c.accentText : c.label),
+                  ),
+                ),
+                if (tap != null) ...[
+                  const SizedBox(width: CruSpace.s8),
+                  CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+                ],
+              ],
             ),
-          ),
-          if (tap != null) ...[
-            const SizedBox(width: CruSpace.s8),
-            CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
-          ],
-        ],
-      ),
     );
     if (tap == null) return body(false);
     return CruPressable(

@@ -26,15 +26,15 @@ import 'package:doctor_management_app/features/patients/data/providers/patient_p
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_billing_provider.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/glance_row.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_top_bar.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/identity_header.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_form.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/chart_dock.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/details/glance_row.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_pinned_bar.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/poster_hero.dart';
-import 'package:doctor_management_app/features/patients/data/providers/patient_billing_provider.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/charting_records.dart';
 import 'package:doctor_management_app/features/mobile/mobile_nav_bar.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
@@ -402,9 +402,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
       goToTab(DesktopTab.physio);
     }
 
-    // Phone glance card: what the patient owes (the same total as the
-    // Payments card) and, for dentists, the chart dock's records. Read
-    // here, not in the layout builder: ref.watch is for build only.
+    // Dentists: the chart dock's records. Read here, not in the layout
+    // builder: ref.watch is for build only.
     final billing = ref.watch(patientBillingProvider(s.id));
     final due = patientDueTotal(s, billing, canBill);
     final dueCount = patientDueCount(s, billing, canBill);
@@ -560,13 +559,26 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
 
           final history = clinical
               ? MedicalHistoryCard(
+                  // Phone: the lower half of the screen, down to the bar.
+                  height: phone
+                      ? (MediaQuery.sizeOf(context).height * 0.5 -
+                                MobileMetrics.bottom(context))
+                            .clamp(240.0, 520.0)
+                      : null,
                   summary: s,
                   caseSheet: caseSheet,
                   allergies: allergies,
                   onEdit: edit,
                   dental: isDentist
                       ? (
-                          line: omCardLine(omHistory),
+                          // The phone card shows the notes themselves.
+                          line:
+                              phone &&
+                                  '${omHistory?.data['notesText'] ?? ''}'
+                                      .trim()
+                                      .isNotEmpty
+                              ? '${omHistory!.data['notesText']}'.trim()
+                              : omCardLine(omHistory),
                           onOpen: () => showOmHistoryDialog(
                             context,
                             p,
@@ -638,34 +650,26 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   summary: s,
                   allergies: allergies,
                   canEdit: canEdit,
-                  onEditPending: () => showEditPatientSheet(context, patient: p),
-                  onEditName: canEdit
-                      ? () => _editNameSheet(context, ref, p)
-                      : null,
-                  onEditAge: canEdit
-                      ? () => _editAgeSheet(context, ref, p)
-                      : null,
-                  onEditSex: canEdit
-                      ? () => _editSexSheet(context, ref, p)
-                      : null,
-                  onEditPhone: canEdit
-                      ? () => _editPhoneSheet(context, ref, p)
+                  onEditPending: () =>
+                      showEditPatientSheet(context, patient: p),
+                  glance: PatientGlanceCard(
+                    summary: s,
+                    now: now,
+                    due: due,
+                    dueCount: dueCount,
+                    isDentist: isDentist,
+                    onOpenVisit: openVisit,
+                    onNewVisit: canBook ? newVisit : null,
+                    onRecordPayment: canBill ? recordPayment : null,
+                    showDue: canBill,
+                    showClinical: clinical,
+                  ),
+                  onEditDetails: canEdit
+                      ? () => showEditPatientSheet(context, patient: p)
                       : null,
                 ),
               ),
               if (canPhysio) ScreeningBanner(patient: p),
-              PatientGlanceCard(
-                summary: s,
-                now: now,
-                due: due,
-                dueCount: dueCount,
-                isDentist: isDentist,
-                onOpenVisit: openVisit,
-                onNewVisit: canBook ? newVisit : null,
-                onRecordPayment: canBill ? recordPayment : null,
-                showDue: canBill,
-                showClinical: clinical,
-              ),
               for (final w in <Widget?>[dock, history].whereType<Widget>()) ...[
                 const SizedBox(height: CruSpace.cardGap),
                 w,
@@ -1398,288 +1402,6 @@ Future<void> _showFieldSheet(
   );
 }
 
-Future<void> _editNameSheet(
-  BuildContext context,
-  WidgetRef ref,
-  Patient p,
-) async {
-  final ctrl = TextEditingController(text: p.fullName.trim());
-  String? error;
-  var saving = false;
-  await _showFieldSheet(
-    context,
-    title: 'Name',
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setSheetState) {
-        Future<void> save() async {
-          final raw = ctrl.text.trim();
-          if (raw.isEmpty) {
-            setSheetState(() => error = 'Enter a name');
-            return;
-          }
-          setSheetState(() {
-            saving = true;
-            error = null;
-          });
-          final parts = raw.split(RegExp(r'\s+'));
-          await ref.read(patientRepositoryProvider).updatePatient(p.id, {
-            'firstName': parts.first,
-            'lastName': parts.length > 1 ? parts.sublist(1).join(' ') : '',
-          });
-          if (ctx.mounted) Navigator.of(ctx).pop();
-        }
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CruTextField(
-              label: 'Full name',
-              controller: ctrl,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              onSubmitted: (_) => save(),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: CruSpace.s6),
-              Text(
-                error!,
-                style: CruType.caption.w500.tint(ctx.cru.amberText),
-              ),
-            ],
-            const SizedBox(height: CruSpace.s16),
-            CruButton(
-              label: saving ? 'Saving…' : 'Save',
-              large: true,
-              expand: true,
-              onPressed: saving ? null : save,
-            ),
-          ],
-        );
-      },
-    ),
-  );
-  ctrl.dispose();
-}
-
-Future<void> _editPhoneSheet(
-  BuildContext context,
-  WidgetRef ref,
-  Patient p,
-) async {
-  final ctrl = TextEditingController(text: p.phone);
-  String? error;
-  var saving = false;
-  await _showFieldSheet(
-    context,
-    title: 'Phone',
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setSheetState) {
-        Future<void> save() async {
-          final raw = ctrl.text.trim();
-          if (raw.length < 7) {
-            setSheetState(() => error = 'Enter a valid phone number');
-            return;
-          }
-          setSheetState(() {
-            saving = true;
-            error = null;
-          });
-          await ref.read(patientRepositoryProvider).updatePatient(p.id, {
-            'phone': raw,
-          });
-          if (ctx.mounted) Navigator.of(ctx).pop();
-        }
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CruTextField(
-              label: 'Phone number',
-              controller: ctrl,
-              autofocus: true,
-              keyboardType: TextInputType.phone,
-              tabular: true,
-              onSubmitted: (_) => save(),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: CruSpace.s6),
-              Text(
-                error!,
-                style: CruType.caption.w500.tint(ctx.cru.amberText),
-              ),
-            ],
-            const SizedBox(height: CruSpace.s16),
-            CruButton(
-              label: saving ? 'Saving…' : 'Save',
-              large: true,
-              expand: true,
-              onPressed: saving ? null : save,
-            ),
-          ],
-        );
-      },
-    ),
-  );
-  ctrl.dispose();
-}
-
-Future<void> _editAgeSheet(
-  BuildContext context,
-  WidgetRef ref,
-  Patient p,
-) async {
-  var dob = p.dateOfBirth;
-  final ctrl = TextEditingController(text: '${p.age}');
-  String? error;
-  var saving = false;
-  await _showFieldSheet(
-    context,
-    title: 'Age & date of birth',
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setSheetState) {
-        Future<void> pickDob() async {
-          final now = DateTime.now();
-          final picked = await showDatePicker(
-            context: ctx,
-            initialDate: dob,
-            firstDate: DateTime(1900),
-            lastDate: now,
-          );
-          if (picked != null) {
-            var years = now.year - picked.year;
-            if (now.month < picked.month ||
-                (now.month == picked.month && now.day < picked.day)) {
-              years--;
-            }
-            setSheetState(() {
-              dob = picked;
-              ctrl.text = '${years < 0 ? 0 : years}';
-              error = null;
-            });
-          }
-        }
-
-        Future<void> save() async {
-          final years = int.tryParse(ctrl.text.trim());
-          if (years == null || years < 0 || years > 125) {
-            setSheetState(() => error = 'Enter an age between 0 and 125');
-            return;
-          }
-          setSheetState(() {
-            saving = true;
-            error = null;
-          });
-          final now = DateTime.now();
-          final nextDob = years == p.age
-              ? dob
-              : DateTime(
-                  // Born a year earlier if this year's birthday is still ahead.
-                  now.year -
-                      years -
-                      (DateTime(now.year, dob.month, dob.day).isAfter(now)
-                          ? 1
-                          : 0),
-                  dob.month,
-                  dob.day,
-                );
-          await ref.read(patientRepositoryProvider).updatePatient(p.id, {
-            'dateOfBirth': nextDob,
-          });
-          if (ctx.mounted) Navigator.of(ctx).pop();
-        }
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CruTextField(
-              label: 'Age (years)',
-              controller: ctrl,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              tabular: true,
-              onSubmitted: (_) => save(),
-            ),
-            const SizedBox(height: CruSpace.s10),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: CruLink(
-                label:
-                    'Pick date of birth (${dob.day.toString().padLeft(2, '0')}/${dob.month.toString().padLeft(2, '0')}/${dob.year})',
-                onPressed: pickDob,
-              ),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: CruSpace.s6),
-              Text(
-                error!,
-                style: CruType.caption.w500.tint(ctx.cru.amberText),
-              ),
-            ],
-            const SizedBox(height: CruSpace.s16),
-            CruButton(
-              label: saving ? 'Saving…' : 'Save',
-              large: true,
-              expand: true,
-              onPressed: saving ? null : save,
-            ),
-          ],
-        );
-      },
-    ),
-  );
-  ctrl.dispose();
-}
-
-Future<void> _editSexSheet(
-  BuildContext context,
-  WidgetRef ref,
-  Patient p,
-) async {
-  const options = ['Male', 'Female', 'Other'];
-  final current = p.gender.trim().toLowerCase();
-  await _showFieldSheet(
-    context,
-    title: 'Sex',
-    builder: (ctx) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final opt in options)
-          CruPressable(
-            onTap: () async {
-              await ref.read(patientRepositoryProvider).updatePatient(p.id, {
-                'gender': opt,
-              });
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            scaleOnPress: false,
-            semanticLabel: opt,
-            builder: (ctx, hovered) => Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
-              decoration: ShapeDecoration(
-                color: hovered ? ctx.cru.hoverFill : Colors.transparent,
-                shape: cruShape(CruRadius.control),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(opt, style: CruType.body.tint(ctx.cru.label)),
-                  ),
-                  if (opt.toLowerCase() == current)
-                    CruIcon(CruIcons.check, size: 18, color: ctx.cru.accent),
-                ],
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
-}
-
 Future<void> _editConditionSheet(
   BuildContext context,
   WidgetRef ref,
@@ -1821,20 +1543,16 @@ class _PatientPosterSection extends ConsumerStatefulWidget {
     required this.allergies,
     required this.canEdit,
     required this.onEditPending,
-    this.onEditName,
-    this.onEditAge,
-    this.onEditSex,
-    this.onEditPhone,
+    required this.glance,
+    this.onEditDetails,
   });
 
   final PatientSummary summary;
   final KnownAllergies? allergies;
   final bool canEdit;
   final VoidCallback onEditPending;
-  final VoidCallback? onEditName;
-  final VoidCallback? onEditAge;
-  final VoidCallback? onEditSex;
-  final VoidCallback? onEditPhone;
+  final Widget glance;
+  final VoidCallback? onEditDetails;
 
   @override
   ConsumerState<_PatientPosterSection> createState() =>
@@ -2120,10 +1838,11 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
       photo: photo,
       onPickPhoto: widget.canEdit ? () => _openPhotoSheet(photo != null) : null,
       onEditPending: widget.onEditPending,
-      onEditName: widget.onEditName,
-      onEditAge: widget.onEditAge,
-      onEditSex: widget.onEditSex,
-      onEditPhone: widget.onEditPhone,
+      glance: widget.glance,
+      onEditName: widget.onEditDetails,
+      onEditAge: widget.onEditDetails,
+      onEditSex: widget.onEditDetails,
+      onEditPhone: widget.onEditDetails,
     );
   }
 }

@@ -62,7 +62,22 @@ class PatientPinnedBar extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: DetailsBackLink(onBack: onBack, label: backLabel),
+                  // A white box as tall as the ••• button beside it.
+                  child: Container(
+                    height: CruSize.control,
+                    padding: const EdgeInsets.only(
+                      left: CruSpace.s8,
+                      right: CruSpace.s12,
+                    ),
+                    decoration: ShapeDecoration(
+                      color: c.surface,
+                      shape: cruShape(
+                        CruRadius.control,
+                        side: BorderSide(color: c.hairline),
+                      ),
+                    ),
+                    child: DetailsBackLink(onBack: onBack, label: backLabel),
+                  ),
                 ),
               ),
             ),

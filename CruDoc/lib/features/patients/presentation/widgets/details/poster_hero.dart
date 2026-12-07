@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -77,8 +78,8 @@ class _PosterCameraButton extends StatelessWidget {
     final c = context.cru;
     return CruPressable(
       onTap: onTap,
-      semanticLabel: 'Add patient photo',
-      tooltip: 'Add photo',
+      semanticLabel: 'Patient photo',
+      tooltip: 'Photo',
       builder: (context, hovered) => AnimatedContainer(
         duration: CruMotion.of(context, CruMotion.fast),
         curve: CruMotion.curve,
@@ -100,6 +101,88 @@ class _PosterCameraButton extends StatelessWidget {
   }
 }
 
+/// The poster's picture (blank without one). A tap blurs it and shows
+/// [glance]; another tap clears it. The name sits above this layer.
+class _PosterPhoto extends StatefulWidget {
+  const _PosterPhoto({required this.photo, required this.glance});
+
+  final ImageProvider? photo;
+  final Widget? glance;
+
+  @override
+  State<_PosterPhoto> createState() => _PosterPhotoState();
+}
+
+class _PosterPhotoState extends State<_PosterPhoto> {
+  bool _shown = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final photo = widget.photo;
+    final glance = widget.glance;
+    final picture = photo == null
+        ? const SizedBox.expand()
+        : Image(
+            image: photo,
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -0.35),
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          );
+    if (glance == null) return picture;
+    return Semantics(
+      label: _shown
+          ? 'Hide visit and due summary'
+          : 'Show visit and due summary',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _shown = !_shown),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: _shown ? 1 : 0),
+          duration: CruMotion.of(context, CruMotion.fast),
+          curve: CruMotion.curve,
+          builder: (context, t, _) => Stack(
+            fit: StackFit.expand,
+            children: [
+              ImageFiltered(
+                enabled: t > 0,
+                imageFilter: ImageFilter.blur(
+                  sigmaX: 18 * t,
+                  sigmaY: 18 * t,
+                  tileMode: TileMode.clamp,
+                ),
+                child: picture,
+              ),
+              if (t > 0)
+                Positioned(
+                  left: CruSpace.s16,
+                  right: CruSpace.s16,
+                  // Below the photo button, above the name.
+                  top: CruSpace.s16 + CruSize.squareButton + CruSpace.s12,
+                  child: Opacity(
+                    opacity: t,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CruSpace.s12,
+                        vertical: CruSpace.s4,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: c.surface.withValues(alpha: 0.9),
+                        shape: cruShape(CruRadius.control),
+                      ),
+                      child: glance,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Phone Patient details: large portrait poster card (nearly full width,
 /// ~4:5 capped so the next section peeks on screen, radius 32). With a
 /// [photo] the image fills the card with a soft bottom dark gradient and
@@ -113,6 +196,7 @@ class PatientPosterHero extends StatelessWidget {
     required this.onEditPending,
     this.photo,
     this.onPickPhoto,
+    this.glance,
     this.onEditName,
     this.onEditAge,
     this.onEditSex,
@@ -132,6 +216,9 @@ class PatientPosterHero extends StatelessWidget {
 
   /// Opens the photo sheet (camera / gallery / remove). Null when editing is disallowed.
   final VoidCallback? onPickPhoto;
+
+  /// Last, next and due: tapping the photo blurs it and shows these.
+  final Widget? glance;
 
   /// Direct-edit callbacks when tapping individual fields on the poster.
   final VoidCallback? onEditName;
@@ -184,11 +271,13 @@ class PatientPosterHero extends StatelessWidget {
       ],
     ];
 
-    final screenH = MediaQuery.sizeOf(context).height;
-    final topPad = MediaQuery.paddingOf(context).top;
-    final bottomClear = MobileMetrics.bottom(context);
-    final available = screenH - topPad - PatientPinnedBar.height - bottomClear;
-    final maxPosterH = (available - 120).clamp(240.0, 480.0);
+    // The photo takes the top half; medical history has the rest.
+    final maxPosterH =
+        (MediaQuery.sizeOf(context).height * 0.5 -
+                MediaQuery.paddingOf(context).top -
+                PatientPinnedBar.height -
+                CruSpace.s24)
+            .clamp(240.0, 480.0);
 
     return Padding(
       padding: const EdgeInsets.only(top: CruSpace.s4, bottom: CruSpace.s12),
@@ -216,14 +305,10 @@ class PatientPosterHero extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (hasPhoto) ...[
-                          Image(
-                            image: photo!,
-                            fit: BoxFit.cover,
-                            alignment: const Alignment(0, -0.35),
-                            gaplessPlayback: true,
-                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                          ),
+                        Positioned.fill(
+                          child: _PosterPhoto(photo: photo, glance: glance),
+                        ),
+                        if (hasPhoto)
                           Positioned(
                             left: 0,
                             right: 0,
@@ -245,21 +330,7 @@ class PatientPosterHero extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (onPickPhoto != null)
-                            Positioned.fill(
-                              child: Semantics(
-                                button: true,
-                                label: 'Change patient photo',
-                                child: MouseRegion(
-                                  cursor: SystemMouseCursors.click,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: onPickPhoto,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ] else if (onPickPhoto != null)
+                        if (onPickPhoto != null)
                           Positioned(
                             top: CruSpace.s16,
                             right: CruSpace.s16,

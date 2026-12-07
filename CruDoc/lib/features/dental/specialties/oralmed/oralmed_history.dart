@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/services.dart';
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/dental/specialties/oralmed/note_format.dart';
+import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -276,6 +280,7 @@ class _OmHistoryDialogState extends ConsumerState<_OmHistoryDialog> {
       final data = {
         ..._data(),
         if (e?.data['notesText'] != null) 'notesText': e!.data['notesText'],
+        if (e?.data['notesRuns'] != null) 'notesRuns': e!.data['notesRuns'],
       };
       final draft = DentalRecord.create(
         widget.patient.id,
@@ -583,7 +588,8 @@ class _PhoneDentalHistoryPage extends ConsumerStatefulWidget {
 }
 
 class _PhoneDentalHistoryPageState
-    extends ConsumerState<_PhoneDentalHistoryPage> {
+    extends ConsumerState<_PhoneDentalHistoryPage>
+    with WidgetsBindingObserver {
   static const _headings = [
     'Chief complaint',
     'Past dental treatment',
@@ -593,7 +599,11 @@ class _PhoneDentalHistoryPageState
     'Family history',
   ];
 
-  late final TextEditingController _ctrl;
+  late final NoteController _ctrl;
+  late DentalRecord? _record = widget.existing;
+
+  /// Text and styles as last saved, to skip saving an unchanged note.
+  late String _saved;
   final FocusNode _focus = FocusNode();
   bool _saving = false;
   String? _notice;
@@ -601,11 +611,25 @@ class _PhoneDentalHistoryPageState
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController(text: _initialText(widget.existing));
+    _ctrl = NoteController(
+      text: _initialText(widget.existing),
+      runs: widget.existing?.data['notesRuns'],
+    );
+    _saved = _snapshot();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  String _snapshot() => '${_ctrl.text.trimRight()}\n${_ctrl.runs()}';
+
+  // With no Done button, leaving the app saves too.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _save(leave: false);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ctrl.dispose();
     _focus.dispose();
     super.dispose();
@@ -614,7 +638,8 @@ class _PhoneDentalHistoryPageState
   static String _initialText(DentalRecord? existing) {
     final d = existing?.data;
     if (d == null) return '';
-    final saved = '${d['notesText'] ?? ''}'.trim();
+    // Untrimmed at the front: the style runs count from the first letter.
+    final saved = '${d['notesText'] ?? ''}'.trimRight();
     if (saved.isNotEmpty) return saved;
 
     final sections = <String>[];
@@ -739,51 +764,63 @@ class _PhoneDentalHistoryPageState
     _focus.requestFocus();
   }
 
-  /// Leaving by Back saves too, so typed notes are never silently lost.
-  void _leave() {
-    if (_ctrl.text.trim() == _initialText(widget.existing).trim()) {
-      Navigator.of(context).pop();
-    } else {
-      _save();
-    }
-  }
-
-  Future<void> _save() async {
+  Future<void> _save({bool leave = true}) async {
     if (_saving) return;
+    if (_snapshot() == _saved) {
+      if (leave) Navigator.of(context).pop();
+      return;
+    }
     setState(() {
       _saving = true;
       _notice = null;
     });
     try {
-      final e = widget.existing;
+      final e = _record;
+      final text = _ctrl.text.trimRight();
+      final snapshot = _snapshot();
       final data = Map<String, dynamic>.from(e?.data ?? const {});
-      data['notesText'] = _ctrl.text.trim();
+      data['notesText'] = text;
+      data['notesRuns'] = _ctrl.runs(text.length);
       final draft = DentalRecord.create(
         widget.patient.id,
         RecKind.omHistory,
         data,
       );
-      final versions = [
+      data['versions'] = [
         if (e?.data['versions'] is List) ...(e!.data['versions'] as List),
         {
           'at': DateTime.now().millisecondsSinceEpoch,
           'summary': omCardLine(draft),
         },
       ];
-      data['versions'] = versions;
       final r = e == null
           ? DentalRecord.create(widget.patient.id, RecKind.omHistory, data)
           : e.copyWith(data: data, recordedAt: DateTime.now());
       await saveDentalRecord(ref, r);
-      if (mounted) Navigator.of(context).pop();
+      _record = r;
+      _saved = snapshot;
+      if (!mounted) return;
+      if (leave) {
+        Navigator.of(context).pop();
+      } else {
+        setState(() => _saving = false);
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
           _saving = false;
-          _notice = "Couldn't save the dental history. Try again.";
+          _notice = "Couldn't save the note. Try again.";
         });
       }
     }
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: _ctrl.text));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showIsland(const SnackBar(content: Text('Note copied')));
   }
 
   @override
@@ -792,7 +829,7 @@ class _PhoneDentalHistoryPageState
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _leave();
+        if (!didPop) _save();
       },
       child: Scaffold(
         backgroundColor: c.canvas,
@@ -810,43 +847,60 @@ class _PhoneDentalHistoryPageState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        DetailsBackLink(
-                          label: 'Back',
-                          onBack: () => Navigator.of(context).maybePop(),
-                        ),
-                        const SizedBox(width: CruSpace.s8),
-                        Expanded(
-                          child: Text(
-                            'Dental history',
-                            style: MobileType.title2.tint(c.label),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        CruCapsuleButton(
-                          label: _saving ? 'Saving…' : 'Done',
-                          onPressed: _saving ? null : _save,
-                        ),
-                      ],
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: DetailsBackLink(
+                        label: 'Back',
+                        onBack: () => Navigator.of(context).maybePop(),
+                      ),
+                    ),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Patient note',
+                        style: MobileType.largeTitle.tint(c.label),
+                      ),
+                    ),
+                    Text(
+                      widget.patient.fullName,
+                      style: MobileType.title2.w700.tint(c.label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: CruSpace.s12),
-                    SizedBox(
-                      height: 36,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          _TemplateChip(label: 'All', onTap: _insertAll),
-                          for (final h in _headings) ...[
-                            const SizedBox(width: CruSpace.s8),
-                            _TemplateChip(
-                              label: h,
-                              onTap: () => _insertHeading(h),
-                            ),
+                    Row(
+                      children: [
+                        _NoteMenu(
+                          label: 'Headings',
+                          items: () => [
+                            (label: 'All', on: false, onTap: _insertAll),
+                            for (final h in _headings)
+                              (
+                                label: h,
+                                on: false,
+                                onTap: () => _insertHeading(h),
+                              ),
                           ],
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: CruSpace.s8),
+                        _NoteMenu(
+                          label: 'Format',
+                          items: () => [
+                            for (final (label, flag) in const [
+                              ('Bold', NoteController.bold),
+                              ('Italic', NoteController.italic),
+                              ('Underline', NoteController.underline),
+                            ])
+                              (
+                                label: label,
+                                on: _ctrl.has(flag),
+                                onTap: () => _ctrl.toggle(flag),
+                              ),
+                          ],
+                        ),
+                        const Spacer(),
+                        CruCapsuleButton(label: 'Copy', onPressed: _copy),
+                      ],
                     ),
                     const SizedBox(height: CruSpace.s12),
                     if (_notice != null) ...[
@@ -859,20 +913,34 @@ class _PhoneDentalHistoryPageState
                     Expanded(
                       child: CruCard(
                         padding: const EdgeInsets.all(CruSpace.s16),
-                        child: TextField(
-                          controller: _ctrl,
-                          focusNode: _focus,
-                          autofocus: true,
-                          maxLines: null,
-                          expands: true,
-                          textAlignVertical: TextAlignVertical.top,
-                          textCapitalization: TextCapitalization.sentences,
-                          style: CruType.body.tint(c.label),
-                          cursorColor: c.accent,
-                          decoration: InputDecoration.collapsed(
-                            hintText: 'Write dental history notes…',
-                            hintStyle: CruType.body.tint(c.label3),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _ctrl,
+                                focusNode: _focus,
+                                autofocus: true,
+                                maxLines: null,
+                                expands: true,
+                                textAlignVertical: TextAlignVertical.top,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                style: CruType.body.tint(c.label),
+                                cursorColor: c.accent,
+                                decoration: InputDecoration.collapsed(
+                                  hintText: 'Write a note…',
+                                  hintStyle: CruType.body.tint(c.label3),
+                                ),
+                              ),
+                            ),
+                            if (_record != null)
+                              Text(
+                                'Updated ${PatientFormat.weekdayDate(_record!.recordedAt)}',
+                                textAlign: TextAlign.right,
+                                style: CruType.caption.tabular.tint(c.label3),
+                              ),
+                          ],
                         ),
                       ),
                     ),
@@ -887,28 +955,66 @@ class _PhoneDentalHistoryPageState
   }
 }
 
-class _TemplateChip extends StatelessWidget {
-  const _TemplateChip({required this.label, required this.onTap});
+/// A capsule button with a drop-down list.
+class _NoteMenu extends StatelessWidget {
+  const _NoteMenu({required this.label, required this.items});
 
   final String label;
-  final VoidCallback onTap;
+
+  /// Read when the menu opens, so ticks match the selection then.
+  final List<({String label, bool on, VoidCallback onTap})> Function() items;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     return CruPressable(
-      onTap: onTap,
+      onTap: () async {
+        final box = context.findRenderObject()! as RenderBox;
+        final at = box.localToGlobal(Offset(0, box.size.height));
+        final list = items();
+        final chosen = await showMenu<int>(
+          context: context,
+          requestFocus: false,
+          color: c.surface,
+          position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, 0),
+          items: [
+            for (var i = 0; i < list.length; i++)
+              PopupMenuItem(
+                value: i,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        list[i].label,
+                        style: CruType.body.tint(c.label),
+                      ),
+                    ),
+                    if (list[i].on)
+                      CruIcon(CruIcons.check, size: 16, color: c.accent),
+                  ],
+                ),
+              ),
+          ],
+        );
+        if (chosen != null) list[chosen].onTap();
+      },
       scaleOnPress: false,
-      semanticLabel: 'Insert $label',
+      semanticLabel: label,
       builder: (context, hovered) => Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
-        alignment: Alignment.center,
+        height: CruSize.control,
+        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s14),
         decoration: ShapeDecoration(
           color: hovered ? c.hoverFill : c.surface,
           shape: StadiumBorder(side: BorderSide(color: c.cardBorder)),
         ),
-        child: Text(label, style: MobileType.chip.w500.tint(c.label)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: MobileType.chip.w500.tint(c.label)),
+            const SizedBox(width: CruSpace.s6),
+            CruIcon(CruIcons.chevronDown, size: 14, color: c.label2),
+          ],
+        ),
       ),
     );
   }

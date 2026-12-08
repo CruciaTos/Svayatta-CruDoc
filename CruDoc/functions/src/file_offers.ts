@@ -1,6 +1,7 @@
 import {onDocumentCreated} from "firebase-functions/v2/firestore";
 import * as admin from "firebase-admin";
-import {pushTo, drName} from "./referrals";
+import {drName} from "./referrals";
+import {notify} from "./notify/guard";
 import {decryptProfileField} from "./crypto/profileCipher";
 
 /**
@@ -48,18 +49,21 @@ export const onFileOfferCreated = onDocumentCreated(
       // Keep the generic sender name.
     }
 
-    await pushTo(
-      toUid,
-      "New file shared",
-      `${senderName} shared a file with you`,
-      {
+    await notify({
+      uid: toUid,
+      key: `file_offer_${offerId}`,
+      type: "file_offer",
+      title: "New file shared",
+      body: `${senderName} shared a file with you`,
+      data: {
         type: "file_offer",
         clinicId,
         offerId,
         batchId: data.batchId || "",
       },
       // The app's Files channel (push_notifications.dart filesChannel).
-      "files"
-    );
+      channelId: "files",
+      queueIfHeld: true,
+    });
   }
 );

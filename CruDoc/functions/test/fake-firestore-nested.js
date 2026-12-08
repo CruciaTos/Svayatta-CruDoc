@@ -57,6 +57,16 @@ class Snap {
   data() {
     return clone(this._data);
   }
+  // Real snapshots read one field without materialising the whole
+  // document; code that uses it should not have to change for the fake.
+  get(field) {
+    const data = this._data;
+    if (data === undefined) return undefined;
+    return clone(String(field).split('.').reduce(
+      (acc, part) => (acc === undefined || acc === null ? undefined : acc[part]),
+      data,
+    ));
+  }
 }
 
 class DocRef {
@@ -73,6 +83,17 @@ class DocRef {
   }
   async set(data, opts = {}) {
     this.db.write(this.path, data, !!opts.merge);
+  }
+  // Real Firestore refuses a create() over an existing document, with
+  // code 6 (ALREADY_EXISTS). The notification gate relies on that to claim
+  // a key exactly once, so the fake has to refuse it the same way.
+  async create(data) {
+    if (this.db.store.has(this.path)) {
+      const err = new Error(`ALREADY_EXISTS: ${this.path}`);
+      err.code = 6;
+      throw err;
+    }
+    this.db.write(this.path, data, false);
   }
   async update(data) {
     if (!this.db.store.has(this.path)) throw new Error(`NOT_FOUND: ${this.path}`);

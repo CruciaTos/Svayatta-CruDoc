@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import {pushTo} from "../referrals";
+import {pushTo} from "./push";
 import {localDateOf, rangesOn, scheduleFrom} from "../voice/schedule";
 
 /**
@@ -55,6 +55,7 @@ export const DAILY_CAP = 4;
 
 export const NOTIFY_LOG = "notify_log";
 export const NOTIFY_STATE = "notify_state";
+export const NOTIFY_QUEUE = "notify_queue";
 const MUTES_DOC = "mutes";
 
 export type NotifyOutcome =
@@ -82,6 +83,15 @@ export interface NotifyRequest {
   countsTowardCap?: boolean;
   /** True for the morning summary, which lands before the doors open. */
   ignoreHours?: boolean;
+  /**
+   * True for a notification raised by an event rather than a sweep.
+   *
+   * A sweep that is held simply runs again an hour later. A referral that
+   * arrives at nine at night has nothing to run again: holding it would
+   * mean losing it. Those ask to be queued, and notify/queue.ts retries
+   * them once the clinic opens.
+   */
+  queueIfHeld?: boolean;
 }
 
 export interface NotifyResult {
@@ -161,6 +171,7 @@ async function run(req: NotifyRequest, now: Date): Promise<NotifyResult> {
   } catch (err) {
     const code = (err as {code?: number | string}).code;
     if (code === 6 || code === "already-exists") {
+      await clearQueued(user, req.key);
       return {outcome: "duplicate", retryable: false};
     }
     throw err;
@@ -174,6 +185,7 @@ async function run(req: NotifyRequest, now: Date): Promise<NotifyResult> {
 
   if (DRY_RUN) {
     await logRef.set({outcome: "dry_run"}, {merge: true});
+    await clearQueued(user, req.key);
     return {outcome: "dry_run", retryable: false};
   }
 
@@ -185,6 +197,7 @@ async function run(req: NotifyRequest, now: Date): Promise<NotifyResult> {
     req.channelId ?? "referrals",
   );
   await logRef.set({outcome: "sent"}, {merge: true});
+  await clearQueued(user, req.key);
   return {outcome: "sent", retryable: false};
 }
 
@@ -230,7 +243,44 @@ async function hold(
     at: admin.firestore.Timestamp.fromDate(now),
     outcome,
   });
+
+  if (retryable && req.queueIfHeld) {
+    // Everything needed to say the same thing again later. set() rather
+    // than create() so a second event for the same key just refreshes it.
+    await user.collection(NOTIFY_QUEUE).doc(req.key).set({
+      // Carried on the document rather than read back off its path: the
+      // retry sweep then needs nothing but the document itself.
+      uid: req.uid,
+      key: req.key,
+      type: req.type,
+      title: req.title,
+      body: req.body,
+      data: req.data ?? {},
+      channelId: req.channelId ?? "referrals",
+      countsTowardCap: req.countsTowardCap !== false,
+      ignoreHours: req.ignoreHours === true,
+      queuedAt: admin.firestore.Timestamp.fromDate(now),
+    }, {merge: true});
+  } else if (!retryable) {
+    await clearQueued(user, req.key);
+  }
+
   return {outcome, retryable};
+}
+
+/**
+ * Drops any queued copy of [key]. Called once the thing has been said, or
+ * once it is clear it never will be, so the retry sweep stops carrying it.
+ */
+async function clearQueued(
+  user: admin.firestore.DocumentReference,
+  key: string,
+): Promise<void> {
+  try {
+    await user.collection(NOTIFY_QUEUE).doc(key).delete();
+  } catch (err) {
+    console.warn("[notify] clearing the queue failed", err);
+  }
 }
 
 /** Stops every notification of [type] for [uid]. "Not interested". */

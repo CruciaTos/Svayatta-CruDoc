@@ -11,6 +11,10 @@
  * could reach the wrong person is a test here.
  */
 process.env.PATIENT_KEK_PEPPER = 'test-pepper-not-the-real-one';
+// Referrals now reach a doctor through the notification gate, which is in
+// silent mode unless told otherwise. These tests count real pushes, so
+// they have to opt in; it must be set before src/referrals is loaded.
+process.env.NOTIFY_DRY_RUN = 'false';
 
 const assert = require('assert');
 const admin = require('firebase-admin');

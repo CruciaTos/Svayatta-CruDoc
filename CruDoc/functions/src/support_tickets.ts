@@ -1,5 +1,5 @@
 import {onDocumentUpdated} from "firebase-functions/v2/firestore";
-import {pushTo} from "./referrals";
+import {notify} from "./notify/guard";
 
 /**
  * What to tell the doctor when a ticket moves from [before] to [after], or
@@ -40,9 +40,18 @@ export const onSupportTicketResolved = onDocumentUpdated(
       event.data?.after.data(),
     );
     if (!news) return;
-    await pushTo(news.uid, news.title, news.body, {
+    await notify({
+      uid: news.uid,
+      key: `support_ticket_${event.params.ticketId}`,
       type: "support_ticket",
-      ticketId: event.params.ticketId,
-    }, "support");
+      title: news.title,
+      body: news.body,
+      data: {
+        type: "support_ticket",
+        ticketId: event.params.ticketId,
+      },
+      channelId: "support",
+      queueIfHeld: true,
+    });
   },
 );

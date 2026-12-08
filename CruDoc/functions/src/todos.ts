@@ -1,5 +1,5 @@
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
-import {pushTo} from "./referrals";
+import {notify} from "./notify/guard";
 
 /**
  * Tells a person when a colleague gives them a task (a new to-do assigned
@@ -23,16 +23,21 @@ export const onTodoAssigned = onDocumentWritten(
     const from = typeof after.createdByName === "string" &&
       after.createdByName.trim() ? after.createdByName.trim() : "A colleague";
     const title = typeof after.title === "string" ? after.title : "A task";
-    await pushTo(
-      to,
-      `New task from ${from}`,
-      title,
-      {
+    await notify({
+      uid: to,
+      // The assignee is in the key: reassigning a task to someone else is
+      // news for them, even though the task itself is not new.
+      key: `todo_assigned_${event.params.todoId}_${to}`,
+      type: "todo",
+      title: `New task from ${from}`,
+      body: title,
+      data: {
         type: "todo",
         clinicId: event.params.clinicId,
         id: event.params.todoId,
       },
-      "tasks",
-    );
+      channelId: "tasks",
+      queueIfHeld: true,
+    });
   },
 );

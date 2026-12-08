@@ -8,6 +8,7 @@ import {loadCaller, requirePerm, normalizeContactPhone} from "./clinic";
 import {decryptProfileField} from "./crypto/profileCipher";
 import {encryptField, getPepper, patientKekPepperSecret} from "./crypto/patientCipher";
 import {ensureCrudocId, formatCrudocId, resolveCrudocId, spend} from "./crudoc-id";
+import {notify} from "./notify/guard";
 import {
   blockState,
   reportDownload,
@@ -244,40 +245,12 @@ export async function loadDoctor(uid: string): Promise<DoctorCard | null> {
   };
 }
 
-const DEAD_TOKEN_CODES = [
-  "messaging/registration-token-not-registered",
-  "messaging/invalid-registration-token",
-  "messaging/invalid-argument",
-];
-
 /**
- * A push notification to every device [uid] signed in on (Android, iOS).
- * Never says anything about the patient: it shows on a lock screen. Never
- * throws: a referral is sent whether or not the push gets through, and the
- * app shows it the next time it opens either way. [channelId] is an Android
- * channel the app creates (push_notifications.dart).
+ * Everything below reaches a doctor through notify(), never through
+ * pushTo(): the gate decides whether a referral is worth disturbing
+ * someone for right now, holds it while their clinic is shut, and sends
+ * it when they open. pushTo now lives in notify/push.ts.
  */
-export async function pushTo(uid: string, title: string, body: string,
-  data: Record<string, string>, channelId = "referrals"): Promise<void> {
-  try {
-    const col = admin.firestore().collection("users").doc(uid).collection("device_tokens");
-    const snap = await col.get();
-    const docs = snap.docs.filter((d) => typeof d.data()?.token === "string");
-    if (docs.length === 0) return;
-    const res = await admin.messaging().sendEachForMulticast({
-      tokens: docs.map((d) => d.data().token as string),
-      notification: {title, body},
-      data,
-      android: {priority: "high", notification: {channelId}},
-      apns: {payload: {aps: {sound: "default"}}},
-    });
-    await Promise.all(res.responses.map((r, i) =>
-      !r.success && DEAD_TOKEN_CODES.includes(r.error?.code ?? "") ?
-        docs[i].ref.delete() : Promise.resolve()));
-  } catch (err) {
-    console.warn(`[referrals] push to ${uid} failed`, err);
-  }
-}
 
 /** "Dr. Smit Patil" for a card name, without doubling an existing "Dr". */
 export function drName(name: string): string {
@@ -565,8 +538,18 @@ async function send(request: CallableRequest) {
       at: FieldValue.serverTimestamp(),
     });
     const urgent = urgency === "urgent" ? "Urgent: " : "";
-    await pushTo(recipientUid, `${urgent}New referral from ${drName(sender.displayName)}`,
-      "Open CruDoc to see the patient and the details.", {type: "referral", shareId});
+    await notify({
+      uid: recipientUid,
+      key: `referral_new_${shareId}`,
+      type: "referral",
+      title: `${urgent}New referral from ${drName(sender.displayName)}`,
+      body: "Open CruDoc to see the patient and the details.",
+      data: {type: "referral", shareId},
+      // An urgent referral is the one thing here worth reaching past
+      // closing time for: the sending doctor is waiting on it tonight.
+      ignoreHours: urgency === "urgent",
+      queueIfHeld: true,
+    });
     // Not referrers yet: the referral also asks them (no second push; the
     // request shows in their notifications).
     await askReferrer(caller.uid, recipientUid, {push: false}).catch((err) =>
@@ -649,8 +632,15 @@ async function update(request: CallableRequest) {
     at: FieldValue.serverTimestamp(),
   });
   if (result.notify) {
-    await pushTo(result.other, PUSH_TEXT[action](drName(result.who)),
-      "Open CruDoc to see the details.", {type: "referral", shareId});
+    await notify({
+      uid: result.other,
+      key: `referral_${action}_${shareId}`,
+      type: "referral",
+      title: PUSH_TEXT[action](drName(result.who)),
+      body: "Open CruDoc to see the details.",
+      data: {type: "referral", shareId},
+      queueIfHeld: true,
+    });
   }
   return {status: result.status};
 }
@@ -818,8 +808,15 @@ export async function askReferrer(fromUid: string, toUid: string,
     answeredAt: null,
   });
   if (opts.push) {
-    await pushTo(toUid, `${drName(from?.displayName ?? "A doctor")} wants to add you as a referrer`,
-      "Open CruDoc to accept or decline.", {type: "referrer_request", fromUid});
+    await notify({
+      uid: toUid,
+      key: `referrer_request_${fromUid}_${toUid}`,
+      type: "referrer_request",
+      title: `${drName(from?.displayName ?? "A doctor")} wants to add you as a referrer`,
+      body: "Open CruDoc to accept or decline.",
+      data: {type: "referrer_request", fromUid},
+      queueIfHeld: true,
+    });
   }
   return "pending";
 }
@@ -854,10 +851,18 @@ async function answerReferrer(request: CallableRequest) {
   const status = accept ? "accepted" : "declined";
   await ref.update({status, answeredAt: FieldValue.serverTimestamp()});
   const me = await loadDoctor(uid);
-  await pushTo(fromUid,
-    `${drName(me?.displayName ?? "The doctor")} ${accept ? "accepted" : "declined"} your referrer request`,
-    accept ? "They're now in your referrers." : "They were not added to your referrers.",
-    {type: "referrer_request", toUid: uid});
+  await notify({
+    uid: fromUid,
+    key: `referrer_reply_${uid}_${fromUid}`,
+    type: "referrer_request",
+    title: `${drName(me?.displayName ?? "The doctor")} ` +
+      `${accept ? "accepted" : "declined"} your referrer request`,
+    body: accept ?
+      "They're now in your referrers." :
+      "They were not added to your referrers.",
+    data: {type: "referrer_request", toUid: uid},
+    queueIfHeld: true,
+  });
   return {status};
 }
 
@@ -940,12 +945,15 @@ async function sendMessage(request: CallableRequest) {
 
   if (created) {
     const me = await loadDoctor(uid);
-    await pushTo(
-      toUid,
-      `Message from ${drName(me?.displayName ?? "")}`,
-      "Open CruDoc to read it.",
-      {type: "referrer_message", fromUid: uid},
-    );
+    await notify({
+      uid: toUid,
+      key: `referrer_message_${messageId}`,
+      type: "referrer_message",
+      title: `Message from ${drName(me?.displayName ?? "")}`,
+      body: "Open CruDoc to read it.",
+      data: {type: "referrer_message", fromUid: uid},
+      queueIfHeld: true,
+    });
   }
   return {chatId, messageId};
 }

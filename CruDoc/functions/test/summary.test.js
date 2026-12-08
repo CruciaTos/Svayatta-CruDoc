@@ -171,6 +171,42 @@ const day = (n) => 86400000 * n;
     '1 medicine expiring this month',
   ]);
 
+  // ------------------------------------------ a channel that has broken
+
+  const b = 'u_broken';
+  // Gmail was connected once (the token is stored) and has since lapsed.
+  db.store.set(`clinics/${b}/private/gmail`, {address: 'c@example.com'});
+  db.store.set(`clinics/${b}/messaging_status/gmail`, {state: 'revoked'});
+  assert.deepStrictEqual(
+    await summaryLines(b, {}, [], BEFORE_OPEN),
+    ['Gmail disconnected — patient reminders are not going out'],
+  );
+
+  // Its own WhatsApp number has dropped out too.
+  db.store.set('whatsapp_tenants/u_broken', {status: 'disconnected'});
+  assert.deepStrictEqual(
+    await summaryLines(b, {}, [], BEFORE_OPEN),
+    ['Gmail and WhatsApp disconnected — patient reminders are not going out'],
+  );
+
+  // Both healthy again: silence.
+  db.store.set(`clinics/${b}/messaging_status/gmail`, {state: 'connected'});
+  db.store.set('whatsapp_tenants/u_broken', {status: 'connected'});
+  assert.deepStrictEqual(await summaryLines(b, {}, [], BEFORE_OPEN), []);
+
+  // A clinic that never connected Gmail is making a choice, not a mistake,
+  // and must not be nagged about it.
+  const n = 'u_never';
+  db.store.set('clinics/u_never/messaging_status/gmail', {state: 'revoked'});
+  assert.deepStrictEqual(await summaryLines(n, {}, [], BEFORE_OPEN), []);
+
+  // Reminders switched off means nothing is being lost.
+  db.store.set(`clinics/${b}/messaging_status/gmail`, {state: 'revoked'});
+  assert.deepStrictEqual(
+    await summaryLines(b, {whatsappRemindersEnabled: false}, [], BEFORE_OPEN),
+    [],
+  );
+
   // ------------------------------------------------- one of each, singular
 
   const s = 'u_single';

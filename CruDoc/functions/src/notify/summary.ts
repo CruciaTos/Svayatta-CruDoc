@@ -211,6 +211,50 @@ async function tasksLine(uid: string, now: Date): Promise<string | null> {
   return null;
 }
 
+/**
+ * A channel the clinic connected that has since stopped working.
+ *
+ * This is the quietest failure in the product: when Gmail is revoked or a
+ * clinic's WhatsApp number disconnects, patient reminders simply stop. No
+ * error is shown anywhere, and the first sign is a week of empty chairs.
+ *
+ * Only a channel the clinic actually set up is reported — never "you have
+ * not connected Gmail", which is a choice, not a fault. The line repeats
+ * every morning until it is fixed, which is right for something that is
+ * costing them patients daily, and costs no buzz because the summary
+ * never spends one.
+ */
+async function messagingLine(
+  uid: string,
+  profile: admin.firestore.DocumentData,
+): Promise<string | null> {
+  // A clinic that turned reminders off is not losing anything.
+  if (profile.whatsappRemindersEnabled === false) return null;
+
+  const db = admin.firestore();
+  const clinic = db.collection("clinics").doc(uid);
+  const [gmailPrivate, gmailStatus, tenant] = await Promise.all([
+    clinic.collection("private").doc("gmail").get(),
+    clinic.collection("messaging_status").doc("gmail").get(),
+    db.collection("whatsapp_tenants").doc(uid).get(),
+  ]);
+
+  const broken: string[] = [];
+  // Connected once (the token is stored) but no longer in good standing.
+  if (gmailPrivate.exists && gmailStatus.get("state") !== "connected") {
+    broken.push("Gmail");
+  }
+  // Only a clinic on its own number can lose it; clinics on the shared
+  // CruDoc number have no tenant document and nothing to disconnect.
+  if (tenant.exists && tenant.get("status") !== "connected") {
+    broken.push("WhatsApp");
+  }
+
+  if (broken.length === 0) return null;
+  return `${broken.join(" and ")} disconnected — patient reminders are ` +
+    "not going out";
+}
+
 /** People invited to the clinic who are still waiting. */
 async function invitesLine(uid: string): Promise<string | null> {
   const snap = await admin.firestore()
@@ -254,12 +298,17 @@ export async function summaryLines(
     );
   }
 
-  const [tasks, invites, unpaid, stock] = await Promise.all([
+  const [messaging, tasks, invites, unpaid, stock] = await Promise.all([
+    messagingLine(uid, profile),
     tasksLine(uid, now),
     invitesLine(uid),
     unpaidLine(uid, now),
     stockLines(uid, now),
   ]);
+
+  // Above everything but the day's own shape: while this is broken, every
+  // patient reminder the clinic thinks it is sending is going nowhere.
+  if (messaging) lines.push(messaging);
 
   // Tasks sit next to the appointments because both are today's work.
   if (tasks) lines.push(tasks);

@@ -122,20 +122,38 @@ const CLINIC = 'clinic-owner';
 const DOCTOR_PERMS = ['patients.view', 'patients.edit', 'clinical.view', 'clinical.edit',
   'schedule', 'billing', 'messaging', 'ai'];
 
+/**
+ * Referrals now reach a doctor through the notification gate, which holds
+ * anything arriving outside that clinic's working hours. A doctor with no
+ * hours set falls back to nine-to-six, which would make these tests pass
+ * in the morning and fail in the evening. Everyone here is open around the
+ * clock so the assertions depend on the code, not the wall clock.
+ */
+const ALWAYS_OPEN = {
+  aiReceptionist: {
+    hours: Object.fromEntries(
+      ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+        .map((d) => [d, [['00:00', '23:59']]]),
+    ),
+  },
+};
+
 function seedPeople() {
-  db.seed(`users/${A}`, {name: 'Asha Rao', specialty: 'General Surgery'});
+  db.seed(`users/${A}`, {name: 'Asha Rao', specialty: 'General Surgery',
+    ...ALWAYS_OPEN});
   auth.seedUser({uid: A, phoneNumber: '+919000000001'});
 
   db.seed(`users/${SMIT}`, {name: 'Smit Patil', specialty: 'Anaesthesiology',
-    clinicName: 'City Hospital'});
+    clinicName: 'City Hospital', ...ALWAYS_OPEN});
   db.seed(`users/${SMIT}/device_tokens/t1`, {token: 'tok-smit'});
   db.seed(`users/${SMIT}/device_tokens/t2`, {token: 'dead'});
   auth.seedUser({uid: SMIT, phoneNumber: SMIT_PHONE});
 
   // Verified email: matched. Unverified: anyone could have typed it in.
-  db.seed('users/dr-mail', {name: 'Meera Shah', specialty: 'Cardiology'});
+  db.seed('users/dr-mail', {name: 'Meera Shah', specialty: 'Cardiology',
+    ...ALWAYS_OPEN});
   auth.seedUser({uid: 'dr-mail', email: 'meera@hospital.test', emailVerified: true});
-  db.seed('users/dr-unverified', {name: 'Not Proven'});
+  db.seed('users/dr-unverified', {name: 'Not Proven', ...ALWAYS_OPEN});
   auth.seedUser({uid: 'dr-unverified', email: 'claimed@hospital.test', emailVerified: false});
 
   // Never receive referrals: clinic staff, a manager-owner, a Super Admin.
@@ -148,7 +166,8 @@ function seedPeople() {
   auth.seedUser({uid: 'super', phoneNumber: '+919000000004'});
 
   // Turned off "let others find me by my number".
-  db.seed('users/dr-hidden', {name: 'Hidden', discoverable: false});
+  db.seed('users/dr-hidden', {name: 'Hidden', discoverable: false,
+    ...ALWAYS_OPEN});
   auth.seedUser({uid: 'dr-hidden', phoneNumber: '+919000000005'});
 
   // A clinic with a doctor member, a receptionist and a nurse.

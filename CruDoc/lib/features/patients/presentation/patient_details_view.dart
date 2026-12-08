@@ -1,6 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as pkg_path;
 import 'package:doctor_management_app/core/services/access_audit_service.dart';
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/files/data/file_models.dart';
+import 'package:doctor_management_app/features/files/data/file_types.dart';
+import 'package:doctor_management_app/features/files/data/files_providers.dart';
+import 'package:doctor_management_app/features/files/data/files_repository.dart';
+import 'package:doctor_management_app/features/files/presentation/widgets/progressive_picture.dart';
 import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 
@@ -10,19 +20,21 @@ import 'package:doctor_management_app/features/appointments/data/model/visits_mo
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/skeleton.dart';
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
+import 'package:doctor_management_app/features/homeopathy/presentation/homeopathy_case_taking_sheet.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/homeopathy_patient_details_screen.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_billing_provider.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/glance_row.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_top_bar.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/identity_header.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_form.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/chart_dock.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/details/glance_row.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_pinned_bar.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/poster_hero.dart';
-import 'package:doctor_management_app/features/patients/data/providers/patient_billing_provider.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/charting_records.dart';
 import 'package:doctor_management_app/features/mobile/mobile_nav_bar.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
@@ -92,7 +104,7 @@ class PatientDetailsView extends ConsumerWidget {
     AccessAuditService.instance.patientViewed(patientId);
     final summary = ref.watch(patientSummaryProvider(patientId));
     return summary.when(
-      loading: () => _DetailsSkeleton(onBack: onBack),
+      loading: () => SafeArea(child: _DetailsSkeleton(onBack: onBack)),
       error: (_, _) => _Missing(
         onBack: onBack,
         message: "This patient couldn't be loaded. Try again in a moment.",
@@ -128,7 +140,9 @@ class PatientDetailsScreen extends ConsumerWidget {
                 // Phones: the same background as the main screens.
                 if (phone) const Positioned.fill(child: MobileBackdrop()),
                 SafeArea(
-                  // the floating action bar handles the bottom inset itself
+                  // Phone: the poster runs under the status bar, and the
+                  // floating action bar handles the bottom inset itself.
+                  top: !phone,
                   bottom: !phone,
                   child: PatientDetailsView(
                     patientId: patientId,
@@ -199,6 +213,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
   /// mini identity shows (0 to 1) once the poster's name scrolls under it.
   final ScrollController _overviewScroll = ScrollController();
   final ValueNotifier<double> _identity = ValueNotifier<double>(0);
+  final GlobalKey _posterKey = GlobalKey(debugLabel: 'poster hero');
+
+  /// The poster's picture, for the glow behind the pinned bar.
+  final ValueNotifier<ImageProvider?> _photo = ValueNotifier(null);
 
   _Tab _tab = _Tab.overview;
   _Sub? _open;
@@ -226,7 +244,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
   void _onOverviewScroll() {
     if (!_overviewScroll.hasClients) return;
     final px = _overviewScroll.positions.last.pixels;
-    _identity.value = ((px - 80) / 40).clamp(0.0, 1.0);
+    final box = _posterKey.currentContext?.findRenderObject();
+    final h = box is RenderBox && box.hasSize ? box.size.height : 360.0;
+    final start = (h - 168).clamp(80.0, 440.0);
+    _identity.value = ((px - start) / 40).clamp(0.0, 1.0);
   }
 
   @override
@@ -234,6 +255,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
     _overviewScroll.removeListener(_onOverviewScroll);
     _overviewScroll.dispose();
     _identity.dispose();
+    _photo.dispose();
     _t.dispose();
     _morph.dispose();
     super.dispose();
@@ -386,9 +408,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
       goToTab(DesktopTab.physio);
     }
 
-    // Phone glance card: what the patient owes (the same total as the
-    // Payments card) and, for dentists, the chart dock's records. Read
-    // here, not in the layout builder: ref.watch is for build only.
+    // Dentists: the chart dock's records. Read here, not in the layout
+    // builder: ref.watch is for build only.
     final billing = ref.watch(patientBillingProvider(s.id));
     final due = patientDueTotal(s, billing, canBill);
     final dueCount = patientDueCount(s, billing, canBill);
@@ -514,7 +535,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
         builder: (context, constraints) {
           final phone = constraints.maxWidth < _phoneWidth;
           final padding = phone ? _phonePadding : _padding;
-          final showBottomBar = phone && open == null && (canPhysio || canBook);
+          final showBottomBar =
+              phone && open == null && (isDentist || isPhysio || canBook);
           final wide =
               constraints.maxWidth - padding.horizontal >=
               CruBreakpoint.detailsTwoColumn;
@@ -535,21 +557,70 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
             );
           }
 
+          void openCaseSheet() => HomeopathyCaseTakingSheet.show(
+            context,
+            patient: p,
+            initialCaseSheet: caseSheet,
+          );
+
           final history = clinical
               ? MedicalHistoryCard(
+                  // Phone: the lower half of the screen, to its bottom edge.
+                  height: phone
+                      ? (MediaQuery.sizeOf(context).height * 0.5).clamp(
+                          280.0,
+                          600.0,
+                        )
+                      : null,
+                  bottomInset: showBottomBar
+                      ? MobileMetrics.bottom(context)
+                      : 0,
+                  noteUpdated: phone ? omHistory?.recordedAt : null,
                   summary: s,
                   caseSheet: caseSheet,
                   allergies: allergies,
                   onEdit: edit,
                   dental: isDentist
                       ? (
-                          line: omCardLine(omHistory),
+                          // The phone card shows the notes themselves.
+                          line: !phone
+                              ? omCardLine(omHistory)
+                              : '${omHistory?.data['notesText'] ?? ''}'
+                                    .trim()
+                                    .isNotEmpty
+                              ? '${omHistory!.data['notesText']}'.trim()
+                              : omHistory?.data['notesText'] != null
+                              ? 'Nothing written yet'
+                              : omCardLine(omHistory),
                           onOpen: () => showOmHistoryDialog(
                             context,
                             p,
                             existing: omHistory,
                           ),
                         )
+                      : null,
+                  onEditCondition: phone && canClinicalEdit
+                      ? () => _editConditionSheet(context, ref, p)
+                      : null,
+                  onEditAllergies: phone && canClinicalEdit
+                      ? (isDentist
+                            ? () => showDentalAllergiesSheet(
+                                context,
+                                p,
+                                existing: omHistory,
+                              )
+                            : isHomeopath
+                            ? openCaseSheet
+                            : null)
+                      : null,
+                  onEditMedications: phone && canClinicalEdit && isHomeopath
+                      ? openCaseSheet
+                      : null,
+                  onEditPastIllnesses: phone && canClinicalEdit && isHomeopath
+                      ? openCaseSheet
+                      : null,
+                  onEditNotes: phone && canClinicalEdit
+                      ? () => _editNotesSheet(context, ref, p)
                       : null,
                 )
               : null;
@@ -575,55 +646,82 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                 )
               : overviewColumns;
 
-          // Phone Overview: the poster, red-flag banner (clinical), the
-          // glance card, the chart dock (dentists, once a record has data),
-          // medical history, then the three one-line cards that open Visits,
-          // Payments and Files.
+          // Phone Overview: the poster card, red-flag banner (clinical),
+          // quiet glance lines, the chart dock (dentists, once a record has
+          // data), and medical history. Visits, Payments and Files live on
+          // the chart tabs.
+          // Phone: what covers the top of the page (status bar, pinned bar,
+          // and the Overview | Clinical switch where there is one).
+          final barBottom = phone
+              ? MediaQuery.paddingOf(context).top + PatientPinnedBar.height
+              : 0.0;
+          final topChrome = !phone
+              ? 0.0
+              : barBottom +
+                    (tabs.length < 2
+                        ? 0.0
+                        : CruSize.segmentHeight + CruSpace.s12);
+
           final dock =
               dockClusters != null && PatientChartDock.hasData(dockClusters)
               ? PatientChartDock(clusters: dockClusters)
               : null;
-          final links = <Widget?>[
-            card(_Sub.visits),
-            if (canBill) card(_Sub.payments),
-            card(_Sub.files),
-          ].whereType<Widget>().toList();
           final phoneOverview = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PatientPosterHero(
-                summary: s,
-                allergies: allergies,
-                onEditPending: () => showEditPatientSheet(context, patient: p),
+              KeyedSubtree(
+                key: _posterKey,
+                child: _PatientPosterSection(
+                  top: topChrome,
+                  onPhoto: (photo) => _photo.value = photo,
+                  summary: s,
+                  allergies: allergies,
+                  canEdit: canEdit,
+                  onEditPending: () =>
+                      showEditPatientSheet(context, patient: p),
+                  glance: PatientGlanceCard(
+                    summary: s,
+                    now: now,
+                    due: due,
+                    dueCount: dueCount,
+                    isDentist: isDentist,
+                    onOpenVisit: openVisit,
+                    onNewVisit: canBook ? newVisit : null,
+                    onRecordPayment: canBill ? recordPayment : null,
+                    showDue: canBill,
+                    showClinical: clinical,
+                  ),
+                  onEditDetails: canEdit
+                      ? () => showEditPatientSheet(context, patient: p)
+                      : null,
+                ),
               ),
-              if (canPhysio) ScreeningBanner(patient: p),
-              PatientGlanceCard(
-                summary: s,
-                now: now,
-                due: due,
-                dueCount: dueCount,
-                isDentist: isDentist,
-                onOpenVisit: openVisit,
-                onNewVisit: canBook ? newVisit : null,
-                onRecordPayment: canBill ? recordPayment : null,
-                showDue: canBill,
-                showClinical: clinical,
+              // The first of these rides up over the poster's bottom.
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: padding.left),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (canPhysio) ScreeningBanner(patient: p),
+                    ?dock,
+                  ],
+                ),
               ),
-              for (final w in <Widget?>[dock, history].whereType<Widget>()) ...[
-                const SizedBox(height: CruSpace.cardGap),
-                w,
+              // Edge to edge, unlike the cards around it.
+              if (history != null) ...[
+                if (dock != null) const SizedBox(height: CruSpace.cardGap),
+                history,
               ],
-              if (links.isNotEmpty) ...[
-                const SizedBox(height: CruSpace.cardGap),
-                for (var i = 0; i < links.length; i++) ...[
-                  if (i > 0) const SizedBox(height: CruSpace.s8),
-                  links[i],
-                ],
-              ],
-              if (assignedDoctors != null) ...[
-                const SizedBox(height: CruSpace.cardGap),
-                assignedDoctors,
-              ],
+              if (assignedDoctors != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    padding.left,
+                    CruSpace.cardGap,
+                    padding.right,
+                    0,
+                  ),
+                  child: assignedDoctors,
+                ),
             ],
           );
 
@@ -639,7 +737,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
 
           Widget screen(_Sub sub) => SingleChildScrollView(
             key: PageStorageKey<String>('patient-${s.id}-${sub.name}'),
-            padding: padding.copyWith(top: 0),
+            padding: padding.copyWith(top: topChrome),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -692,39 +790,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   onChanged: _go,
                 );
 
-          final body = Column(
+          final page = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (phone) ...[
-                // Phone: a pinned bar (back, mini identity, menu) over the
-                // Overview | Clinical switch; the poster scrolls below.
-                PatientPinnedBar(
-                  summary: s,
-                  allergic: allergies != null && !allergies.none,
-                  onBack: open == null ? widget.onBack : _close,
-                  backLabel: open == null ? null : 'Overview',
-                  menu: menu,
-                  identity: _identity,
-                  identityShown: _tab == _Tab.clinical || open != null,
-                ),
-                if (tabsControl != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      MobileMetrics.gutter,
-                      0,
-                      MobileMetrics.gutter,
-                      CruSpace.s12,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: tabsControl,
-                      ),
-                    ),
-                  ),
-              ] else
+              if (!phone)
                 Padding(
                   padding: padding.copyWith(bottom: CruSpace.s16),
                   child: PatientDetailsHeader(
@@ -785,12 +854,23 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                                   ? _overviewScroll
                                   : null,
                               padding: padding.copyWith(
-                                top: 0,
+                                left: phone && t == _Tab.overview ? 0 : null,
+                                right: phone && t == _Tab.overview ? 0 : null,
+                                top: phone && t == _Tab.clinical
+                                    ? topChrome
+                                    : 0,
                                 // bar: large button + 2 x 12 padding, plus
                                 // the phone's gesture/nav bar inset
                                 // clears the floating action bar, like
                                 // the main screens clear their nav bar
-                                bottom: showBottomBar
+                                // The note sheet reaches the bottom itself.
+                                bottom:
+                                    phone &&
+                                        t == _Tab.overview &&
+                                        history != null &&
+                                        assignedDoctors == null
+                                    ? 0
+                                    : showBottomBar
                                     ? MobileMetrics.bottom(context)
                                     : padding.bottom,
                               ),
@@ -859,6 +939,64 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               ),
             ],
           );
+
+          final body = !phone
+              ? page
+              : Stack(
+                  children: [
+                    page,
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: barBottom + PatientPinnedBar.glowFade,
+                      child: ValueListenableBuilder<ImageProvider?>(
+                        valueListenable: _photo,
+                        builder: (context, photo, _) =>
+                            PatientPinnedBar.glow(context, photo),
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: MediaQuery.paddingOf(context).top,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Phone: a pinned bar (back, mini identity, menu) over the
+                          // Overview | Clinical switch; the poster scrolls below.
+                          PatientPinnedBar(
+                            summary: s,
+                            allergic: allergies != null && !allergies.none,
+                            onBack: open == null ? widget.onBack : _close,
+                            backLabel: open == null ? null : 'Overview',
+                            menu: menu,
+                            identity: _identity,
+                            identityShown:
+                                _tab == _Tab.clinical || open != null,
+                          ),
+                          if (tabsControl != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                MobileMetrics.gutter,
+                                0,
+                                MobileMetrics.gutter,
+                                CruSpace.s12,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: tabsControl,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
 
           if (!showBottomBar) return body;
 
@@ -1016,11 +1154,9 @@ class _RecallButton extends ConsumerWidget {
 }
 
 /// Floating bar on phone, in the nav bar's place and look (the blue
-/// pill): dentists get a round New visit button, a round Physio button, and
-/// the one filled Open chart capsule; physio logins get a round New visit
-/// button and the Open physio capsule; other clinical logins get a round
-/// Physio button and the New visit capsule; non-clinical logins get a single
-/// New visit capsule.
+/// pill): dentists get a round New visit button and the Open chart capsule;
+/// physio logins get a round New visit button and the Open chart (body-figure)
+/// capsule; other logins get a single New visit capsule.
 class _PatientDetailsBottomBar extends StatelessWidget {
   const _PatientDetailsBottomBar({
     required this.isDentist,
@@ -1045,20 +1181,10 @@ class _PatientDetailsBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final physioCircle = _PillCircle(
-      icon: PhysioIcons.physio,
-      label: 'Open physio',
-      onTap: onOpenPhysio,
-    );
     final newVisitCircle = _PillCircle(
       icon: CruIcons.plus,
       label: 'New visit',
       onTap: onNewVisit,
-    );
-    final openPhysioCapsule = _PillCapsule(
-      label: 'Open physio',
-      icon: PhysioIcons.physio,
-      onTap: onOpenPhysio,
     );
 
     final Widget content;
@@ -1068,40 +1194,30 @@ class _PatientDetailsBottomBar extends StatelessWidget {
         icon: DentalIcons.tooth,
         onTap: onOpenChart,
       );
-      content = Row(
-        children: [
-          if (canBook) ...[newVisitCircle, const SizedBox(width: CruSpace.s8)],
-          physioCircle,
-          const SizedBox(width: CruSpace.s8),
-          Expanded(child: chart),
-        ],
-      );
-    } else if (isPhysio) {
       content = canBook
           ? Row(
               children: [
                 newVisitCircle,
                 const SizedBox(width: CruSpace.s8),
-                Expanded(child: openPhysioCapsule),
+                Expanded(child: chart),
               ],
             )
-          : openPhysioCapsule;
-    } else if (canPhysio) {
+          : chart;
+    } else if (isPhysio) {
+      final chart = _PillCapsule(
+        label: 'Open chart',
+        icon: PhysioIcons.physio,
+        onTap: onOpenPhysio,
+      );
       content = canBook
           ? Row(
               children: [
-                physioCircle,
+                newVisitCircle,
                 const SizedBox(width: CruSpace.s8),
-                Expanded(
-                  child: _PillCapsule(
-                    label: 'New visit',
-                    icon: CruIcons.plus,
-                    onTap: onNewVisit,
-                  ),
-                ),
+                Expanded(child: chart),
               ],
             )
-          : openPhysioCapsule;
+          : chart;
     } else {
       content = _PillCapsule(
         label: 'New visit',
@@ -1239,16 +1355,8 @@ class _DetailsSkeleton extends StatelessWidget {
           children: [
             Row(children: [DetailsBackLink(onBack: onBack)]),
             const SizedBox(height: CruSpace.s12),
-            const Center(
-              child: SkeletonBox(width: 72, height: 72, circle: true),
-            ),
-            const SizedBox(height: CruSpace.s12),
-            const Center(child: SkeletonBox(width: 180, height: 28)),
-            const SizedBox(height: CruSpace.s8),
-            const Center(child: SkeletonBox(width: 120, height: 14)),
+            const SkeletonBox(width: double.infinity, height: 320),
             const SizedBox(height: CruSpace.s16),
-            const SkeletonCard(rows: 1),
-            const SizedBox(height: CruSpace.cardGap),
             const SkeletonCard(rows: 3),
             const SizedBox(height: CruSpace.cardGap),
             const SkeletonCard(rows: 2),
@@ -1309,17 +1417,565 @@ class _Missing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return Padding(
-      padding: _padding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SafeArea(
+      child: Padding(
+        padding: _padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DetailsBackLink(onBack: onBack),
+            const SizedBox(height: CruSpace.s32),
+            Text(message, style: CruType.body.tint(c.label2)),
+            const SizedBox(height: CruSpace.s12),
+            CruLink(label: 'Back to patients', onPressed: onBack),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _showFieldSheet(
+  BuildContext context, {
+  required String title,
+  required Widget Function(BuildContext ctx) builder,
+}) {
+  final c = context.cru;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => ClipRRect(
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(CruRadius.card),
+      ),
+      child: Container(
+        color: c.surface,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              CruSpace.s20,
+              CruSpace.s16,
+              CruSpace.s20,
+              MediaQuery.viewInsetsOf(ctx).bottom + CruSpace.s20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(title, style: CruType.title2.tint(c.label)),
+                    ),
+                    CruIconButton(
+                      icon: CruIcons.close,
+                      semanticLabel: 'Close',
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: CruSpace.s12),
+                builder(ctx),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _editConditionSheet(
+  BuildContext context,
+  WidgetRef ref,
+  Patient p,
+) async {
+  final controllers = p.diagnosis.isEmpty
+      ? [TextEditingController()]
+      : [for (final d in p.diagnosis) TextEditingController(text: d)];
+  var saving = false;
+  await _showFieldSheet(
+    context,
+    title: 'Condition',
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheetState) {
+        Future<void> save() async {
+          setSheetState(() => saving = true);
+          final list = controllers
+              .map((c) => c.text.trim())
+              .where((t) => t.isNotEmpty)
+              .take(Patient.maxDiagnoses)
+              .toList();
+          await ref.read(patientRepositoryProvider).updatePatient(p.id, {
+            'diagnosis': list,
+          });
+          if (ctx.mounted) Navigator.of(ctx).pop();
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < controllers.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: CruTextField(
+                        label: 'Condition ${i + 1}',
+                        controller: controllers[i],
+                        autofocus: i == 0,
+                        textCapitalization: TextCapitalization.sentences,
+                        onSubmitted: (_) => save(),
+                      ),
+                    ),
+                    if (controllers.length > 1) ...[
+                      const SizedBox(width: CruSpace.s8),
+                      CruIconButton(
+                        icon: CruIcons.close,
+                        semanticLabel: 'Remove',
+                        onPressed: () => setSheetState(() {
+                          final removed = controllers.removeAt(i);
+                          removed.dispose();
+                        }),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            if (controllers.length < Patient.maxDiagnoses)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: CruCapsuleButton(
+                  label: 'Add condition',
+                  icon: CruIcons.plus,
+                  onPressed: () => setSheetState(
+                    () => controllers.add(TextEditingController()),
+                  ),
+                ),
+              ),
+            const SizedBox(height: CruSpace.s16),
+            CruButton(
+              label: saving ? 'Saving…' : 'Save',
+              large: true,
+              expand: true,
+              onPressed: saving ? null : save,
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  for (final c in controllers) {
+    c.dispose();
+  }
+}
+
+Future<void> _editNotesSheet(
+  BuildContext context,
+  WidgetRef ref,
+  Patient p,
+) async {
+  final ctrl = TextEditingController(text: p.notes);
+  var saving = false;
+  await _showFieldSheet(
+    context,
+    title: 'Notes',
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheetState) {
+        Future<void> save() async {
+          setSheetState(() => saving = true);
+          await ref
+              .read(patientRepositoryProvider)
+              .updateDoctorsNote(p.id, ctrl.text);
+          if (ctx.mounted) Navigator.of(ctx).pop();
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CruTextField(
+              label: 'Notes',
+              controller: ctrl,
+              autofocus: true,
+              maxLines: 5,
+              textCapitalization: TextCapitalization.sentences,
+            ),
+            const SizedBox(height: CruSpace.s16),
+            CruButton(
+              label: saving ? 'Saving…' : 'Save',
+              large: true,
+              expand: true,
+              onPressed: saving ? null : save,
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  ctrl.dispose();
+}
+
+enum _PhotoAction { camera, gallery, remove }
+
+class _PatientPosterSection extends ConsumerStatefulWidget {
+  const _PatientPosterSection({
+    required this.summary,
+    required this.allergies,
+    required this.canEdit,
+    required this.onEditPending,
+    required this.glance,
+    this.onEditDetails,
+    this.top = 0,
+    this.onPhoto,
+  });
+
+  final double top;
+
+  /// Told the picture shown, whenever it changes.
+  final ValueChanged<ImageProvider?>? onPhoto;
+  final PatientSummary summary;
+  final KnownAllergies? allergies;
+  final bool canEdit;
+  final VoidCallback onEditPending;
+  final Widget glance;
+  final VoidCallback? onEditDetails;
+
+  @override
+  ConsumerState<_PatientPosterSection> createState() =>
+      _PatientPosterSectionState();
+}
+
+class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
+  static const _cameraIcon = CruIconData(
+    'M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5l1.5 2h2a2 2 0 0 1 2 2V17'
+    'a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
+    circles: [(12, 12.5, 3.5)],
+  );
+  static const _galleryIcon = CruIconData(
+    'M20.5 15.5l-4.5-4.5-8.5 8.5',
+    rects: [(3.5, 4.5, 17, 15, 2.5)],
+    circles: [(9, 9.5, 1.6)],
+  );
+  static const _trashIcon = CruIconData(
+    'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5',
+  );
+
+  PatientFile? _lastFile;
+  String? _resolvedForId;
+  String? _downloadingFileId;
+  String? _pendingSavedId;
+  ImageProvider? _resolvedPhoto;
+  ImageProvider? _optimisticPhoto;
+  bool _optimisticRemoved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _onFileChanged(
+        ref.read(patientProfilePhotoProvider(widget.summary.id)).value,
+      );
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _PatientPosterSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.summary.id != widget.summary.id) {
+      _lastFile = null;
+      _resolvedForId = null;
+      _downloadingFileId = null;
+      _pendingSavedId = null;
+      _resolvedPhoto = null;
+      _optimisticPhoto = null;
+      _optimisticRemoved = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _onFileChanged(
+          ref.read(patientProfilePhotoProvider(widget.summary.id)).value,
+        );
+      });
+    }
+  }
+
+  Future<void> _onFileChanged(PatientFile? file) async {
+    _lastFile = file;
+    final patientId = widget.summary.id;
+    if (file == null) {
+      if (!mounted) return;
+      setState(() {
+        _resolvedPhoto = null;
+        _resolvedForId = null;
+      });
+      return;
+    }
+
+    final repo = FilesRepository.instance;
+    final local = await repo.existingLocalCopy(file);
+    if (!mounted ||
+        widget.summary.id != patientId ||
+        _lastFile?.id != file.id) {
+      return;
+    }
+    if (local != null) {
+      setState(() {
+        _resolvedPhoto = FileImage(local);
+        _resolvedForId = file.id;
+        if (_pendingSavedId == file.id) {
+          _optimisticPhoto = null;
+          _pendingSavedId = null;
+        }
+      });
+      return;
+    }
+
+    if (_resolvedForId != file.id || _resolvedPhoto == null) {
+      final thumb = fileThumbBytes(file);
+      setState(() {
+        _resolvedPhoto = thumb != null ? MemoryImage(thumb) : null;
+        _resolvedForId = file.id;
+      });
+    }
+
+    if (file.storagePath.isEmpty || _downloadingFileId == file.id) return;
+    _downloadingFileId = file.id;
+    try {
+      final downloaded = await repo.localCopy(file);
+      if (!mounted ||
+          widget.summary.id != patientId ||
+          _lastFile?.id != file.id ||
+          _optimisticRemoved) {
+        return;
+      }
+      setState(() {
+        _resolvedPhoto = FileImage(downloaded);
+        _resolvedForId = file.id;
+      });
+    } catch (e) {
+      debugPrint('[PatientPhoto] download failed for ${file.id}: $e');
+    } finally {
+      if (_downloadingFileId == file.id) _downloadingFileId = null;
+    }
+  }
+
+  void _showMessage(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showIsland(
+      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  Future<void> _openPhotoSheet(bool hasPhoto) async {
+    if (!widget.canEdit) return;
+    _PhotoAction? chosen;
+    await _showFieldSheet(
+      context,
+      title: 'Patient photo',
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DetailsBackLink(onBack: onBack),
-          const SizedBox(height: CruSpace.s32),
-          Text(message, style: CruType.body.tint(c.label2)),
-          const SizedBox(height: CruSpace.s12),
-          CruLink(label: 'Back to patients', onPressed: onBack),
+          _PhotoSheetOption(
+            icon: _cameraIcon,
+            label: 'Take photo',
+            onTap: () {
+              chosen = _PhotoAction.camera;
+              Navigator.of(ctx).pop();
+            },
+          ),
+          _PhotoSheetOption(
+            icon: _galleryIcon,
+            label: 'Choose from gallery',
+            onTap: () {
+              chosen = _PhotoAction.gallery;
+              Navigator.of(ctx).pop();
+            },
+          ),
+          if (hasPhoto)
+            _PhotoSheetOption(
+              icon: _trashIcon,
+              label: 'Remove photo',
+              onTap: () {
+                chosen = _PhotoAction.remove;
+                Navigator.of(ctx).pop();
+              },
+            ),
         ],
+      ),
+    );
+    if (!mounted || chosen == null) return;
+    switch (chosen!) {
+      case _PhotoAction.camera:
+        await _pickPhoto(ImageSource.camera);
+      case _PhotoAction.gallery:
+        await _pickPhoto(ImageSource.gallery);
+      case _PhotoAction.remove:
+        await _removePhoto();
+    }
+  }
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    final XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+    } catch (e) {
+      debugPrint('[PatientPhoto] pick failed: $e');
+      _showMessage(
+        source == ImageSource.camera
+            ? "Couldn't open the camera."
+            : "Couldn't open your photos.",
+      );
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    try {
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _optimisticRemoved = false;
+        _optimisticPhoto = MemoryImage(bytes);
+      });
+
+      final ext = pkg_path.extension(picked.path).toLowerCase();
+      final candidateType = PatientFileTypes.contentTypeFor('photo$ext');
+      final safeExt =
+          candidateType != null &&
+              PatientFileTypes.isViewableImage(candidateType)
+          ? ext
+          : '.jpg';
+      final saved = await FilesRepository.instance.setPatientProfilePhoto(
+        widget.summary.id,
+        FileSource(
+          name: 'profile_photo$safeExt',
+          sizeBytes: bytes.lengthInBytes,
+          bytes: bytes,
+          note: kPatientProfilePhotoMarker,
+        ),
+      );
+      if (!mounted) return;
+      if (saved == null) {
+        setState(() => _optimisticPhoto = null);
+        _showMessage("Couldn't save the photo.");
+        return;
+      }
+      _pendingSavedId = saved.id;
+      unawaited(_onFileChanged(saved));
+    } catch (e) {
+      debugPrint('[PatientPhoto] save failed: $e');
+      if (!mounted) return;
+      setState(() => _optimisticPhoto = null);
+      _showMessage("Couldn't save the photo.");
+    }
+  }
+
+  Future<void> _removePhoto() async {
+    final prevOptimistic = _optimisticPhoto;
+    final prevResolved = _resolvedPhoto;
+    setState(() {
+      _optimisticPhoto = null;
+      _pendingSavedId = null;
+      _optimisticRemoved = true;
+      _resolvedPhoto = null;
+    });
+    try {
+      await FilesRepository.instance.removePatientProfilePhoto(
+        widget.summary.id,
+      );
+      if (mounted) setState(() => _optimisticRemoved = false);
+    } catch (e) {
+      debugPrint('[PatientPhoto] remove failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _optimisticRemoved = false;
+        _optimisticPhoto = prevOptimistic;
+        _resolvedPhoto = prevResolved;
+      });
+      _showMessage("Couldn't remove the photo.");
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final patientId = widget.summary.id;
+    ref.listen<AsyncValue<PatientFile?>>(
+      patientProfilePhotoProvider(patientId),
+      (_, next) => _onFileChanged(next.value),
+    );
+    final file = ref.watch(patientProfilePhotoProvider(patientId)).value;
+    if (file != null && _lastFile?.id != file.id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _lastFile?.id != file.id) _onFileChanged(file);
+      });
+    }
+
+    final photo = _optimisticRemoved
+        ? null
+        : (_optimisticPhoto ?? (file != null ? _resolvedPhoto : null));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onPhoto?.call(photo);
+    });
+
+    return PatientPosterHero(
+      summary: widget.summary,
+      allergies: widget.allergies,
+      photo: photo,
+      onPickPhoto: widget.canEdit ? () => _openPhotoSheet(photo != null) : null,
+      onEditPending: widget.onEditPending,
+      glance: widget.glance,
+      onEditName: widget.onEditDetails,
+      onEditAge: widget.onEditDetails,
+      onEditSex: widget.onEditDetails,
+      onEditPhone: widget.onEditDetails,
+      onEditEmail: widget.onEditDetails,
+      top: widget.top,
+    );
+  }
+}
+
+class _PhotoSheetOption extends StatelessWidget {
+  const _PhotoSheetOption({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final CruIconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return CruPressable(
+      onTap: onTap,
+      scaleOnPress: false,
+      semanticLabel: label,
+      builder: (ctx, hovered) => Container(
+        height: CruSize.collapsedRow,
+        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
+        decoration: ShapeDecoration(
+          color: hovered ? c.hoverFill : Colors.transparent,
+          shape: cruShape(CruRadius.control),
+        ),
+        child: Row(
+          children: [
+            CruIcon(icon, size: 20, color: c.label2),
+            const SizedBox(width: CruSpace.s12),
+            Expanded(child: Text(label, style: CruType.body.tint(c.label))),
+          ],
+        ),
       ),
     );
   }

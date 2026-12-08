@@ -47,6 +47,15 @@ final patientFilesProvider = FutureProvider.family<List<PatientFile>, String>((
   return FilesRepository.instance.files(patientId: patientId);
 });
 
+/// A patient's profile photo file (newest marked image), or null.
+final patientProfilePhotoProvider =
+    FutureProvider.family<PatientFile?, String>((ref, patientId) {
+      ref.watch(filesVersionProvider);
+      ref.watch(authStateProvider);
+      ref.watch(clinicAccessProvider);
+      return FilesRepository.instance.patientProfilePhoto(patientId);
+    });
+
 /// The signed-in person, as the Files rules see them. Tests override it.
 final filesUidProvider = Provider<String>((ref) {
   ref.watch(authStateProvider);

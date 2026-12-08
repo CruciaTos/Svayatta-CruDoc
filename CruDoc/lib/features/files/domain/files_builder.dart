@@ -25,6 +25,10 @@ abstract final class FilesBuilder {
     required String? selectedId,
     int limit = pageSize,
   }) {
+    final visibleFiles = [
+      for (final f in files)
+        if (!f.isProfilePhoto) f,
+    ];
     final byId = {for (final f in folders) f.id: f};
 
     bool canManage(String ownerUid, String rootId) {
@@ -43,7 +47,7 @@ abstract final class FilesBuilder {
       childFolders[f.parentId] = (childFolders[f.parentId] ?? 0) + 1;
     }
     final directFiles = <String, int>{};
-    for (final f in files) {
+    for (final f in visibleFiles) {
       directFiles[f.folderId] = (directFiles[f.folderId] ?? 0) + 1;
     }
     FolderEntry entryOf(FileFolder f) => FolderEntry(
@@ -105,7 +109,7 @@ abstract final class FilesBuilder {
     // Scope: tab, folder, patient and search (before the kind chip, so
     // the chips count what the other choices leave).
     final scoped = <PatientFile>[];
-    for (final f in files) {
+    for (final f in visibleFiles) {
       if (patientId != null && f.patientId != patientId) continue;
       if (tab == FilesTab.folders) {
         if (q.isEmpty) {
@@ -202,7 +206,7 @@ abstract final class FilesBuilder {
 
     return FilesView(
       now: now,
-      totalFiles: files.length,
+      totalFiles: visibleFiles.length,
       totalFolders: folders.length,
       folders: shownFolders,
       rows: entries,

@@ -181,12 +181,20 @@ class VisitsList extends ConsumerStatefulWidget {
     required this.now,
     required this.onOpen,
     this.showClinical = true,
+    this.title,
+    this.onNew,
+    this.showFilter = true,
   });
 
   final PatientSummary summary;
   final DateTime now;
   final ValueChanged<Visit> onOpen;
   final bool showClinical;
+
+  /// Optional card heading (e.g. 'Visits') with [onNew] '+' button.
+  final String? title;
+  final VoidCallback? onNew;
+  final bool showFilter;
 
   /// Visits before the filter shows.
   static const int filterFrom = 6;
@@ -218,7 +226,7 @@ class _VisitsListState extends ConsumerState<VisitsList> {
               if (n.status == ConsultationNoteStatus.confirmed) n.visitId,
           }
         : const <String>{};
-    final showFilter = total >= VisitsList.filterFrom;
+    final showFilter = widget.showFilter && total >= VisitsList.filterFrom;
     final filter = showFilter ? _filter : _VisitFilter.all;
     bool keep(Visit v) => switch (filter) {
       _VisitFilter.all => true,
@@ -303,11 +311,40 @@ class _VisitsListState extends ConsumerState<VisitsList> {
           const SizedBox(height: CruSpace.s12),
         ],
         CruCard(
-          semanticLabel: 'Visits',
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          semanticLabel: widget.title ?? 'Visits',
+          padding: EdgeInsets.fromLTRB(
+            12,
+            widget.title != null ? 14 : 8,
+            12,
+            10,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.title != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: CruSpace.s4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: CruSpace.s12),
+                          child: Text(
+                            widget.title!,
+                            style: CruType.headline.tint(c.label),
+                          ),
+                        ),
+                      ),
+                      if (widget.onNew != null)
+                        CruIconButton(
+                          icon: CruIcons.plus,
+                          semanticLabel: 'New visit',
+                          tooltip: 'New visit',
+                          onPressed: widget.onNew,
+                        ),
+                    ],
+                  ),
+                ),
               if (sections.isEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),

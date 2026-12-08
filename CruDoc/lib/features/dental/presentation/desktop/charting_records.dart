@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1092,6 +1093,168 @@ class RecordIconGrid extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Phone chart-screen tool tiles: one horizontally swipeable row of large
+/// portrait tiles (108 x 157, radius 20, 88 px icon circle near the top,
+/// label centred below, 6 px gap, aligned to the 16 px page inset).
+class RecordTileStrip extends StatelessWidget {
+  const RecordTileStrip({
+    super.key,
+    required this.records,
+    this.horizontalInset = CruSpace.s16,
+    this.perioKey,
+  });
+
+  final List<ChartRecord> records;
+  final double horizontalInset;
+  final GlobalKey? perioKey;
+
+  static const double tileWidth = 108;
+  static const double tileHeight = 157;
+  static const double tileRadius = 20;
+  static const double circleSize = 88;
+  static const double tileGap = 6;
+
+  @override
+  Widget build(BuildContext context) {
+    if (records.isEmpty) return const SizedBox.shrink();
+    return Semantics(
+      explicitChildNodes: true,
+      label: 'Tools',
+      child: SizedBox(
+        height: tileHeight,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: const {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.stylus,
+              PointerDeviceKind.invertedStylus,
+              PointerDeviceKind.trackpad,
+              PointerDeviceKind.mouse,
+            },
+          ),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.symmetric(horizontal: horizontalInset),
+            itemCount: records.length,
+            separatorBuilder: (_, _) => const SizedBox(width: tileGap),
+            itemBuilder: (context, i) {
+              final r = records[i];
+              return KeyedSubtree(
+                key: r.id == 'perio' ? perioKey : null,
+                child: _PinnedToolTile(record: r),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PinnedToolTile extends StatelessWidget {
+  const _PinnedToolTile({required this.record});
+
+  final ChartRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final r = record;
+    final lit = r.status != null || r.action;
+    final status = r.action ? null : r.status;
+    final statusInk = r.status == null ? c.label3 : _toneColor(c, r.tone);
+
+    return Tooltip(
+      message: r.detail,
+      waitDuration: const Duration(milliseconds: 600),
+      child: CruPressable(
+        onTap: r.onOpen,
+        scaleOnPress: false,
+        semanticLabel: '${r.label}. ${r.status ?? 'Nothing recorded yet'}',
+        builder: (context, hovered) => SizedBox(
+          width: RecordTileStrip.tileWidth,
+          height: RecordTileStrip.tileHeight,
+          child: CruCard(
+            radius: RecordTileStrip.tileRadius,
+            // CruCard adds 1 px border inside padding, so 9 + 1 = 10 px inset.
+            padding: const EdgeInsets.fromLTRB(9, 9, 9, 7),
+            child: Column(
+              children: [
+                SizedBox(
+                  width: RecordTileStrip.circleSize,
+                  height: RecordTileStrip.circleSize,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: hovered ? c.hoverFill : c.inset,
+                            border: Border.all(color: c.cardBorder),
+                          ),
+                          child: Center(
+                            child: CruIcon(
+                              r.icon,
+                              size: 32,
+                              strokeWidth: 1.8,
+                              color: lit ? c.label : c.label3,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (r.tone == RecordTone.warn && r.status != null)
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: c.amberText,
+                              border: Border.all(color: c.surface, width: 1.5),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          r.label,
+                          maxLines: status == null ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: CruType.caption.w500.tint(c.label),
+                        ),
+                        if (status != null)
+                          Text(
+                            status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: CruType.micro.tabular.tint(statusInk),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

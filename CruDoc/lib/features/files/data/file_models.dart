@@ -8,6 +8,15 @@ import 'package:doctor_management_app/features/files/data/file_types.dart';
 /// clinical records. Stored in `visibleTo` next to person ids.
 const String kFilesTeam = 'team';
 
+/// Marker stored in [PatientFile.note] to identify a patient's profile photo
+/// file without adding a new database column or cloud storage path.
+const String kPatientProfilePhotoMarker = '__crudoc_patient_photo__';
+
+/// Id prefix of the hidden team-shared folder that holds the profile photos
+/// one person added. The rules keep a file in no folder private to its owner,
+/// so a photo the whole team sees has to sit in a shared folder.
+const String kProfilePhotoFolderPrefix = 'profile-photos-';
+
 /// Patient id of a file sent straight from the computer (dropped from
 /// Explorer onto a colleague) before anyone chose its patient. It sits
 /// under that doctor's id until they assign one (Change patient…).
@@ -266,6 +275,9 @@ class PatientFile {
   final String note;
 
   FileKind get kind => PatientFileTypes.kindOf(contentType);
+
+  /// Whether this file is a patient's profile photo rather than a clinical file.
+  bool get isProfilePhoto => note == kPatientProfilePhotoMarker;
 
   PatientFile copyWith({
     String? patientId,

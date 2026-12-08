@@ -19,7 +19,24 @@ class MedicalHistoryCard extends StatefulWidget {
     required this.allergies,
     required this.onEdit,
     this.dental,
+    this.onEditCondition,
+    this.onEditAllergies,
+    this.onEditMedications,
+    this.onEditPastIllnesses,
+    this.onEditNotes,
+    this.height,
+    this.bottomInset = 0,
+    this.noteUpdated,
   });
+
+  /// When the patient note was last saved.
+  final DateTime? noteUpdated;
+
+  /// Phone: the card is this tall and shows as much text as fits.
+  final double? height;
+
+  /// Room the floating bar takes at the sheet's bottom.
+  final double bottomInset;
 
   final PatientSummary summary;
   final HomeopathyCaseSheet? caseSheet;
@@ -30,6 +47,13 @@ class MedicalHistoryCard extends StatefulWidget {
 
   /// Dentists: the oral medicine history in a line, and the way into it.
   final ({String line, VoidCallback onOpen})? dental;
+
+  /// Direct-edit callbacks for tapping individual rows (used on phone).
+  final VoidCallback? onEditCondition;
+  final VoidCallback? onEditAllergies;
+  final VoidCallback? onEditMedications;
+  final VoidCallback? onEditPastIllnesses;
+  final VoidCallback? onEditNotes;
 
   @override
   State<MedicalHistoryCard> createState() => _MedicalHistoryCardState();
@@ -48,40 +72,77 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
     final d = widget.dental;
     final rows = <_Row>[
       if (summary.condition != null)
-        _Row('Condition', summary.condition!, emphasis: true),
-      if (a != null) _Row('Allergies', a.none ? 'None known' : a.text),
+        _Row(
+          'Condition',
+          summary.condition!,
+          emphasis: true,
+          onTap: widget.onEditCondition,
+        ),
+      if (a != null)
+        _Row(
+          'Allergies',
+          a.none ? 'None known' : a.text,
+          onTap: widget.onEditAllergies,
+        ),
       if (history != null && history.pastMedications.trim().isNotEmpty)
-        _Row('Medications', history.pastMedications.trim()),
+        _Row(
+          'Medications',
+          history.pastMedications.trim(),
+          onTap: widget.onEditMedications,
+        ),
       if (history != null && history.pastIllnesses.trim().isNotEmpty)
-        _Row('Past illnesses', history.pastIllnesses.trim()),
-      if (d != null) _Row('Dental history', d.line, onTap: d.onOpen),
+        _Row(
+          'Past illnesses',
+          history.pastIllnesses.trim(),
+          onTap: widget.onEditPastIllnesses,
+        ),
+      if (d != null && widget.height == null)
+        _Row('Dental history', d.line, onTap: d.onOpen),
       // Visit notes live on their visits; this is the note on the record.
       if (summary.patient.notes.trim().isNotEmpty)
-        _Row('Notes', summary.patient.notes.trim()),
+        _Row('Notes', summary.patient.notes.trim(), onTap: widget.onEditNotes),
+      // Last when filling: its long text must not push the others out.
+      if (d != null && widget.height != null)
+        _Row('Patient note', d.line, onTap: d.onOpen, block: true),
     ];
-    final updated = caseSheet?.updatedAt ?? summary.patient.updatedAt;
+    final updated =
+        widget.noteUpdated ?? caseSheet?.updatedAt ?? summary.patient.updatedAt;
 
     final phone = !usesDesktopLayout(context);
-    final hasOverflow = phone && rows.length > 3;
+    final hasOverflow = phone && widget.height == null && rows.length > 3;
     final shown = hasOverflow && !_expanded ? rows.take(3).toList() : rows;
+    final emptyTap = phone ? (d?.onOpen ?? widget.onEditNotes) : null;
 
-    return CruCard(
-      semanticLabel: 'Medical history',
+    final content = Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DetailsCardHeader(
-            title: 'Medical history',
-            trailing: CruLink(label: 'Edit', onPressed: widget.onEdit),
+            title: widget.height != null ? 'Patient note' : 'Medical history',
+            trailing: phone
+                ? Text(
+                    'Updated ${PatientFormat.weekdayDate(updated)}',
+                    style: CruType.caption.tabular.tint(c.label3),
+                  )
+                : CruLink(label: 'Edit', onPressed: widget.onEdit),
           ),
           const SizedBox(height: CruSpace.s6),
           if (rows.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
-              child: Text(
-                'Nothing recorded yet',
-                style: CruType.text.tint(c.label2),
+            CruPressable(
+              onTap: emptyTap,
+              scaleOnPress: false,
+              semanticLabel: emptyTap != null
+                  ? 'Nothing recorded yet. Add medical history.'
+                  : null,
+              builder: (context, hovered) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
+                child: Text(
+                  'Nothing recorded yet',
+                  style: CruType.text.tint(
+                    hovered && emptyTap != null ? c.accentText : c.label2,
+                  ),
+                ),
               ),
             )
           else ...[
@@ -101,19 +162,83 @@ class _MedicalHistoryCardState extends State<MedicalHistoryCard> {
               ),
             ],
           ],
-          const SizedBox(height: CruSpace.s6),
-          Text(
-            'Updated ${PatientFormat.weekdayDate(updated)}',
-            style: CruType.caption.tabular.tint(c.label3),
-          ),
+          if (!phone) ...[
+            const SizedBox(height: CruSpace.s6),
+            Text(
+              'Updated ${PatientFormat.weekdayDate(updated)}',
+              style: CruType.caption.tabular.tint(c.label3),
+            ),
+          ],
         ],
+      ),
+    );
+    final height = widget.height;
+    if (height == null) {
+      return CruCard(
+        semanticLabel: 'Medical history',
+        padding: EdgeInsets.zero,
+        child: content,
+      );
+    }
+    // Phone: a sheet that runs to the sides and the bottom of the screen.
+    // Longer text is cut above the floating bar and fades out; tapping the
+    // row opens all of it.
+    return Semantics(
+      container: true,
+      label: 'Patient note',
+      child: Container(
+        height: height,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(CruRadius.card),
+          ),
+        ),
+        padding: EdgeInsets.only(bottom: widget.bottomInset),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: content,
+              ),
+            ),
+            Positioned(
+              left: CruSpace.s24,
+              right: CruSpace.s24,
+              bottom: 0,
+              height: CruSpace.s32,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [c.surface.withValues(alpha: 0), c.surface],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _Row {
-  const _Row(this.label, this.value, {this.emphasis = false, this.onTap});
+  const _Row(
+    this.label,
+    this.value, {
+    this.emphasis = false,
+    this.onTap,
+    this.block = false,
+  });
+
+  /// The value sits under the label, full width.
+  final bool block;
   final String label;
   final String value;
   final bool emphasis;
@@ -139,27 +264,46 @@ class _HistoryRow extends StatelessWidget {
               border: Border(bottom: BorderSide(color: c.separator)),
             )
           : null,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: CruSize.historyKeyColumn,
-            child: Text(row.label, style: CruType.text.tint(c.label2)),
-          ),
-          const SizedBox(width: CruSpace.s12),
-          Expanded(
-            child: Text(
-              row.value,
-              style: (row.emphasis ? CruType.text.w500 : CruType.text).tabular
-                  .tint(hovered ? c.accentText : c.label),
+      child: row.block
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    row.value,
+                    style: CruType.text.tabular.tint(
+                      hovered ? c.accentText : c.label,
+                    ),
+                  ),
+                ),
+                if (tap != null) ...[
+                  const SizedBox(width: CruSpace.s8),
+                  CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+                ],
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: CruSize.historyKeyColumn,
+                  child: Text(row.label, style: CruType.text.tint(c.label2)),
+                ),
+                const SizedBox(width: CruSpace.s12),
+                Expanded(
+                  child: Text(
+                    row.value,
+                    style: (row.emphasis ? CruType.text.w500 : CruType.text)
+                        .tabular
+                        .tint(hovered ? c.accentText : c.label),
+                  ),
+                ),
+                if (tap != null) ...[
+                  const SizedBox(width: CruSpace.s8),
+                  CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+                ],
+              ],
             ),
-          ),
-          if (tap != null) ...[
-            const SizedBox(width: CruSpace.s8),
-            CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
-          ],
-        ],
-      ),
     );
     if (tap == null) return body(false);
     return CruPressable(

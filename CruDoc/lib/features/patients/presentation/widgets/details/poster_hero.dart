@@ -1,8 +1,9 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/patients/presentation/widgets/missing_details_dot.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
-import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/patients/domain/quick_patient.dart';
@@ -59,98 +60,361 @@ class PatientAvatar extends StatelessWidget {
   }
 }
 
-/// Phone Patient details: the poster. A centred monogram (red ring when
-/// allergic), the name, "age · sex · phone", "Details pending" when the
-/// record is incomplete, and the allergy pill. No card: it sits straight
-/// on the page background and scrolls away under the pinned bar.
+class _PosterCameraButton extends StatelessWidget {
+  const _PosterCameraButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  static const _cameraIcon = CruIconData(
+    'M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5l1.5 2h2a2 2 0 0 1 2 2V17'
+    'a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
+    circles: [(12, 12.5, 3.5)],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return CruPressable(
+      onTap: onTap,
+      semanticLabel: 'Patient photo',
+      tooltip: 'Photo',
+      builder: (context, hovered) => AnimatedContainer(
+        duration: CruMotion.of(context, CruMotion.fast),
+        curve: CruMotion.curve,
+        width: CruSize.squareButton,
+        height: CruSize.squareButton,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: hovered ? cruHoverShade(c.surface, c) : c.surface,
+          shape: CircleBorder(side: BorderSide(color: c.cardBorder)),
+        ),
+        child: CruIcon(
+          _cameraIcon,
+          size: 18,
+          strokeWidth: 1.8,
+          color: c.label2,
+        ),
+      ),
+    );
+  }
+}
+
+/// The poster's picture (blank without one). A tap blurs it and shows
+/// [glance]; another tap clears it. The name sits above this layer.
+class _PosterPhoto extends StatefulWidget {
+  const _PosterPhoto({
+    required this.photo,
+    required this.glance,
+    required this.top,
+  });
+
+  /// Height of the glass bar over the photo's top.
+  final double top;
+
+  final ImageProvider? photo;
+  final Widget? glance;
+
+  @override
+  State<_PosterPhoto> createState() => _PosterPhotoState();
+}
+
+class _PosterPhotoState extends State<_PosterPhoto> {
+  bool _shown = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final photo = widget.photo;
+    final glance = widget.glance;
+    final picture = photo == null
+        ? const SizedBox.expand()
+        : Image(
+            image: photo,
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -0.35),
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          );
+    if (glance == null) return picture;
+    return Semantics(
+      label: _shown
+          ? 'Hide visit and due summary'
+          : 'Show visit and due summary',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _shown = !_shown),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: _shown ? 1 : 0),
+          duration: CruMotion.of(context, CruMotion.fast),
+          curve: CruMotion.curve,
+          builder: (context, t, _) => Stack(
+            fit: StackFit.expand,
+            children: [
+              ImageFiltered(
+                enabled: t > 0,
+                imageFilter: ImageFilter.blur(
+                  sigmaX: 18 * t,
+                  sigmaY: 18 * t,
+                  tileMode: TileMode.clamp,
+                ),
+                child: picture,
+              ),
+              if (t > 0)
+                Positioned(
+                  left: CruSpace.s16,
+                  right: CruSpace.s16,
+                  // Below the photo button, above the name.
+                  top:
+                      widget.top +
+                      CruSpace.s8 +
+                      CruSize.squareButton +
+                      CruSpace.s12,
+                  child: Opacity(
+                    opacity: t,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CruSpace.s12,
+                        vertical: CruSpace.s4,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: c.surface.withValues(alpha: 0.9),
+                        shape: cruShape(CruRadius.control),
+                      ),
+                      child: glance,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Phone Patient details: the portrait poster, edge to edge from the very
+/// top of the screen (the pinned bar's glass sits over it), down to the
+/// middle. The next card overlaps its bottom by [overlap]. With a [photo]
+/// the image has a soft bottom dark gradient and white text; without one
+/// it is a blank neutral fill with dark ink.
 class PatientPosterHero extends StatelessWidget {
   const PatientPosterHero({
     super.key,
     required this.summary,
     required this.allergies,
     required this.onEditPending,
+    this.photo,
+    this.onPickPhoto,
+    this.glance,
+    this.onEditName,
+    this.onEditAge,
+    this.onEditSex,
+    this.onEditPhone,
+    this.onEditEmail,
+    this.top = 0,
   });
+
+  /// How far the next card rides up over the poster.
+  static const double overlap = CruSpace.s32;
+
+  /// Height of the status bar and pinned bar over the poster's top.
+  final double top;
 
   final PatientSummary summary;
 
-  /// Null when nothing is recorded (no pill, no ring).
+  /// Null when nothing is recorded (no pill).
   final KnownAllergies? allergies;
 
   /// Opens the edit sheet from the "Details pending" capsule.
   final VoidCallback onEditPending;
+
+  /// Optional patient portrait image.
+  final ImageProvider? photo;
+
+  /// Opens the photo sheet (camera / gallery / remove). Null when editing is disallowed.
+  final VoidCallback? onPickPhoto;
+
+  /// Last, next and due: tapping the photo blurs it and shows these.
+  final Widget? glance;
+
+  /// Direct-edit callbacks when tapping individual fields on the poster.
+  final VoidCallback? onEditName;
+  final VoidCallback? onEditAge;
+  final VoidCallback? onEditSex;
+  final VoidCallback? onEditPhone;
+  final VoidCallback? onEditEmail;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     final p = summary.patient;
     final a = allergies;
-    final allergic = a != null && !a.none;
-    final meta = [
-      PatientFormat.ageSex(p),
-      if (p.phone.trim().isNotEmpty) PatientFormat.phone(p.phone),
-    ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(top: CruSpace.s8, bottom: CruSpace.s16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          PatientAvatar(
-            name: p.fullName,
-            size: 72,
-            allergic: allergic,
-            detailsPending: patientDetailsPending(p),
+    final hasPhoto = photo != null;
+    final sexLetter = PatientFormat.sexLetter(p.gender);
+    final hasPhone = p.phone.trim().isNotEmpty;
+    final pending = patientDetailsPending(p);
+
+    final nameColor = hasPhoto ? Colors.white : c.label;
+    final metaColor = hasPhoto
+        ? Colors.white.withValues(alpha: 0.86)
+        : c.label2;
+    final metaStyle = MobileType.subhead.tabular.tint(metaColor);
+
+    Widget metaItem(String text, VoidCallback? onTap, String label) {
+      final t = Text(text, style: metaStyle);
+      if (onTap == null) return t;
+      return CruPressable(
+        onTap: onTap,
+        scaleOnPress: false,
+        semanticLabel: 'Edit $label',
+        builder: (context, hovered) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(
+            text,
+            style: hovered ? metaStyle.tint(c.accentText) : metaStyle,
           ),
-          const SizedBox(height: CruSpace.s12),
-          Semantics(
-            header: true,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+        ),
+      );
+    }
+
+    final metaParts = <Widget>[
+      metaItem('${p.age}', onEditAge, 'age'),
+      if (sexLetter != null) ...[
+        Text(' · ', style: metaStyle),
+        metaItem(sexLetter, onEditSex, 'sex'),
+      ],
+      if (hasPhone) ...[
+        Text(' · ', style: metaStyle),
+        metaItem(PatientFormat.phone(p.phone), onEditPhone, 'phone'),
+      ],
+    ];
+
+    // The photo takes the top half; the note card has the rest.
+    final posterH = (MediaQuery.sizeOf(context).height * 0.5 + overlap).clamp(
+      320.0,
+      600.0,
+    );
+    final email = p.email.trim();
+
+    // Laid out short by [overlap], so what follows paints over the bottom.
+    return SizedBox(
+      height: posterH - overlap,
+      child: OverflowBox(
+        alignment: Alignment.topCenter,
+        minHeight: posterH,
+        maxHeight: posterH,
+        child: ColoredBox(
+          color: hasPhoto ? c.ink : c.inset,
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                // Mirror of the dot's width so the centred name does not
-                // move when the dot shows.
-                if (missingDetails(p).isNotEmpty)
-                  const SizedBox(width: CruSpace.s16),
-                Flexible(
-                  child: Text(
-                    p.fullName,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: MobileType.largeTitle.tint(c.label),
+                Positioned.fill(
+                  child: _PosterPhoto(photo: photo, glance: glance, top: top),
+                ),
+                if (hasPhoto)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: posterH * 0.48,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.35),
+                              Colors.black.withValues(alpha: 0.72),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (onPickPhoto != null)
+                  Positioned(
+                    top: top + CruSpace.s8,
+                    right: CruSpace.s16,
+                    child: _PosterCameraButton(onTap: onPickPhoto!),
+                  ),
+                Positioned(
+                  left: CruSpace.s20,
+                  right: CruSpace.s20,
+                  bottom: overlap + CruSpace.s16,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CruPressable(
+                        onTap: onEditName,
+                        scaleOnPress: false,
+                        semanticLabel: onEditName != null
+                            ? 'Edit name: ${p.fullName}'
+                            : p.fullName,
+                        builder: (context, hovered) => Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Semantics(
+                                header: true,
+                                child: Text(
+                                  p.fullName,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: MobileType.largeTitle
+                                      .copyWith(fontSize: 28, height: 34 / 28)
+                                      .tint(
+                                        hovered && !hasPhoto
+                                            ? c.accentText
+                                            : nameColor,
+                                      ),
+                                ),
+                              ),
+                            ),
+                            MissingDetailsDot(patient: p),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: CruSpace.s4),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: metaParts,
+                      ),
+                      if (email.isNotEmpty)
+                        metaItem(email, onEditEmail, 'email'),
+                      if (pending || a != null) ...[
+                        const SizedBox(height: CruSpace.s8),
+                        Wrap(
+                          spacing: CruSpace.s8,
+                          runSpacing: CruSpace.s8,
+                          children: [
+                            if (pending)
+                              DetailsPendingPill(onTap: onEditPending),
+                            if (a != null)
+                              a.none
+                                  ? const CruInfoPill(
+                                      text: 'No known allergies',
+                                      icon: CruIcons.check,
+                                      tone: CruInfoPillTone.neutral,
+                                    )
+                                  : CruInfoPill(
+                                      text: 'Allergic to ${a.text}',
+                                      icon: CruIcons.warning,
+                                      tone: CruInfoPillTone.allergy,
+                                    ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                MissingDetailsDot(patient: p),
               ],
             ),
           ),
-          const SizedBox(height: CruSpace.s4),
-          Text(
-            meta,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: MobileType.subhead.tabular.tint(c.label2),
-          ),
-          if (patientDetailsPending(p)) ...[
-            const SizedBox(height: CruSpace.s8),
-            DetailsPendingPill(onTap: onEditPending),
-          ],
-          if (a != null) ...[
-            const SizedBox(height: CruSpace.s12),
-            a.none
-                ? const CruInfoPill(
-                    text: 'No known allergies',
-                    icon: CruIcons.check,
-                    tone: CruInfoPillTone.outlined,
-                  )
-                : CruInfoPill(
-                    text: 'Allergic to ${a.text}',
-                    icon: CruIcons.warning,
-                    tone: CruInfoPillTone.allergy,
-                  ),
-          ],
-        ],
+        ),
       ),
     );
   }

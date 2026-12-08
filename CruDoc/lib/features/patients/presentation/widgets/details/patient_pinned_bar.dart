@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -46,6 +47,61 @@ class PatientPinnedBar extends StatelessWidget {
   /// Height of the bar.
   static const double height = CruSize.control + CruSpace.s8;
 
+  /// How far the glow fades out below the bar.
+  static const double glowFade = CruSpace.s32 * 4;
+
+  /// The glow behind the status bar and this bar, like a video's ambient
+  /// light: the photo's own colours, blurred right out and fading away
+  /// downwards, with no edge.
+  static Widget glow(BuildContext context, ImageProvider? photo) {
+    final c = context.cru;
+    return IgnorePointer(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          // Only the alpha counts: an S curve, so the glow has no point
+          // where it visibly starts or stops fading.
+          colors: [
+            for (var i = 0; i <= 12; i++)
+              Colors.black.withValues(
+                alpha: 0.75 * (1 - Curves.easeInOutSine.transform(i / 12)),
+              ),
+          ],
+          stops: [for (var i = 0; i <= 12; i++) 0.1 + 0.9 * i / 12],
+        ).createShader(bounds),
+        child: ClipRect(
+          child: photo == null
+              ? ColoredBox(color: c.inset, child: const SizedBox.expand())
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RepaintBoundary(
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: 28,
+                          sigmaY: 28,
+                          tileMode: TileMode.clamp,
+                        ),
+                        child: Image(
+                          image: photo,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                    // Keeps the status bar's dark icons readable.
+                    ColoredBox(color: c.surface.withValues(alpha: 0.2)),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -62,7 +118,22 @@ class PatientPinnedBar extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: DetailsBackLink(onBack: onBack, label: backLabel),
+                  // A white box as tall as the ••• button beside it.
+                  child: Container(
+                    height: CruSize.control,
+                    padding: const EdgeInsets.only(
+                      left: CruSpace.s8,
+                      right: CruSpace.s12,
+                    ),
+                    decoration: ShapeDecoration(
+                      color: c.surface,
+                      shape: cruShape(
+                        CruRadius.control,
+                        side: BorderSide(color: c.hairline),
+                      ),
+                    ),
+                    child: DetailsBackLink(onBack: onBack, label: backLabel),
+                  ),
                 ),
               ),
             ),

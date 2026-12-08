@@ -3,7 +3,9 @@
   "description": "Super Admin access (claimSuperAdmin) and keeping doctor profiles complete for the console. Kept apart from the main functions codebase so it deploys without that codebase's secrets.",
   "private": true,
   "main": "lib/index.js",
-  "engines": { "node": "22" },
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
     "build": "tsc",
     "test": "npm run build && node test/profile-defaults.test.js"
@@ -14,5 +16,8 @@
   },
   "devDependencies": {
     "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
   }
 }

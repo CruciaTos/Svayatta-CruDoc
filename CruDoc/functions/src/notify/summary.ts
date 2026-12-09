@@ -105,8 +105,37 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/**
+ * One of several ways of saying the same thing, chosen by the date.
+ *
+ * A line a doctor reads once is friendly; the identical line every morning
+ * for a month is wallpaper, and he stops seeing it. Rotating the wording
+ * keeps the summary feeling written rather than generated.
+ *
+ * Driven by the clinic-local date so a given morning always reads the
+ * same, however many times the sweep runs, and so tests can pin it.
+ */
+export function pick<T>(variants: T[], now: Date): T {
+  const [y, m, d] = localDateOf(now).split("-").map(Number);
+  // Days since an arbitrary epoch: enough to step through the variants.
+  const day = Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
+  return variants[day % variants.length];
+}
+
+/**
+ * One thing worth saying: a short hook, and a line of detail under it.
+ *
+ * Android clips a notification title at roughly forty characters but gives
+ * the body far more room, so the hook stays tight and the detail carries
+ * the rest. Only one of these is ever sent.
+ */
+export interface Line {
+  title: string;
+  body: string;
+}
+
 /** The lines about money owed to the clinic. Never quotes an amount. */
-async function unpaidLine(uid: string, now: Date): Promise<string | null> {
+async function unpaidLine(uid: string, now: Date): Promise<Line | null> {
   const snap = await admin.firestore().collection("invoices")
     .where("doctorId", "==", uid)
     .limit(INVOICE_SCAN_LIMIT)
@@ -129,15 +158,38 @@ async function unpaidLine(uid: string, now: Date): Promise<string | null> {
   // see that a bill is unpaid but never how much. Saying the count and the
   // age is the honest version, and keeps money off a lock screen.
   const more = snap.size === INVOICE_SCAN_LIMIT ? "+" : "";
-  const age = oldest ?
-    `, oldest ${Math.max(0, Math.round(
-      (now.getTime() - oldest.getTime()) / 86_400_000))} days` :
-    "";
-  return `${count}${more} ${count === 1 ? "bill" : "bills"} unpaid${age}`;
+  const bills = `${count}${more} ${count === 1 ? "bill" : "bills"}`;
+  const days = oldest ?
+    Math.max(0, Math.round(
+      (now.getTime() - oldest.getTime()) / 86_400_000)) :
+    null;
+
+  if (days === null) {
+    return {title: `🧾 ${bills} still unpaid`, body: "Worth a follow-up."};
+  }
+  const age = plural(days, "day");
+  if (count === 1) {
+    return pick([
+      {title: "🩺 A bill is still awaiting treatment",
+        body: `It has been pending ${age}. Time for a quick follow-up.`},
+      {title: `🧾 ${age} and counting`,
+        body: "1 invoice is still open. A gentle nudge might do it."},
+      {title: "🧾 That's money already yours",
+        body: `1 bill unpaid for ${age}. Shall we chase it?`},
+    ], now);
+  }
+  return pick([
+    {title: `🩺 ${bills} are still awaiting treatment`,
+      body: `The oldest has been pending ${age}. Time for a follow-up.`},
+    {title: `🧾 ${age}? That oldest bill needs a check-up`,
+      body: `${bills} still open on your books.`},
+    {title: "🧾 That's money already yours",
+      body: `${bills} unpaid, one of them for ${age}.`},
+  ], now);
 }
 
 /** Stock running out, and stock going off. */
-async function stockLines(uid: string, now: Date): Promise<string[]> {
+async function stockLines(uid: string, now: Date): Promise<Line[]> {
   const snap = await admin.firestore().collection("medicines")
     .where("doctorId", "==", uid)
     .get();
@@ -160,13 +212,30 @@ async function stockLines(uid: string, now: Date): Promise<string[]> {
     }
   }
 
-  const lines: string[] = [];
-  if (low.length === 1) lines.push(`${low[0]} running low`);
-  else if (low.length > 1) {
-    lines.push(`${low[0]} and ${low.length - 1} more running low`);
+  const lines: Line[] = [];
+  const also = low.length > 1 ? ` and ${low.length - 1} more` : "";
+  if (low.length > 0) {
+    lines.push(pick([
+      {title: "📦 Running on fumes",
+        body: `${low[0]}${also} is nearly out. Restock before a ` +
+          "mid-procedure scramble."},
+      {title: `📦 Stock check: ${low[0]} is low`,
+        body: `${low[0]}${also} needs reordering. Worth doing today.`},
+      {title: "📦 Your shelf is looking thin",
+        body: `${low[0]}${also} is almost out. Time to place an order.`},
+    ], now));
   }
   if (expiring > 0) {
-    lines.push(`${plural(expiring, "medicine")} expiring this month`);
+    const what = plural(expiring, "medicine");
+    lines.push(pick([
+      {title: "⏳ Shelf-life check",
+        body: `${what} expires this month. Swap it out before the ` +
+          "calendar flips."},
+      {title: "⏳ Tick-tock",
+        body: `${what} in your cabinet is hitting its date this month.`},
+      {title: `⏳ ${what} goes off this month`,
+        body: "Worth clearing it off the shelf before it does."},
+    ], now));
   }
   return lines;
 }
@@ -179,7 +248,7 @@ async function stockLines(uid: string, now: Date): Promise<string[]> {
  * morning news, and a clinic that keeps twenty open to-dos would otherwise
  * see the same line every single day until it meant nothing.
  */
-async function tasksLine(uid: string, now: Date): Promise<string | null> {
+async function tasksLine(uid: string, now: Date): Promise<Line | null> {
   const col = admin.firestore()
     .collection("clinics").doc(uid).collection("todos");
   const [made, given] = await Promise.all([
@@ -204,10 +273,37 @@ async function tasksLine(uid: string, now: Date): Promise<string | null> {
   }
 
   if (overdue > 0 && today > 0) {
-    return `${plural(today, "task")} due today, ${overdue} overdue`;
+    return pick([
+      {title: `📋 ${plural(today, "task")} ` +
+        `${today === 1 ? "needs" : "need"} you today`,
+      body: `And ${overdue} ${overdue === 1 ? "is" : "are"} ` +
+        "already overdue a check-up."},
+      {title: `📋 ${plural(overdue, "task")} overdue, ${today} due today`,
+        body: "Shall we clear a couple before the first patient?"},
+      {title: "📋 Your list is building up",
+        body: `${plural(today, "task")} for today, and ${overdue} from before.`},
+    ], now);
   }
-  if (overdue > 0) return `${plural(overdue, "task")} overdue`;
-  if (today > 0) return `${plural(today, "task")} due today`;
+  if (overdue > 0) {
+    return pick([
+      {title: `📋 ${plural(overdue, "task")} overdue a check-up`,
+        body: "It has been sitting in the waiting room a while."},
+      {title: "📋 Something slipped past its date",
+        body: `${plural(overdue, "task")} is overdue. Worth two minutes today.`},
+      {title: `📋 ${plural(overdue, "task")} still waiting on you`,
+        body: "No rush, but it has not forgotten."},
+    ], now);
+  }
+  if (today > 0) {
+    return pick([
+      {title: `📋 ${plural(today, "task")} on today's list`,
+        body: "Tick them off before the day fills up."},
+      {title: "📋 Today's list is ready",
+        body: `${plural(today, "task")} waiting for a free minute.`},
+      {title: `📋 ${plural(today, "task")} to clear today`,
+        body: "Nothing overdue yet. Good place to be."},
+    ], now);
+  }
   return null;
 }
 
@@ -227,7 +323,7 @@ async function tasksLine(uid: string, now: Date): Promise<string | null> {
 async function messagingLine(
   uid: string,
   profile: admin.firestore.DocumentData,
-): Promise<string | null> {
+): Promise<Line | null> {
   // A clinic that turned reminders off is not losing anything.
   if (profile.whatsappRemindersEnabled === false) return null;
 
@@ -251,31 +347,51 @@ async function messagingLine(
   }
 
   if (broken.length === 0) return null;
-  return `${broken.join(" and ")} disconnected — patient reminders are ` +
-    "not going out";
+  // No hook and no emoji: this one is a failure, not a nudge.
+  return {
+    title: `${broken.join(" and ")} disconnected`,
+    body: "Patient reminders are not going out until it is reconnected.",
+  };
 }
 
 /** People invited to the clinic who are still waiting. */
-async function invitesLine(uid: string): Promise<string | null> {
+async function invitesLine(
+  uid: string,
+  now: Date,
+): Promise<Line | null> {
   const snap = await admin.firestore()
     .collection("clinics").doc(uid).collection("invites")
     .where("status", "==", "pending")
     .get();
   if (snap.empty) return null;
-  return `${plural(snap.size, "person", "people")} waiting to join`;
+  const who = plural(snap.size, "person", "people");
+  const they = snap.size === 1 ? "is" : "are";
+  return pick([
+    {title: "👋 Someone's at the front desk",
+      body: `${who} ${they} waiting to join your clinic.`},
+    {title: `👋 ${who} in the waiting room`,
+      body: "They are waiting for you to let them in."},
+    {title: "👋 Waiting on your yes",
+      body: `${who} ${they} still waiting to join the clinic.`},
+  ], now);
 }
 
 /** The quiet half of the plan reminders: seven days out, and three. */
 export function planLine(
   profile: admin.firestore.DocumentData,
   now: Date,
-): string | null {
+): Line | null {
   const expiresAt = profile.expiresDate?.toDate?.();
   if (!(expiresAt instanceof Date)) return null;
   const days = daysBetween(localDateOf(now), localDateOf(expiresAt));
   if (days !== 7 && days !== 3) return null;
   const what = profile.status === "trial" ? "free trial" : "plan";
-  return `Your ${what} ends in ${days} days`;
+  return pick([
+    {title: `📅 ${days} days left on your ${what}`,
+      body: "Worth sorting before it lapses."},
+    {title: `📅 Your ${what} ends in ${days} days`,
+      body: "Renew any time from More › Manage."},
+  ], now);
 }
 
 /**
@@ -287,21 +403,27 @@ export async function summaryLines(
   profile: admin.firestore.DocumentData,
   visits: VisitLite[],
   now: Date,
-): Promise<string[]> {
-  const lines: string[] = [];
+): Promise<Line[]> {
+  const lines: Line[] = [];
 
   if (visits.length > 0) {
     const first = visits.reduce((a, b) => (a.startsAt < b.startsAt ? a : b));
-    lines.push(
-      `${plural(visits.length, "appointment")} today, ` +
-      `first at ${localTimeOf(first.startsAt)}`,
-    );
+    const at = localTimeOf(first.startsAt);
+    const n = plural(visits.length, "patient");
+    lines.push(pick([
+      {title: `🗓️ ${n} on the list today`,
+        body: `First one walks in at ${at}.`},
+      {title: `🗓️ Your day starts at ${at}`,
+        body: `${n} in the book today.`},
+      {title: `🗓️ ${n} booked today`,
+        body: `${at} is your first. Deep breath.`},
+    ], now));
   }
 
   const [messaging, tasks, invites, unpaid, stock] = await Promise.all([
     messagingLine(uid, profile),
     tasksLine(uid, now),
-    invitesLine(uid),
+    invitesLine(uid, now),
     unpaidLine(uid, now),
     stockLines(uid, now),
   ]);
@@ -381,8 +503,14 @@ export async function sendMorningSummaries(
       uid: doc.id,
       key: `summary_${dayKey}`,
       type: "morning_summary",
-      title: lines[0],
-      body: lines.slice(1, 4).join(" · "),
+      // One thing, said whole: a hook and a line of detail, the way a
+      // consumer app sends one. Four items joined by a dot read as a
+      // database dump, and the hook was the part Android clipped.
+      title: lines[0].title,
+      // Anything else is a quiet count on the end, never a second topic.
+      body: lines.length > 1 ?
+        `${lines[0].body} +${lines.length - 1} more` :
+        lines[0].body,
       data: {type: "morning_summary"},
       channelId: "tasks",
       // Before the doors open, and not one of the day's four buzzes.

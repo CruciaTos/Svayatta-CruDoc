@@ -42,8 +42,12 @@ export async function retryQueued(
     considered: 0, sent: 0, stillHeld: 0, expired: 0,
   };
 
+  // No orderBy: a collection-group query that sorts needs its own
+  // COLLECTION_GROUP_ASC index, and without one Firestore rejects the
+  // whole query — which silently broke every retry until it was caught on
+  // a device. Order buys nothing here anyway, since the batch is handled
+  // in full and each entry carries the age it is judged by.
   const snap = await db.collectionGroup(NOTIFY_QUEUE)
-    .orderBy("queuedAt")
     .limit(BATCH)
     .get();
 

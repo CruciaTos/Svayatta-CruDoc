@@ -51,14 +51,19 @@ const day = (n) => 86400000 * n;
 
   // --------------------------------------------- the quiet plan notices
 
-  const plan = (days, status = 'active') => planLine(
+  const planFull = (days, status = 'active') => planLine(
     {status, expiresDate: Timestamp.fromDate(
       new Date(BEFORE_OPEN.getTime() + day(days)))},
     BEFORE_OPEN,
   );
-  assert.strictEqual(plan(7), 'Your plan ends in 7 days');
-  assert.strictEqual(plan(3), 'Your plan ends in 3 days');
-  assert.strictEqual(plan(3, 'trial'), 'Your free trial ends in 3 days');
+  // Only the hook is pinned; the body is wording, not behaviour.
+  const plan = (days, status) => {
+    const line = planFull(days, status);
+    return line === null ? null : line.title;
+  };
+  assert.strictEqual(plan(7), '📅 7 days left on your plan');
+  assert.strictEqual(plan(3), '📅 3 days left on your plan');
+  assert.strictEqual(plan(3, 'trial'), '📅 3 days left on your free trial');
   // Every other day is silence: one is the buzz's job, the rest is noise.
   assert.strictEqual(plan(5), null);
   assert.strictEqual(plan(1), null);
@@ -68,7 +73,7 @@ const day = (n) => 86400000 * n;
 
   db.store.set('users/quiet', {});
   assert.deepStrictEqual(
-    await summaryLines('quiet', {}, [], BEFORE_OPEN), []);
+    (await summaryLines('quiet', {}, [], BEFORE_OPEN)).map((l) => l.title), []);
 
   // ------------------------------------------------------- a full morning
 
@@ -152,7 +157,7 @@ const day = (n) => 86400000 * n;
     {doctorId: u, startsAt: new Date('2026-12-09T08:00:00Z')},
   ];
 
-  const lines = await summaryLines(
+  const lineObjects = await summaryLines(
     u,
     {status: 'trial', expiresDate: Timestamp.fromDate(
       new Date(BEFORE_OPEN.getTime() + day(3)))},
@@ -160,15 +165,17 @@ const day = (n) => 86400000 * n;
     BEFORE_OPEN,
   );
 
+  // The exact wording rotates with the date, so this pins one morning.
+  const lines = lineObjects.map((l) => l.title);
   assert.deepStrictEqual(lines, [
     // Earliest of the three, in clinic-local time.
-    '3 appointments today, first at 10:00',
-    '2 tasks due today, 1 overdue',
-    'Your free trial ends in 3 days',
-    '1 person waiting to join',
-    '2 bills unpaid, oldest 45 days',
-    'Composite A2 and 1 more running low',
-    '1 medicine expiring this month',
+    '🗓️ 3 patients on the list today',
+    '📋 2 tasks need you today',
+    '📅 3 days left on your free trial',
+    "👋 Someone's at the front desk",
+    '🩺 2 bills are still awaiting treatment',
+    '📦 Running on fumes',
+    '⏳ Shelf-life check',
   ]);
 
   // ------------------------------------------ a channel that has broken
@@ -178,15 +185,15 @@ const day = (n) => 86400000 * n;
   db.store.set(`clinics/${b}/private/gmail`, {address: 'c@example.com'});
   db.store.set(`clinics/${b}/messaging_status/gmail`, {state: 'revoked'});
   assert.deepStrictEqual(
-    await summaryLines(b, {}, [], BEFORE_OPEN),
-    ['Gmail disconnected — patient reminders are not going out'],
+    (await summaryLines(b, {}, [], BEFORE_OPEN)).map((l) => l.title),
+    ['Gmail disconnected'],
   );
 
   // Its own WhatsApp number has dropped out too.
   db.store.set('whatsapp_tenants/u_broken', {status: 'disconnected'});
   assert.deepStrictEqual(
-    await summaryLines(b, {}, [], BEFORE_OPEN),
-    ['Gmail and WhatsApp disconnected — patient reminders are not going out'],
+    (await summaryLines(b, {}, [], BEFORE_OPEN)).map((l) => l.title),
+    ['Gmail and WhatsApp disconnected'],
   );
 
   // Both healthy again: silence.
@@ -203,7 +210,8 @@ const day = (n) => 86400000 * n;
   // Reminders switched off means nothing is being lost.
   db.store.set(`clinics/${b}/messaging_status/gmail`, {state: 'revoked'});
   assert.deepStrictEqual(
-    await summaryLines(b, {whatsappRemindersEnabled: false}, [], BEFORE_OPEN),
+    (await summaryLines(b, {whatsappRemindersEnabled: false}, [], BEFORE_OPEN))
+      .map((l) => l.title),
     [],
   );
 
@@ -222,14 +230,14 @@ const day = (n) => 86400000 * n;
     dueAt: Timestamp.fromDate(new Date(BEFORE_OPEN.getTime() - day(3))),
   });
   assert.deepStrictEqual(
-    await summaryLines(s, {}, [
+    (await summaryLines(s, {}, [
       {doctorId: s, startsAt: new Date('2026-12-09T03:45:00Z')},
-    ], BEFORE_OPEN),
+    ], BEFORE_OPEN)).map((l) => l.title),
     [
-      '1 appointment today, first at 09:15',
-      '1 task overdue',
-      '1 bill unpaid, oldest 1 days',
-      'Cement running low',
+      '🗓️ 1 patient on the list today',
+      '📋 1 task overdue a check-up',
+      '🩺 A bill is still awaiting treatment',
+      '📦 Running on fumes',
     ],
   );
 

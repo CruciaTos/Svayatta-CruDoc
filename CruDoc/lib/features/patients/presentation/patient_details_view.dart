@@ -1177,7 +1177,7 @@ class _PatientDetailsBottomBar extends StatelessWidget {
   final VoidCallback onOpenPhysio;
 
   /// Height of the buttons inside the pill.
-  static const double _button = 40;
+  static const double _button = 48;
 
   @override
   Widget build(BuildContext context) {
@@ -1197,9 +1197,9 @@ class _PatientDetailsBottomBar extends StatelessWidget {
       content = canBook
           ? Row(
               children: [
-                newVisitCircle,
-                const SizedBox(width: CruSpace.s8),
                 Expanded(child: chart),
+                const SizedBox(width: CruSpace.s8),
+                newVisitCircle,
               ],
             )
           : chart;
@@ -1212,9 +1212,9 @@ class _PatientDetailsBottomBar extends StatelessWidget {
       content = canBook
           ? Row(
               children: [
-                newVisitCircle,
-                const SizedBox(width: CruSpace.s8),
                 Expanded(child: chart),
+                const SizedBox(width: CruSpace.s8),
+                newVisitCircle,
               ],
             )
           : chart;
@@ -1227,7 +1227,7 @@ class _PatientDetailsBottomBar extends StatelessWidget {
     }
     return MobileNavPill(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s8),
+        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s6),
         child: Center(child: content),
       ),
     );
@@ -1263,7 +1263,7 @@ class _PillCircle extends StatelessWidget {
           shape: BoxShape.circle,
           color: Colors.white.withValues(alpha: hovered ? 0.3 : 0.2),
         ),
-        child: CruIcon(icon, size: 20, strokeWidth: 2, color: Colors.white),
+        child: CruIcon(icon, size: 24, strokeWidth: 2, color: Colors.white),
       ),
     );
   }
@@ -1299,7 +1299,7 @@ class _PillCapsule extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CruIcon(icon, size: 18, strokeWidth: 2, color: MobileBlue.neon),
+            CruIcon(icon, size: 22, strokeWidth: 2, color: MobileBlue.neon),
             const SizedBox(width: CruSpace.s8),
             Text(label, style: MobileType.button.tint(MobileBlue.neon)),
           ],

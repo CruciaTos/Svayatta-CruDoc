@@ -981,6 +981,15 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
       children: [
         MobileHeader(
           title: 'Tasks',
+          // A line under the title, like Patients has, so the search bar
+          // below sits at the same height on both screens.
+          subtitle: isLoading
+              ? null
+              : switch (board.items.length + openTodos) {
+                  0 => 'All caught up',
+                  1 => '1 open task',
+                  final n => '$n open tasks',
+                },
           trailing: MobileCircleButton(
             icon: CruIcons.plus,
             semanticLabel: 'Add',
@@ -1006,8 +1015,13 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
                     tone: MobileTone.blue,
                   ),
                   title: '${RadFormat.images(received.length)} received',
-                  subtitle: lastFrom.isEmpty ? 'From scanners' : 'From $lastFrom',
-                  trailing: MobilePill('Add to worklist', tone: MobileTone.blue),
+                  subtitle: lastFrom.isEmpty
+                      ? 'From scanners'
+                      : 'From $lastFrom',
+                  trailing: MobilePill(
+                    'Add to worklist',
+                    tone: MobileTone.blue,
+                  ),
                   onTap: () => importRadReceived(context, ref),
                 ),
               ],
@@ -1064,8 +1078,13 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
                     tone: MobileTone.blue,
                   ),
                   title: '${RadFormat.images(received.length)} received',
-                  subtitle: lastFrom.isEmpty ? 'From scanners' : 'From $lastFrom',
-                  trailing: MobilePill('Add to worklist', tone: MobileTone.blue),
+                  subtitle: lastFrom.isEmpty
+                      ? 'From scanners'
+                      : 'From $lastFrom',
+                  trailing: MobilePill(
+                    'Add to worklist',
+                    tone: MobileTone.blue,
+                  ),
                   onTap: () => importRadReceived(context, ref),
                 ),
               ],

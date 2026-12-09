@@ -119,6 +119,20 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     (_monthSlides > 0 ? _monthTarget : _monthPage(_monthDate)) + delta,
   );
 
+  /// Both Today buttons (the day card's and the month's) do this: select
+  /// today and, when the month is open, bring it to today's month too, so
+  /// the calendar and the list move together.
+  void _goToday() {
+    final now = ref.read(apptsNowProvider);
+    _select(now);
+    if (!_isMonthExpanded) return;
+    if (_expand.isCompleted) {
+      _goToMonthPage(_monthPage(now));
+    } else {
+      setState(() => _monthDate = DateTime(now.year, now.month));
+    }
+  }
+
   void _pickFromMonth(DateTime day) {
     _select(day);
     _collapse();
@@ -356,7 +370,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                               : null)
                         : (_pageOf(now) == _page ? now : null),
                   ),
-                  const SizedBox(height: CruSpace.s6),
+                  const SizedBox(height: CruSpace.s4),
                   AnimatedBuilder(
                     animation: _expand,
                     builder: (context, _) {
@@ -388,7 +402,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                           onPageChanged: (p) =>
                               setState(() => _monthDate = _pageMonth(p)),
                           onStep: _stepMonth,
-                          onToday: () => _goToMonthPage(_monthPage(now)),
+                          onToday: _goToday,
                         );
                       }
                       // Opening or closing: one month, its week row sliding.
@@ -399,6 +413,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                         selected: day,
                         today: now,
                         onSelect: _pickFromMonth,
+                        onToday: _goToday,
                         onMonthChange: (newMonth) {
                           setState(() => _monthDate = newMonth);
                         },
@@ -410,7 +425,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
             ),
           ),
         ),
-        const SizedBox(height: CruSpace.s8),
+        const SizedBox(height: CruSpace.s16),
         Expanded(
           child: Padding(
             padding: EdgeInsets.fromLTRB(
@@ -511,32 +526,35 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
             CruSpace.s12,
             CruSpace.s10,
           ),
-          child: Row(
-            children: [
-              // The day takes what the counts leave, and gives way first.
-              Expanded(
-                child: Text(
-                  isToday
-                      ? 'Today, ${DateFormat('d MMM').format(day)}'
-                      : DateFormat('EEE, d MMM').format(day),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MobileType.headline.tint(c.label),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 30),
+            child: Row(
+              children: [
+                // The day takes what the counts leave, and gives way first.
+                Expanded(
+                  child: Text(
+                    isToday
+                        ? 'Today, ${DateFormat('d MMM').format(day)}'
+                        : DateFormat('EEE, d MMM').format(day),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MobileType.headline.tint(c.label),
+                  ),
                 ),
-              ),
-              if (!isToday) ...[
-                const SizedBox(width: CruSpace.s8),
-                CruCapsuleButton(
-                  label: 'Today',
-                  height: 30,
-                  onPressed: () => _select(now),
-                ),
+                if (!isToday) ...[
+                  const SizedBox(width: CruSpace.s8),
+                  CruCapsuleButton(
+                    label: 'Today',
+                    height: 30,
+                    onPressed: _goToday,
+                  ),
+                ],
+                if (items.isNotEmpty || walkIns.isNotEmpty) ...[
+                  const SizedBox(width: CruSpace.s8),
+                  _Summary(items: items, walkIns: walkIns, isToday: isToday),
+                ],
               ],
-              if (items.isNotEmpty || walkIns.isNotEmpty) ...[
-                const SizedBox(width: CruSpace.s8),
-                _Summary(items: items, walkIns: walkIns, isToday: isToday),
-              ],
-            ],
+            ),
           ),
         ),
       ],
@@ -728,7 +746,7 @@ class _Glass extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
               CruSpace.s8,
-              CruSpace.s12,
+              CruSpace.s8,
               CruSpace.s8,
               CruSpace.s4,
             ),
@@ -1188,11 +1206,7 @@ class _WeekdayInitials extends StatelessWidget {
                       height: 18 / 14,
                       fontWeight: FontWeight.w700,
                     )
-                    .tint(
-                      today?.weekday == i + 1
-                          ? accent
-                          : ink,
-                    ),
+                    .tint(today?.weekday == i + 1 ? accent : ink),
               ),
             ),
         ],
@@ -1202,23 +1216,21 @@ class _WeekdayInitials extends StatelessWidget {
 }
 
 /// One day in the week strip or the month grid: a number in a circle and a
-/// dot when the day is booked. [fade] dims days outside the month.
+/// dot when the day is booked.
 class _DayCell extends ConsumerWidget {
   const _DayCell({
     required this.day,
     required this.selected,
     required this.today,
     required this.onSelect,
-    this.fade = 0,
   });
 
-  static const rowHeight = 48.0;
+  static const rowHeight = 44.0;
 
   final DateTime day;
   final DateTime selected;
   final DateTime today;
   final ValueChanged<DateTime> onSelect;
-  final double fade;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1231,8 +1243,7 @@ class _DayCell extends ConsumerWidget {
     final isSel = ApptsBuilder.sameDay(day, selected);
     final isToday = ApptsBuilder.sameDay(day, today);
     final count = ref.watch(apptDayItemsProvider(day)).value?.length ?? 0;
-    final dayInk = ink.withValues(alpha: 1 - 0.72 * fade);
-    return CruPressable(
+        return CruPressable(
       onTap: () => onSelect(day),
       semanticLabel: DateFormat('EEEE d MMMM').format(day),
       scaleOnPress: false,
@@ -1250,9 +1261,7 @@ class _DayCell extends ConsumerWidget {
                 shape: BoxShape.circle,
                 color: isSel
                     ? selFill
-                    : (isToday
-                          ? accent.withValues(alpha: 0.2)
-                          : null),
+                    : (isToday ? accent.withValues(alpha: 0.2) : null),
               ),
               child: Text(
                 '${day.day}',
@@ -1261,7 +1270,7 @@ class _DayCell extends ConsumerWidget {
                       fontSize: 16,
                       fontWeight: isSel ? FontWeight.w700 : FontWeight.w400,
                     )
-                    .tint(isSel ? selText : (isToday ? accent : dayInk)),
+                    .tint(isSel ? selText : ink),
               ),
             ),
             const SizedBox(height: CruSpace.s4),
@@ -1277,7 +1286,7 @@ class _DayCell extends ConsumerWidget {
                       margin: EdgeInsets.only(left: i == 0 ? 0 : 3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: accent.withValues(alpha: 0.7 * (1 - fade)),
+                        color: accent.withValues(alpha: 0.7),
                       ),
                     ),
                 ],
@@ -1951,62 +1960,94 @@ int _monthPage(DateTime month) =>
 DateTime _pageMonth(int page) =>
     DateTime(_monthEpoch + page ~/ 12, page % 12 + 1);
 
-/// Today, the previous and next month: under the open month.
+/// Today, the previous and next month: under the open month, on the blue
+/// card, so each button is a white disc or pill with blue ink.
 class _MonthStepper extends StatelessWidget {
   const _MonthStepper({
     required this.month,
     required this.today,
+    required this.selected,
     required this.onStep,
     required this.onToday,
   });
 
   final DateTime month;
   final DateTime today;
+  final DateTime selected;
   final ValueChanged<int> onStep;
   final VoidCallback onToday;
 
   @override
   Widget build(BuildContext context) {
-    final isCurrentMonth =
-        month.year == today.year && month.month == today.month;
+    final atToday =
+        month.year == today.year &&
+        month.month == today.month &&
+        ApptsBuilder.sameDay(selected, today);
     return Padding(
       padding: const EdgeInsets.only(top: CruSpace.s4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          if (!isCurrentMonth) ...[
-            CruCapsuleButton(
+          if (!atToday) ...[
+            _OnBlueButton(
               label: 'Today',
-              height: 28,
-              onPressed: () {
+              onTap: () {
                 MobileHaptics.select();
                 onToday();
               },
             ),
             const SizedBox(width: CruSpace.s6),
           ],
-          CruIconButton(
+          _OnBlueButton(
             icon: CruIcons.chevronLeft,
-            semanticLabel: 'Previous month',
-            size: 32,
-            iconSize: 16,
-            onPressed: () {
+            label: 'Previous month',
+            onTap: () {
               MobileHaptics.select();
               onStep(-1);
             },
           ),
           const SizedBox(width: CruSpace.s4),
-          CruIconButton(
+          _OnBlueButton(
             icon: CruIcons.chevronRight,
-            semanticLabel: 'Next month',
-            size: 32,
-            iconSize: 16,
-            onPressed: () {
+            label: 'Next month',
+            onTap: () {
               MobileHaptics.select();
               onStep(1);
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A white disc (icon) or pill (text) with blue ink, for the blue calendar.
+class _OnBlueButton extends StatelessWidget {
+  const _OnBlueButton({this.icon, required this.label, required this.onTap});
+
+  final CruIconData? icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return CruPressable(
+      onTap: onTap,
+      semanticLabel: label,
+      builder: (context, hovered) => Container(
+        height: 30,
+        width: icon == null ? null : 30,
+        padding: icon == null
+            ? const EdgeInsets.symmetric(horizontal: CruSpace.s12)
+            : null,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: Colors.white.withValues(alpha: hovered ? 0.92 : 1),
+          shape: const StadiumBorder(),
+        ),
+        child: icon != null
+            ? CruIcon(icon!, size: 16, strokeWidth: 2.2, color: _calRoyal)
+            : Text(label, style: MobileType.button.tint(_calRoyal)),
       ),
     );
   }
@@ -2025,6 +2066,7 @@ class _MonthGrid extends StatelessWidget {
     required this.today,
     required this.onSelect,
     required this.onMonthChange,
+    required this.onToday,
   });
 
   final DateTime month;
@@ -2034,6 +2076,7 @@ class _MonthGrid extends StatelessWidget {
   final DateTime today;
   final ValueChanged<DateTime> onSelect;
   final ValueChanged<DateTime> onMonthChange;
+  final VoidCallback onToday;
 
   @override
   Widget build(BuildContext context) {
@@ -2067,12 +2110,17 @@ class _MonthGrid extends StatelessWidget {
                           children: [
                             for (final d in weeks[i])
                               Expanded(
-                                child: _DayCell(
-                                  day: d,
-                                  selected: selected,
-                                  today: today,
-                                  onSelect: onSelect,
-                                  fade: d.month == month.month ? 0 : t,
+                                // Days of the neighbouring months fade out as
+                                // the grid opens: the open pager shows none,
+                                // so the hand-over has nothing to pop in.
+                                child: Opacity(
+                                  opacity: d.month == month.month ? 1 : 1 - t,
+                                  child: _DayCell(
+                                    day: d,
+                                    selected: selected,
+                                    today: today,
+                                    onSelect: onSelect,
+                                  ),
                                 ),
                               ),
                           ],
@@ -2093,10 +2141,10 @@ class _MonthGrid extends StatelessWidget {
                 child: _MonthStepper(
                   month: month,
                   today: today,
+                  selected: selected,
                   onStep: (delta) =>
                       onMonthChange(DateTime(month.year, month.month + delta)),
-                  onToday: () =>
-                      onMonthChange(DateTime(today.year, today.month)),
+                  onToday: onToday,
                 ),
               ),
             ),
@@ -2175,6 +2223,7 @@ class _MonthPager extends StatelessWidget {
           child: _MonthStepper(
             month: month,
             today: today,
+            selected: selected,
             onStep: onStep,
             onToday: onToday,
           ),

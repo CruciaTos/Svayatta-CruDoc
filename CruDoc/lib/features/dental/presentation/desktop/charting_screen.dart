@@ -1630,6 +1630,7 @@ class ChartPhoneHeader extends StatelessWidget {
               size: 40,
               allergic: allergic,
               detailsPending: patientDetailsPending(patient),
+              patientId: patient.id,
             ),
             const SizedBox(width: CruSpace.s10),
             Expanded(

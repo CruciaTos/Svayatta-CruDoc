@@ -301,33 +301,32 @@ class _ToothChartCardState extends ConsumerState<ToothChartCard> {
       );
 
       // Top row: the picked tooth on the left (tap opens it), the caller's
-      // trailing pill on the right. Nothing to show: no row, no space.
+      // trailing pill on the right. Reserve the label's space permanently so
+      // tapping a tooth never shifts the chart.
       final sel = _selected;
       final trailing = widget.topTrailing;
-      phoneTopRow = sel != null || trailing != null;
-      controls = !phoneTopRow
-          ? const SizedBox.shrink()
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: sel == null
-                      ? const SizedBox.shrink()
-                      : Align(
-                          alignment: Alignment.centerLeft,
-                          child: _Peek(
-                            tooth: sel,
-                            visual: data.of(sel),
-                            onOpen: () => _open(sel),
-                          ),
-                        ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: CruSpace.s12),
-                  trailing,
-                ],
-              ],
-            );
+      phoneTopRow = true;
+      controls = Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: sel == null
+                  ? const _PeekPlaceholder()
+                  : _Peek(
+                      tooth: sel,
+                      visual: data.of(sel),
+                      onOpen: () => _open(sel),
+                    ),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: CruSpace.s12),
+            trailing,
+          ],
+        ],
+      );
     } else {
       controls = Wrap(
         spacing: CruSpace.s8,
@@ -617,6 +616,73 @@ class _PerioNotice extends StatelessWidget {
               'No perio exam yet. Gum lines, pockets and bleeding show on '
               'the teeth once you chart one.',
               style: CruType.subhead.tint(c.label2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Reserves [_Peek]'s exact height before a tooth is tapped on phone so the
+/// chart never shifts when a tooth label appears.
+class _PeekPlaceholder extends StatelessWidget {
+  const _PeekPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: CruSpace.s14,
+        vertical: CruSpace.s10,
+      ),
+      decoration: ShapeDecoration(
+        color: c.inset,
+        shape: cruShape(
+          CruRadius.control,
+          side: BorderSide(color: c.hairline),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: c.surface,
+              shape: cruShape(CruRadius.iconTile),
+            ),
+            child: CruIcon(DentalIcons.tooth, size: 18, color: c.label3),
+          ),
+          const SizedBox(width: CruSpace.s12),
+          Expanded(
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                // Matches [_Peek]'s two-line text column height at any text scale.
+                Visibility(
+                  visible: false,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('A', style: CruType.callout.w600, maxLines: 1),
+                      Text('A', style: CruType.caption, maxLines: 1),
+                    ],
+                  ),
+                ),
+                Text(
+                  'Tap a tooth',
+                  style: CruType.callout.tint(c.label3),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
         ],

@@ -191,11 +191,13 @@ class SearchLiftField extends StatelessWidget {
     required this.controller,
     required this.onClear,
     required this.child,
+    this.cancelDecoration,
   });
 
   final TextEditingController controller;
   final VoidCallback onClear;
   final Widget child;
+  final ShapeDecoration? cancelDecoration;
 
   @override
   Widget build(BuildContext context) {
@@ -221,7 +223,18 @@ class SearchLiftField extends StatelessWidget {
           builder: (context, _) {
             final t = lift.animation.value;
             if (t == 0) return const SizedBox.shrink();
+            final c = context.cru;
+            final boxDecoration =
+                cancelDecoration ??
+                ShapeDecoration(
+                  color: c.surface,
+                  shape: cruShape(
+                    CruRadius.control,
+                    side: BorderSide(color: c.hairline),
+                  ),
+                );
             return ClipRect(
+              clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
               child: Align(
                 alignment: Alignment.centerLeft,
                 widthFactor: t,
@@ -229,7 +242,27 @@ class SearchLiftField extends StatelessWidget {
                   opacity: t,
                   child: Padding(
                     padding: const EdgeInsets.only(left: CruSpace.s12),
-                    child: CruLink(label: 'Cancel', onPressed: lift.cancel),
+                    child: CruPressable(
+                      onTap: lift.cancel,
+                      semanticLabel: 'Cancel',
+                      scaleOnPress: false,
+                      builder: (context, hovered) => Container(
+                        height: CruSize.searchBarPhone,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: CruSpace.s16,
+                        ),
+                        alignment: Alignment.center,
+                        decoration: boxDecoration,
+                        child: Text(
+                          'Cancel',
+                          style: CruType.subhead.w600.tint(
+                            hovered
+                                ? cruHoverShade(c.accentText, c)
+                                : c.accentText,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),

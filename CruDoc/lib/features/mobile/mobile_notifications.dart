@@ -144,7 +144,11 @@ class _MobileNotificationsScreenState
           title: 'Pick up where you left off',
           children: [
             MobileRow(
-              leading: MobileAvatar(name: last.fullName, size: 38),
+              leading: MobileAvatar(
+                name: last.fullName,
+                size: 38,
+                patientId: last.id,
+              ),
               title: last.fullName,
               subtitle: feed.lastPatientAt == null
                   ? null
@@ -227,7 +231,11 @@ class _MobileNotificationsScreenState
           children: [
             for (final p in feed.birthdays)
               MobileRow(
-                leading: MobileAvatar(name: p.fullName, size: 38),
+                leading: MobileAvatar(
+                  name: p.fullName,
+                  size: 38,
+                  patientId: p.id,
+                ),
                 title: p.fullName,
                 subtitle: 'Turns ${now.year - p.dateOfBirth.year} today',
                 trailing: MobileChip(
@@ -295,7 +303,11 @@ class _MobileNotificationsScreenState
               behavior: HitTestBehavior.opaque,
               onTap: () => openMobilePatient(context, p),
               child: VisitBadged(
-                avatar: MobileAvatar(name: p!.fullName, size: 38),
+                avatar: MobileAvatar(
+                  name: p!.fullName,
+                  size: 38,
+                  patientId: p.id,
+                ),
                 avatarSize: 38,
                 homeVisit: i.homeVisit,
               ),

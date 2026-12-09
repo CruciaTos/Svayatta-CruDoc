@@ -34,9 +34,6 @@ class _TemplatesTabState extends ConsumerState<TemplatesTab> {
   /// Rendered first pages, by template id and version.
   static final Map<String, _Thumb> _thumbCache = {};
 
-  /// Which defaults are showing when the doctor can set both.
-  bool _clinicDefaults = false;
-
   void _toast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showIsland(SnackBar(content: Text(msg)));
@@ -188,14 +185,8 @@ class _TemplatesTabState extends ConsumerState<TemplatesTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (isDoctor || canEditClinic) ...[
-          _defaultsCard(
-            templates: templates,
-            settings: settings,
-            doctorProfile: doctorProfile,
-            isDoctor: isDoctor,
-            canEditClinic: canEditClinic,
-          ),
+        if (!phone && (isDoctor || canEditClinic)) ...[
+          const DefaultTemplatesCard(),
           const SizedBox(height: CruSpace.cardGap + CruSpace.s8),
         ],
 
@@ -274,13 +265,39 @@ class _TemplatesTabState extends ConsumerState<TemplatesTab> {
     );
   }
 
-  Widget _defaultsCard({
-    required List<DocTemplate> templates,
-    required ClinicDocSettings settings,
-    required DoctorDocProfile? doctorProfile,
-    required bool isDoctor,
-    required bool canEditClinic,
-  }) {
+}
+
+/// Default templates card (Mine / Clinic segmented switch and per-document-kind
+/// dropdowns). Shown in Documents on desktop and in Settings on phone.
+class DefaultTemplatesCard extends ConsumerStatefulWidget {
+  const DefaultTemplatesCard({super.key});
+
+  @override
+  ConsumerState<DefaultTemplatesCard> createState() =>
+      _DefaultTemplatesCardState();
+}
+
+class _DefaultTemplatesCardState extends ConsumerState<DefaultTemplatesCard> {
+  /// Which defaults are showing when the doctor can set both.
+  bool _clinicDefaults = false;
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showIsland(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final access = ref.watch(clinicAccessProvider).value;
+    final canEditClinic =
+        access == null || access.can(ClinicPermission.settings);
+    final isDoctor = access == null || access.kind == MemberKind.doctor;
+    if (!isDoctor && !canEditClinic) return const SizedBox.shrink();
+
+    final templates = ref.watch(docTemplatesProvider).value ?? builtinTemplates;
+    final settings =
+        ref.watch(clinicDocSettingsProvider).value ?? const ClinicDocSettings();
+    final doctorProfile = ref.watch(myDocProfileProvider).value;
     final both = isDoctor && canEditClinic;
     final forClinic = both ? _clinicDefaults : !isDoctor;
 

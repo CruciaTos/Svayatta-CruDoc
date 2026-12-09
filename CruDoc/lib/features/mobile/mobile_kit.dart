@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:doctor_management_app/features/files/data/files_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/search_lift.dart';
@@ -664,15 +665,16 @@ class MobileCard extends StatelessWidget {
   }
 }
 
-/// A person's monogram in a double ring: a thin gap in the page colour,
-/// then a ring in the person's own colour that sweeps into a lighter
-/// tint of it. [size] is the monogram's own size; the rings add 9 px.
+/// A person's photo (when available) or monogram in a double ring: a thin gap
+/// in the page colour, then a ring in the person's own colour that sweeps into
+/// a lighter tint of it. [size] is the inner circle's size; the rings add 9 px.
 class MobileAvatar extends StatelessWidget {
   const MobileAvatar({
     super.key,
     required this.name,
     this.size = 40,
     this.pending = false,
+    this.patientId,
   });
 
   final String name;
@@ -681,6 +683,10 @@ class MobileAvatar extends StatelessWidget {
   /// The record is still missing details: the ring turns amber (waiting)
   /// instead of carrying the name's own colour.
   final bool pending;
+
+  /// When provided, loads and shows the patient's profile photo, falling back
+  /// to the monogram when none exists or while loading.
+  final String? patientId;
 
   @override
   Widget build(BuildContext context) {
@@ -696,6 +702,7 @@ class MobileAvatar extends StatelessWidget {
     final light = Color.lerp(vivid, Colors.white, 0.5)!;
     final ring = size >= 48 ? 3.0 : 2.5;
     final gap = size >= 48 ? 2.5 : 2.0;
+    final fallback = CruMonogram(name: name, size: size, showRing: false);
     return Container(
       padding: EdgeInsets.all(ring),
       decoration: BoxDecoration(
@@ -711,7 +718,56 @@ class MobileAvatar extends StatelessWidget {
       child: Container(
         padding: EdgeInsets.all(gap),
         decoration: BoxDecoration(shape: BoxShape.circle, color: c.surface),
-        child: CruMonogram(name: name, size: size, showRing: false),
+        child: MobilePatientPhotoCircle(
+          patientId: patientId,
+          size: size,
+          fallback: fallback,
+        ),
+      ),
+    );
+  }
+}
+
+/// Round patient photo of [size], falling back to [fallback] while loading,
+/// on error, or when [patientId] has no photo.
+class MobilePatientPhotoCircle extends ConsumerWidget {
+  const MobilePatientPhotoCircle({
+    super.key,
+    required this.patientId,
+    required this.size,
+    required this.fallback,
+  });
+
+  final String? patientId;
+  final double size;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = patientId?.trim() ?? '';
+    if (id.isEmpty) return fallback;
+    final provider = ref.watch(patientProfilePhotoImageProvider(id)).value;
+    if (provider == null) return fallback;
+    final px = (size * MediaQuery.devicePixelRatioOf(context) * 2).round();
+    final resized = ResizeImage.resizeIfNeeded(
+      px > 0 ? px : null,
+      null,
+      provider,
+    );
+    return ClipOval(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Image(
+          image: resized,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          frameBuilder: (_, child, frame, sync) =>
+              (sync || frame != null) ? child : fallback,
+          errorBuilder: (_, _, _) => fallback,
+        ),
       ),
     );
   }
@@ -1627,8 +1683,20 @@ class MobileSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    final decoration = ShapeDecoration(
+      color: c.surface,
+      shape: cruShape(CruRadius.control + 2),
+      shadows: [
+        BoxShadow(
+          color: const Color(0xFF0B1B4D).withValues(alpha: 0.10),
+          blurRadius: 18,
+          offset: const Offset(0, 6),
+        ),
+      ],
+    );
     return SearchLiftField(
       controller: controller,
+      cancelDecoration: decoration,
       onClear: () {
         controller.clear();
         onChanged('');
@@ -1636,17 +1704,7 @@ class MobileSearchField extends StatelessWidget {
       child: Container(
         height: CruSize.searchBarPhone,
         padding: const EdgeInsets.only(left: CruSpace.s16, right: CruSpace.s4),
-        decoration: ShapeDecoration(
-          color: c.surface,
-          shape: cruShape(CruRadius.control + 2),
-          shadows: [
-            BoxShadow(
-              color: const Color(0xFF0B1B4D).withValues(alpha: 0.10),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
+        decoration: decoration,
         child: Row(
           children: [
             CruIcon(

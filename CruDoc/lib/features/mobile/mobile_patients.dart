@@ -95,6 +95,7 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
         name: s.name,
         size: 34,
         pending: patientDetailsPending(s.patient),
+        patientId: s.id,
       ),
       actions: [
         if (hasPhone) ...[
@@ -772,10 +773,7 @@ class _PatientRow extends StatelessWidget {
           ? 'Seen ${d.toLowerCase()}'
           : 'Last seen $d';
     }
-    final sub = [
-      PatientFormat.ageSex(s.patient),
-      seen ?? s.condition ?? '',
-    ].where((t) => t.isNotEmpty).join(' · ');
+    final sub = seen ?? '';
 
     Widget? trailing;
     if (s.hasBalance) {
@@ -800,6 +798,7 @@ class _PatientRow extends StatelessWidget {
         name: s.name,
         size: 34,
         pending: patientDetailsPending(s.patient),
+        patientId: s.id,
       ),
       title: s.name,
       subtitle: sub.isEmpty ? null : sub,

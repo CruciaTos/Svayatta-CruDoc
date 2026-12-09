@@ -163,6 +163,7 @@ class PatientPinnedBar extends StatelessWidget {
                                   size: 28,
                                   allergic: allergic,
                                   detailsPending: patientDetailsPending(p),
+                                  patientId: p.id,
                                 ),
                                 const SizedBox(width: CruSpace.s8),
                                 Flexible(

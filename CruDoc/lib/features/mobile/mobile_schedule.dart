@@ -431,6 +431,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                     items.value ?? const <ApptItem>[],
                     walkIns,
                   ),
+                  const CruSeparator(),
                   Expanded(
                     child: SingleChildScrollView(
                       physics: const ClampingScrollPhysics(),
@@ -689,8 +690,13 @@ class _Rail extends StatelessWidget {
   }
 }
 
-/// A soft frosted pane behind the calendar: the backdrop blurred, a faint
-/// wash of the ink over it and a hairline edge.
+/// The calendar card's blue: the nav bar's gradient, deep navy into royal
+/// blue, so the white day card sits between two blue anchors.
+const _calNavy = Color(0xFF1E2B6F);
+const _calRoyal = Color(0xFF3454D1);
+
+/// The calendar's hero card: a diagonal navy-to-royal gradient with a soft
+/// blue glow behind its top-right corner. Everything inside reads white.
 class _Glass extends StatelessWidget {
   const _Glass({required this.child});
 
@@ -698,16 +704,26 @@ class _Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = mobileInk(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(CruRadius.card),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_calNavy, _calRoyal],
+          ),
+        ),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: ink.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(CruRadius.card),
-            border: Border.all(color: ink.withValues(alpha: 0.10)),
+            gradient: RadialGradient(
+              center: Alignment.topRight,
+              radius: 0.9,
+              colors: [
+                const Color(0xFF8FA8FF).withValues(alpha: 0.35),
+                const Color(0xFF8FA8FF).withValues(alpha: 0),
+              ],
+            ),
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -1154,9 +1170,9 @@ class _WeekdayInitials extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final eve = mobileOnDark(context);
-    final ink = mobileInk(context);
-    final accent = eve ? Colors.white : MobileBlue.neon;
+    // Always on the blue calendar card: muted white, today's column full.
+    const accent = Colors.white;
+    final ink = Colors.white.withValues(alpha: 0.6);
     return Padding(
       padding: EdgeInsets.zero,
       child: Row(
@@ -1175,7 +1191,7 @@ class _WeekdayInitials extends StatelessWidget {
                     .tint(
                       today?.weekday == i + 1
                           ? accent
-                          : ink.withValues(alpha: 0.55),
+                          : ink,
                     ),
               ),
             ),
@@ -1206,13 +1222,12 @@ class _DayCell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Day: dark ink on the light canvas, the selected day a Neon Blue
-    // circle. Evening: white on navy, the selected day a white circle.
-    final eve = mobileOnDark(context);
-    final ink = mobileInk(context);
-    final selFill = eve ? Colors.white : MobileBlue.neon;
-    final selText = eve ? MobileBlue.neon : Colors.white;
-    final accent = eve ? Colors.white : MobileBlue.neon;
+    // On the blue calendar card: white numbers, the selected day a white
+    // circle with bold blue text.
+    const ink = Colors.white;
+    const selFill = Colors.white;
+    const selText = _calRoyal;
+    const accent = Colors.white;
     final isSel = ApptsBuilder.sameDay(day, selected);
     final isToday = ApptsBuilder.sameDay(day, today);
     final count = ref.watch(apptDayItemsProvider(day)).value?.length ?? 0;
@@ -1236,13 +1251,16 @@ class _DayCell extends ConsumerWidget {
                 color: isSel
                     ? selFill
                     : (isToday
-                          ? accent.withValues(alpha: eve ? 0.2 : 0.1)
+                          ? accent.withValues(alpha: 0.2)
                           : null),
               ),
               child: Text(
                 '${day.day}',
                 style: MobileType.date.tabular
-                    .copyWith(fontSize: 16, fontWeight: FontWeight.w400)
+                    .copyWith(
+                      fontSize: 16,
+                      fontWeight: isSel ? FontWeight.w700 : FontWeight.w400,
+                    )
                     .tint(isSel ? selText : (isToday ? accent : dayInk)),
               ),
             ),
@@ -1434,7 +1452,7 @@ class _WalkInRow extends ConsumerWidget {
         if (item.tokenNumber != null) 'Token ${item.tokenNumber}',
         ?item.reason,
       ].join(' · '),
-      leading: MobileAvatar(name: item.name, size: 34),
+      leading: MobileAvatar(name: item.name, size: 34, patientId: p?.id),
       actions: [
         if (p != null)
           MobileSheetAction(
@@ -1673,7 +1691,7 @@ class _ApptRow extends ConsumerWidget {
       subtitle:
           '${DashFormat.time(item.start)} · ${DashFormat.minutes(item.durationMinutes)}'
           '${item.detailLine == null ? '' : ' · ${item.detailLine}'}',
-      leading: MobileAvatar(name: item.name, size: 34),
+      leading: MobileAvatar(name: item.name, size: 34, patientId: p?.id),
       actions: [
         MobileSheetAction(
           label: 'Visit details',

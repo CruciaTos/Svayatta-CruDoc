@@ -27,7 +27,9 @@ import 'package:doctor_management_app/features/mobile/mobile_invoices.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_revenue.dart';
 import 'package:doctor_management_app/features/mobile/mobile_wave.dart';
+import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/features/settings/presentation/documents/templates_tab.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/subscription/presentation/plan_upgrade_card.dart';
 import 'package:doctor_management_app/features/subscription/presentation/subscription_billing_page.dart';
@@ -678,6 +680,10 @@ class _MobileSettingsList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
+    final access = ref.watch(clinicAccessProvider).value;
+    final canEditClinic =
+        access == null || access.can(ClinicPermission.settings);
+    final isDoctor = access == null || access.kind == MemberKind.doctor;
     final sections = [
       for (final s in SettingsSection.values)
         if (showSettingsSection(ref, s) && s != SettingsSection.appearance) s,
@@ -705,6 +711,25 @@ class _MobileSettingsList extends ConsumerWidget {
                 ),
                 chevron: true,
                 onTap: () => openMobileSettings(context, ref, s),
+              ),
+            if (isDoctor || canEditClinic)
+              MobileRow(
+                leading: const MobileIconTile(
+                  icon: CruIcons.fileText,
+                  tone: MobileTone.slate,
+                ),
+                title: 'Default templates',
+                titleStyle: MobileType.row.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+                chevron: true,
+                onTap: () => pushMobile(
+                  context,
+                  const MobileHostPage(
+                    backLabel: 'Settings',
+                    child: _DefaultTemplatesSettingsPage(),
+                  ),
+                ),
               ),
           ],
         ),
@@ -805,6 +830,36 @@ class _MobileSettingsList extends ConsumerWidget {
         const Center(child: LegalLinksRow()),
         const SizedBox(height: CruSpace.s24),
       ],
+    );
+  }
+}
+
+/// Phone Settings page for choosing default document templates.
+class _DefaultTemplatesSettingsPage extends StatelessWidget {
+  const _DefaultTemplatesSettingsPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return SingleChildScrollView(
+      padding: CruSpace.mainPaddingPhone,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Default templates',
+              style: CruType.largeTitle.copyWith(fontSize: 28).tint(c.label),
+            ),
+          ),
+          const SizedBox(height: CruSpace.s16),
+          const DefaultTemplatesCard(),
+          const SizedBox(height: CruSpace.s24),
+          const Center(child: LegalLinksRow()),
+          const SizedBox(height: CruSpace.s16),
+        ],
+      ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,6 +12,7 @@ import 'package:doctor_management_app/features/files/data/file_types.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
 import 'package:doctor_management_app/features/files/domain/files_builder.dart';
 import 'package:doctor_management_app/features/files/domain/files_models.dart';
+import 'package:doctor_management_app/features/files/presentation/widgets/progressive_picture.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/team/data/team_providers.dart';
 
@@ -54,6 +56,29 @@ final patientProfilePhotoProvider =
       ref.watch(authStateProvider);
       ref.watch(clinicAccessProvider);
       return FilesRepository.instance.patientProfilePhoto(patientId);
+    });
+
+/// Resolved [ImageProvider] for a patient's profile photo, cached per patient.
+/// Uses the local copy if on device, else the synced thumbnail, else downloads
+/// once from storage. Returns null when the patient has no photo or it fails.
+final patientProfilePhotoImageProvider =
+    FutureProvider.family<ImageProvider?, String>((ref, patientId) async {
+      final file = await ref.watch(
+        patientProfilePhotoProvider(patientId).future,
+      );
+      if (file == null) return null;
+      final repo = FilesRepository.instance;
+      final local = await repo.existingLocalCopy(file);
+      if (local != null) return FileImage(local);
+      final thumb = fileThumbBytes(file);
+      if (thumb != null) return MemoryImage(thumb);
+      if (file.storagePath.isEmpty) return null;
+      try {
+        final downloaded = await repo.localCopy(file);
+        return FileImage(downloaded);
+      } catch (_) {
+        return null;
+      }
     });
 
 /// The signed-in person, as the Files rules see them. Tests override it.

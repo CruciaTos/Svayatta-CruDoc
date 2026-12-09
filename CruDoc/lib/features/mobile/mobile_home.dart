@@ -162,7 +162,7 @@ class _NowCard extends ConsumerWidget {
       context,
       title: u.name,
       subtitle: u.details,
-      leading: MobileAvatar(name: u.name, size: 34),
+      leading: MobileAvatar(name: u.name, size: 34, patientId: p?.id),
       actions: [
         if (p != null)
           MobileSheetAction(
@@ -473,7 +473,7 @@ class _BookedCard extends ConsumerWidget {
     context,
     title: item.name,
     subtitle: [?item.ageSex, ?item.reason].join(' · '),
-    leading: MobileAvatar(name: item.name, size: 34),
+    leading: MobileAvatar(name: item.name, size: 34, patientId: p.id),
     actions: [
       MobileSheetAction(
         label: 'Open patient',

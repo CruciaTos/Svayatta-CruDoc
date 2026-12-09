@@ -919,10 +919,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
         recentActivity.removeRange(10, recentActivity.length);
       }
 
-      final hasActiveFilter =
-          statusFilter != TaskStatusFilter.any ||
-          _timeFilter != TaskTimeFilter.any;
-
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -934,7 +930,7 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
                 _statusFilter = TaskStatusFilter.any;
               }),
             ),
-          // 2. Recent activity, as a sliding strip
+          // Recent activity, as a sliding strip
           _RecentActivityStrip(
             items: recentActivity,
             now: now,
@@ -942,67 +938,9 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             onTap: (t) => _handleTaskTap(context, t),
             onLongPress: (t) => _openTaskActions(context, t),
           ),
-          const SizedBox(height: CruSpace.s16),
+          if (recentActivity.isNotEmpty) const SizedBox(height: CruSpace.s16),
 
-          // 3. Search bar with filter icon: the same on every source, so it
-          // stays put while they slide (the dot follows the open source).
-          SwipePinned(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: MobileMetrics.gutter,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: MobileSearchField(
-                      controller: _search,
-                      hint: 'Search tasks',
-                      onChanged: (q) => setState(() => _query = q),
-                      trailing: MobileSearchTool(
-                        icon: CruIcons.settings,
-                        semanticLabel: 'Filter tasks',
-                        active:
-                            _statusFilter != TaskStatusFilter.any ||
-                            _timeFilter != TaskTimeFilter.any,
-                        onTap: () => _openFilterModal(context, effectiveSource),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Active filter removable chips
-          if (hasActiveFilter) ...[
-            const SizedBox(height: CruSpace.s8),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: MobileMetrics.gutter,
-              ),
-              child: Wrap(
-                spacing: CruSpace.s8,
-                runSpacing: CruSpace.s6,
-                children: [
-                  if (statusFilter != TaskStatusFilter.any)
-                    _RemovableFilterChip(
-                      label: 'Status: ${statusFilter.label}',
-                      onRemove: () =>
-                          setState(() => _statusFilter = TaskStatusFilter.any),
-                    ),
-                  if (_timeFilter != TaskTimeFilter.any)
-                    _RemovableFilterChip(
-                      label: 'Time: ${_timeFilter.label}',
-                      onRemove: () =>
-                          setState(() => _timeFilter = TaskTimeFilter.any),
-                    ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: CruSpace.s16),
-
-          // 4. One flat list of tasks
+          // One flat list of tasks
           if (board.items.isEmpty && board.finished.isEmpty)
             const MobileEmpty(
               icon: CruIcons.check,
@@ -1033,6 +971,11 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
       );
     }
 
+    final hasActiveFilter =
+        effectiveSource != TaskSourceFilter.todo &&
+        (_statusFilter != TaskStatusFilter.any ||
+            _timeFilter != TaskTimeFilter.any);
+
     return ListView(
       padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
       children: [
@@ -1048,33 +991,88 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             ),
           ),
         ),
-        const SizedBox(height: CruSpace.s16),
-        if (received.isNotEmpty) ...[
-          MobileRowGroup(
-            children: [
-              MobileRow(
-                leading: const MobileIconTile(
-                  icon: RadIcons.import,
-                  tone: MobileTone.blue,
-                ),
-                title: '${RadFormat.images(received.length)} received',
-                subtitle: lastFrom.isEmpty ? 'From scanners' : 'From $lastFrom',
-                trailing: MobilePill('Add to worklist', tone: MobileTone.blue),
-                onTap: () => importRadReceived(context, ref),
-              ),
-            ],
-          ),
-          const SizedBox(height: CruSpace.s12),
-        ],
         // No clinical sources: Tasks is just the to-do list.
-        if (none)
-          const MobileTodoPage()
-        else if (isLoading)
+        if (none) ...[
+          const SizedBox(height: CruSpace.s16),
+          const MobileTodoPage(),
+        ] else if (isLoading) ...[
+          const SizedBox(height: CruSpace.s16),
+          if (received.isNotEmpty) ...[
+            MobileRowGroup(
+              children: [
+                MobileRow(
+                  leading: const MobileIconTile(
+                    icon: RadIcons.import,
+                    tone: MobileTone.blue,
+                  ),
+                  title: '${RadFormat.images(received.length)} received',
+                  subtitle: lastFrom.isEmpty ? 'From scanners' : 'From $lastFrom',
+                  trailing: MobilePill('Add to worklist', tone: MobileTone.blue),
+                  onTap: () => importRadReceived(context, ref),
+                ),
+              ],
+            ),
+            const SizedBox(height: CruSpace.s12),
+          ],
           const MobileRowGroup(
             children: [MobileLoading('Loading your tasks…', height: 160)],
-          )
-        else ...[
-          // 1. Source filter pill row (shown only when > 1 source is available)
+          ),
+        ] else ...[
+          // 1. Search bar with filter icon right under the header (matching
+          // Patients' top gap so the bar sits at the same vertical position).
+          SwipePinned(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                MobileMetrics.gutter,
+                CruSpace.s16,
+                MobileMetrics.gutter,
+                CruSpace.s12,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: MobileSearchField(
+                      controller: _search,
+                      hint: 'Search tasks',
+                      onChanged: (q) => setState(() {
+                        _query = q;
+                        if (effectiveSource == TaskSourceFilter.todo &&
+                            q.isNotEmpty) {
+                          _sourceFilter = TaskSourceFilter.all;
+                        }
+                      }),
+                      trailing: MobileSearchTool(
+                        icon: CruIcons.settings,
+                        semanticLabel: 'Filter tasks',
+                        active:
+                            _statusFilter != TaskStatusFilter.any ||
+                            _timeFilter != TaskTimeFilter.any,
+                        onTap: () => _openFilterModal(context, effectiveSource),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (received.isNotEmpty) ...[
+            MobileRowGroup(
+              children: [
+                MobileRow(
+                  leading: const MobileIconTile(
+                    icon: RadIcons.import,
+                    tone: MobileTone.blue,
+                  ),
+                  title: '${RadFormat.images(received.length)} received',
+                  subtitle: lastFrom.isEmpty ? 'From scanners' : 'From $lastFrom',
+                  trailing: MobilePill('Add to worklist', tone: MobileTone.blue),
+                  onTap: () => importRadReceived(context, ref),
+                ),
+              ],
+            ),
+            const SizedBox(height: CruSpace.s12),
+          ],
+          // 2. Source filter pill row (shown only when > 1 source is available)
           if (availableSources.length > 2) ...[
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -1103,7 +1101,35 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             const SizedBox(height: CruSpace.s12),
           ],
 
-          // The open source's page; switch with the filter pills above.
+          // 3. Active filter removable chips
+          if (hasActiveFilter) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: MobileMetrics.gutter,
+              ),
+              child: Wrap(
+                spacing: CruSpace.s8,
+                runSpacing: CruSpace.s6,
+                children: [
+                  if (_statusFilter != TaskStatusFilter.any)
+                    _RemovableFilterChip(
+                      label: 'Status: ${_statusFilter.label}',
+                      onRemove: () =>
+                          setState(() => _statusFilter = TaskStatusFilter.any),
+                    ),
+                  if (_timeFilter != TaskTimeFilter.any)
+                    _RemovableFilterChip(
+                      label: 'Time: ${_timeFilter.label}',
+                      onRemove: () =>
+                          setState(() => _timeFilter = TaskTimeFilter.any),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: CruSpace.s12),
+          ],
+
+          // 4. The open source's page; switch with the filter pills above.
           page(effectiveSource),
         ],
       ],

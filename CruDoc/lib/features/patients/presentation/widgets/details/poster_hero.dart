@@ -11,9 +11,10 @@ import 'package:doctor_management_app/features/patients/presentation/widgets/det
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/identity_header.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// The patient's grey monogram. With [allergic] it wears a red ring (2 px,
-/// 3 px gap): red is for patient safety, so the ring is the one coloured
-/// thing about the avatar and stays visible when the page is scrolled.
+/// The patient's photo (when available) or grey monogram. With [allergic] it
+/// wears a red ring (2 px, 3 px gap): red is for patient safety, so the ring is
+/// the one coloured thing about the avatar and stays visible when the page is
+/// scrolled.
 class PatientAvatar extends StatelessWidget {
   const PatientAvatar({
     super.key,
@@ -21,6 +22,7 @@ class PatientAvatar extends StatelessWidget {
     required this.size,
     this.allergic = false,
     this.detailsPending = false,
+    this.patientId,
   });
 
   final String name;
@@ -30,6 +32,7 @@ class PatientAvatar extends StatelessWidget {
   /// The record is still missing details: an amber ring, the same "waiting"
   /// colour as the capsule under the name.
   final bool detailsPending;
+  final String? patientId;
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +44,11 @@ class PatientAvatar extends StatelessWidget {
       foreground: c.label2,
       showRing: false,
     );
+    final content = MobilePatientPhotoCircle(
+      patientId: patientId,
+      size: size,
+      fallback: monogram,
+    );
     // Allergy comes first: red is for safety, and a half-filled record must
     // never hide it.
     final ring = allergic
@@ -48,14 +56,14 @@ class PatientAvatar extends StatelessWidget {
         : detailsPending
         ? c.amberRing
         : null;
-    if (ring == null) return monogram;
+    if (ring == null) return content;
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(color: ring, width: 2),
       ),
-      child: monogram,
+      child: content,
     );
   }
 }
@@ -250,7 +258,7 @@ class PatientPosterHero extends StatelessWidget {
     final p = summary.patient;
     final a = allergies;
     final hasPhoto = photo != null;
-    final sexLetter = PatientFormat.sexLetter(p.gender);
+    final sexWord = PatientFormat.sexWord(p.gender);
     final hasPhone = p.phone.trim().isNotEmpty;
     final pending = patientDetailsPending(p);
 
@@ -279,9 +287,9 @@ class PatientPosterHero extends StatelessWidget {
 
     final metaParts = <Widget>[
       metaItem('${p.age}', onEditAge, 'age'),
-      if (sexLetter != null) ...[
+      if (sexWord != null) ...[
         Text(' · ', style: metaStyle),
-        metaItem(sexLetter, onEditSex, 'sex'),
+        metaItem(sexWord, onEditSex, 'sex'),
       ],
       if (hasPhone) ...[
         Text(' · ', style: metaStyle),

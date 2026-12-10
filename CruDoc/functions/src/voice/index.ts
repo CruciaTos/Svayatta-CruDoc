@@ -1,4 +1,5 @@
 import {onRequest} from "firebase-functions/v2/https";
+import {defineInt} from "firebase-functions/params";
 import {voiceBotApiKeySecret} from "../appointments";
 import {patientKekPepperSecret} from "../crypto/patientCipher";
 import {callEnded, sarvamWebhookSecret, webhookTokenMatches} from "./callEnded";
@@ -54,6 +55,15 @@ export function routeName(path: string): string {
   return last.replace(/-/g, "_").toLowerCase();
 }
 
+/**
+ * Servers kept up even with no calls. 0 while testing (nothing is paid
+ * when idle, but the first call after a quiet spell waits for a cold
+ * start); 1 for real clinics. Set VOICE_MIN_INSTANCES=1 in
+ * functions/.env.<project> and deploy with --force, which Firebase wants
+ * because it raises the monthly bill.
+ */
+const voiceMinInstances = defineInt("VOICE_MIN_INSTANCES", {default: 0});
+
 export const voiceApi = onRequest(
   {
     region: "asia-south1",
@@ -64,9 +74,10 @@ export const voiceApi = onRequest(
     // every deploy try to set it again, and the deploying account may not
     // hold the IAM role to, which failed the deploy.
     maxInstances: 20,
-    // One server always up: waking a cold one is seconds of silence on the
-    // phone, longer than Sarvam's 8 s tool wait allows after a quiet spell.
-    minInstances: 1,
+    // One server always up for real clinics: waking a cold one is seconds
+    // of silence on the phone, longer than Sarvam's 8 s tool wait allows
+    // after a quiet spell. See voiceMinInstances.
+    minInstances: voiceMinInstances,
     timeoutSeconds: 30,
     memory: "512MiB",
     secrets: [voiceBotApiKeySecret, patientKekPepperSecret, sarvamWebhookSecret],

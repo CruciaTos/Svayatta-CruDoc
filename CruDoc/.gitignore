@@ -50,6 +50,8 @@ serviceAccountKey.json
 **/.env.*
 !.env.example
 !**/.env.example
+# Deploy settings for the dev project: no secrets (those live in Secret Manager).
+!functions/.env.svayatta-crudoc-dev
 google-services.json
 GoogleService-Info.plist
 

@@ -60,6 +60,22 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // The quiet "today at the clinic" notification
+        // (lib/core/services/standing_notice.dart, StandingNotice.kt).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "crudoc/standing_notice")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setPlan" -> {
+                        StandingNotice.setPlan(applicationContext, call.argument<String>("plan") ?: "[]")
+                        result.success(null)
+                    }
+                    "clear" -> {
+                        StandingNotice.clear(applicationContext)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // In-app updates (lib/core/update/platform/android_update_installer.dart).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "crudoc/update_installer")
             .setMethodCallHandler { call, result ->

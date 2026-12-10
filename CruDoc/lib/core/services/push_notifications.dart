@@ -7,9 +7,12 @@ import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
+
+import 'package:doctor_management_app/core/utils/app_notice.dart';
 
 /// Opens what a tapped notification is about. Gets the message data; its
 /// 'type' says what it is ('referral', 'file_offer'...).
@@ -155,7 +158,9 @@ class PushNotifications {
     }
   }
 
-  /// Shows a notification now, on any platform the plugin supports.
+  /// Shows a notification now, on any platform the plugin supports. On a
+  /// phone with the app open it shows in the island instead, after a
+  /// short buzz.
   /// [data] is what a push would carry ('type' and ids): tapping it opens
   /// the route for that type.
   Future<void> show({
@@ -164,6 +169,20 @@ class PushNotifications {
     required String body,
     Map<String, String> data = const {},
   }) async {
+    if (_toIsland) {
+      AppNotices.show(
+        AppNotice(
+          text: body.isEmpty
+              ? title
+              : (title.isEmpty ? body : '$title · $body'),
+          actionLabel: 'Open',
+          onAction: () => _open(data),
+          duration: const Duration(seconds: 6),
+          buzz: true,
+        ),
+      );
+      return;
+    }
     if (!await _init()) return;
     final channel = switch (data['type']) {
       'file_offer' => filesChannel,
@@ -265,6 +284,10 @@ class PushNotifications {
         _openSubs.add(
           FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data)),
         );
+        // While the app is open the phone shows no push at all: say it in
+        // the island instead (or as a normal notification when no island
+        // is on screen, e.g. during sign-in).
+        _openSubs.add(FirebaseMessaging.onMessage.listen(_inForeground));
         // Opened from a push while the app was closed.
         final initial = await fm.getInitialMessage();
         if (initial != null) _open(initial.data);
@@ -273,6 +296,32 @@ class PushNotifications {
       debugPrint('[PushNotifications] register failed: $e');
     }
   }
+
+  /// Push types an in-app watcher already announces while the app is
+  /// open (TodoReminderWatcher, SupportTicketWatcher,
+  /// ReferralNetworkWatcher). Their push is skipped in the foreground so
+  /// the same news isn't said twice.
+  static const _watchedTypes = {'todo', 'support_ticket', 'referral'};
+
+  void _inForeground(RemoteMessage m) {
+    final title = m.notification?.title ?? '';
+    final body = m.notification?.body ?? '';
+    if (title.isEmpty && body.isEmpty) return;
+    if (_watchedTypes.contains(m.data['type'])) return;
+    show(
+      id: (m.messageId ?? '$title$body').hashCode & 0x7fffffff,
+      title: title,
+      body: body,
+      data: m.data.map((k, v) => MapEntry(k, '$v')),
+    );
+  }
+
+  /// A phone with the app open on screen and an island to speak through:
+  /// news goes to the island, not the notification shade.
+  static bool get _toIsland =>
+      _hasPush &&
+      AppNotices.hosted &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   /// Stops pushes to this device for the signed-in person. Call before
   /// signing out, while the rules still let them delete their own token.

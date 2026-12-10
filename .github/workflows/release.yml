@@ -29,6 +29,7 @@ on:
       - 'CruDoc/docs/**'
       - 'CruDoc/handoff/**'
       - '.github/workflows/authorization_tests.yml'
+      - '.github/workflows/ios.yml'
       - '.github/workflows/secret_scan.yml'
     tags: ['v*']
   workflow_dispatch:

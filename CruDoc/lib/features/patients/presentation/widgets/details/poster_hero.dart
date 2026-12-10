@@ -230,6 +230,10 @@ class PatientPosterHero extends StatelessWidget {
   /// How far the next card rides up over the poster.
   static const double overlap = CruSpace.s32;
 
+  /// The poster's full height on a screen [screen] tall.
+  static double heightFor(double screen) =>
+      (screen * 0.5 + overlap).clamp(320.0, 600.0);
+
   /// Height of the status bar and pinned bar over the poster's top.
   final double top;
 
@@ -303,10 +307,7 @@ class PatientPosterHero extends StatelessWidget {
     ];
 
     // The photo takes the top half; the note card has the rest.
-    final posterH = (MediaQuery.sizeOf(context).height * 0.5 + overlap).clamp(
-      320.0,
-      600.0,
-    );
+    final posterH = heightFor(MediaQuery.sizeOf(context).height);
     final email = p.email.trim();
 
     // Laid out short by [overlap], so what follows paints over the bottom.

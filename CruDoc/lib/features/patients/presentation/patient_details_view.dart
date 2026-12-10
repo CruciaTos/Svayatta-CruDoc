@@ -597,9 +597,15 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               : null;
 
           final showNote = phone && clinical;
-          final noteClosed =
-              (MediaQuery.sizeOf(context).height * 0.34).clamp(240.0, 360.0) +
-              (showBottomBar ? MobileMetrics.bottom(context) / 2 : 0);
+          // The resting note starts where it overlaps the poster's bottom, so
+          // no background ever shows between the two.
+          final posterBottom =
+              PatientPosterHero.heightFor(MediaQuery.sizeOf(context).height) -
+              PatientPosterHero.overlap;
+          final noteClosed = (constraints.maxHeight - posterBottom).clamp(
+            240.0,
+            double.infinity,
+          );
           final medical = caseSheet?.medicalHistory;
           final VoidCallback? editCaseSheet = canClinicalEdit && isHomeopath
               ? openCaseSheet

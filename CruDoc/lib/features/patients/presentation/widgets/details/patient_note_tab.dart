@@ -396,6 +396,16 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                       ],
                     ],
                   ),
+                  if (_updated != null) ...[
+                    const SizedBox(height: CruSpace.s4),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        'Updated ${PatientFormat.weekdayDate(_updated!)}',
+                        style: CruType.caption.tabular.tint(c.label3),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -434,14 +444,6 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                       hintStyle: CruType.body.tint(c.label3),
                     ),
                   ),
-                if (_updated != null) ...[
-                  const SizedBox(height: CruSpace.s12),
-                  Text(
-                    'Updated ${PatientFormat.weekdayDate(_updated!)}',
-                    textAlign: TextAlign.right,
-                    style: CruType.caption.tabular.tint(c.label3),
-                  ),
-                ],
               ],
             ),
           );

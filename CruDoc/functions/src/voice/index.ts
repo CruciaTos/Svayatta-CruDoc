@@ -4,7 +4,7 @@ import {patientKekPepperSecret} from "../crypto/patientCipher";
 import {callEnded, sarvamWebhookSecret, webhookTokenMatches} from "./callEnded";
 import {apiKeyMatches, CallContext, loadContext, VoiceError} from "./context";
 import {
-  book, callback, cancel, myAppointments, reschedule, session, slots,
+  book, callback, cancel, myAppointments, requireOpen, reschedule, session, slots,
 } from "./routes";
 
 /**
@@ -35,6 +35,19 @@ const ROUTES: Record<string, Route> = {
   callback,
 };
 
+/**
+ * Routes that change the diary. A crash in one may come after its write
+ * landed, so the caller is never told it didn't happen; and each is safe to
+ * repeat (the same booking, move or cancellation is never made twice).
+ */
+const WRITES = new Set(["book", "reschedule", "cancel"]);
+
+const SAY_READ_FAILED =
+  "Sorry, I can't reach the clinic diary right now. May I take a message for the clinic?";
+const SAY_WRITE_UNCONFIRMED =
+  "Sorry, I couldn't confirm that just now. Please check with the clinic " +
+  "during clinic hours before you come in.";
+
 /** "/my-appointments/" -> "my_appointments" */
 export function routeName(path: string): string {
   const last = path.replace(/^\/+|\/+$/g, "").split("/").pop() ?? "";
@@ -51,6 +64,9 @@ export const voiceApi = onRequest(
     // every deploy try to set it again, and the deploying account may not
     // hold the IAM role to, which failed the deploy.
     maxInstances: 20,
+    // One server always up: waking a cold one is seconds of silence on the
+    // phone, longer than Sarvam's 8 s tool wait allows after a quiet spell.
+    minInstances: 1,
     timeoutSeconds: 30,
     memory: "512MiB",
     secrets: [voiceBotApiKeySecret, patientKekPepperSecret, sarvamWebhookSecret],
@@ -108,6 +124,7 @@ export const voiceApi = onRequest(
     const started = Date.now();
     try {
       const ctx = await loadContext(body);
+      if (name !== "session") await requireOpen(ctx);
       const reply = await route(ctx);
       res.status(200).json({ok: true, ...reply});
       console.log(`voiceApi ${name} ok in ${Date.now() - started} ms (line ${ctx.line.id})`);
@@ -121,7 +138,7 @@ export const voiceApi = onRequest(
       res.status(500).json({
         ok: false,
         code: "server_error",
-        say: "Sorry, I can't reach the clinic diary right now. May I take a message for the clinic?",
+        say: WRITES.has(name) ? SAY_WRITE_UNCONFIRMED : SAY_READ_FAILED,
       });
     }
   },

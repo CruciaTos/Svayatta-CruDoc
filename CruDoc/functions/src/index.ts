@@ -40,3 +40,4 @@ export * from "./todos";
 export {onSupportTicketResolved} from "./support_tickets";
 export {abdm} from "./abdm";
 export {abdmCallback, onAbdmShare} from "./abdm/share";
+export {curoData} from "./curo/data";

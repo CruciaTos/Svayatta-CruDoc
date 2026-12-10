@@ -862,22 +862,27 @@ class _HomeopathyCaseTakingSheetState
   }
 
   Future<void> _launchVoiceScribe() async {
-    final updated = await HomeopathyVoiceScribeModal.show(
+    // The doctor has already reviewed what this fills in; it only ever
+    // fills empty fields, so nothing they wrote is replaced.
+    final result = await HomeopathyVoiceScribeModal.show(
       context,
       existingSheet: _buildSheetFromForm(isCompleted: false),
     );
 
-    if (updated != null && mounted) {
+    if (result != null && mounted) {
+      final updated = result.sheet;
       setState(() {
         _sheet = updated;
         _populateControllersFromSheet(updated);
       });
 
+      final n = result.filled.length;
       ScaffoldMessenger.of(context).showIsland(
-        const SnackBar(
-          duration: Duration(seconds: 4),
+        SnackBar(
+          duration: const Duration(seconds: 4),
           content: Text(
-            'Case sheet filled from the consultation recording. Review it below.',
+            'Filled ${n == 1 ? '1 empty field' : '$n empty fields'} from the '
+            'recording. Check them before you save.',
           ),
         ),
       );

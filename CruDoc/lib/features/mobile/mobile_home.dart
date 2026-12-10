@@ -33,6 +33,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
+import 'package:doctor_management_app/features/curo/presentation/curo_launcher.dart';
 
 /// Home: who's next, how the day is going, and every common task one tap
 /// away. Not a report: anything deeper is a tab or a tap further.
@@ -48,8 +49,14 @@ class MobileHomeScreen extends ConsumerWidget {
     final name = identity.greetingName;
     final greeting = DashFormat.greeting(data.now);
 
-    return ListView(
-      padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
+    final list = ListView(
+      // The Curo button sits above the floating nav; leave room for it.
+      padding: EdgeInsets.only(
+        bottom:
+            MobileMetrics.bottom(context) +
+            CuroLauncher.buttonHeight +
+            CruSpace.s12,
+      ),
       children: [
         _HomeHeader(
           greeting: greeting,
@@ -73,6 +80,17 @@ class MobileHomeScreen extends ConsumerWidget {
           const SizedBox(height: CruSpace.s16),
           _Attention(items: data.attention!),
         ],
+      ],
+    );
+    // Curo AI floats over Home only, just above the floating nav.
+    return Stack(
+      children: [
+        list,
+        Positioned.fill(
+          child: CuroLauncher(
+            bottom: MobileMetrics.bottom(context) - CruSpace.s8 + CruSpace.s12,
+          ),
+        ),
       ],
     );
   }
@@ -932,13 +950,14 @@ class _QuickActions extends ConsumerWidget {
           MobileTone.amber,
           (ctx, _) => DashboardActions.newVisit(ctx),
         ),
-      // Paper in: handwritten notes, reports, supplier bills.
+      // Paper in: supplier bills into inventory, or a session note read
+      // by Sarvam; switched in the camera.
       if (documentScanSupported)
         _Action(
           'Scan',
           CruIcons.scan,
           MobileTone.sky,
-          (ctx, r) => startScanFlow(
+          (ctx, r) => startDashboardScan(
             ctx,
             clinical: r.read(clinicCanProvider(ClinicPermission.clinicalEdit)),
             inventory:

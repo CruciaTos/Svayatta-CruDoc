@@ -9,6 +9,7 @@ alembic==1.13.3
 redis==5.0.8
 twilio==9.3.7
 google-genai==1.57.0
+langgraph==1.2.25
 pipecat-ai[google,openai,sarvam,silero]==0.0.100
 python-dotenv==1.0.1
 structlog==24.4.0

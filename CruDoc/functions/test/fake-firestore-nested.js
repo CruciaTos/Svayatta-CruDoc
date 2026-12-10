@@ -83,9 +83,19 @@ class DocRef {
   }
 }
 
+/** Timestamps compare by instant; everything else as itself. */
+function comparable(v) {
+  return v instanceof Timestamp ? v.toMillis() : v;
+}
+
 function matches(data, {field, op, value}) {
   const a = data[field];
+  const [x, y] = [comparable(a), comparable(value)];
   switch (op) {
+  case '>=': return a !== undefined && x >= y;
+  case '>': return a !== undefined && x > y;
+  case '<': return a !== undefined && x < y;
+  case '<=': return a !== undefined && x <= y;
   case '==': return JSON.stringify(a) === JSON.stringify(value);
   case '!=': return a !== undefined && JSON.stringify(a) !== JSON.stringify(value);
   case 'in': return value.some((v) => JSON.stringify(v) === JSON.stringify(a));

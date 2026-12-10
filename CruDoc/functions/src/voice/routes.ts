@@ -30,6 +30,10 @@ const TIMESTAMP = admin.firestore.Timestamp;
 const MAX_ALTERNATIVES = 3;
 const MAX_OFFERED = 6;
 const NEXT_FREE_SEARCH_DAYS = 14;
+/** A family may book for two or three people on one call; more is a prank or a loop. */
+const MAX_BOOKINGS_PER_CALL = 3;
+/** Calls one number may make to one clinic's AI in a day, unless the line sets `maxCallsPerCallerPerDay`. */
+const DEFAULT_CALLS_PER_CALLER_PER_DAY = 5;
 
 const SAY_PAUSED =
   "Sorry, the clinic's phone assistant is not available right now. " +
@@ -38,6 +42,15 @@ const SAY_OVER_QUOTA =
   "Sorry, the clinic's phone assistant can't take more calls this month. " +
   "Please call again during clinic hours or send the clinic a WhatsApp message.";
 const SAY_NOT_FOUND = "I couldn't find that appointment under your number.";
+const SAY_CALLER_LIMIT =
+  "Sorry, the clinic's phone assistant can't take more calls from this number today. " +
+  "Please call again tomorrow or send the clinic a WhatsApp message.";
+const SAY_NUMBER_NOT_SHOWN =
+  "Your number isn't showing on this call, so I can't look up or change appointments. " +
+  "Shall I take a message so the clinic can call you back?";
+const SAY_BOOKING_LIMIT =
+  "I can book up to three appointments on one call. " +
+  "Shall I take a message for the clinic about the rest?";
 
 function dayBounds(date: string): {start: Date; end: Date} {
   const start = instantFromClinicLocal(date, "00:00", DEFAULT_TZ_OFFSET_MINUTES);
@@ -101,13 +114,88 @@ async function nearestAlternatives(
 ): Promise<string[]> {
   const slots = await slotsOn(ctx, doctor, date);
   const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-  return slots
+  const nearest = slots
     .sort((a, b) => Math.abs(minutes(a) - minutes(wanted)) - Math.abs(minutes(b) - minutes(wanted)))
     .slice(0, MAX_ALTERNATIVES)
     .sort();
+  await recordOffered(ctx, doctor.id, date, nearest);
+  return nearest;
 }
 
-function lockId(doctorId: string, start: Date): string {
+/** A time the caller has been told about on this call, for one doctor. */
+function offerKey(doctorId: string, date: string, time: string): string {
+  return `${doctorId}|${date}|${time}`;
+}
+
+/** Remembers the times put to the caller; `book` and `reschedule` take only those. */
+async function recordOffered(
+  ctx: CallContext, doctorId: string, date: string, times: string[],
+): Promise<void> {
+  if (!times.length) return;
+  await db().collection("voice_calls").doc(ctx.callId).set({
+    doctorId: ctx.clinicId,
+    lineId: ctx.line.id,
+    interactionId: ctx.interactionId,
+    offered: admin.firestore.FieldValue.arrayUnion(
+      ...times.map((t) => offerKey(doctorId, date, t)),
+    ),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, {merge: true});
+}
+
+/**
+ * Books only a time this call has already put to the caller. One the model
+ * brings itself (misheard, or made up) is read back first: the reply asks
+ * the caller to confirm the exact doctor, day and time, and the same
+ * request again then goes through.
+ */
+async function requireOffered(
+  ctx: CallContext, doctor: Doctor, date: string, time: string,
+): Promise<void> {
+  const call = await db().collection("voice_calls").doc(ctx.callId).get();
+  const offered = call.data()?.offered;
+  if (Array.isArray(offered) && offered.includes(offerKey(doctor.id, date, time))) return;
+  await recordOffered(ctx, doctor.id, date, [time]);
+  throw new VoiceError(
+    "confirm_time",
+    `Just to confirm: ${doctor.name} on ${spokenDate(date)} at ${spokenTime(time)}. Is that right?`,
+    {date, time},
+  );
+}
+
+/** The clinic's AI calls for this month are used up. */
+async function overQuota(ctx: CallContext): Promise<boolean> {
+  const usage = await db().collection("voice_usage")
+    .doc(`${ctx.clinicId}_${monthKeyOf(ctx.now)}`).get();
+  const u = usage.data() || {};
+  const allowed = (typeof u.includedCalls === "number" ? u.includedCalls :
+    ctx.line.includedCalls ?? DEFAULT_INCLUDED_CALLS) +
+    (typeof u.extraCalls === "number" ? u.extraCalls : 0);
+  return (u.calls || 0) >= allowed;
+}
+
+function lineClosed(ctx: CallContext): boolean {
+  return !ctx.moduleEnabled || ctx.line.status === "paused" ||
+    !ctx.doctors.some((d) => d.enabled);
+}
+
+/**
+ * `session` ends a call on a paused line, over the month's quota or over
+ * the caller's daily limit. Every other route checks again, so an on-start
+ * hook that failed (the agent then greets with no mode) or an agent that
+ * ignored the mode still can't book, move, cancel or take messages.
+ */
+export async function requireOpen(ctx: CallContext): Promise<void> {
+  if (lineClosed(ctx)) throw new VoiceError("paused", SAY_PAUSED);
+  if (await overQuota(ctx)) throw new VoiceError("over_quota", SAY_OVER_QUOTA);
+  const index = await callerIndexFor(ctx);
+  if (index && !(await withinCallerLimit(ctx, index))) {
+    throw new VoiceError("caller_limit", SAY_CALLER_LIMIT);
+  }
+}
+
+/** The `slot_locks` id for a doctor's slot; shared with Curo AI so both lock the same slot. */
+export function lockId(doctorId: string, start: Date): string {
   return `${doctorId}_${start.getTime()}`;
 }
 
@@ -181,6 +269,42 @@ function upcomingText(list: Upcoming[]): string {
   return list.map((u) => `${u.spoken} (appointment_id ${u.appointment_id})`).join("; ");
 }
 
+/**
+ * Looking up, moving or cancelling appointments trusts only the number the
+ * phone network showed. A number the caller says could be anyone's.
+ */
+function requireShownNumber(ctx: CallContext): void {
+  if (!ctx.callerPhone) throw new VoiceError("number_not_shown", SAY_NUMBER_NOT_SHOWN);
+}
+
+/**
+ * Counts this call against the caller's calls to this clinic today and says
+ * whether it is within the limit. Keyed on the interaction, so a retried
+ * on-start hook is the same call, not a second one.
+ */
+async function withinCallerLimit(ctx: CallContext, index: string): Promise<boolean> {
+  const set = ctx.line.raw.maxCallsPerCallerPerDay;
+  const limit = typeof set === "number" && set > 0 ? set : DEFAULT_CALLS_PER_CALLER_PER_DAY;
+  const today = localDateOf(ctx.now);
+  const ref = db().collection("voice_caller_days")
+    .doc(`${ctx.clinicId}_${index}_${today.replace(/-/g, "")}`);
+  return db().runTransaction(async (tx) => {
+    const d = (await tx.get(ref)).data() || {};
+    const seen: string[] = Array.isArray(d.interactions) ? d.interactions : [];
+    if (seen.includes(ctx.interactionId)) return true;
+    if (seen.length >= limit) return false;
+    tx.set(ref, {
+      doctorId: ctx.clinicId,
+      date: today,
+      interactions: [...seen, ctx.interactionId],
+      // Firestore's TTL policy (firestore.indexes.json) deletes old days.
+      expireAt: TIMESTAMP.fromDate(new Date(ctx.now.getTime() + 2 * 86_400_000)),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, {merge: true});
+    return true;
+  });
+}
+
 async function openCallback(ctx: CallContext, index: string | null) {
   if (!index) return null;
   const snap = await db().collection("voice_callbacks")
@@ -220,8 +344,7 @@ export async function session(ctx: CallContext): Promise<Reply> {
     }, {merge: true});
   };
 
-  const anyDoctorOn = ctx.doctors.some((d) => d.enabled);
-  if (!ctx.moduleEnabled || ctx.line.status === "paused" || !anyDoctorOn) {
+  if (lineClosed(ctx)) {
     await logCall("paused");
     return {...base, mode: "paused", say: SAY_PAUSED};
   }
@@ -241,20 +364,23 @@ export async function session(ctx: CallContext): Promise<Reply> {
     };
   }
 
-  const usage = await db().collection("voice_usage")
-    .doc(`${ctx.clinicId}_${monthKeyOf(ctx.now)}`).get();
-  const u = usage.data() || {};
-  const allowed = (typeof u.includedCalls === "number" ? u.includedCalls :
-    ctx.line.includedCalls ?? DEFAULT_INCLUDED_CALLS) +
-    (typeof u.extraCalls === "number" ? u.extraCalls : 0);
-  if ((u.calls || 0) >= allowed) {
+  // Who is calling. Only a number the network showed identifies anyone; the
+  // clinic key is made here if the app hasn't yet, as storing the caller needs it.
+  const dek = ctx.callerPhone ? await clinicKey(ctx) : null;
+  const index = ctx.callerPhone && dek ? phoneIndexOf(ctx.callerPhone, dek) : null;
+
+  // Before the quota, so one number calling again and again can't use up the
+  // clinic's month (call-ended doesn't count these calls).
+  if (index && !(await withinCallerLimit(ctx, index))) {
+    await logCall("caller_limit", {callerIndex: index});
+    return {...base, mode: "caller_limit", say: SAY_CALLER_LIMIT};
+  }
+
+  if (await overQuota(ctx)) {
     await logCall("over_quota");
     return {...base, mode: "over_quota", say: SAY_OVER_QUOTA};
   }
 
-  // Who is calling.
-  const dek = await readableKey(ctx);
-  const index = ctx.callerPhone && dek ? phoneIndexOf(ctx.callerPhone, dek) : null;
   const patients = index ? await patientsByIndex(ctx, index, dek) : [];
   const firstNames = [...new Set(patients.map((p) => p.firstName.split(/\s+/)[0]).filter(Boolean))];
   // A family often shares one phone. Greet by name only when it's one person.
@@ -262,9 +388,7 @@ export async function session(ctx: CallContext): Promise<Reply> {
   const upcoming = await upcomingFor(ctx, patients.map((p) => p.id));
   const pending = await openCallback(ctx, index);
 
-  const sealedCaller = ctx.callerPhone ?
-    encryptField(ctx.callerPhone, await clinicKey(ctx)) :
-    null;
+  const sealedCaller = ctx.callerPhone && dek ? encryptField(ctx.callerPhone, dek) : null;
   await logCall("patient", {
     callerPhone: sealedCaller,
     callerIndex: index,
@@ -302,6 +426,7 @@ export async function slots(ctx: CallContext): Promise<Reply> {
 
   if (found.length) {
     const offered = spread(found, MAX_OFFERED);
+    await recordOffered(ctx, doctor.id, date, offered);
     return {
       ...reply,
       slots: offered,
@@ -322,6 +447,7 @@ export async function slots(ctx: CallContext): Promise<Reply> {
     `${doctor.name} doesn't see patients on ${spokenDate(date)}.` :
     `${doctor.name} has no free time left on ${spokenDate(date)}.`;
   const offeredNext = next ? spread(next.slots, MAX_ALTERNATIVES) : [];
+  if (next) await recordOffered(ctx, doctor.id, next.date, offeredNext);
   return {
     ...reply,
     slots: [],
@@ -355,6 +481,7 @@ export async function book(ctx: CallContext): Promise<Reply> {
   }
   const problem = hoursProblem(doctor, date, start, minutes);
   if (problem) throw problem;
+  await requireOffered(ctx, doctor, date, time);
 
   const phone = phoneForBooking(ctx);
   const dek = await clinicKey(ctx);
@@ -364,6 +491,7 @@ export async function book(ctx: CallContext): Promise<Reply> {
   const appointmentId = `ai_${ctx.callId}_${start.getTime()}`.slice(0, 400);
   const appointmentRef = db().collection("appointments").doc(appointmentId);
   const lockRef = db().collection("slot_locks").doc(lockId(doctor.id, start));
+  const callRef = db().collection("voice_calls").doc(ctx.callId);
   const [first, ...rest] = patientName.split(" ");
 
   let outcome: "booked" | "already_booked";
@@ -373,6 +501,14 @@ export async function book(ctx: CallContext): Promise<Reply> {
       if (existing.exists && existing.data()?.status !== "cancelled") {
         // A retried request: the first one already booked it.
         return "already_booked" as const;
+      }
+
+      const logged = (await tx.get(callRef)).data()?.actions;
+      const actions: unknown[] = Array.isArray(logged) ? logged : [];
+      const bookedThisCall = actions
+        .filter((a) => (a as {type?: unknown} | null)?.type === "booked").length;
+      if (bookedThisCall >= MAX_BOOKINGS_PER_CALL) {
+        throw new VoiceError("booking_limit", SAY_BOOKING_LIMIT);
       }
 
       const lock = await tx.get(lockRef);
@@ -496,10 +632,10 @@ export async function book(ctx: CallContext): Promise<Reply> {
 // ======================================================== my appointments
 
 export async function myAppointments(ctx: CallContext): Promise<Reply> {
+  requireShownNumber(ctx);
   const dek = await readableKey(ctx);
   const index = await callerIndexFor(ctx);
   if (!index) {
-    if (ctx.askPhone) throw new VoiceError("phone_required", "Could you please tell me your 10-digit mobile number?");
     return {appointments: [], appointments_text: "none", say: "I don't see any upcoming appointments under your number."};
   }
   const patients = await patientsByIndex(ctx, index, dek);
@@ -517,6 +653,7 @@ export async function myAppointments(ctx: CallContext): Promise<Reply> {
 // ======================================================= cancel / reschedule
 
 async function ownedAppointment(ctx: CallContext) {
+  requireShownNumber(ctx);
   const id = str(ctx.body, "appointment_id");
   if (!id) throw new VoiceError("appointment_required", "Which appointment do you mean?");
 
@@ -528,9 +665,7 @@ async function ownedAppointment(ctx: CallContext) {
   }
 
   const index = await callerIndexFor(ctx);
-  if (!index) {
-    throw new VoiceError("phone_required", "Could you please tell me your 10-digit mobile number?");
-  }
+  if (!index) throw new VoiceError("not_found", SAY_NOT_FOUND);
   const patient = a.patientId ?
     await db().collection("patients").doc(String(a.patientId)).get() :
     null;
@@ -597,6 +732,7 @@ export async function reschedule(ctx: CallContext): Promise<Reply> {
   }
   const problem = hoursProblem(doctor, date, start, minutes);
   if (problem) throw problem;
+  await requireOffered(ctx, doctor, date, time);
 
   const oldLockRef = db().collection("slot_locks").doc(lockId(doctor.id, oldStart));
   const newLockRef = db().collection("slot_locks").doc(lockId(doctor.id, start));
@@ -670,7 +806,10 @@ export async function callback(ctx: CallContext): Promise<Reply> {
   const say = `I've passed your message to ${doctor?.name || "the doctor"}. ` +
     "The clinic will call you back during clinic hours.";
 
-  const existing = await openCallback(ctx, index);
+  // A spoken number could be anyone's, so it never adds to someone's open card
+  // (or learns that they have one); the card says the clinic should check it.
+  const phoneVerified = !!ctx.callerPhone;
+  const existing = phoneVerified ? await openCallback(ctx, index) : null;
   if (existing) {
     const before = decryptField(existing.data().note, dek) || "";
     await existing.ref.update({
@@ -691,6 +830,7 @@ export async function callback(ctx: CallContext): Promise<Reply> {
     note: encryptField(note, dek),
     callerPhone: encryptField(phone.slice(2), dek),
     callerIndex: index,
+    phoneVerified,
     status: "open",
     messageCount: 1,
     interactionId: ctx.interactionId,

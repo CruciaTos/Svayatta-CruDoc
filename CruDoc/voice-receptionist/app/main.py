@@ -1,9 +1,11 @@
 from pathlib import Path
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import admin, appointments, calls, clinics, doctors, health, phone_numbers, twilio
 from app.core.config import get_settings
+from app.curo import routes as curo_routes
 from app.core.logging import configure_logging, get_logger
 from app.db.postgres import engine
 from app.models.base import Base
@@ -22,6 +24,16 @@ app.include_router(phone_numbers.router)
 app.include_router(appointments.router)
 app.include_router(calls.router)
 app.include_router(twilio.router)
+app.include_router(curo_routes.router)
+
+# The CruDoc web app calls Curo from a browser; mobile and desktop don't need this.
+if settings.curo_allowed_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[o.strip() for o in settings.curo_allowed_origins.split(",") if o.strip()],
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 if settings.app_env == "development":
     from app.api.routes import local_voice_test

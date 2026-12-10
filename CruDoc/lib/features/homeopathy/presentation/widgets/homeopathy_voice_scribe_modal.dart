@@ -7,20 +7,23 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Full case consultation voice scribe modal.
 ///
-/// Records consultation narrative, transcribes it with Gemini,
-/// extracts homeopathic clinical totality, and returns a populated
-/// [HomeopathyCaseSheet].
+/// Asks for the patient's consent, records the consultation narrative,
+/// transcribes it with Gemini and reads the homeopathic totality from it.
+/// The doctor then reviews what it would fill in (only empty fields; what
+/// it heard differently from their own text is shown, never applied) and
+/// anything it was unsure of, before anything reaches the case sheet.
 class HomeopathyVoiceScribeModal extends StatefulWidget {
   final HomeopathyCaseSheet existingSheet;
 
   const HomeopathyVoiceScribeModal({super.key, required this.existingSheet});
 
-  /// Displays the modal and returns the populated [HomeopathyCaseSheet] if successful.
-  static Future<HomeopathyCaseSheet?> show(
+  /// Displays the modal; returns the reviewed proposal, or null if the
+  /// doctor closed it or discarded what was heard.
+  static Future<CaseSheetScribeResult?> show(
     BuildContext context, {
     required HomeopathyCaseSheet existingSheet,
   }) {
-    return showModalBottomSheet<HomeopathyCaseSheet>(
+    return showModalBottomSheet<CaseSheetScribeResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -44,8 +47,13 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
   Timer? _timer;
   Timer? _amplitudeTimer;
 
+  /// Nothing is recorded until the patient has agreed.
+  bool _awaitingConsent = true;
   bool _isRecording = false;
   bool _isProcessing = false;
+
+  /// What the AI would fill in, waiting for the doctor's review.
+  CaseSheetScribeResult? _proposal;
   String _processingStage = '';
   String? _errorMessage;
   int _secondsRecorded = 0;
@@ -63,8 +71,6 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
       vsync: this,
       duration: const Duration(milliseconds: 700),
     )..repeat(reverse: true);
-
-    _startRecording();
   }
 
   @override
@@ -91,6 +97,8 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
   Future<void> _startRecording() async {
     _stopTimers();
     setState(() {
+      _awaitingConsent = false;
+      _proposal = null;
       _isRecording = true;
       _isProcessing = false;
       _errorMessage = null;
@@ -175,14 +183,24 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
             'Extracting homeopathic totality, rubrics & symptoms...';
       });
 
-      final updatedSheet = await _scribeService.extractFromTranscript(
+      final proposal = await _scribeService.extractFromTranscript(
         transcript,
         existingSheet: widget.existingSheet,
       );
 
       if (!mounted) return;
 
-      Navigator.of(context).pop(updatedSheet);
+      // Shown for review; nothing reaches the case sheet yet.
+      setState(() {
+        _isProcessing = false;
+        _proposal = proposal;
+      });
+    } on CaseScribeException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isProcessing = false;
+        _errorMessage = e.message;
+      });
     } on VoiceTranscriptionException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -201,7 +219,7 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
   Future<void> _cancelRecording() async {
     _stopTimers();
     _pulseController.stop();
-    await _transcriptionService.cancelRecording();
+    if (_isRecording) await _transcriptionService.cancelRecording();
     if (mounted) {
       Navigator.of(context).pop();
     }
@@ -276,14 +294,155 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
             ],
           ),
           const SizedBox(height: CruSpace.s24),
-          if (_isRecording)
+          if (_awaitingConsent)
+            _buildConsentUI(c)
+          else if (_isRecording)
             _buildRecordingUI(c)
           else if (_isProcessing)
             _buildProcessingUI(c)
           else if (_errorMessage != null)
-            _buildErrorUI(c),
+            _buildErrorUI(c)
+          else if (_proposal != null)
+            _buildReviewUI(c, _proposal!),
         ],
       ),
+    );
+  }
+
+  /// Ask first: one tap records the patient's agreement and starts.
+  Widget _buildConsentUI(CruColors c) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('BEFORE YOU BEGIN', style: CruType.groupLabel.tint(c.label3)),
+        const SizedBox(height: CruSpace.s8),
+        Text(
+          'Ask the patient if this consultation can be recorded. The '
+          'recording is sent to Google’s Gemini AI to be transcribed, then '
+          'deleted. The AI only fills empty fields on the case sheet, and you '
+          'check what it heard before anything is added.',
+          style: CruType.text.tint(c.label2),
+        ),
+        const SizedBox(height: CruSpace.s20),
+        CruButton(
+          label: 'Patient agreed, start recording',
+          icon: CruIcons.mic,
+          large: true,
+          expand: true,
+          onPressed: _startRecording,
+        ),
+        const SizedBox(height: CruSpace.s12),
+        Center(
+          child: CruLink(
+            label: 'Patient declined, don’t record',
+            color: c.label2,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// What the AI would fill in, what it heard differently from the doctor's
+  /// own text (kept), and what it couldn't make out. Applied only on tap.
+  Widget _buildReviewUI(CruColors c, CaseSheetScribeResult proposal) {
+    final unclear = proposal.unclear;
+    final filled = proposal.filled;
+    final differs = proposal.differs;
+
+    Widget change(CaseSheetFieldChange f, {required bool kept}) => Padding(
+      padding: const EdgeInsets.only(bottom: CruSpace.s12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(f.label, style: CruType.caption.w600.tint(c.label2)),
+          const SizedBox(height: CruSpace.s2),
+          if (kept) ...[
+            Text('Yours: ${f.current}', style: CruType.text.tint(c.label)),
+            Text('Heard: ${f.heard}', style: CruType.text.tint(c.ai)),
+          ] else
+            Text(
+              f.current.isEmpty ? f.heard : '${f.current} + ${f.heard}',
+              style: CruType.text.tint(c.ai),
+            ),
+        ],
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (unclear.isNotEmpty) ...[
+                  Text(
+                    '⚠ Check: $unclear',
+                    style: CruType.subhead.tint(c.amberText),
+                  ),
+                  const SizedBox(height: CruSpace.s16),
+                ],
+                if (filled.isEmpty && differs.isEmpty)
+                  Text(
+                    'Nothing new for the case sheet was heard in the '
+                    'recording.',
+                    style: CruType.text.tint(c.label2),
+                  ),
+                if (filled.isNotEmpty) ...[
+                  Text(
+                    filled.length == 1
+                        ? 'WILL FILL 1 EMPTY FIELD'
+                        : 'WILL FILL ${filled.length} EMPTY FIELDS',
+                    style: CruType.groupLabel.tint(c.label3),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  for (final f in filled) change(f, kept: false),
+                ],
+                if (differs.isNotEmpty) ...[
+                  const SizedBox(height: CruSpace.s8),
+                  Text(
+                    'HEARD DIFFERENTLY · YOUR TEXT KEPT',
+                    style: CruType.groupLabel.tint(c.label3),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  for (final f in differs) change(f, kept: true),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: CruSpace.s16),
+        Row(
+          children: [
+            Expanded(
+              child: CruButton(
+                label: 'Discard',
+                kind: CruButtonKind.secondary,
+                large: true,
+                expand: true,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+            const SizedBox(width: CruSpace.s12),
+            Expanded(
+              child: CruButton(
+                label: 'Fill case sheet',
+                icon: CruIcons.check,
+                large: true,
+                expand: true,
+                onPressed: proposal.hasChanges
+                    ? () => Navigator.of(context).pop(proposal)
+                    : null,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 

@@ -68,6 +68,28 @@ class ConsultationNoteLocalService {
         .toList();
   }
 
+  /// The patient's drafts the AI wrote and nobody has reviewed yet, newest
+  /// first. Not part of the record, so never in [getSessionHistory].
+  Future<List<ConsultationNote>> getDrafts(String patientId) async {
+    final db = await LocalDatabaseService.instance.localDatabase;
+    final rows = await db.query(
+      'consultation_notes',
+      where: "patientId = ? AND status = 'draft'",
+      whereArgs: [patientId],
+      orderBy: 'createdAt DESC',
+    );
+    return rows
+        .map((r) => ConsultationNote.fromMap(r, id: r['id'] as String))
+        .toList();
+  }
+
+  /// Removes a note from this device (a discarded draft).
+  Future<void> deleteNote(String noteId) async {
+    final db = await LocalDatabaseService.instance.localDatabase;
+    await db.delete('consultation_notes', where: 'id = ?', whereArgs: [noteId]);
+    notifyChanged();
+  }
+
   /// Confirmed notes written while offline (or whose upload failed).
   Future<List<ConsultationNote>> getPendingUploads() async {
     final db = await LocalDatabaseService.instance.localDatabase;

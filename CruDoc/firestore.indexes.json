@@ -537,6 +537,12 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "voice_caller_days",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "file_offers",
       "fieldPath": "expireAt",
       "ttl": true,

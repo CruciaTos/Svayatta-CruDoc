@@ -25,14 +25,23 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// How the document camera ended.
 class CameraScanResult {
-  const CameraScanResult.pages(this.pages) : fallback = false, error = null;
+  const CameraScanResult.pages(this.pages, {this.mode = 0})
+    : fallback = false,
+      error = null;
   const CameraScanResult.fallback()
     : pages = const [],
       fallback = true,
-      error = null;
-  const CameraScanResult.error(this.error) : pages = const [], fallback = false;
+      error = null,
+      mode = 0;
+  const CameraScanResult.error(this.error)
+    : pages = const [],
+      fallback = false,
+      mode = 0;
 
   final List<CapturedPage> pages;
+
+  /// Which of [DocumentCameraPage.modes] was selected when Done was pressed.
+  final int mode;
 
   /// The camera could not be opened here; use the system scanner instead.
   final bool fallback;
@@ -51,22 +60,41 @@ class CameraScanResult {
 /// is cut along them. A page already saved can be reopened to move its
 /// corners on the still picture.
 class DocumentCameraPage extends StatefulWidget {
-  const DocumentCameraPage({super.key, this.maxPages = 10, this.reader});
+  const DocumentCameraPage({
+    super.key,
+    this.maxPages = 10,
+    this.reader,
+    this.modes = const [],
+    this.initialMode = 0,
+  });
 
   final int maxPages;
 
   /// Reads each page as it is taken, for Review photos.
   final ScanReadQueue? reader;
 
+  /// What the scan is for, as a switch under the top bar ("Inventory",
+  /// "Session notes"); none shown with fewer than two. The pick comes back
+  /// as [CameraScanResult.mode].
+  final List<String> modes;
+  final int initialMode;
+
   static Future<CameraScanResult> open(
     BuildContext context, {
     int maxPages = 10,
     ScanReadQueue? reader,
+    List<String> modes = const [],
+    int initialMode = 0,
   }) async {
     final result = await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<CameraScanResult>(
         fullscreenDialog: true,
-        builder: (_) => DocumentCameraPage(maxPages: maxPages, reader: reader),
+        builder: (_) => DocumentCameraPage(
+          maxPages: maxPages,
+          reader: reader,
+          modes: modes,
+          initialMode: initialMode,
+        ),
       ),
     );
     return result ?? const CameraScanResult.pages([]);
@@ -115,6 +143,10 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
   final List<CapturedPage> _pages = [];
   ScanCameraReads? _reads;
   bool _auto = true;
+  late int _mode = widget.initialMode.clamp(
+    0,
+    widget.modes.isEmpty ? 0 : widget.modes.length - 1,
+  );
   bool _torch = false;
   bool _manualPending = false;
   bool _finishing = false;
@@ -982,7 +1014,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
       Timer(const Duration(seconds: 2), _finish);
       return;
     }
-    _leave(CameraScanResult.pages(List.of(_pages)));
+    _leave(CameraScanResult.pages(List.of(_pages), mode: _mode));
   }
 
   void _leave(CameraScanResult result) {
@@ -1122,6 +1154,21 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
                           maintainState: true,
                           child: _topBar(),
                         ),
+                        if (widget.modes.length > 1)
+                          Visibility(
+                            visible: _editor == null,
+                            maintainSize: true,
+                            maintainAnimation: true,
+                            maintainState: true,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: CruSpace.s12),
+                              child: _ModeSwitch(
+                                modes: widget.modes,
+                                selected: _mode,
+                                onChanged: (i) => setState(() => _mode = i),
+                              ),
+                            ),
+                          ),
                         const SizedBox(height: CruSpace.s12),
                         ListenableBuilder(
                           listenable: _editor ?? _settle,
@@ -1562,6 +1609,70 @@ class _GuidancePillState extends State<_GuidancePill> {
             borderRadius: BorderRadius.circular(CruRadius.full),
           ),
           child: Text(_text, style: MobileType.subhead.tint(Colors.white)),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the scan is for, over the camera: white on the picked one.
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({
+    required this.modes,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<String> modes;
+  final int selected;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      label: 'Scan for',
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.all(CruSpace.s4),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(CruRadius.full),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < modes.length; i++)
+              CruPressable(
+                onTap: () {
+                  if (i == selected) return;
+                  MobileHaptics.select();
+                  onChanged(i);
+                },
+                semanticLabel: i == selected
+                    ? '${modes[i]}, selected'
+                    : 'Scan for ${modes[i]}',
+                scaleOnPress: false,
+                builder: (context, _) => AnimatedContainer(
+                  duration: CruMotion.of(context, CruMotion.fast),
+                  curve: CruMotion.curve,
+                  padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: i == selected
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(CruRadius.full),
+                  ),
+                  child: Text(
+                    modes[i],
+                    style: MobileType.subhead.tint(
+                      i == selected ? Colors.black : Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

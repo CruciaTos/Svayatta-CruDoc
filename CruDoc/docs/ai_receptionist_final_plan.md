@@ -99,7 +99,7 @@ If the same caller already has an open callback, the AI says it's already with t
 
 ### 3.3 Existing patient moves or cancels
 
-`session` returns the caller's upcoming appointments. The AI confirms which one, calls `slots` for the new day, reads the new time back and calls `reschedule` (or `cancel`). A caller can only touch their own appointments at this clinic. The WhatsApp reminder follows the new date.
+`session` returns the caller's upcoming appointments. The AI confirms which one, calls `slots` for the new day, reads the new time back and calls `reschedule` (or `cancel`). A caller can only touch their own appointments at this clinic, and only when the phone network shows their number: a number the caller says can book or leave a message, never look up, move or cancel (`number_not_shown`; the AI offers a message instead). The WhatsApp reminder follows the new date.
 
 ### 3.4 Emergency
 
@@ -111,7 +111,8 @@ If the same caller already has an open callback, the AI says it's already with t
 |---|---|
 | Clinic over its monthly quota | *"Please call again during clinic hours or send a WhatsApp."* Call ends within a minute. |
 | AI paused in the app | Same short message. The app shows the off code so the doctor can stop forwarding. |
-| Someone dials the AI number directly (not forwarded, not the doctor) | Normal conversation. Harmless: they can only book at this clinic. |
+| Someone dials the AI number directly (not forwarded, not the doctor) | Normal conversation. Harmless: they can only book at this clinic, at most 3 bookings per call. |
+| One number calls more than 5 times in a day (`maxCallsPerCallerPerDay` on the line overrides) | `caller_limit`: *"…can't take more calls from this number today."* Call ends. Not counted against the clinic's monthly calls. |
 | `voiceApi` errors | The agent's tool "if it fails" text: *"Sorry, I can't reach the clinic diary right now. I'll take a message."* and it takes a callback note in the transcript. |
 
 ### 3.6 Doctor setup (once, about 5 minutes)
@@ -159,6 +160,19 @@ During a call, Sarvam's tools receive only the caller's number, the call id, the
 - **40 clinics:** create the copies with Sarvam's agent API from one template, and push instruction changes to all copies with the same script.
 - **If Sarvam exposes the dialled number as a variable** (asked, §11), we collapse to one shared agent and nothing in `voiceApi` changes: it already accepts the dialled number as `line_id`.
 
+**One number, one clinic.** Each Sarvam number belongs to exactly one clinic (`voice_lines/{aiNumber}`; the number is the document id), and each clinic has one number. `functions/scripts/voice-line.js` enforces both: it refuses a second number for a clinic, and moves a number to another clinic only with `--reassign`. In a clinic with several doctors, every doctor forwards their own phone to the clinic's one number: the main one is `--published`, the rest `--forwarding`. A call showing any of them is a doctor (test call) or a forwarded call whose patient the network hid, never a patient. Each doctor's phone can forward to one AI number only.
+
+If an agent copy's `line_id` is wrong, its calls book into the clinic whose number it holds. The post-call webhook knows the number actually dialled, so `call-ended` logs `LINE MISMATCH` and marks the call `lineMismatch` when the two differ.
+
+**Assigning numbers, clinic by clinic** (from `functions/`):
+
+1. Buy the number in Sarvam and make this clinic's copy of the agent with `line_id` = the number as digits (`918064261740`). Attach the number to that copy's Inbound deployment.
+2. `node scripts/voice-line.js --project <project> --ai-number <number> --clinic <owner uid> --published <main doctor's phone> [--forwarding <other doctors' phones>] [--doctors uid1,uid2] --name "<clinic name>" --agent-id <sarvam app id>`
+3. A doctor calls the AI number from their own phone: the AI says the number is verified and the line turns active. Until then the app's Call forwarding screen shows *Waiting for test call*; a clinic with no number sees *No AI number yet*.
+4. The doctors turn on forwarding from Settings → Call forwarding.
+
+`--list` shows every number and its clinic. `--release` takes a number back (callers hear "this number is not set up"; history stays with the clinic). `--reassign` moves a number to another clinic and starts it over: new published number, new test call, its old name and call allowance dropped.
+
 ### 4.4 `voiceApi` routes
 
 `POST https://asia-south1-<project>.cloudfunctions.net/voiceApi/<route>`, header `X-Api-Key`. Every body carries `line_id`, `caller` (Sarvam "User Identifier") and `interaction_id`. Times are clinic-local (`2026-10-10`, `17:30`). Success is `{ok: true, ...}`; failure is `{ok: false, code, say}` where `say` is a ready sentence.
@@ -167,13 +181,19 @@ During a call, Sarvam's tools receive only the caller's number, the call id, the
 |---|---|
 | `session` | First call every time. Returns `mode`, clinic name, doctors, today's date / weekday / time, hours, the caller's first name and upcoming appointments, and whether they have an open message |
 | `slots` | Up to 6 free times for a doctor and date, spread across the day, or the next day with free times |
-| `book` | Books in one transaction with a slot lock. Finds the patient by `phoneIndex` or creates one with encrypted fields. A retried request returns the same booking |
-| `my_appointments` | The caller's upcoming appointments at this clinic |
-| `cancel`, `reschedule` | Only the caller's own appointments at this clinic |
-| `callback` | Saves a message for the doctor; merges into an open one from the same caller |
+| `book` | Books in one transaction with a slot lock. Finds the patient by `phoneIndex` or creates one with encrypted fields. A retried request returns the same booking. At most 3 per call (`booking_limit`) |
+| `my_appointments` | The caller's upcoming appointments at this clinic. Needs the number the network showed (`number_not_shown` otherwise) |
+| `cancel`, `reschedule` | Only the caller's own appointments at this clinic, by the number the network showed |
+| `callback` | Saves a message for the doctor; merges into an open one from the same caller. A spoken number never merges, and the card has `phoneVerified: false` |
 | `call-ended` | Sarvam's post-call webhook (URL token, not the API key). Records duration and cost, updates monthly usage exactly once per call |
 
-`session` modes: `patient` (normal), `verify` (the doctor's test call from their own number), `over_quota`, `paused`, `unknown_line`.
+`session` modes: `patient` (normal), `verify` (the doctor's test call from their own number), `over_quota`, `caller_limit` (this number's calls for the day are used up), `paused`, `unknown_line`.
+
+Every route other than `session` checks paused, quota and the caller's daily limit again (`paused`, `over_quota`, `caller_limit`), so a failed on-start hook or an agent that ignored the mode still can't book.
+
+`book` and `reschedule` take only a time this call has put to the caller (from `slots`, or the alternatives in a `slot_taken` reply). Any other time gets `confirm_time` with a read-back sentence (*"Just to confirm: Dr. Sharma on Tuesday 10 December at 5:30 pm. Is that right?"*); the same request again then books it.
+
+`book`, `reschedule` and `cancel` are safe to repeat: the same request never books, moves or cancels twice. A crash in one answers *"I couldn't confirm that just now. Please check with the clinic during clinic hours before you come in."*, never "it wasn't booked", because the write may have landed.
 
 ### 4.5 Fix first (P0)
 
@@ -235,7 +255,7 @@ All commands from `CruDoc/`, project `svayatta-crudoc-dev`.
    Check: `curl -X POST https://asia-south1-svayatta-crudoc-dev.cloudfunctions.net/voiceApi/session` must answer `{"ok":false,"code":"unauthorized"}` (our code), not Google's 403 page.
 3. **Backfill `phoneIndex`** (from `functions/`, after `gcloud auth application-default login`): `node scripts/backfill-phone-index.js --project svayatta-crudoc-dev`, check the counts, then again with `--write`.
 4. **Module:** in Super Admin, give the test clinic `ai_agentic_calling`.
-5. **Line:** `node scripts/voice-line.js --project svayatta-crudoc-dev --ai-number +918064261740 --clinic <clinic owner uid> --published <the doctor's own number>`
+5. **Line:** `node scripts/voice-line.js --project svayatta-crudoc-dev --ai-number +918064261740 --clinic <clinic owner uid> --published <the doctor's own number>` (see §4.3 for other doctors' numbers, `--list`, `--reassign` and `--release`)
 6. **Sarvam:** build the agent from Appendices A and B, set `line_id` = `918064261740`, attach the number in an Inbound deployment open 24×7, and set the post-call webhook.
 7. **Verify:** call +91 80 6426 1740 from the published number. The AI says the number is verified.
 8. **Forwarding (§5)**, then test F1 and the §11 scenarios.
@@ -380,9 +400,10 @@ Doctors: {{doctor_list}}
 
 Call mode: {{mode}}. The caller's name, if known: {{caller_first_name}}.
 Their upcoming appointments: {{upcoming_text}}. Ask for their phone number: {{ask_phone}}.
-- If mode is verify, over_quota, paused or unknown_line: you have already said the greeting;
+- If mode is verify, over_quota, caller_limit, paused or unknown_line: you have already said the greeting;
   end the call politely.
 - If mode is patient: help the caller.
+- If mode is empty (the start of the call failed): don't book, move or cancel; take a message.
 
 How you speak
 - Warm, calm and respectful. Call people "<name> ji". Hindi: "aap". Marathi: "tumhi". Never "tu" or "tum".
@@ -403,6 +424,12 @@ Rules
 5. To cancel or move: use the upcoming list from session (or tool:my_appointments),
    confirm which one, then call tool:cancel or tool:reschedule.
 6. If a tool returns ok=false, say its `say` sentence in the caller's language and carry on.
+   If book or reschedule returns confirm_time, read its `say` back and call it again with the
+   same details only after a clear "yes".
+   If book, reschedule or cancel fails or times out, call it once more with the same details
+   (it never books twice). If it fails again, say: "Sorry, I couldn't confirm that just now.
+   Please check with the clinic during clinic hours before you come in." Never say it wasn't booked.
+   If you can't understand the caller after asking twice, offer to take a message.
 7. If the caller asks for the doctor or a person, or asks about fees, treatment, medicine,
    reports or a complaint: say the doctor is busy, take their name and a one-line question,
    read it back and call tool:callback. Then say: "I've passed your message to the doctor.
@@ -422,10 +449,10 @@ All tools: `POST https://asia-south1-svayatta-crudoc-dev.cloudfunctions.net/voic
 |---|---|---|---|
 | `session` | `session` | – (runs as the **on-start hook**, not a mid-call tool; save `mode`, `say`, `clinic_name`, `today`, `weekday`, `now_local`, `hours_text`, `doctor_list`, `caller_first_name`, `ask_phone`, `upcoming_text`, `has_open_message` into agent variables) | Greeting falls back to "Namaste, how can I help you?" |
 | `slots` | `slots` | `doctor_id` (optional with one doctor), `date` (YYYY-MM-DD) | "I can't see the diary right now. Shall I take a message?" |
-| `book` | `book` | `doctor_id`, `patient_name`, `date`, `time` (HH:MM, 24 h), `reason`, `patient_phone` (only if `ask_phone`) | same |
-| `my_appointments` | `my_appointments` | – | same |
-| `cancel` | `cancel` | `appointment_id`, `reason` | same |
-| `reschedule` | `reschedule` | `appointment_id`, `date`, `time` | same |
+| `book` | `book` | `doctor_id`, `patient_name`, `date`, `time` (HH:MM, 24 h), `reason`, `patient_phone` (only if `ask_phone`) | "Sorry, I couldn't confirm that just now. Please check with the clinic during clinic hours before you come in." |
+| `my_appointments` | `my_appointments` | – | "I can't see the diary right now. Shall I take a message?" |
+| `cancel` | `cancel` | `appointment_id`, `reason` | same as `book` |
+| `reschedule` | `reschedule` | `appointment_id`, `date`, `time` | same as `book` |
 | `callback` | `callback` | `name`, `note` | "Sorry, please call again during clinic hours." |
 
 Post-call webhook (deployment `webhook_config`): `https://asia-south1-svayatta-crudoc-dev.cloudfunctions.net/voiceApi/call-ended?token=<SARVAM_WEBHOOK_SECRET>`.

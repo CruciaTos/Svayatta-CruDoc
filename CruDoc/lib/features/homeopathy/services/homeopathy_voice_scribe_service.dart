@@ -38,10 +38,12 @@ CRITICAL INSTRUCTIONS:
 4. For caseType, value MUST be one of: "chronic" or "acute".
 5. For cravingsDesires and fears, map mentioned items to simple descriptive strings.
 6. For reactionToConsolation, identify if patient is aggravated, ameliorated (soothed), or indifferent.
-7. Return ONLY a valid, raw JSON object with NO markdown formatting, NO backticks (```json), and NO extra explanations.
+7. unclear: name anything you could not make out clearly or that may be misheard, especially remedy names, potencies, doses and numbers. Use an empty string if everything was clear. Never guess a remedy or potency to fill a field: leave it empty and mention it in unclear.
+8. Return ONLY a valid, raw JSON object with NO markdown formatting, NO backticks (```json), and NO extra explanations.
 
 JSON SCHEMA STRUCTURE:
 {
+  "unclear": "string",
   "overview": {
     "caseType": "acute" or "chronic",
     "chiefProblem": "string",
@@ -253,13 +255,18 @@ JSON SCHEMA STRUCTURE:
 }
 ''';
 
-  /// Parses a spoken consultation or dictation transcript into a structured
-  /// partial [HomeopathyCaseSheet].
-  Future<HomeopathyCaseSheet> extractFromTranscript(
+  /// Reads a spoken consultation or dictation transcript and proposes what
+  /// to fill in on [existingSheet]; see [CaseSheetScribeResult]. Nothing is
+  /// applied here: the doctor reviews the proposal first.
+  ///
+  /// Throws [CaseScribeException] when nothing could be read.
+  Future<CaseSheetScribeResult> extractFromTranscript(
     String transcript, {
     required HomeopathyCaseSheet existingSheet,
   }) async {
-    if (transcript.trim().isEmpty) return existingSheet;
+    if (transcript.trim().isEmpty) {
+      throw const CaseScribeException('Nothing was heard in the recording.');
+    }
 
     final prompt = 'TRANSCRIPT TO PARSE:\n"""\n$transcript\n"""';
 
@@ -360,17 +367,37 @@ JSON SCHEMA STRUCTURE:
     }
 
     if (rawJsonResponse.isEmpty) {
-      return existingSheet;
+      throw const CaseScribeException(
+        "The AI couldn't be reached to read the consultation. Try again.",
+      );
     }
 
-    return parseJsonIntoSheet(rawJsonResponse, existingSheet: existingSheet);
+    return parseCaseSheetProposal(rawJsonResponse, existingSheet: existingSheet);
   }
 
-  /// Parses JSON output from Gemini and merges it into [existingSheet].
+  /// Parses JSON output from Gemini into [existingSheet], filling only its
+  /// empty fields. Returns [existingSheet] unchanged if the JSON is unusable.
   HomeopathyCaseSheet parseJsonIntoSheet(
     String rawJson, {
     required HomeopathyCaseSheet existingSheet,
   }) {
+    try {
+      return parseCaseSheetProposal(rawJson, existingSheet: existingSheet).sheet;
+    } on CaseScribeException {
+      return existingSheet;
+    }
+  }
+
+  /// What the AI's JSON would fill in on [existingSheet], and where it heard
+  /// something different from what the doctor already wrote.
+  ///
+  /// Throws [CaseScribeException] if the JSON is unusable.
+  CaseSheetScribeResult parseCaseSheetProposal(
+    String rawJson, {
+    required HomeopathyCaseSheet existingSheet,
+  }) {
+    _filled = [];
+    _differs = [];
     try {
       var cleaned = rawJson.trim();
       if (cleaned.startsWith('```json')) {
@@ -388,29 +415,39 @@ JSON SCHEMA STRUCTURE:
 
       // Overview
       final overviewData = data['overview'] as Map<String, dynamic>? ?? {};
-      final parsedCaseType = overviewData['caseType'] != null
-          ? HomeopathyCaseType.fromString(overviewData['caseType'].toString())
-          : existingSheet.overview.caseType;
+      final parsedCaseType = _mergeChoice(
+        'overview.caseType',
+        existingSheet.overview.caseType,
+        overviewData['caseType'] != null
+            ? HomeopathyCaseType.fromString(overviewData['caseType'].toString())
+            : null,
+        unset: HomeopathyCaseType.chronic,
+      );
 
       final updatedOverview = existingSheet.overview.copyWith(
         caseType: parsedCaseType,
         chiefProblem: _mergeString(
+          'overview.chiefProblem',
           existingSheet.overview.chiefProblem,
           overviewData['chiefProblem'],
         ),
         consultationReason: _mergeString(
+          'overview.consultationReason',
           existingSheet.overview.consultationReason,
           overviewData['consultationReason'],
         ),
         referralSource: _mergeString(
+          'overview.referralSource',
           existingSheet.overview.referralSource,
           overviewData['referralSource'],
         ),
         priorHomeopathyExperience: _mergeString(
+          'overview.priorHomeopathyExperience',
           existingSheet.overview.priorHomeopathyExperience,
           overviewData['priorHomeopathyExperience'],
         ),
         patientPerceivedCause: _mergeString(
+          'overview.patientPerceivedCause',
           existingSheet.overview.patientPerceivedCause,
           overviewData['patientPerceivedCause'],
         ),
@@ -420,38 +457,47 @@ JSON SCHEMA STRUCTURE:
       final ccData = data['chiefComplaint'] as Map<String, dynamic>? ?? {};
       final updatedCC = existingSheet.chiefComplaint.copyWith(
         complaint: _mergeString(
+          'chiefComplaint.complaint',
           existingSheet.chiefComplaint.complaint,
           ccData['complaint'],
         ),
         location: _mergeString(
+          'chiefComplaint.location',
           existingSheet.chiefComplaint.location,
           ccData['location'],
         ),
         sensationDescription: _mergeString(
+          'chiefComplaint.sensationDescription',
           existingSheet.chiefComplaint.sensationDescription,
           ccData['sensationDescription'],
         ),
         onset: _mergeString(
+          'chiefComplaint.onset',
           existingSheet.chiefComplaint.onset,
           ccData['onset'],
         ),
         duration: _mergeString(
+          'chiefComplaint.duration',
           existingSheet.chiefComplaint.duration,
           ccData['duration'],
         ),
         frequency: _mergeString(
+          'chiefComplaint.frequency',
           existingSheet.chiefComplaint.frequency,
           ccData['frequency'],
         ),
         progression: _mergeString(
+          'chiefComplaint.progression',
           existingSheet.chiefComplaint.progression,
           ccData['progression'],
         ),
         triggeringCauses: _mergeString(
+          'chiefComplaint.triggeringCauses',
           existingSheet.chiefComplaint.triggeringCauses,
           ccData['triggeringCauses'],
         ),
         associatedSymptoms: _mergeString(
+          'chiefComplaint.associatedSymptoms',
           existingSheet.chiefComplaint.associatedSymptoms,
           ccData['associatedSymptoms'],
         ),
@@ -461,34 +507,42 @@ JSON SCHEMA STRUCTURE:
       final modData = data['modalities'] as Map<String, dynamic>? ?? {};
       final updatedMod = existingSheet.modalities.copyWith(
         aggravatingFactors: _mergeString(
+          'modalities.aggravatingFactors',
           existingSheet.modalities.aggravatingFactors,
           modData['aggravatingFactors'],
         ),
         amelioratingFactors: _mergeString(
+          'modalities.amelioratingFactors',
           existingSheet.modalities.amelioratingFactors,
           modData['amelioratingFactors'],
         ),
         timePatterns: _mergeString(
+          'modalities.timePatterns',
           existingSheet.modalities.timePatterns,
           modData['timePatterns'],
         ),
         positionModalities: _mergeString(
+          'modalities.positionModalities',
           existingSheet.modalities.positionModalities,
           modData['positionModalities'],
         ),
         motionModalities: _mergeString(
+          'modalities.motionModalities',
           existingSheet.modalities.motionModalities,
           modData['motionModalities'],
         ),
         temperatureWeather: _mergeString(
+          'modalities.temperatureWeather',
           existingSheet.modalities.temperatureWeather,
           modData['temperatureWeather'],
         ),
         foodDrinkModalities: _mergeString(
+          'modalities.foodDrinkModalities',
           existingSheet.modalities.foodDrinkModalities,
           modData['foodDrinkModalities'],
         ),
         otherTriggers: _mergeString(
+          'modalities.otherTriggers',
           existingSheet.modalities.otherTriggers,
           modData['otherTriggers'],
         ),
@@ -496,81 +550,102 @@ JSON SCHEMA STRUCTURE:
 
       // Generals
       final genData = data['generalSymptoms'] as Map<String, dynamic>? ?? {};
-      final parsedThermal = genData['thermalState'] != null
+      final heardThermal = genData['thermalState'] != null
           ? HomeopathyThermalState.fromString(
               genData['thermalState'].toString(),
             )
-          : existingSheet.generalSymptoms.thermalState;
+          : null;
+      final parsedThermal = _mergeChoice(
+        'generalSymptoms.thermalState',
+        existingSheet.generalSymptoms.thermalState,
+        heardThermal == HomeopathyThermalState.unspecified ? null : heardThermal,
+        unset: HomeopathyThermalState.unspecified,
+      );
 
       final updatedGen = existingSheet.generalSymptoms.copyWith(
-        thermalState: parsedThermal != HomeopathyThermalState.unspecified
-            ? parsedThermal
-            : existingSheet.generalSymptoms.thermalState,
+        thermalState: parsedThermal,
         appetite: _mergeString(
+          'generalSymptoms.appetite',
           existingSheet.generalSymptoms.appetite,
           genData['appetite'],
         ),
         thirst: _mergeString(
+          'generalSymptoms.thirst',
           existingSheet.generalSymptoms.thirst,
           genData['thirst'],
         ),
         thirstStyle: _mergeString(
+          'generalSymptoms.thirstStyle',
           existingSheet.generalSymptoms.thirstStyle,
           genData['thirstStyle'],
         ),
         hungerTime: _mergeString(
+          'generalSymptoms.hungerTime',
           existingSheet.generalSymptoms.hungerTime,
           genData['hungerTime'],
         ),
         hungerReaction: _mergeString(
+          'generalSymptoms.hungerReaction',
           existingSheet.generalSymptoms.hungerReaction,
           genData['hungerReaction'],
         ),
         eatingSpeed: _mergeString(
+          'generalSymptoms.eatingSpeed',
           existingSheet.generalSymptoms.eatingSpeed,
           genData['eatingSpeed'],
         ),
         thirstTime: _mergeString(
+          'generalSymptoms.thirstTime',
           existingSheet.generalSymptoms.thirstTime,
           genData['thirstTime'],
         ),
         tasteChanges: _mergeString(
+          'generalSymptoms.tasteChanges',
           existingSheet.generalSymptoms.tasteChanges,
           genData['tasteChanges'],
         ),
         cravingsDesires: _mergeList(
+          'generalSymptoms.cravingsDesires',
           existingSheet.generalSymptoms.cravingsDesires,
           genData['cravingsDesires'],
         ),
         aversionsDislikes: _mergeList(
+          'generalSymptoms.aversionsDislikes',
           existingSheet.generalSymptoms.aversionsDislikes,
           genData['aversionsDislikes'],
         ),
         perspiration: _mergeString(
+          'generalSymptoms.perspiration',
           existingSheet.generalSymptoms.perspiration,
           genData['perspiration'],
         ),
         perspirationLocation: _mergeString(
+          'generalSymptoms.perspirationLocation',
           existingSheet.generalSymptoms.perspirationLocation,
           genData['perspirationLocation'],
         ),
         perspirationOdour: _mergeString(
+          'generalSymptoms.perspirationOdour',
           existingSheet.generalSymptoms.perspirationOdour,
           genData['perspirationOdour'],
         ),
         stools: _mergeString(
+          'generalSymptoms.stools',
           existingSheet.generalSymptoms.stools,
           genData['stools'],
         ),
         urine: _mergeString(
+          'generalSymptoms.urine',
           existingSheet.generalSymptoms.urine,
           genData['urine'],
         ),
         skinState: _mergeString(
+          'generalSymptoms.skinState',
           existingSheet.generalSymptoms.skinState,
           genData['skinState'],
         ),
         energyWeakness: _mergeString(
+          'generalSymptoms.energyWeakness',
           existingSheet.generalSymptoms.energyWeakness,
           genData['energyWeakness'],
         ),
@@ -580,66 +655,82 @@ JSON SCHEMA STRUCTURE:
       final physData = data['physicalSymptoms'] as Map<String, dynamic>? ?? {};
       final updatedPhys = existingSheet.physicalSymptoms.copyWith(
         rheumatologyJoints: _mergeString(
+          'physicalSymptoms.rheumatologyJoints',
           existingSheet.physicalSymptoms.rheumatologyJoints,
           physData['rheumatologyJoints'],
         ),
         faceEnt: _mergeString(
+          'physicalSymptoms.faceEnt',
           existingSheet.physicalSymptoms.faceEnt,
           physData['faceEnt'],
         ),
         headVertigoSymptoms: _mergeString(
+          'physicalSymptoms.headVertigoSymptoms',
           existingSheet.physicalSymptoms.headVertigoSymptoms,
           physData['headVertigoSymptoms'],
         ),
         respiratory: _mergeString(
+          'physicalSymptoms.respiratory',
           existingSheet.physicalSymptoms.respiratory,
           physData['respiratory'],
         ),
         coughType: _mergeString(
+          'physicalSymptoms.coughType',
           existingSheet.physicalSymptoms.coughType,
           physData['coughType'],
         ),
         sputumDetails: _mergeString(
+          'physicalSymptoms.sputumDetails',
           existingSheet.physicalSymptoms.sputumDetails,
           physData['sputumDetails'],
         ),
         coughTasteInMouth: _mergeString(
+          'physicalSymptoms.coughTasteInMouth',
           existingSheet.physicalSymptoms.coughTasteInMouth,
           physData['coughTasteInMouth'],
         ),
         feverChillStage: _mergeString(
+          'physicalSymptoms.feverChillStage',
           existingSheet.physicalSymptoms.feverChillStage,
           physData['feverChillStage'],
         ),
         feverHeatStage: _mergeString(
+          'physicalSymptoms.feverHeatStage',
           existingSheet.physicalSymptoms.feverHeatStage,
           physData['feverHeatStage'],
         ),
         feverSweatStage: _mergeString(
+          'physicalSymptoms.feverSweatStage',
           existingSheet.physicalSymptoms.feverSweatStage,
           physData['feverSweatStage'],
         ),
         feverPeriodicity: _mergeString(
+          'physicalSymptoms.feverPeriodicity',
           existingSheet.physicalSymptoms.feverPeriodicity,
           physData['feverPeriodicity'],
         ),
         digestiveStoolDetails: _mergeString(
+          'physicalSymptoms.digestiveStoolDetails',
           existingSheet.physicalSymptoms.digestiveStoolDetails,
           physData['digestiveStoolDetails'],
         ),
         cnsNervous: _mergeString(
+          'physicalSymptoms.cnsNervous',
           existingSheet.physicalSymptoms.cnsNervous,
           physData['cnsNervous'],
         ),
         painCharacteristics: _mergeString(
+          'physicalSymptoms.painCharacteristics',
           existingSheet.physicalSymptoms.painCharacteristics,
           physData['painCharacteristics'],
         ),
         painLocation: _mergeString(
+          'physicalSymptoms.painLocation',
           existingSheet.physicalSymptoms.painLocation,
           physData['painLocation'],
         ),
         painModalities: _mergeString(
+          'physicalSymptoms.painModalities',
           existingSheet.physicalSymptoms.painModalities,
           physData['painModalities'],
         ),
@@ -649,126 +740,157 @@ JSON SCHEMA STRUCTURE:
       final mindData = data['mentalEmotional'] as Map<String, dynamic>? ?? {};
       final updatedMind = existingSheet.mentalEmotional.copyWith(
         disposition: _mergeString(
+          'mentalEmotional.disposition',
           existingSheet.mentalEmotional.disposition,
           mindData['disposition'],
         ),
         fears: _mergeList(
+          'mentalEmotional.fears',
           existingSheet.mentalEmotional.fears,
           mindData['fears'],
         ),
         anxietyTriggers: _mergeString(
+          'mentalEmotional.anxietyTriggers',
           existingSheet.mentalEmotional.anxietyTriggers,
           mindData['anxietyTriggers'],
         ),
         companyVsSolitude: _mergeString(
+          'mentalEmotional.companyVsSolitude',
           existingSheet.mentalEmotional.companyVsSolitude,
           mindData['companyVsSolitude'],
         ),
         reactionToConsolation: _mergeString(
+          'mentalEmotional.reactionToConsolation',
           existingSheet.mentalEmotional.reactionToConsolation,
           mindData['reactionToConsolation'],
         ),
         emotionalAetiology: _mergeString(
+          'mentalEmotional.emotionalAetiology',
           existingSheet.mentalEmotional.emotionalAetiology,
           mindData['emotionalAetiology'],
         ),
         reactionToDisease: _mergeString(
+          'mentalEmotional.reactionToDisease',
           existingSheet.mentalEmotional.reactionToDisease,
           mindData['reactionToDisease'],
         ),
         dullnessVsRestlessness: _mergeString(
+          'mentalEmotional.dullnessVsRestlessness',
           existingSheet.mentalEmotional.dullnessVsRestlessness,
           mindData['dullnessVsRestlessness'],
         ),
         facialExpression: _mergeString(
+          'mentalEmotional.facialExpression',
           existingSheet.mentalEmotional.facialExpression,
           mindData['facialExpression'],
         ),
         mentalShiftSinceIllness: _mergeString(
+          'mentalEmotional.mentalShiftSinceIllness',
           existingSheet.mentalEmotional.mentalShiftSinceIllness,
           mindData['mentalShiftSinceIllness'],
         ),
         familyDynamics: _mergeString(
+          'mentalEmotional.familyDynamics',
           existingSheet.mentalEmotional.familyDynamics,
           mindData['familyDynamics'],
         ),
         spouseRelationship: _mergeString(
+          'mentalEmotional.spouseRelationship',
           existingSheet.mentalEmotional.spouseRelationship,
           mindData['spouseRelationship'],
         ),
         childrenRelationship: _mergeString(
+          'mentalEmotional.childrenRelationship',
           existingSheet.mentalEmotional.childrenRelationship,
           mindData['childrenRelationship'],
         ),
         inlawsRelationship: _mergeString(
+          'mentalEmotional.inlawsRelationship',
           existingSheet.mentalEmotional.inlawsRelationship,
           mindData['inlawsRelationship'],
         ),
         colleaguesWorkStress: _mergeString(
+          'mentalEmotional.colleaguesWorkStress',
           existingSheet.mentalEmotional.colleaguesWorkStress,
           mindData['colleaguesWorkStress'],
         ),
         majorTensions: _mergeString(
+          'mentalEmotional.majorTensions',
           existingSheet.mentalEmotional.majorTensions,
           mindData['majorTensions'],
         ),
         upsetWorryTriggers: _mergeString(
+          'mentalEmotional.upsetWorryTriggers',
           existingSheet.mentalEmotional.upsetWorryTriggers,
           mindData['upsetWorryTriggers'],
         ),
         fearDetails: _mergeString(
+          'mentalEmotional.fearDetails',
           existingSheet.mentalEmotional.fearDetails,
           mindData['fearDetails'],
         ),
         introvertExtrovert: _mergeString(
+          'mentalEmotional.introvertExtrovert',
           existingSheet.mentalEmotional.introvertExtrovert,
           mindData['introvertExtrovert'],
         ),
         stressHistory: _mergeString(
+          'mentalEmotional.stressHistory',
           existingSheet.mentalEmotional.stressHistory,
           mindData['stressHistory'],
         ),
         stressCopingMethods: _mergeString(
+          'mentalEmotional.stressCopingMethods',
           existingSheet.mentalEmotional.stressCopingMethods,
           mindData['stressCopingMethods'],
         ),
         sensitivityDetails: _mergeString(
+          'mentalEmotional.sensitivityDetails',
           existingSheet.mentalEmotional.sensitivityDetails,
           mindData['sensitivityDetails'],
         ),
         fixedHabits: _mergeString(
+          'mentalEmotional.fixedHabits',
           existingSheet.mentalEmotional.fixedHabits,
           mindData['fixedHabits'],
         ),
         angerBodySymptoms: _mergeString(
+          'mentalEmotional.angerBodySymptoms',
           existingSheet.mentalEmotional.angerBodySymptoms,
           mindData['angerBodySymptoms'],
         ),
         disorderSensitivity: _mergeString(
+          'mentalEmotional.disorderSensitivity',
           existingSheet.mentalEmotional.disorderSensitivity,
           mindData['disorderSensitivity'],
         ),
         greatestGrief: _mergeString(
+          'mentalEmotional.greatestGrief',
           existingSheet.mentalEmotional.greatestGrief,
           mindData['greatestGrief'],
         ),
         greatestJoys: _mergeString(
+          'mentalEmotional.greatestJoys',
           existingSheet.mentalEmotional.greatestJoys,
           mindData['greatestJoys'],
         ),
         deeplyLikedActivities: _mergeString(
+          'mentalEmotional.deeplyLikedActivities',
           existingSheet.mentalEmotional.deeplyLikedActivities,
           mindData['deeplyLikedActivities'],
         ),
         deeplyDislikedMatters: _mergeString(
+          'mentalEmotional.deeplyDislikedMatters',
           existingSheet.mentalEmotional.deeplyDislikedMatters,
           mindData['deeplyDislikedMatters'],
         ),
         disagreeableMindAspects: _mergeString(
+          'mentalEmotional.disagreeableMindAspects',
           existingSheet.mentalEmotional.disagreeableMindAspects,
           mindData['disagreeableMindAspects'],
         ),
         lifeSituationPicture: _mergeString(
+          'mentalEmotional.lifeSituationPicture',
           existingSheet.mentalEmotional.lifeSituationPicture,
           mindData['lifeSituationPicture'],
         ),
@@ -778,30 +900,37 @@ JSON SCHEMA STRUCTURE:
       final sleepData = data['dreamsSleep'] as Map<String, dynamic>? ?? {};
       final updatedSleep = existingSheet.dreamsSleep.copyWith(
         sleepQuality: _mergeString(
+          'dreamsSleep.sleepQuality',
           existingSheet.dreamsSleep.sleepQuality,
           sleepData['sleepQuality'],
         ),
         sleepDisturbances: _mergeString(
+          'dreamsSleep.sleepDisturbances',
           existingSheet.dreamsSleep.sleepDisturbances,
           sleepData['sleepDisturbances'],
         ),
         dreamCharacteristics: _mergeString(
+          'dreamsSleep.dreamCharacteristics',
           existingSheet.dreamsSleep.dreamCharacteristics,
           sleepData['dreamCharacteristics'],
         ),
         sleepPosture: _mergeString(
+          'dreamsSleep.sleepPosture',
           existingSheet.dreamsSleep.sleepPosture,
           sleepData['sleepPosture'],
         ),
         sleepPositionRestrictions: _mergeString(
+          'dreamsSleep.sleepPositionRestrictions',
           existingSheet.dreamsSleep.sleepPositionRestrictions,
           sleepData['sleepPositionRestrictions'],
         ),
         sleepBehaviors: _mergeString(
+          'dreamsSleep.sleepBehaviors',
           existingSheet.dreamsSleep.sleepBehaviors,
           sleepData['sleepBehaviors'],
         ),
         childhoodDreams: _mergeString(
+          'dreamsSleep.childhoodDreams',
           existingSheet.dreamsSleep.childhoodDreams,
           sleepData['childhoodDreams'],
         ),
@@ -812,26 +941,32 @@ JSON SCHEMA STRUCTURE:
           data['childhoodHistory'] as Map<String, dynamic>? ?? {};
       final updatedChildHist = existingSheet.childhoodHistory.copyWith(
         childhoodNature: _mergeString(
+          'childhoodHistory.childhoodNature',
           existingSheet.childhoodHistory.childhoodNature,
           childHistData['childhoodNature'],
         ),
         childhoodHabits: _mergeString(
+          'childhoodHistory.childhoodHabits',
           existingSheet.childhoodHistory.childhoodHabits,
           childHistData['childhoodHabits'],
         ),
         childhoodFears: _mergeString(
+          'childhoodHistory.childhoodFears',
           existingSheet.childhoodHistory.childhoodFears,
           childHistData['childhoodFears'],
         ),
         childhoodDreams: _mergeString(
+          'childhoodHistory.childhoodDreams',
           existingSheet.childhoodHistory.childhoodDreams,
           childHistData['childhoodDreams'],
         ),
         childhoodRelationships: _mergeString(
+          'childhoodHistory.childhoodRelationships',
           existingSheet.childhoodHistory.childhoodRelationships,
           childHistData['childhoodRelationships'],
         ),
         childhoodSensitivities: _mergeString(
+          'childhoodHistory.childhoodSensitivities',
           existingSheet.childhoodHistory.childhoodSensitivities,
           childHistData['childhoodSensitivities'],
         ),
@@ -844,18 +979,22 @@ JSON SCHEMA STRUCTURE:
           ?.toInt();
       final updatedPedia = existingSheet.childrenCaseSheet.copyWith(
         coldOrHeatSensitive: _mergeString(
+          'childrenCaseSheet.coldOrHeatSensitive',
           existingSheet.childrenCaseSheet.coldOrHeatSensitive,
           pediaData['coldOrHeatSensitive'],
         ),
         behaviorWhenUpset: _mergeString(
+          'childrenCaseSheet.behaviorWhenUpset',
           existingSheet.childrenCaseSheet.behaviorWhenUpset,
           pediaData['behaviorWhenUpset'],
         ),
         whatMakesHappy: _mergeString(
+          'childrenCaseSheet.whatMakesHappy',
           existingSheet.childrenCaseSheet.whatMakesHappy,
           pediaData['whatMakesHappy'],
         ),
         schoolBehavior: _mergeString(
+          'childrenCaseSheet.schoolBehavior',
           existingSheet.childrenCaseSheet.schoolBehavior,
           pediaData['schoolBehavior'],
         ),
@@ -863,107 +1002,133 @@ JSON SCHEMA STRUCTURE:
             scoreVal ??
             existingSheet.childrenCaseSheet.graspingIntelligenceScore,
         childTypeDescription: _mergeString(
+          'childrenCaseSheet.childTypeDescription',
           existingSheet.childrenCaseSheet.childTypeDescription,
           pediaData['childTypeDescription'],
         ),
         vaccinationHistory: _mergeString(
+          'childrenCaseSheet.vaccinationHistory',
           existingSheet.childrenCaseSheet.vaccinationHistory,
           pediaData['vaccinationHistory'],
         ),
         favoriteSportActivity: _mergeString(
+          'childrenCaseSheet.favoriteSportActivity',
           existingSheet.childrenCaseSheet.favoriteSportActivity,
           pediaData['favoriteSportActivity'] ?? pediaData['favoriteSport'],
         ),
         attitudeToParents: _mergeString(
+          'childrenCaseSheet.attitudeToParents',
           existingSheet.childrenCaseSheet.attitudeToParents,
           pediaData['attitudeToParents'],
         ),
         childMedicalHistory: _mergeString(
+          'childrenCaseSheet.childMedicalHistory',
           existingSheet.childrenCaseSheet.childMedicalHistory,
           pediaData['childMedicalHistory'] ?? pediaData['pastMedicalHistory'],
         ),
         maturityLevel: _mergeString(
+          'childrenCaseSheet.maturityLevel',
           existingSheet.childrenCaseSheet.maturityLevel,
           pediaData['maturityLevel'],
         ),
         familyProblemsReaction: _mergeString(
+          'childrenCaseSheet.familyProblemsReaction',
           existingSheet.childrenCaseSheet.familyProblemsReaction,
           pediaData['familyProblemsReaction'],
         ),
         childIntrovertExtrovert: _mergeString(
+          'childrenCaseSheet.childIntrovertExtrovert',
           existingSheet.childrenCaseSheet.childIntrovertExtrovert,
           pediaData['childIntrovertExtrovert'] ??
               pediaData['introvertExtrovert'],
         ),
         independenceLevel: _mergeString(
+          'childrenCaseSheet.independenceLevel',
           existingSheet.childrenCaseSheet.independenceLevel,
           pediaData['independenceLevel'],
         ),
         dailyWaterIntake: _mergeString(
+          'childrenCaseSheet.dailyWaterIntake',
           existingSheet.childrenCaseSheet.dailyWaterIntake,
           pediaData['dailyWaterIntake'],
         ),
         birthComplications: _mergeString(
+          'childrenCaseSheet.birthComplications',
           existingSheet.childrenCaseSheet.birthComplications,
           pediaData['birthComplications'],
         ),
         motherPregnancyHistory: _mergeString(
+          'childrenCaseSheet.motherPregnancyHistory',
           existingSheet.childrenCaseSheet.motherPregnancyHistory,
           pediaData['motherPregnancyHistory'],
         ),
         motherMedicalHistory: _mergeString(
+          'childrenCaseSheet.motherMedicalHistory',
           existingSheet.childrenCaseSheet.motherMedicalHistory,
           pediaData['motherMedicalHistory'],
         ),
         familyHealthHereditary: _mergeString(
+          'childrenCaseSheet.familyHealthHereditary',
           existingSheet.childrenCaseSheet.familyHealthHereditary,
           pediaData['familyHealthHereditary'],
         ),
         walkingTeethingAge: _mergeString(
+          'childrenCaseSheet.walkingTeethingAge',
           existingSheet.childrenCaseSheet.walkingTeethingAge,
           pediaData['walkingTeethingAge'],
         ),
         abnormalBehaviors: _mergeString(
+          'childrenCaseSheet.abnormalBehaviors',
           existingSheet.childrenCaseSheet.abnormalBehaviors,
           pediaData['abnormalBehaviors'],
         ),
         childFears: _mergeString(
+          'childrenCaseSheet.childFears',
           existingSheet.childrenCaseSheet.childFears,
           pediaData['childFears'],
         ),
         childSleepingHabits: _mergeString(
+          'childrenCaseSheet.childSleepingHabits',
           existingSheet.childrenCaseSheet.childSleepingHabits,
           pediaData['childSleepingHabits'] ?? pediaData['sleepingHabits'],
         ),
         abnormalCravings: _mergeString(
+          'childrenCaseSheet.abnormalCravings',
           existingSheet.childrenCaseSheet.abnormalCravings,
           pediaData['abnormalCravings'],
         ),
         wormsProblems: _mergeString(
+          'childrenCaseSheet.wormsProblems',
           existingSheet.childrenCaseSheet.wormsProblems,
           pediaData['wormsProblems'],
         ),
         headSymptoms: _mergeString(
+          'childrenCaseSheet.headSymptoms',
           existingSheet.childrenCaseSheet.headSymptoms,
           pediaData['headSymptoms'] ?? pediaData['headNoseThroat'],
         ),
         coughAsthmaDetails: _mergeString(
+          'childrenCaseSheet.coughAsthmaDetails',
           existingSheet.childrenCaseSheet.coughAsthmaDetails,
           pediaData['coughAsthmaDetails'] ?? pediaData['coughRespiration'],
         ),
         stomachSymptoms: _mergeString(
+          'childrenCaseSheet.stomachSymptoms',
           existingSheet.childrenCaseSheet.stomachSymptoms,
           pediaData['stomachSymptoms'] ?? pediaData['stomachAppetite'],
         ),
         stoolRectumSymptoms: _mergeString(
+          'childrenCaseSheet.stoolRectumSymptoms',
           existingSheet.childrenCaseSheet.stoolRectumSymptoms,
           pediaData['stoolRectumSymptoms'] ?? pediaData['stoolUrinary'],
         ),
         sexualAwareness: _mergeString(
+          'childrenCaseSheet.sexualAwareness',
           existingSheet.childrenCaseSheet.sexualAwareness,
           pediaData['sexualAwareness'],
         ),
         additionalChildInfo: _mergeString(
+          'childrenCaseSheet.additionalChildInfo',
           existingSheet.childrenCaseSheet.additionalChildInfo,
           pediaData['additionalChildInfo'],
         ),
@@ -974,50 +1139,62 @@ JSON SCHEMA STRUCTURE:
           data['femaleEndocrine'] as Map<String, dynamic>? ?? {};
       final updatedFemEndo = existingSheet.femaleEndocrine.copyWith(
         medicalDiagnosis: _mergeString(
+          'femaleEndocrine.medicalDiagnosis',
           existingSheet.femaleEndocrine.medicalDiagnosis,
           femEndoData['medicalDiagnosis'],
         ),
         howAndWhenStarted: _mergeString(
+          'femaleEndocrine.howAndWhenStarted',
           existingSheet.femaleEndocrine.howAndWhenStarted,
           femEndoData['howAndWhenStarted'],
         ),
         physiologicalCauseTrigger: _mergeString(
+          'femaleEndocrine.physiologicalCauseTrigger',
           existingSheet.femaleEndocrine.physiologicalCauseTrigger,
           femEndoData['physiologicalCauseTrigger'],
         ),
         emotionalTriggers: _mergeString(
+          'femaleEndocrine.emotionalTriggers',
           existingSheet.femaleEndocrine.emotionalTriggers,
           femEndoData['emotionalTriggers'],
         ),
         diseaseManifestationLocation: _mergeString(
+          'femaleEndocrine.diseaseManifestationLocation',
           existingSheet.femaleEndocrine.diseaseManifestationLocation,
           femEndoData['diseaseManifestationLocation'],
         ),
         otherOrgansInvolved: _mergeString(
+          'femaleEndocrine.otherOrgansInvolved',
           existingSheet.femaleEndocrine.otherOrgansInvolved,
           femEndoData['otherOrgansInvolved'],
         ),
         goitreDetails: _mergeString(
+          'femaleEndocrine.goitreDetails',
           existingSheet.femaleEndocrine.goitreDetails,
           femEndoData['goitreDetails'],
         ),
         glandsProblems: _mergeString(
+          'femaleEndocrine.glandsProblems',
           existingSheet.femaleEndocrine.glandsProblems,
           femEndoData['glandsProblems'],
         ),
         skinSymptoms: _mergeString(
+          'femaleEndocrine.skinSymptoms',
           existingSheet.femaleEndocrine.skinSymptoms,
           femEndoData['skinSymptoms'],
         ),
         cardiacCirculatorySymptoms: _mergeString(
+          'femaleEndocrine.cardiacCirculatorySymptoms',
           existingSheet.femaleEndocrine.cardiacCirculatorySymptoms,
           femEndoData['cardiacCirculatorySymptoms'],
         ),
         stagesOfLife: _mergeString(
+          'femaleEndocrine.stagesOfLife',
           existingSheet.femaleEndocrine.stagesOfLife,
           femEndoData['stagesOfLife'] ?? femEndoData['stagesOfLifeChildhood'],
         ),
         physicalWeakness: _mergeString(
+          'femaleEndocrine.physicalWeakness',
           existingSheet.femaleEndocrine.physicalWeakness,
           femEndoData['physicalWeakness'],
         ),
@@ -1027,76 +1204,94 @@ JSON SCHEMA STRUCTURE:
       final acuteData = data['acuteSheet'] as Map<String, dynamic>? ?? {};
       final updatedAcute = existingSheet.acuteSheet.copyWith(
         howKnewAboutUs: _mergeString(
+          'acuteSheet.howKnewAboutUs',
           existingSheet.acuteSheet.howKnewAboutUs,
           acuteData['howKnewAboutUs'],
         ),
         priorHomeopathyUse: _mergeString(
+          'acuteSheet.priorHomeopathyUse',
           existingSheet.acuteSheet.priorHomeopathyUse,
           acuteData['priorHomeopathyUse'],
         ),
         causeOfComplaint: _mergeString(
+          'acuteSheet.causeOfComplaint',
           existingSheet.acuteSheet.causeOfComplaint,
           acuteData['causeOfComplaint'],
         ),
         otherProblems: _mergeString(
+          'acuteSheet.otherProblems',
           existingSheet.acuteSheet.otherProblems,
           acuteData['otherProblems'],
         ),
         mentalConditionDuringSuffering: _mergeString(
+          'acuteSheet.mentalConditionDuringSuffering',
           existingSheet.acuteSheet.mentalConditionDuringSuffering,
           acuteData['mentalConditionDuringSuffering'],
         ),
         waterRequirement: _mergeString(
+          'acuteSheet.waterRequirement',
           existingSheet.acuteSheet.waterRequirement,
           acuteData['waterRequirement'],
         ),
         sweatDetails: _mergeString(
+          'acuteSheet.sweatDetails',
           existingSheet.acuteSheet.sweatDetails,
           acuteData['sweatDetails'],
         ),
         postureModalities: _mergeString(
+          'acuteSheet.postureModalities',
           existingSheet.acuteSheet.postureModalities,
           acuteData['postureModalities'],
         ),
         sleepStoolUrination: _mergeString(
+          'acuteSheet.sleepStoolUrination',
           existingSheet.acuteSheet.sleepStoolUrination,
           acuteData['sleepStoolUrination'],
         ),
         overallHealthHistory: _mergeString(
+          'acuteSheet.overallHealthHistory',
           existingSheet.acuteSheet.overallHealthHistory,
           acuteData['overallHealthHistory'],
         ),
         acuteFeverDetails: _mergeString(
+          'acuteSheet.acuteFeverDetails',
           existingSheet.acuteSheet.acuteFeverDetails,
           acuteData['acuteFeverDetails'] ?? acuteData['feverDetails'],
         ),
         specialUncommonSymptoms: _mergeString(
+          'acuteSheet.specialUncommonSymptoms',
           existingSheet.acuteSheet.specialUncommonSymptoms,
           acuteData['specialUncommonSymptoms'],
         ),
         coughRespirationDetail: _mergeString(
+          'acuteSheet.coughRespirationDetail',
           existingSheet.acuteSheet.coughRespirationDetail,
           acuteData['coughRespirationDetail'] ??
               acuteData['coughRespirationDetails'],
         ),
         additionalCoughInfo: _mergeString(
+          'acuteSheet.additionalCoughInfo',
           existingSheet.acuteSheet.additionalCoughInfo,
           acuteData['additionalCoughInfo'],
         ),
         looseDryCoughDetails: _mergeString(
+          'acuteSheet.looseDryCoughDetails',
           existingSheet.acuteSheet.looseDryCoughDetails,
           acuteData['looseDryCoughDetails'] ?? acuteData['looseDryCough'],
         ),
         diarrheaConstipationDetails: _mergeString(
+          'acuteSheet.diarrheaConstipationDetails',
           existingSheet.acuteSheet.diarrheaConstipationDetails,
           acuteData['diarrheaConstipationDetails'] ??
               acuteData['diarrheaDysenteryConstipation'],
         ),
         bodyPainDetails: _mergeString(
+          'acuteSheet.bodyPainDetails',
           existingSheet.acuteSheet.bodyPainDetails,
           acuteData['bodyPainDetails'] ?? acuteData['bodyPains'],
         ),
         additionalInfo: _mergeString(
+          'acuteSheet.additionalInfo',
           existingSheet.acuteSheet.additionalInfo,
           acuteData['additionalInfo'],
         ),
@@ -1106,34 +1301,42 @@ JSON SCHEMA STRUCTURE:
       final rxData = data['prescriptionNotes'] as Map<String, dynamic>? ?? {};
       final updatedRx = existingSheet.prescriptionNotes.copyWith(
         prescribedRemedy: _mergeString(
+          'prescriptionNotes.prescribedRemedy',
           existingSheet.prescriptionNotes.prescribedRemedy,
           rxData['prescribedRemedy'],
         ),
         potency: _mergeString(
+          'prescriptionNotes.potency',
           existingSheet.prescriptionNotes.potency,
           rxData['potency'],
         ),
         repetitionScale: _mergeString(
+          'prescriptionNotes.repetitionScale',
           existingSheet.prescriptionNotes.repetitionScale,
           rxData['repetitionScale'],
         ),
         totalityOfSymptoms: _mergeString(
+          'prescriptionNotes.totalityOfSymptoms',
           existingSheet.prescriptionNotes.totalityOfSymptoms,
           rxData['totalityOfSymptoms'],
         ),
         differentialRemedies: _mergeString(
+          'prescriptionNotes.differentialRemedies',
           existingSheet.prescriptionNotes.differentialRemedies,
           rxData['differentialRemedies'],
         ),
         repertorizationNotes: _mergeString(
+          'prescriptionNotes.repertorizationNotes',
           existingSheet.prescriptionNotes.repertorizationNotes,
           rxData['repertorizationNotes'],
         ),
         miasmaticTendency: _mergeString(
+          'prescriptionNotes.miasmaticTendency',
           existingSheet.prescriptionNotes.miasmaticTendency,
           rxData['miasmaticTendency'],
         ),
         adviceDiet: _mergeString(
+          'prescriptionNotes.adviceDiet',
           existingSheet.prescriptionNotes.adviceDiet,
           rxData['adviceDiet'],
         ),
@@ -1143,22 +1346,27 @@ JSON SCHEMA STRUCTURE:
       final fuData = data['followUp'] as Map<String, dynamic>? ?? {};
       final updatedFu = existingSheet.followUp.copyWith(
         responseRating: _mergeString(
+          'followUp.responseRating',
           existingSheet.followUp.responseRating,
           fuData['responseRating'],
         ),
         heringsLawDirection: _mergeString(
+          'followUp.heringsLawDirection',
           existingSheet.followUp.heringsLawDirection,
           fuData['heringsLawDirection'],
         ),
         clinicalChangesObserved: _mergeString(
+          'followUp.clinicalChangesObserved',
           existingSheet.followUp.clinicalChangesObserved,
           fuData['clinicalChangesObserved'],
         ),
         nextPrescriptionPlan: _mergeString(
+          'followUp.nextPrescriptionPlan',
           existingSheet.followUp.nextPrescriptionPlan,
           fuData['nextPrescriptionPlan'],
         ),
         followUpNotes: _mergeString(
+          'followUp.followUpNotes',
           existingSheet.followUp.followUpNotes,
           fuData['followUpNotes'],
         ),
@@ -1166,11 +1374,16 @@ JSON SCHEMA STRUCTURE:
 
       // Case Category
       final catStr = data['caseSheetCategory']?.toString();
-      final parsedCategory = catStr != null && catStr.isNotEmpty
-          ? HomeopathyCaseSheetCategory.fromString(catStr)
-          : existingSheet.caseSheetCategory;
+      final parsedCategory = _mergeChoice(
+        'caseSheetCategory',
+        existingSheet.caseSheetCategory,
+        catStr != null && catStr.isNotEmpty
+            ? HomeopathyCaseSheetCategory.fromString(catStr)
+            : null,
+        unset: HomeopathyCaseSheetCategory.general,
+      );
 
-      return existingSheet.copyWith(
+      final sheet = existingSheet.copyWith(
         caseSheetCategory: parsedCategory,
         overview: updatedOverview,
         chiefComplaint: updatedCC,
@@ -1187,31 +1400,193 @@ JSON SCHEMA STRUCTURE:
         followUp: updatedFu,
         updatedAt: DateTime.now(),
       );
+      final unclear = data['unclear'];
+      return CaseSheetScribeResult(
+        sheet: sheet,
+        filled: List.unmodifiable(_filled),
+        differs: List.unmodifiable(_differs),
+        unclear: unclear is String && unclear.trim().toLowerCase() != 'null'
+            ? unclear.trim()
+            : '',
+      );
     } catch (e) {
       debugPrint(
         '[HomeopathyVoiceScribeService] Error parsing JSON into sheet: $e',
       );
-      return existingSheet;
+      throw const CaseScribeException(
+        "The AI's reading of the consultation couldn't be used. Try again.",
+      );
     }
   }
 
-  String _mergeString(String existing, dynamic incoming) {
+  // What the parse in progress filled in and heard differently. Parsing is
+  // synchronous, so one parse never sees another's lists.
+  List<CaseSheetFieldChange> _filled = [];
+  List<CaseSheetFieldChange> _differs = [];
+
+  /// Fills [existing] only when it is empty. Text the doctor already wrote
+  /// is never replaced: if the recording said something else, that is
+  /// noted in [_differs] for the doctor to look at.
+  String _mergeString(String path, String existing, dynamic incoming) {
     if (incoming == null) return existing;
-    final str = incoming.toString().trim();
-    if (str.isEmpty) return existing;
-    return str;
+    final heard = incoming.toString().trim();
+    if (heard.isEmpty) return existing;
+    final current = existing.trim();
+    if (current.isEmpty) {
+      _filled.add(CaseSheetFieldChange(label: labelFor(path), heard: heard));
+      return heard;
+    }
+    if (current.toLowerCase() != heard.toLowerCase()) {
+      _differs.add(
+        CaseSheetFieldChange(
+          label: labelFor(path),
+          current: current,
+          heard: heard,
+        ),
+      );
+    }
+    return existing;
   }
 
-  List<String> _mergeList(List<String> existing, dynamic incoming) {
+  /// Adds the items the recording mentioned that the list doesn't have.
+  List<String> _mergeList(
+    String path,
+    List<String> existing,
+    dynamic incoming,
+  ) {
     if (incoming == null) return existing;
     if (incoming is! List) return existing;
-    final set = Set<String>.from(existing);
+    final have = {for (final e in existing) e.trim().toLowerCase()};
+    final added = <String>[];
     for (final item in incoming) {
       final s = item?.toString().trim() ?? '';
-      if (s.isNotEmpty) {
-        set.add(s);
-      }
+      if (s.isNotEmpty && have.add(s.toLowerCase())) added.add(s);
     }
-    return set.toList();
+    if (added.isEmpty) return existing;
+    _filled.add(
+      CaseSheetFieldChange(
+        label: labelFor(path),
+        current: existing.join(', '),
+        heard: added.join(', '),
+      ),
+    );
+    return [...existing, ...added];
   }
+
+  /// A choice (case type, thermal state, sheet type) is set from the
+  /// recording only while it is still [unset]; a choice the doctor made is
+  /// kept, and a different one heard is noted.
+  T _mergeChoice<T extends Enum>(
+    String path,
+    T existing,
+    T? heard, {
+    required T unset,
+  }) {
+    if (heard == null || heard == existing) return existing;
+    if (existing == unset) {
+      _filled.add(
+        CaseSheetFieldChange(label: labelFor(path), heard: _words(heard.name)),
+      );
+      return heard;
+    }
+    _differs.add(
+      CaseSheetFieldChange(
+        label: labelFor(path),
+        current: _words(existing.name),
+        heard: _words(heard.name),
+      ),
+    );
+    return existing;
+  }
+
+  static const _sectionLabels = {
+    'overview': 'Overview',
+    'chiefComplaint': 'Chief complaint',
+    'modalities': 'Modalities',
+    'generalSymptoms': 'Generals',
+    'physicalSymptoms': 'Physicals',
+    'mentalEmotional': 'Mind',
+    'dreamsSleep': 'Dreams and sleep',
+    'childhoodHistory': 'Childhood',
+    'childrenCaseSheet': 'Children',
+    'femaleEndocrine': 'Female and endocrine',
+    'acuteSheet': 'Acute',
+    'prescriptionNotes': 'Prescription',
+    'followUp': 'Follow-up',
+  };
+
+  /// "chiefComplaint.onset" -> "Chief complaint · Onset".
+  @visibleForTesting
+  static String labelFor(String path) {
+    final parts = path.split('.');
+    if (parts.length == 1) {
+      return parts.first == 'caseSheetCategory'
+          ? 'Case sheet type'
+          : _words(parts.first);
+    }
+    final section = _sectionLabels[parts.first] ?? _words(parts.first);
+    return '$section · ${_words(parts.last)}';
+  }
+
+  /// "sensationDescription" -> "Sensation description".
+  static String _words(String camel) {
+    final spaced = camel.replaceAllMapped(
+      RegExp(r'([a-z0-9])([A-Z])'),
+      (m) => '${m[1]} ${m[2]!.toLowerCase()}',
+    );
+    return spaced.isEmpty
+        ? spaced
+        : spaced[0].toUpperCase() + spaced.substring(1);
+  }
+}
+
+/// One field the voice scribe would fill, or heard differently.
+class CaseSheetFieldChange {
+  const CaseSheetFieldChange({
+    required this.label,
+    this.current = '',
+    required this.heard,
+  });
+
+  /// "Chief complaint · Onset".
+  final String label;
+
+  /// What the case sheet already had; empty when the field was blank.
+  final String current;
+
+  /// What the AI heard in the recording.
+  final String heard;
+}
+
+/// What the voice scribe proposes for a case sheet, for the doctor to
+/// review before it is applied.
+///
+/// [sheet] has only the empty fields filled (and new list items added):
+/// nothing the doctor already wrote is replaced. Where the recording said
+/// something else, the doctor's text stays and the difference is in
+/// [differs]. [unclear] is what the AI couldn't make out.
+class CaseSheetScribeResult {
+  const CaseSheetScribeResult({
+    required this.sheet,
+    this.filled = const [],
+    this.differs = const [],
+    this.unclear = '',
+  });
+
+  final HomeopathyCaseSheet sheet;
+  final List<CaseSheetFieldChange> filled;
+  final List<CaseSheetFieldChange> differs;
+  final String unclear;
+
+  bool get hasChanges => filled.isNotEmpty;
+}
+
+/// Reading the consultation failed; [message] says why, for the doctor.
+class CaseScribeException implements Exception {
+  const CaseScribeException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }

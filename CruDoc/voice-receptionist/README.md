@@ -392,6 +392,71 @@ curl -X POST localhost:8000/api/clinics/{clinic_id}/phone-numbers -H "x-api-key:
 The clinic's `timezone` is what the adapter uses to qualify a slot time, so
 set it correctly even though it defaults to `Asia/Kolkata`.
 
+## Curo AI (in-app chatbot)
+
+`app/curo` serves Curo, the chatbot behind the **Curo AI** button on the
+CruDoc app's home page and dashboard: Gemini for the language, LangGraph for
+the conversation flow and tool calling.
+
+```
+CruDoc app ──Firebase ID token──▶ /api/curo  (auth.py verifies it)
+   service.py  mask names/phones/emails → markers   (privacy.py)
+   graph.py    screen → agent ⇄ tools → finish       (guardrails.py)
+   tools.py    reads/writes via CruDoc's curoData Cloud Function, AS THE USER
+   service.py  markers → names, for the reply the user sees
+```
+
+**Privacy.** The model never sees a patient's or doctor's name, phone number
+or email. People are `[[patient:<uid>]]` / `[[doctor:<uid>]]` markers; a
+name that fits several people is `[[person:N]]` (the model asks which one);
+typed phone numbers, emails and Aadhaar/ABHA numbers become `[[phone:N]]`,
+`[[email:N]]`, `[[id:N]]`. Names are recognised from a directory that
+`curoData` returns for the signed-in user (only the patients they may see),
+held in memory for the conversation and never put in a prompt or log. Every
+request is checked once more just before it is sent, and refused if a name
+or contact detail is still in it. Conversation memory is the masked text
+only, in memory, per user (a thread id starts with the verified uid) and
+forgotten after a few hours of inactivity. Log lines carry a hashed user id,
+tool names and timings, never text.
+
+**Access.** Curo holds no credential that reaches clinic data. Every read or
+write is a call to the `curoData` callable (`functions/src/curo/data.ts`)
+with the user's own ID token, which runs the clinic app's checks: not a
+Super Admin; an active member of the clinic (`loadCaller`); the plan has
+`ai_assistant`; the `ai` permission; the operation's own permission
+(`patients.view`, `clinical.view`, `schedule`, `team`); and, for one
+patient, the clinic's assigned-patients scope. Only confirmed session notes
+are read, never the AI scribe's unreviewed drafts.
+
+**Actions.** Booking and cancelling are only *proposed* by the model
+(`propose_booking` checks the slot is free first). The app shows a card; the
+change is made only when the person presses **Confirm**, by the service
+calling `curoData` directly, without the model. Confirmations are single use,
+expire after 15 minutes, belong to the person and conversation that asked,
+and a retried Confirm books once (the confirmation id is the booking's id).
+
+**Scope and medical safety.** Obvious off-topic requests (code, general
+knowledge, attempts to change the rules) get the fixed refusal without a
+model call; a short classifier screens the rest with the recent turns as
+context; the agent has a `refuse_out_of_scope` tool; and every reply is
+checked: code is never shown, and an explanation of a medical report always
+ends with the caution line. The prompt forbids diagnosing, prescribing or
+treatment decisions.
+
+**Setup.**
+
+1. Deploy the data function (it uses the existing `PATIENT_KEK_PEPPER` secret):
+   `firebase deploy --only functions:curoData` (from `CruDoc/`).
+2. In this service's `.env`: `FIREBASE_PROJECT_ID`, `CURO_FUNCTIONS_URL`
+   (the functions region host), `GOOGLE_API_KEY` (Gemini; on a paid tier, so
+   requests are not used for training), optionally `CURO_MODEL`, and
+   `CURO_ALLOWED_ORIGINS` for the web app.
+3. In the app: `--dart-define=CURO_API_URL=https://<this service>` or
+   `CURO_API_URL=…` in `CruDoc/.env.local`.
+
+Tests: `pytest tests/test_curo.py` here, `node test/curo.test.js` in
+`functions/`, `flutter test test/curo_test.dart` in the app.
+
 ## Tests
 
 ```bash

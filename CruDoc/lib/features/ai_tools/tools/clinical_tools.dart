@@ -12,6 +12,12 @@ const _uuid = Uuid();
 
 const _noteSections = ['complaint', 'findings', 'diagnosis', 'advice'];
 
+/// The AI scribe's draft isn't part of the record until a clinician reviews
+/// it, so the assistant neither reads it as one nor edits it.
+const _draftNotReviewed =
+    'That session note is an AI scribe draft the doctor has not reviewed '
+    'yet. Ask them to open it and add it to the record first.';
+
 String? _s(Object? v) {
   if (v is! String) return null;
   final t = v.trim();
@@ -111,9 +117,13 @@ List<AiTool> clinicalTools() => [
             break;
           }
         }
-        note ??= notes.isEmpty ? null : notes.first;
+        if (note == null && notes.any((n) => n.needsReview)) {
+          return AiToolResult.error(_draftNotReviewed);
+        }
       }
       if (note == null) return AiToolResult.error('No note found');
+      // The AI scribe's unreviewed draft isn't part of the record.
+      if (note.needsReview) return AiToolResult.error(_draftNotReviewed);
       return AiToolResult.ok(_noteJson(note));
     },
   ),
@@ -137,6 +147,7 @@ List<AiTool> clinicalTools() => [
       final repo = ctx.read(consultationNoteRepositoryProvider);
       final previous = await repo.getNote(args['noteId'] as String);
       if (previous == null) return AiToolResult.error('No such note');
+      if (previous.needsReview) return AiToolResult.error(_draftNotReviewed);
       final section = args['section'] as String;
       final text = (args['text'] as String).trim();
       final edited = switch (section) {

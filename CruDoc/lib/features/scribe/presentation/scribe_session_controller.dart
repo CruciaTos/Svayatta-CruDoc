@@ -29,7 +29,9 @@ enum ScribeSessionPhase {
   /// retry or save the transcript.
   failed,
 
-  /// [ScribeSessionController.note] has been saved to the patient's record.
+  /// [ScribeSessionController.note] has been written and kept as a draft.
+  /// It joins the patient's record only once a clinician reviews and
+  /// confirms it on the session note screen.
   done,
 }
 
@@ -39,8 +41,9 @@ enum ScribeSessionPhase {
 ///
 /// While the doctor and the patient talk, the conversation is transcribed
 /// on the device ([transcript]). Finishing hands that transcript to
-/// [ScribeProcessingService] to write the session notes, which are saved
-/// straight into the patient's session history ([note]).
+/// [ScribeProcessingService] to write the session notes, which are kept as
+/// a draft ([note]) for the clinician to review and confirm. Nothing the AI
+/// wrote reaches the patient's record unreviewed.
 class ScribeSessionController extends ChangeNotifier {
   ScribeSessionController({
     required this.visit,
@@ -111,8 +114,7 @@ class ScribeSessionController extends ChangeNotifier {
 
   ConsultationNote? _note;
 
-  /// The session note, once it has been written and saved to the patient's
-  /// record.
+  /// The session note, once it has been written and kept as a draft.
   ConsultationNote? get note => _note;
 
   /// Elapsed recording time (excludes pauses). Separate notifier so the
@@ -275,8 +277,7 @@ class ScribeSessionController extends ChangeNotifier {
   }
 
   /// Stops recording and writes the session notes. On success the phase
-  /// becomes [ScribeSessionPhase.done] with [note] saved to the patient's
-  /// record.
+  /// becomes [ScribeSessionPhase.done] with [note] kept as a draft.
   Future<void> finish() async {
     if (_finishing ||
         (_phase != ScribeSessionPhase.recording &&
@@ -328,14 +329,15 @@ class ScribeSessionController extends ChangeNotifier {
     await _process();
   }
 
-  /// Saves the transcript as the session note when the notes couldn't be
-  /// written, so the consultation isn't lost.
+  /// Keeps the transcript as the session note when the notes couldn't be
+  /// written, so the consultation isn't lost. Speech recognition mishears
+  /// too, so it is a draft to review like any other.
   Future<void> saveTranscript() async {
     if (!canSaveTranscript || _saving) return;
     _saving = true;
     try {
       final text = ScribeProcessingService.cleanTranscript(transcript.value);
-      final saved = await _repository.saveSessionNote(
+      final saved = await _repository.saveDraft(
         _newNote().copyWith(
           transcript: text,
           notes: text,
@@ -389,9 +391,9 @@ class ScribeSessionController extends ChangeNotifier {
         session: _newNote(),
         transcript: transcript.value,
       );
-      // Saved even if the screen was closed meanwhile: the doctor was told
-      // the note would still reach the patient's record.
-      final saved = await _repository.saveSessionNote(written);
+      // Kept even if the screen was closed meanwhile: the doctor was told
+      // the draft would wait under the patient's session notes for review.
+      final saved = await _repository.saveDraft(written);
       if (_disposed) return;
       _note = saved;
       _phase = ScribeSessionPhase.done;

@@ -23,6 +23,7 @@ import 'package:doctor_management_app/features/dental/specialties/perio/perio_to
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
+import 'package:doctor_management_app/features/curo/presentation/curo_launcher.dart';
 
 /// The Calm Clinical desktop dashboard: "Who's next, and what must I
 /// know before they walk in?"
@@ -182,27 +183,40 @@ class DashboardScreenState extends ConsumerState<DashboardScreen> {
       );
     }
 
-    return Theme(
-      data: dashboardTheme,
-      child: SingleChildScrollView(
-        padding: compact
-            ? const EdgeInsets.fromLTRB(12, 24, 24, 24)
-            : CruSpace.mainPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DashboardHeader(searchFocusNode: widget.searchFocusNode),
-            const SizedBox(height: CruSpace.stackGap),
-            GlanceCard(
-              glance: data.glance,
-              collected: data.collected,
-              showCollected: seesRevenue,
+    return Stack(
+      children: [
+        Theme(
+          data: dashboardTheme,
+          child: SingleChildScrollView(
+            // Room at the end so the Curo button never covers the last card.
+            padding:
+                (compact
+                        ? const EdgeInsets.fromLTRB(12, 24, 24, 24)
+                        : CruSpace.mainPadding)
+                    .add(
+                      const EdgeInsets.only(
+                        bottom: CuroLauncher.buttonHeight + CruSpace.s16,
+                      ),
+                    ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DashboardHeader(searchFocusNode: widget.searchFocusNode),
+                const SizedBox(height: CruSpace.stackGap),
+                GlanceCard(
+                  glance: data.glance,
+                  collected: data.collected,
+                  showCollected: seesRevenue,
+                ),
+                const SizedBox(height: CruSpace.stackGap),
+                body,
+              ],
             ),
-            const SizedBox(height: CruSpace.stackGap),
-            body,
-          ],
+          ),
         ),
-      ),
+        // Outside the dashboard's flat theme, so the panel keeps its shadow.
+        const Positioned.fill(child: CuroLauncher()),
+      ],
     );
   }
 

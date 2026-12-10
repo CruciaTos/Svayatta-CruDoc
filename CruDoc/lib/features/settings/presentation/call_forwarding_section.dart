@@ -49,8 +49,17 @@ class _CallForwardingSectionState extends ConsumerState<CallForwardingSection> {
           style: CruType.text.tint(c.label2),
         ),
       ),
+      // Each clinic gets its own AI number, assigned by CruDoc.
       data: (line) => line == null
-          ? const _Card(title: 'No AI number yet')
+          ? _Card(
+              title: 'No AI number yet',
+              child: Text(
+                'CruDoc assigns your clinic its own AI receptionist number. '
+                'Once it does, it shows here with the steps to forward your '
+                'calls to it.',
+                style: CruType.text.tint(c.label2),
+              ),
+            )
           : _body(line),
     );
   }

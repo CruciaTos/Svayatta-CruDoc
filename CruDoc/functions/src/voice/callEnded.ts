@@ -67,6 +67,17 @@ export async function callEnded(body: Record<string, unknown>): Promise<Record<s
     if (c.endedAt) return {ok: true, duplicate: true};
 
     const clinicId: string = line?.clinicId || (typeof c.doctorId === "string" ? c.doctorId : "");
+    // Each clinic's agent copy sends its AI number as `line_id`; the number
+    // actually dialled arrives only here. If they differ, that copy is set up
+    // with another clinic's number and books into the wrong clinic.
+    const agentLineId = typeof c.lineId === "string" ? c.lineId : null;
+    const lineMismatch = !!lineId && !!agentLineId && lineId !== agentLineId;
+    if (lineMismatch) {
+      console.error(
+        `voiceApi call-ended: LINE MISMATCH on ${interactionId}: dialled ${lineId}, ` +
+        `agent sent line_id ${agentLineId}. Fix that Sarvam agent's line_id.`,
+      );
+    }
     const usageRef = clinicId ?
       db().collection("voice_usage").doc(`${clinicId}_${month}`) :
       null;
@@ -81,6 +92,7 @@ export async function callEnded(body: Record<string, unknown>): Promise<Record<s
       durationSec: Math.round(seconds),
       ...cost,
       outcome,
+      ...(lineMismatch ? {lineMismatch: {dialled: lineId, agentLineId}} : {}),
       sarvamAgentId: typeof body.app_id === "string" ? body.app_id : null,
       sarvamDeploymentId: typeof body.deployment_id === "string" ? body.deployment_id : null,
       callStartedAt: isNaN(startedAt.getTime()) ? null : admin.firestore.Timestamp.fromDate(startedAt),
@@ -95,10 +107,14 @@ export async function callEnded(body: Record<string, unknown>): Promise<Record<s
 
     const u = usage?.data() || {};
     const inc = admin.firestore.FieldValue.increment;
+    // A call turned away by the per-caller daily limit still costs (seconds and
+    // paise below) but isn't one of the clinic's included calls, or one number
+    // calling again and again would use the month up.
+    const counts = outcome !== "caller_limit";
     tx.set(usageRef, {
       doctorId: clinicId,
       month,
-      calls: inc(1),
+      calls: inc(counts ? 1 : 0),
       seconds: inc(Math.round(seconds)),
       agentMinutes: inc(cost.agentMinutes),
       pulses: inc(cost.pulses),

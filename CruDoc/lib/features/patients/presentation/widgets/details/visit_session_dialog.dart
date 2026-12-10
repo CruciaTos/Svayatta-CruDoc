@@ -659,7 +659,7 @@ class _ScribeNoteRow extends StatelessWidget {
     final c = context.cru;
     final sub = [
       DateFormat('h:mm a').format(note.createdAt),
-      if (note.status == ConsultationNoteStatus.draft) 'Draft',
+      if (note.status == ConsultationNoteStatus.draft) 'Needs review',
       if (note.isEdited) 'Edited',
     ].join(' · ');
     return _HoverRow(

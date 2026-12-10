@@ -71,7 +71,7 @@ class SarvamScanReader {
         'imageBase64': base64Encode(jpeg),
       });
     } on CallableException catch (e) {
-      throw SarvamScanException(_messageFor(e));
+      throw SarvamScanException(messageFor(e));
     } catch (_) {
       throw const SarvamScanException("Couldn't reach CruDoc. Try again.");
     }
@@ -127,7 +127,7 @@ class SarvamScanReader {
   }
 
   /// The server's sentence where it explains a refusal; our own otherwise.
-  static String _messageFor(CallableException e) {
+  static String messageFor(CallableException e) {
     // The plugin and the platforms fill in bare codes ("DEADLINE_EXCEEDED")
     // when the server said nothing; those are not for showing.
     String server(String otherwise) =>

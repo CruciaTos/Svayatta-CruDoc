@@ -19,6 +19,13 @@ _SENSITIVE_KEYS = {
     "twilio_auth_token",
     "voice_bot_api_key",
     "x-twilio-signature",
+    # Curo AI: chat text and tokens never reach a log line, even by mistake.
+    "id_token",
+    "message",
+    "message_text",
+    "prompt",
+    "reply",
+    "transcript",
 }
 
 

@@ -28,6 +28,15 @@ final notesForVisitProvider =
 
 // ---- Per-patient session history ----
 
+/// A patient's scribe drafts that nobody has reviewed yet, newest first.
+/// They are not part of the record, so [sessionHistoryProvider] leaves
+/// them out.
+final sessionDraftsProvider =
+    StreamProvider.family<List<ConsultationNote>, String>(
+      (ref, patientId) =>
+          ref.watch(consultationNoteRepositoryProvider).watchDrafts(patientId),
+    );
+
 /// A patient's session notes, newest first. Updates when the scribe saves
 /// or a clinician edits a note on this device, and pulls in sessions
 /// recorded on the clinic's other devices.

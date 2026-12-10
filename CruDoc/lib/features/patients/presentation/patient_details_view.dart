@@ -497,6 +497,15 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               if (!visitIds.contains(n.visitId)) n,
           ]
         : const <ConsultationNote>[];
+    // The scribe's unreviewed drafts aren't in the record, so they wait at
+    // the top of the Overview until a clinician adds or discards them.
+    final drafts = clinical
+        ? ref.watch(sessionDraftsProvider(s.id)).value ??
+              const <ConsultationNote>[]
+        : const <ConsultationNote>[];
+    final draftsCard = drafts.isEmpty
+        ? null
+        : SessionDraftsCard(patient: p, drafts: drafts);
 
     // The Overview cards that open a sub-screen.
     final sources = <_Sub, Widget>{
@@ -627,8 +636,14 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
           final overviewColumns = DetailsColumns(
             wide: wide,
             left: [history, card(_Sub.files)],
-            right: [assignedDoctors, card(_Sub.visits), card(_Sub.payments)],
+            right: [
+              draftsCard,
+              assignedDoctors,
+              card(_Sub.visits),
+              card(_Sub.payments),
+            ],
             narrow: [
+              draftsCard,
               history,
               card(_Sub.visits),
               card(_Sub.payments),
@@ -703,13 +718,20 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (canPhysio) ScreeningBanner(patient: p),
+                    // Unreviewed scribe drafts wait at the top.
+                    if (draftsCard != null) ...[
+                      draftsCard,
+                      if (dock != null)
+                        const SizedBox(height: CruSpace.cardGap),
+                    ],
                     ?dock,
                   ],
                 ),
               ),
               // Edge to edge, unlike the cards around it.
               if (history != null) ...[
-                if (dock != null) const SizedBox(height: CruSpace.cardGap),
+                if (dock != null || draftsCard != null)
+                  const SizedBox(height: CruSpace.cardGap),
                 history,
               ],
               if (assignedDoctors != null)

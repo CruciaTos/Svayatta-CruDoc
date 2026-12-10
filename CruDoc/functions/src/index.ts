@@ -45,3 +45,4 @@ export {retryQueuedNotices} from "./notify/queue";
 export {sweepFailedReminderNotices} from "./notify/failed_reminders";
 export {abdm} from "./abdm";
 export {abdmCallback, onAbdmShare} from "./abdm/share";
+export {curoData} from "./curo/data";

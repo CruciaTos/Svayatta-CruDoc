@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart'
+    show confirmDental;
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
@@ -31,6 +33,10 @@ Future<void> openSessionNote(
 /// A session note: what the scribe wrote from the consultation, editable by
 /// anyone who writes clinical records. Saving keeps the note in the
 /// patient's session history and marks it edited.
+///
+/// A draft (the AI's note, not yet reviewed) opens for review instead: it
+/// is not in the patient's record until a clinician adds it, after
+/// acknowledging anything the AI was unsure of, or discards it.
 class SessionNoteScreen extends ConsumerStatefulWidget {
   const SessionNoteScreen({super.key, required this.note, this.patient});
 
@@ -74,20 +80,88 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
     }
     setState(() => _saving = true);
     try {
-      final saved = await ref
-          .read(consultationNoteRepositoryProvider)
-          .updateSessionNote(edit.toNote());
+      final repo = ref.read(consultationNoteRepositoryProvider);
+      final draft = _note.needsReview;
+      final saved = draft
+          ? await repo.saveDraft(edit.toNote())
+          : await repo.updateSessionNote(edit.toNote());
       if (!mounted) return;
       _note = saved;
       _saving = false;
       _stopEditing();
-      _say('Session note updated.');
+      _say(draft ? 'Changes saved to the draft.' : 'Session note updated.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
       _say("Couldn't save the changes: $e");
     }
   }
+
+  /// Adds the reviewed draft to the patient's record. Anything the AI was
+  /// unsure of (a misheard medicine, dose or number) is acknowledged first.
+  Future<void> _confirm() async {
+    if (_saving || !_note.needsReview) return;
+    final unsure = _note.confidenceNote.trim();
+    if (unsure.isNotEmpty) {
+      final checked = await confirmDental(
+        context,
+        title: 'Did you check what the AI was unsure of?',
+        body: '$unsure\n\nIf any of it is wrong, edit the note first.',
+        action: 'Add to record',
+      );
+      if (!checked || !mounted) return;
+    }
+    setState(() => _saving = true);
+    try {
+      final saved = await ref
+          .read(consultationNoteRepositoryProvider)
+          .saveSessionNote(_note);
+      if (!mounted) return;
+      setState(() {
+        _note = saved;
+        _saving = false;
+      });
+      _say('Added to ${widget.patient?.fullName ?? 'the patient'}’s record.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _say("Couldn't add it to the record: $e");
+    }
+  }
+
+  Future<void> _discard() async {
+    if (_saving || !_note.needsReview) return;
+    final discard = await confirmDental(
+      context,
+      title: 'Discard this draft?',
+      body:
+          'The AI’s note is deleted. Nothing is added to the patient’s '
+          'record.',
+      action: 'Discard',
+    );
+    if (!discard || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await ref.read(consultationNoteRepositoryProvider).discardDraft(_note);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _say("Couldn't discard the draft: $e");
+    }
+  }
+
+  /// Leaving a draft unreviewed is allowed, but said out loud: it is not in
+  /// the record yet.
+  Future<bool> _leaveDraft() => confirmDental(
+    context,
+    title: 'Leave without adding it to the record?',
+    body:
+        'The draft stays under the patient’s session notes, marked Needs '
+        'review. It isn’t part of their record until you add it.',
+    action: 'Leave',
+  );
 
   /// Cancel or back while editing: ask before throwing edits away.
   Future<bool> _leaveEditing() async {
@@ -135,13 +209,15 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
     final c = context.cru;
     final canEdit = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
     final edit = _edit;
+    final draft = _note.needsReview;
+    final reviewed = _note.confirmedByUid != null;
     return PopScope(
-      canPop: edit == null && !_saving,
+      canPop: edit == null && !_saving && !draft,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop || _saving) return;
-        if (await _leaveEditing() && context.mounted) {
-          Navigator.of(context).pop();
-        }
+        if (_edit != null && !await _leaveEditing()) return;
+        if (_note.needsReview && !await _leaveDraft()) return;
+        if (context.mounted) Navigator.of(context).pop();
       },
       child: Scaffold(
         backgroundColor: c.canvas,
@@ -153,7 +229,12 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _TopBar(
-                    title: edit == null ? 'Session note' : 'Edit session note',
+                    title: switch ((edit == null, draft)) {
+                      (true, true) => 'Review session note',
+                      (true, false) => 'Session note',
+                      (false, true) => 'Edit draft',
+                      (false, false) => 'Edit session note',
+                    },
                     onBack: () => Navigator.of(context).maybePop(),
                   ),
                   Expanded(
@@ -167,11 +248,23 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       children: [
-                        Text(
-                          'AI draft. Review and correct before you use it.',
-                          style: CruType.caption.tint(c.label3),
-                        ),
-                        const SizedBox(height: CruSpace.s12),
+                        // A note confirmed after review needs no warning;
+                        // a draft, or one saved before review was required,
+                        // does.
+                        if (draft || !reviewed) ...[
+                          Text(
+                            draft
+                                ? 'Written by AI from the conversation. Not '
+                                      'in the patient’s record until you '
+                                      'check it and add it.'
+                                : 'AI draft. Review and correct before you '
+                                      'use it.',
+                            style: CruType.caption.tint(
+                              draft ? c.label2 : c.label3,
+                            ),
+                          ),
+                          const SizedBox(height: CruSpace.s12),
+                        ],
                         SessionNoteHeader(note: _note, patient: widget.patient),
                         const SizedBox(height: CruSpace.s16),
                         if (edit == null) ...[
@@ -203,6 +296,22 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
                       saving: _saving,
                       onCancel: _leaveEditing,
                       onSave: _save,
+                    )
+                  else if (draft && canEdit)
+                    _ReviewBar(
+                      saving: _saving,
+                      onEdit: _startEditing,
+                      onConfirm: _confirm,
+                      onDiscard: _discard,
+                    )
+                  else if (draft)
+                    Padding(
+                      padding: const EdgeInsets.all(CruSpace.s16),
+                      child: Text(
+                        'A clinician who writes clinical notes needs to '
+                        'review this draft and add it to the record.',
+                        style: CruType.subhead.tint(c.label2),
+                      ),
                     )
                   else if (canEdit)
                     Padding(
@@ -392,6 +501,13 @@ class SessionNoteHeader extends StatelessWidget {
               background: c.aiTint,
               foreground: c.ai,
             ),
+            if (note.needsReview)
+              CruPill(
+                text: 'Needs review',
+                icon: CruIcons.clock,
+                background: c.amberTint,
+                foreground: c.amberText,
+              ),
             if (note.isEdited)
               CruPill(
                 text:
@@ -587,6 +703,77 @@ String sessionTitle(ConsultationNote note) {
   }
   final kind = sessionSpecialtyLabel(note.specialty);
   return kind == null ? 'Session note' : '$kind session note';
+}
+
+/// A draft's actions: edit it, add it to the record (the one primary
+/// action), or throw it away.
+class _ReviewBar extends StatelessWidget {
+  const _ReviewBar({
+    required this.saving,
+    required this.onEdit,
+    required this.onConfirm,
+    required this.onDiscard,
+  });
+
+  final bool saving;
+  final VoidCallback onEdit;
+  final VoidCallback onConfirm;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        CruSpace.s16,
+        CruSpace.s12,
+        CruSpace.s16,
+        CruSpace.s12,
+      ),
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border(top: BorderSide(color: c.separator)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: CruButton(
+                  label: 'Edit',
+                  icon: CruIcons.pen,
+                  kind: CruButtonKind.inset,
+                  large: true,
+                  expand: true,
+                  onPressed: saving ? null : onEdit,
+                ),
+              ),
+              const SizedBox(width: CruSpace.s12),
+              Expanded(
+                child: CruButton(
+                  label: saving ? 'Saving…' : 'Add to record',
+                  icon: CruIcons.check,
+                  large: true,
+                  expand: true,
+                  onPressed: saving ? null : onConfirm,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: CruSpace.s8),
+          Center(
+            child: CruLink(
+              label: 'Discard draft',
+              color: c.label2,
+              onPressed: saving ? null : onDiscard,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _EditBar extends StatelessWidget {

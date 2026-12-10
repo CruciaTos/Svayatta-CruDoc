@@ -89,21 +89,75 @@ class ConsultationNoteRepository {
 
   // ---- Write operations ----
 
-  /// Adds the session note the scribe wrote to the patient's record:
+  /// Keeps what the scribe wrote as a draft for the clinician to review,
+  /// and saves later edits to it. A draft is not part of the patient's
+  /// record: nothing is added to the visit and, on a device with local
+  /// storage, nothing leaves the device. [saveSessionNote] confirms it.
+  ///
+  /// The web has no device store, so there the draft waits in the clinic's
+  /// collection marked `draft`; every session history read skips it.
+  Future<ConsultationNote> saveDraft(ConsultationNote note) async {
+    final draft = note.copyWith(
+      doctorId: _tenantId,
+      authorUid: note.authorUid.isEmpty ? _currentUid : null,
+      status: ConsultationNoteStatus.draft,
+      updatedAt: DateTime.now(),
+    );
+    if (kIsWeb) {
+      await _firestore
+          .collection(collection)
+          .doc(draft.id)
+          .set(_encryptNoteForFirestore(draft.toMap()));
+      ConsultationNoteLocalService.notifyChanged();
+    } else {
+      await _localService.upsertNote(
+        _encryptedForLocal(draft),
+        syncStatus: ConsultationNoteLocalService.syncLocal,
+      );
+    }
+    return draft;
+  }
+
+  /// Throws a draft away. Only drafts: a confirmed note is part of the
+  /// record and is never deleted this way.
+  Future<void> discardDraft(ConsultationNote note) async {
+    if (!note.needsReview) {
+      throw StateError('Only an unreviewed draft can be discarded.');
+    }
+    if (kIsWeb) {
+      await _firestore.collection(collection).doc(note.id).delete();
+      ConsultationNoteLocalService.notifyChanged();
+      return;
+    }
+    await _localService.deleteNote(note.id);
+  }
+
+  /// Confirms a session note into the patient's record, stamped with who
+  /// confirmed it:
   ///
   /// 1. Saves it on this device as their newest session note
   /// 2. Appends it to [Visit.therapistNotes] (existing text is kept)
   /// 3. Uploads it to the clinic's `consultation_notes` collection, so the
   ///    clinic's other devices see it (retried later if offline)
   ///
-  /// Returns the note as saved.
+  /// The scribe's notes reach this only from the review screen; a note
+  /// already confirmed is returned as it is, so a double tap never appends
+  /// it to the visit twice. Returns the note as saved.
   Future<ConsultationNote> saveSessionNote(ConsultationNote note) async {
+    if (!kIsWeb) {
+      final existing = await _localService.getNote(note.id);
+      if (existing != null &&
+          existing.status == ConsultationNoteStatus.confirmed) {
+        return _decryptedFromLocal(existing);
+      }
+    }
     final now = DateTime.now();
     final saved = note.copyWith(
       doctorId: _tenantId,
       authorUid: note.authorUid.isEmpty ? _currentUid : null,
       status: ConsultationNoteStatus.confirmed,
       confirmedAt: now,
+      confirmedByUid: _currentUid,
       updatedAt: now,
     );
 
@@ -129,7 +183,16 @@ class ConsultationNoteRepository {
   ///
   /// Only the note itself changes: the copy appended to the visit when it
   /// was saved is left as it was, so an edit never duplicates text there.
+  ///
+  /// Never for a draft: this marks the note confirmed, and a draft joins
+  /// the record only through review ([saveDraft] for its edits).
   Future<ConsultationNote> updateSessionNote(ConsultationNote note) async {
+    if (note.needsReview) {
+      throw StateError(
+        'This session note is an unreviewed draft. Review it and add it to '
+        'the record first.',
+      );
+    }
     final now = DateTime.now();
     final edited = note.copyWith(
       doctorId: note.doctorId.isEmpty ? _tenantId : null,
@@ -191,6 +254,33 @@ class ConsultationNoteRepository {
     unawaited(refreshSessionHistory(patientId));
     await for (final _ in ConsultationNoteLocalService.changes) {
       yield await _localHistory(patientId);
+    }
+  }
+
+  /// The patient's drafts waiting for review, newest first. Updates after
+  /// every write on this device.
+  Stream<List<ConsultationNote>> watchDrafts(String patientId) async* {
+    if (kIsWeb) {
+      yield* _firestore
+          .collection(collection)
+          .where('doctorId', isEqualTo: _tenantId)
+          .where('patientId', isEqualTo: patientId)
+          .snapshots()
+          .map(
+            (snap) => [
+              for (final doc in snap.docs) _noteFromFirestore(doc.id, doc.data()),
+            ].where((n) => n.needsReview).toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+          );
+      return;
+    }
+    Future<List<ConsultationNote>> read() async =>
+        (await _localService.getDrafts(patientId))
+            .map(_decryptedFromLocal)
+            .toList();
+    yield await read();
+    await for (final _ in ConsultationNoteLocalService.changes) {
+      yield await read();
     }
   }
 

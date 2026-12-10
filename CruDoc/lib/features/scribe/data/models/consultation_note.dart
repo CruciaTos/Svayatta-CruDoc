@@ -83,8 +83,11 @@ class NotedMedicine {
 /// A session note: what the AI Scribe wrote from the conversation between
 /// the doctor and the patient, kept in the patient's session history.
 ///
-/// The scribe saves it as [ConsultationNoteStatus.confirmed] as soon as the
-/// notes are written; anyone who writes clinical records can edit it later.
+/// The scribe saves what the AI wrote as a [ConsultationNoteStatus.draft],
+/// kept on this device only. It joins the patient's record (the visit and
+/// the clinic's session history) only when a clinician reviews it and
+/// confirms it ([confirmedByUid]); anyone who writes clinical records can
+/// edit it later.
 /// Notes from before the scribe wrote free-text [notes] keep their
 /// structured fields ([symptoms], [vitals], [physio]…) instead, and may be
 /// [ConsultationNoteStatus.draft] if they were never reviewed.
@@ -166,6 +169,10 @@ class ConsultationNote {
   final ConsultationNoteStatus status;
   final DateTime createdAt;
   final DateTime? confirmedAt;
+
+  /// Who reviewed the note and confirmed it into the patient's record.
+  /// Null for drafts and for notes confirmed before this was recorded.
+  final String? confirmedByUid;
   final DateTime? updatedAt;
 
   const ConsultationNote({
@@ -196,6 +203,7 @@ class ConsultationNote {
     this.status = ConsultationNoteStatus.draft,
     required this.createdAt,
     this.confirmedAt,
+    this.confirmedByUid,
     this.updatedAt,
   });
 
@@ -234,6 +242,7 @@ class ConsultationNote {
       'confirmedAt': confirmedAt != null
           ? Timestamp.fromDate(confirmedAt!)
           : null,
+      'confirmedByUid': confirmedByUid,
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
     };
   }
@@ -269,6 +278,7 @@ class ConsultationNote {
       'status': status.value,
       'createdAt': createdAt.millisecondsSinceEpoch,
       'confirmedAt': confirmedAt?.millisecondsSinceEpoch,
+      'confirmedByUid': confirmedByUid,
       'updatedAt': updatedAt?.millisecondsSinceEpoch,
     };
   }
@@ -307,6 +317,7 @@ class ConsultationNote {
       status: ConsultationNoteStatus.fromValue(map['status'] as String?),
       createdAt: _parseDate(map['createdAt']),
       confirmedAt: _parseNullableDate(map['confirmedAt']),
+      confirmedByUid: map['confirmedByUid'] as String?,
       updatedAt: _parseNullableDate(map['updatedAt']),
     );
   }
@@ -320,6 +331,9 @@ class ConsultationNote {
 
   /// True once a confirmed note has been changed after the session.
   bool get isEdited => editedAt != null;
+
+  /// Written by the AI and not yet reviewed: not part of the record.
+  bool get needsReview => status == ConsultationNoteStatus.draft;
 
   ConsultationNote copyWith({
     String? doctorId,
@@ -345,6 +359,7 @@ class ConsultationNote {
     List<String>? scanFileIds,
     ConsultationNoteStatus? status,
     DateTime? confirmedAt,
+    String? confirmedByUid,
     DateTime? updatedAt,
   }) {
     return ConsultationNote(
@@ -379,6 +394,7 @@ class ConsultationNote {
       status: status ?? this.status,
       createdAt: createdAt,
       confirmedAt: confirmedAt ?? this.confirmedAt,
+      confirmedByUid: confirmedByUid ?? this.confirmedByUid,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }

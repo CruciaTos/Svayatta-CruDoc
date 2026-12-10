@@ -80,8 +80,66 @@ class _SessionHistoryCardState extends State<SessionHistoryCard> {
   }
 }
 
+/// The AI scribe's drafts for this patient that nobody has reviewed. They
+/// are not part of the record, so they get their own card at the top
+/// rather than a place in the history. Only built when there is one.
+class SessionDraftsCard extends StatelessWidget {
+  const SessionDraftsCard({
+    super.key,
+    required this.patient,
+    required this.drafts,
+  });
+
+  final Patient patient;
+
+  /// Drafts, newest first (see `sessionDraftsProvider`).
+  final List<ConsultationNote> drafts;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return CruCard(
+      semanticLabel: 'Session notes to review',
+      padding: const EdgeInsets.fromLTRB(12, 20, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: DetailsCardHeader(
+              title: drafts.length == 1
+                  ? 'Session note to review'
+                  : '${drafts.length} session notes to review',
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Text(
+              'Written by the AI scribe. Not in the record until you check '
+              'and add them.',
+              style: CruType.subhead.tint(c.label2),
+            ),
+          ),
+          for (var i = 0; i < drafts.length; i++) ...[
+            if (i > 0)
+              const CruSeparator(
+                indent: CruSize.visitTextInset,
+                endIndent: CruSpace.s12,
+              ),
+            SessionRow(
+              note: drafts[i],
+              onOpen: () =>
+                  openSessionNote(context, note: drafts[i], patient: patient),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// Date tile, what the session was about, and "10:30 AM · Token 4 ·
-/// Edited".
+/// Edited" (or "Needs review" for a draft).
 class SessionRow extends StatelessWidget {
   const SessionRow({super.key, required this.note, required this.onOpen});
 
@@ -94,6 +152,7 @@ class SessionRow extends StatelessWidget {
     final t = note.createdAt;
     final sub = [
       DashFormat.time(t),
+      if (note.needsReview) 'Needs review',
       if (note.scanFileIds.isNotEmpty) 'Scanned',
       if (note.isEdited) 'Edited',
     ].join(' · ');

@@ -7,7 +7,8 @@
 //
 // Recording and processing are driven by ScribeSessionController, the same
 // state machine the phone's sheet uses. When the doctor finishes, the
-// session notes are written and saved straight to the patient's record.
+// session notes are written as a draft, which joins the patient's record
+// only once the doctor reviews it and adds it (SessionNoteScreen).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -277,8 +278,8 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
               title: 'Choose a visit',
               body:
                   'Pick one of today’s visits to record its consultation. '
-                  'The scribe writes the session notes and saves them to the '
-                  'patient’s record.',
+                  'The scribe writes the session notes for you to check '
+                  'and add to the patient’s record.',
             ),
           ),
         ),
@@ -427,7 +428,8 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
             ),
             child: Text(
               'Talk with the patient as you normally would. When you finish, '
-              'the session notes are written and saved to their record.',
+              'the session notes are written for you to check and add to '
+              'their record.',
               style: CruType.caption.tint(c.label2),
             ),
           ),
@@ -461,7 +463,14 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
     );
   }
 
-  /// The session note just saved to the patient's record.
+  /// Opens the draft for review; whatever the doctor does there (add it,
+  /// discard it or leave it for later), this visit is then finished.
+  Future<void> _review(ConsultationNote note) async {
+    await openSessionNote(context, note: note, patient: _patient);
+    if (mounted) _resetToIdle();
+  }
+
+  /// The draft just written: not in the patient's record until reviewed.
   Widget _savedPanel(ConsultationNote note) {
     final c = context.cru;
     final unsure = note.confidenceNote.trim();
@@ -469,11 +478,12 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ScribeNotice(
-          tone: ScribeNoticeTone.success,
-          title: 'Saved to the patient record',
+          tone: ScribeNoticeTone.warning,
+          title: 'Check the draft',
           message:
-              'Added to ${_patient?.fullName ?? 'the patient'}’s session '
-              'notes.',
+              'Not in ${_patient?.fullName ?? 'the patient'}’s record yet. '
+              'Review it and add it, or find it later under their session '
+              'notes, marked Needs review.',
         ),
         const SizedBox(height: CruSpace.s20),
         Text('SESSION NOTE', style: CruType.groupLabel.tint(c.label3)),
@@ -504,23 +514,21 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
           children: [
             Expanded(
               child: CruButton(
-                label: 'Open / edit',
-                icon: CruIcons.pen,
+                label: 'Later',
                 kind: CruButtonKind.secondary,
                 large: true,
                 expand: true,
-                onPressed: () =>
-                    openSessionNote(context, note: note, patient: _patient),
+                onPressed: _resetToIdle,
               ),
             ),
             const SizedBox(width: CruSpace.s10),
             Expanded(
               child: CruButton(
-                label: 'Done',
+                label: 'Review and add',
                 icon: CruIcons.check,
                 large: true,
                 expand: true,
-                onPressed: _resetToIdle,
+                onPressed: () => _review(note),
               ),
             ),
           ],

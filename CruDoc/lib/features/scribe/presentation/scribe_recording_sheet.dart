@@ -1,4 +1,3 @@
-import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -15,10 +14,11 @@ import 'package:doctor_management_app/features/scribe/presentation/session_note_
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Runs the mobile scribe flow for [visit]: the recording sheet, then the
-/// session note it saved to the patient's record.
+/// review of the draft it wrote, where the clinician confirms it into the
+/// patient's record (or leaves it marked Needs review).
 ///
-/// Returns true if a session note was saved, so the caller can refresh
-/// anything showing the visit's notes.
+/// Returns true if a draft was written, so the caller can refresh anything
+/// showing the visit's notes once the review closes.
 ///
 /// Pass [queueEntryId] (and [tokenNumber]) when the consultation was just
 /// started from the queue: the sheet then asks for the patient's consent
@@ -51,26 +51,16 @@ Future<bool> showScribeFlow(
   );
   if (note == null) return false;
   if (context.mounted) {
-    ScaffoldMessenger.maybeOf(context)?.showIsland(
-      SnackBar(
-        content: Text(
-          'Session note saved to ${patient?.fullName ?? 'the patient'}’s '
-          'record.',
-        ),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
     await openSessionNote(context, note: note, patient: patient);
   }
   return true;
 }
 
 /// Bottom sheet that captures patient consent and listens to the
-/// consultation, then writes the session notes and saves them to the
-/// patient's record.
+/// consultation, then writes the session notes as a draft for review.
 ///
-/// Pops with the saved session [ConsultationNote], or null if the doctor
-/// closed it first. Use [showScribeFlow] to open it.
+/// Pops with the draft [ConsultationNote], or null if the doctor closed it
+/// first. Use [showScribeFlow] to open it.
 class ScribeRecordingSheet extends ConsumerStatefulWidget {
   final Visit visit;
   final Patient? patient;
@@ -139,8 +129,9 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
         context,
         title: 'Still writing the notes',
         body:
-            "If you close now, the session note is still saved to the "
-            "patient's record once it's written.",
+            "If you close now, the draft is still kept once it's written. "
+            "Find it under the patient's session notes, marked Needs "
+            "review. It isn't added to their record until you confirm it.",
         action: 'Close anyway',
       );
       if (leave) _close();

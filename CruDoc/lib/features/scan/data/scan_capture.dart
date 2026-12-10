@@ -64,26 +64,49 @@ abstract final class ScanCapture {
     BuildContext context, {
     int maxPages = 10,
     ScanReadQueue? reader,
+  }) async =>
+      (await captureFor(context, maxPages: maxPages, reader: reader)).$1;
+
+  /// [capture] with a switch in the camera for what the scan is for
+  /// ([modes], starting on [initialMode]). Also returns the one it was left
+  /// on; null when the switch couldn't be shown (the system scanner or
+  /// picked files), so the caller asks instead.
+  static Future<(List<ScannedPage>, int?)> captureFor(
+    BuildContext context, {
+    List<String> modes = const [],
+    int initialMode = 0,
+    int maxPages = 10,
+    ScanReadQueue? reader,
   }) async {
     if (hasCamera) {
       final result = await DocumentCameraPage.open(
         context,
         maxPages: maxPages,
         reader: reader,
+        modes: modes,
+        initialMode: initialMode,
       );
       if (result.error != null) throw ScanCaptureException(result.error!);
       if (!result.fallback) {
-        return [
-          for (final p in result.pages)
-            ScannedPage(
-              jpeg: p.jpeg,
-              thumb: p.thumb,
-              width: p.width,
-              height: p.height,
-            ),
-        ];
+        return (
+          [
+            for (final p in result.pages)
+              ScannedPage(
+                jpeg: p.jpeg,
+                thumb: p.thumb,
+                width: p.width,
+                height: p.height,
+              ),
+          ],
+          result.mode,
+        );
       }
     }
+    return (await _system(maxPages), null);
+  }
+
+  /// The system scanner on phones, picked picture files on computers.
+  static Future<List<ScannedPage>> _system(int maxPages) async {
     final paths = hasCamera ? await _scan(maxPages) : await _pick(maxPages);
     if (paths.isEmpty) return const [];
     final pages = <ScannedPage>[];

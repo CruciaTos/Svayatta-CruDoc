@@ -206,6 +206,76 @@ async function call(route, body, {key = 'test-voice-key', query = {}} = {}) {
   return {status, body: payload};
 }
 
+/**
+ * Books (or moves) the way the agent does: a time the call hasn't offered
+ * is read back first (`confirm_time`), and the same request again goes
+ * through. Any other answer is returned as it is.
+ */
+async function confirmed(route, body, opts) {
+  const first = await call(route, body, opts);
+  if (first.body.code !== 'confirm_time') return first;
+  return call(route, body, opts);
+}
+const book = (body, opts) => confirmed('book', body, opts);
+const move = (body, opts) => confirmed('reschedule', body, opts);
+
+test('a time the call never offered is read back once before booking', async () => {
+  seed();
+  const body = {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00', interaction_id: 'int/T'};
+  const first = await call('book', body);
+  assert.strictEqual(first.body.code, 'confirm_time');
+  assert.ok(first.body.say.includes('11:00 am'), first.body.say);
+  assert.strictEqual(db.all('appointments').length, 0, 'booked before the read-back');
+  const second = await call('book', body);
+  assert.strictEqual(second.body.ok, true, JSON.stringify(second.body));
+
+  // A time read out by slots books at once.
+  const s = await call('slots', {caller: RAMESH, date: DAY, interaction_id: 'int/U'});
+  const offered = s.body.slots.find((t) => t !== '11:00');
+  const direct = await call('book', {...body, time: offered, interaction_id: 'int/U'});
+  assert.strictEqual(direct.body.ok, true, JSON.stringify(direct.body));
+});
+
+test('a paused or over-quota line refuses every route, not only session', async () => {
+  seed();
+  db.write(`voice_lines/${LINE}`, {status: 'paused'}, true);
+  for (const [route, body] of [
+    ['book', {patient_name: 'Ramesh', date: DAY, time: '11:00'}],
+    ['slots', {date: DAY}],
+    ['callback', {name: 'Ramesh', note: 'Hi'}],
+    ['my_appointments', {}],
+  ]) {
+    const r = await call(route, {caller: RAMESH, ...body});
+    assert.strictEqual(r.body.code, 'paused', `${route}: ${JSON.stringify(r.body)}`);
+  }
+  assert.strictEqual(db.all('appointments').length, 0);
+  assert.strictEqual(db.all('voice_callbacks').length, 0);
+
+  seed();
+  db.write(`voice_usage/${CLINIC}_${schedule.monthKeyOf(new Date())}`, {calls: 20});
+  const r = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00'});
+  assert.strictEqual(r.body.code, 'over_quota');
+  assert.strictEqual(db.all('appointments').length, 0);
+});
+
+test('a crash in a booking never tells the caller it failed', async () => {
+  seed();
+  const realGet = db.collection.bind(db);
+  db.collection = (name) => {
+    if (name === 'slot_locks') throw new Error('firestore down');
+    return realGet(name);
+  };
+  try {
+    const r = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00'});
+    assert.strictEqual(r.status, 500);
+    assert.ok(r.body.say.includes('check with the clinic'), r.body.say);
+    const read = await call('slots', {caller: RAMESH, date: DAY});
+    assert.strictEqual(read.status, 200);
+  } finally {
+    db.collection = realGet;
+  }
+});
+
 test('wrong API key is refused', async () => {
   seed();
   const r = await call('session', {caller: RAMESH}, {key: 'nope'});
@@ -285,8 +355,133 @@ test('hidden caller id (the doctor\'s number on an active line) asks for the pho
   const r = await call('session', {caller: DOCTOR_PHONE});
   assert.strictEqual(r.body.mode, 'patient');
   assert.strictEqual(r.body.ask_phone, true);
-  const b = await call('book', {caller: DOCTOR_PHONE, patient_name: 'Asha', date: DAY, time: '11:00'});
+  const b = await book({caller: DOCTOR_PHONE, patient_name: 'Asha', date: DAY, time: '11:00'});
   assert.strictEqual(b.body.code, 'phone_required');
+});
+
+test('a spoken number can book or leave a message, never see, move or cancel', async () => {
+  seed();
+  db.write(`voice_lines/${LINE}`, {status: 'active'}, true);
+  const booked = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '17:00', interaction_id: 'int/R'});
+  const id = booked.body.appointment_id;
+  await call('callback', {caller: RAMESH, name: 'Ramesh', note: 'About my bill', interaction_id: 'int/R'});
+
+  // Hidden caller id, claiming to be Ramesh.
+  const hidden = {caller: DOCTOR_PHONE, patient_phone: RAMESH, interaction_id: 'int/H'};
+  const list = await call('my_appointments', hidden);
+  assert.strictEqual(list.body.code, 'number_not_shown');
+  assert.ok(!JSON.stringify(list.body).includes('17:00'), 'leaked the appointment');
+  assert.strictEqual((await call('cancel', {...hidden, appointment_id: id})).body.code, 'number_not_shown');
+  assert.strictEqual(
+    (await move({...hidden, appointment_id: id, date: DAY, time: '19:00'})).body.code,
+    'number_not_shown');
+  const a = db.peek(`appointments/${id}`);
+  assert.strictEqual(a.status, 'scheduled');
+  assert.strictEqual(a.scheduledStart.toMillis(), at(DAY, '17:00').toMillis());
+
+  // A message is fine, but it is a new, unverified card, not added to Ramesh's.
+  const msg = await call('callback', {...hidden, name: 'Ramesh', note: 'Cancel my visit'});
+  assert.strictEqual(msg.body.ok, true);
+  assert.strictEqual(msg.body.merged, false);
+  const cards = db.all('voice_callbacks');
+  assert.strictEqual(cards.length, 2);
+  assert.strictEqual(cards.find((c) => c.id === msg.body.callback_id).phoneVerified, false);
+  assert.strictEqual(cards.find((c) => c.id !== msg.body.callback_id).phoneVerified, true);
+
+  // Booking with a spoken number still works.
+  const own = await book({...hidden, patient_name: 'Asha', date: DAY, time: '11:00'});
+  assert.strictEqual(own.body.ok, true, JSON.stringify(own.body));
+});
+
+test('one call books at most three appointments; a retry is not a new one', async () => {
+  seed();
+  const body = {caller: RAMESH, patient_name: 'Ramesh', date: DAY, interaction_id: 'int/F'};
+  for (const time of ['11:00', '11:30', '12:00']) {
+    const r = await book({...body, time});
+    assert.strictEqual(r.body.ok, true, `${time}: ${JSON.stringify(r.body)}`);
+  }
+  assert.strictEqual((await book({...body, time: '11:30'})).body.ok, true, 'retry refused');
+  const fourth = await book({...body, time: '12:30'});
+  assert.strictEqual(fourth.body.code, 'booking_limit');
+  assert.ok(fourth.body.say);
+  assert.strictEqual(db.all('appointments').length, 3);
+  assert.ok(!db.peek(`slot_locks/${CLINIC}_${at(DAY, '12:30').toMillis()}`), 'refused booking locked a slot');
+
+  // The next call may book again.
+  const next = await book({...body, time: '12:30', interaction_id: 'int/G'});
+  assert.strictEqual(next.body.ok, true);
+});
+
+test('one number: five calls a day, then caller_limit, not counted in the month', async () => {
+  seed();
+  db.write(`voice_lines/${LINE}`, {status: 'active'}, true);
+  for (let i = 1; i <= 5; i++) {
+    const r = await call('session', {caller: RAMESH, interaction_id: `int/L${i}`});
+    assert.strictEqual(r.body.mode, 'patient', `call ${i}`);
+  }
+  // A retried on-start hook for a call already counted is the same call.
+  assert.strictEqual((await call('session', {caller: RAMESH, interaction_id: 'int/L5'})).body.mode, 'patient');
+  const sixth = await call('session', {caller: RAMESH, interaction_id: 'int/L6'});
+  assert.strictEqual(sixth.body.mode, 'caller_limit');
+  assert.ok(sixth.body.say.includes('today'));
+  assert.ok(!('upcoming' in sixth.body), 'refused call still looked the caller up');
+
+  // Another number, and the doctor's own forwarded calls, are not limited.
+  assert.strictEqual((await call('session', {caller: '9000000005', interaction_id: 'int/M'})).body.mode, 'patient');
+  assert.strictEqual((await call('session', {caller: DOCTOR_PHONE, interaction_id: 'int/N'})).body.mode, 'patient');
+
+  // The refused call costs, but isn't one of the clinic's included calls.
+  const ended = await call('call-ended', {
+    interaction_id: 'int/L6', agent_phone_number: LINE, duration: 20, start_datetime: new Date().toISOString(),
+  }, {key: '', query: {token: 'test-webhook-secret'}});
+  assert.strictEqual(ended.body.ok, true);
+  const u = db.peek(`voice_usage/${CLINIC}_${schedule.monthKeyOf(new Date())}`);
+  assert.strictEqual(u.calls, 0);
+  assert.strictEqual(u.seconds, 20);
+  assert.strictEqual(u.outcomes.caller_limit, 1);
+
+  // A line can raise the limit.
+  db.write(`voice_lines/${LINE}`, {maxCallsPerCallerPerDay: 10}, true);
+  assert.strictEqual((await call('session', {caller: RAMESH, interaction_id: 'int/L7'})).body.mode, 'patient');
+});
+
+test("any of the clinic's doctors' numbers is a doctor, never a patient", async () => {
+  seed();
+  const OTHER_DOCTOR = '919822022222';
+  db.write(`voice_lines/${LINE}`, {forwardingNumbers: ['+91 98220 22222', 'junk']}, true);
+  // The second doctor's test call verifies the line too.
+  const verify = await call('session', {caller: OTHER_DOCTOR});
+  assert.strictEqual(verify.body.mode, 'verify');
+  // On an active line, a call showing their number is a forwarded call
+  // whose patient the network hid: ask, don't look the doctor up.
+  const hidden = await call('session', {caller: OTHER_DOCTOR, interaction_id: 'int/F2'});
+  assert.strictEqual(hidden.body.mode, 'patient');
+  assert.strictEqual(hidden.body.ask_phone, true);
+  const b = await book({caller: OTHER_DOCTOR, patient_name: 'Asha', date: DAY, time: '11:00'});
+  assert.strictEqual(b.body.code, 'phone_required');
+});
+
+test("call-ended flags an agent whose line_id isn't the number dialled", async () => {
+  seed();
+  db.write(`voice_lines/${LINE}`, {status: 'active'}, true);
+  await call('session', {caller: RAMESH, interaction_id: 'int/W'});
+  const ok = await call('call-ended', {
+    interaction_id: 'int/W',
+    agent_phone_number: '+918064269999',
+    duration: 30,
+    start_datetime: new Date().toISOString(),
+  }, {key: '', query: {token: 'test-webhook-secret'}});
+  assert.strictEqual(ok.body.ok, true);
+  const c = db.peek('voice_calls/int_W');
+  assert.deepStrictEqual(c.lineMismatch, {dialled: '918064269999', agentLineId: LINE});
+
+  // The normal case carries no flag.
+  await call('session', {caller: RAMESH, interaction_id: 'int/X'});
+  await call('call-ended', {
+    interaction_id: 'int/X', agent_phone_number: LINE, duration: 30,
+    start_datetime: new Date().toISOString(),
+  }, {key: '', query: {token: 'test-webhook-secret'}});
+  assert.strictEqual(db.peek('voice_calls/int_X').lineMismatch, undefined);
 });
 
 test('module off or line paused: paused mode', async () => {
@@ -334,7 +529,7 @@ test('closed day offers the next open day', async () => {
 
 test('book: existing patient reused, encrypted, AI-tagged, slot locked, idempotent', async () => {
   seed();
-  const r = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00', reason: 'tooth pain'});
+  const r = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00', reason: 'tooth pain'});
   assert.strictEqual(r.body.ok, true, JSON.stringify(r.body));
   const appt = db.peek(`appointments/${r.body.appointment_id}`);
   assert.strictEqual(appt.patientId, 'p_ramesh');
@@ -345,7 +540,7 @@ test('book: existing patient reused, encrypted, AI-tagged, slot locked, idempote
   assert.strictEqual(db.all('patients').length, 1, 'no duplicate patient');
   assert.ok(db.peek(`slot_locks/${CLINIC}_${at(DAY, '11:00').toMillis()}`));
 
-  const again = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00'});
+  const again = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00'});
   assert.strictEqual(again.body.ok, true);
   assert.strictEqual(again.body.appointment_id, r.body.appointment_id);
   assert.strictEqual(db.all('appointments').length, 1, 'retry booked twice');
@@ -353,7 +548,7 @@ test('book: existing patient reused, encrypted, AI-tagged, slot locked, idempote
 
 test('book: a family member on the same phone is a new, encrypted patient', async () => {
   seed();
-  const r = await call('book', {caller: RAMESH, patient_name: 'Sunita Patil', date: DAY, time: '11:30'});
+  const r = await book({caller: RAMESH, patient_name: 'Sunita Patil', date: DAY, time: '11:30'});
   assert.strictEqual(r.body.ok, true);
   const created = db.all('patients').find((p) => p.id !== 'p_ramesh');
   assert.ok(created, 'patient not created');
@@ -367,9 +562,9 @@ test('book: a family member on the same phone is a new, encrypted patient', asyn
 
 test('book: second caller for the same slot is refused with alternatives', async () => {
   seed();
-  const a = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '12:00', interaction_id: 'int/A'});
+  const a = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '12:00', interaction_id: 'int/A'});
   assert.strictEqual(a.body.ok, true);
-  const b = await call('book', {caller: '9000000002', patient_name: 'Meera', date: DAY, time: '12:00', interaction_id: 'int/B'});
+  const b = await book({caller: '9000000002', patient_name: 'Meera', date: DAY, time: '12:00', interaction_id: 'int/B'});
   assert.strictEqual(b.body.ok, false);
   assert.strictEqual(b.body.code, 'slot_taken');
   assert.ok(b.body.alternatives.length > 0 && !b.body.alternatives.includes('12:00'));
@@ -382,30 +577,30 @@ test('book: an overlapping app appointment blocks the slot', async () => {
     doctorId: CLINIC, patientId: 'x', status: 'scheduled', isDeleted: false,
     scheduledStart: at(DAY, '18:15'), durationMinutes: 30,
   });
-  const r = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '18:00'});
+  const r = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '18:00'});
   assert.strictEqual(r.body.code, 'slot_taken');
 });
 
 test('book: outside hours, closed day, past, bad input', async () => {
   seed();
-  const out = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '14:00'});
+  const out = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '14:00'});
   assert.strictEqual(out.body.code, 'outside_hours');
-  const late = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '20:45'});
+  const late = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '20:45'});
   assert.strictEqual(late.body.code, 'outside_hours', 'runs past closing');
-  const past = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: '2020-01-01', time: '11:00'});
+  const past = await book({caller: RAMESH, patient_name: 'Ramesh', date: '2020-01-01', time: '11:00'});
   assert.strictEqual(past.body.code, 'in_past');
-  const noName = await call('book', {caller: RAMESH, date: DAY, time: '11:00'});
+  const noName = await book({caller: RAMESH, date: DAY, time: '11:00'});
   assert.strictEqual(noName.body.code, 'name_required');
-  const badTime = await call('book', {caller: RAMESH, patient_name: 'R', date: DAY, time: 'evening'});
+  const badTime = await book({caller: RAMESH, patient_name: 'R', date: DAY, time: 'evening'});
   assert.strictEqual(badTime.body.code, 'invalid_time');
   db.write(`users/${CLINIC}`, {aiReceptionist: {...OPEN_ALL_WEEK, daysOff: [DAY]}}, true);
-  const off = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00'});
+  const off = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '11:00'});
   assert.strictEqual(off.body.code, 'day_off');
 });
 
 test('my appointments, cancel and reschedule work only for the caller', async () => {
   seed();
-  const booked = await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '17:00'});
+  const booked = await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '17:00'});
   const id = booked.body.appointment_id;
 
   const mine = await call('my_appointments', {caller: RAMESH});
@@ -415,11 +610,11 @@ test('my appointments, cancel and reschedule work only for the caller', async ()
   // Someone else can't see, move or cancel it, and learns nothing.
   const other = await call('cancel', {caller: '9000000003', appointment_id: id});
   assert.strictEqual(other.body.code, 'not_found');
-  const otherMove = await call('reschedule', {caller: '9000000003', appointment_id: id, date: DAY, time: '19:00'});
+  const otherMove = await move({caller: '9000000003', appointment_id: id, date: DAY, time: '19:00'});
   assert.strictEqual(otherMove.body.code, 'not_found');
   assert.strictEqual(db.peek(`appointments/${id}`).status, 'scheduled');
 
-  const moved = await call('reschedule', {caller: RAMESH, appointment_id: id, date: DAY, time: '19:00'});
+  const moved = await move({caller: RAMESH, appointment_id: id, date: DAY, time: '19:00'});
   assert.strictEqual(moved.body.ok, true, JSON.stringify(moved.body));
   assert.strictEqual(db.peek(`appointments/${id}`).scheduledStart.toMillis(), at(DAY, '19:00').toMillis());
   assert.ok(!db.peek(`slot_locks/${CLINIC}_${at(DAY, '17:00').toMillis()}`), 'old lock kept');
@@ -433,7 +628,7 @@ test('my appointments, cancel and reschedule work only for the caller', async ()
   assert.ok(!db.peek(`slot_locks/${CLINIC}_${at(DAY, '19:00').toMillis()}`), 'lock not released');
 
   // The slot is free again for someone else.
-  const rebook = await call('book', {caller: '9000000004', patient_name: 'Meera', date: DAY, time: '19:00', interaction_id: 'int/C'});
+  const rebook = await book({caller: '9000000004', patient_name: 'Meera', date: DAY, time: '19:00', interaction_id: 'int/C'});
   assert.strictEqual(rebook.body.ok, true);
 });
 
@@ -467,7 +662,7 @@ test('callback: saved encrypted, a repeat caller adds to the same card', async (
 
 test('call-ended: needs the token, counts once, derives the outcome', async () => {
   seed();
-  await call('book', {caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '12:30', interaction_id: 'int/E'});
+  await book({caller: RAMESH, patient_name: 'Ramesh', date: DAY, time: '12:30', interaction_id: 'int/E'});
   const payload = {
     interaction_id: 'int/E',
     agent_phone_number: '+918064261740',

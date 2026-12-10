@@ -80,11 +80,23 @@ export function str(body: Record<string, unknown>, key: string): string {
   return "";
 }
 
+/**
+ * A clinic's AI receptionist line: `voice_lines/{aiNumber}`. One Sarvam
+ * number belongs to exactly one clinic (the document id can't be shared),
+ * and a clinic has one number; functions/scripts/voice-line.js keeps it so.
+ */
 export interface Line {
   id: string;
   clinicId: string;
   doctorIds: string[];
   publishedNumber: string | null;
+  /**
+   * Every doctor's own number that forwards to this line: [publishedNumber]
+   * first, then the clinic's other doctors (`forwardingNumbers`). A call from
+   * one of them is the doctor (a test call), or a forwarded call whose
+   * patient the network hid; it is never a patient's number.
+   */
+  forwardingNumbers: string[];
   status: "pending_test" | "active" | "paused";
   includedCalls: number | null;
   raw: admin.firestore.DocumentData;
@@ -145,11 +157,17 @@ export async function loadLine(lineId: string): Promise<Line | null> {
   const doctorIds = Array.isArray(d.doctorIds) && d.doctorIds.length ?
     d.doctorIds.filter((x: unknown): x is string => typeof x === "string" && !!x) :
     [clinicId];
+  const publishedNumber = indianNumberDigits(d.publishedNumber);
+  const forwardingNumbers = [...new Set([
+    publishedNumber,
+    ...(Array.isArray(d.forwardingNumbers) ? d.forwardingNumbers : []).map(indianNumberDigits),
+  ].filter((n): n is string => !!n))];
   return {
     id: snap.id,
     clinicId,
     doctorIds,
-    publishedNumber: indianNumberDigits(d.publishedNumber),
+    publishedNumber,
+    forwardingNumbers,
     status: d.status === "active" || d.status === "paused" ? d.status : "pending_test",
     includedCalls: typeof d.includedCalls === "number" ? d.includedCalls : null,
     raw: d,
@@ -188,8 +206,12 @@ export async function loadContext(body: Record<string, unknown>): Promise<CallCo
 
   const caller = normalisePhone(str(body, "caller"));
   // When the phone company hides the patient's number on a forwarded call,
-  // the caller id is the doctor's own number. That is not the patient.
-  const callerIsDoctor = !!caller && caller === line.publishedNumber;
+  // the caller id is the forwarding doctor's own number. That is not the
+  // patient, whichever of the clinic's doctors forwarded it.
+  // Matched on the raw caller id, so a doctor forwarding from a landline
+  // (which normalisePhone, mobiles only, rejects) is recognised too.
+  const callerDigits = indianNumberDigits(str(body, "caller"));
+  const callerIsDoctor = !!callerDigits && line.forwardingNumbers.includes(callerDigits);
   const callerPhone = caller && !callerIsDoctor ? caller : null;
 
   const interactionId = str(body, "interaction_id") || `no-id-${Date.now()}`;
@@ -222,11 +244,13 @@ export function phoneForBooking(ctx: CallContext): string {
 }
 
 /**
- * The caller's phone index at this clinic, or null when we don't know their
- * number. Lookups only, so it never creates a clinic key.
+ * The caller's phone index at this clinic, from the number the phone network
+ * showed, or null. Never from a number the caller says: anyone can say anyone's
+ * number, and this index unlocks their appointments. Lookups only, so it never
+ * creates a clinic key.
  */
 export async function callerIndexFor(ctx: CallContext): Promise<string | null> {
-  const phone = ctx.callerPhone ?? normalisePhone(str(ctx.body, "patient_phone"));
+  const phone = ctx.callerPhone;
   if (!phone) return null;
   const dek = await keyring().dekFor(ctx.clinicId);
   return dek ? phoneIndexOf(phone, dek) : null;

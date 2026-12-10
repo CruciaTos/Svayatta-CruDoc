@@ -195,6 +195,8 @@ class _HomeopathyPatientDetailsScreenState
     final caseSheetAsync = ref.watch(homeopathyCaseSheetProvider(patient.id));
     final sessions =
         ref.watch(sessionHistoryProvider(patient.id)).value ?? const [];
+    final drafts =
+        ref.watch(sessionDraftsProvider(patient.id)).value ?? const [];
 
     // heightFactor 1: a plain Center fills the height it is given, which
     // stretched the bottom bar over the whole page on desktop.
@@ -292,7 +294,13 @@ class _HomeopathyPatientDetailsScreenState
                           patientName: patient.fullName,
                         ),
                         const SizedBox(height: CruSpace.cardGap),
-                        // Consultations recorded with the AI scribe.
+                        // Consultations recorded with the AI scribe: drafts
+                        // nobody has reviewed first, as they aren't in the
+                        // record yet.
+                        if (drafts.isNotEmpty) ...[
+                          SessionDraftsCard(patient: patient, drafts: drafts),
+                          const SizedBox(height: CruSpace.cardGap),
+                        ],
                         if (sessions.isNotEmpty) ...[
                           SessionHistoryCard(
                             patient: patient,

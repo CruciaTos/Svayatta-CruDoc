@@ -8,8 +8,12 @@ import {requirePlanModule} from "./clinic-app-guard";
 import {istDay, recordApiUsage} from "./api-usage";
 
 /**
- * `scanExtract`: an opt-in, paid second reading of ONE scanned page with
- * Sarvam Document AI "Extract" (₹1 a page in basic mode). The key stays here.
+ * `scanExtract`: an opt-in, paid reading of ONE scanned page with Sarvam
+ * Document AI "Extract" (₹1 a page in basic mode). The key stays here.
+ * `kind: "page"` (the default) is the second reading of a scanned record;
+ * `kind: "session_note"` reads a doctor's session note into vitals, symptoms,
+ * findings and medicines plus an explanation, in English: Extract (two jobs,
+ * three for a note not in English) and Sarvam Translate.
  *
  * Nothing about the page is logged or stored: not the picture, not the text,
  * not a name. Logs carry HTTP statuses only.
@@ -74,6 +78,175 @@ export const EXTRACT_SCHEMA = {
     note: {type: "string", description: NOTE_RULE},
   },
 };
+
+// ─── Session notes (kind "session_note") ────────────────────────────────────
+//
+// A doctor's short session note (vitals, symptoms, findings, medicines) read
+// into a structured record plus a plain-English explanation. Sarvam's Extract
+// fills a structured schema OR writes prose, never both in one job (tried:
+// prose fields come back null beside structured ones), so a page is two jobs,
+// run side by side: the facts, and the write-up.
+
+const DATES_RULE = "Dates are day/month/year, as in India.";
+
+const list = (what: string) => ({type: "array", description: what, items: {type: "string"}});
+
+const vital = (what: string) => ({type: "string", description: `${what} ${COPY_RULE}`});
+
+export const SESSION_NOTE_SCHEMA = {
+  type: "object",
+  properties: {
+    visit_date: text(`The date written on the note. ${DATES_RULE}`),
+    vitals: {
+      type: "object",
+      description: `Vital signs written on the page, each with its unit as written. ${COPY_RULE}`,
+      properties: {
+        blood_pressure: vital("Blood pressure (BP), e.g. 138/88."),
+        heart_rate: vital("Heart rate or pulse (HR, PR, P), e.g. 96/min."),
+        temperature: vital("Temperature (T, Temp) with its unit."),
+        spo2: vital("Oxygen saturation (SpO2), e.g. 97%."),
+        respiratory_rate: vital("Respiratory rate (RR), e.g. 18/min."),
+        weight: vital("Weight (Wt) with its unit."),
+        height: vital("Height (Ht) with its unit."),
+        blood_sugar: vital("Blood sugar (RBS, FBS, PPBS, sugar) with its type and unit."),
+      },
+    },
+    other_vitals: list(
+      "Measurements other than blood pressure, heart rate, temperature, SpO2, respiratory rate, " +
+      "weight, height and blood sugar, as 'Name: value'. Empty if none.",
+    ),
+    complaints: list(
+      "Each symptom or complaint in plain words, shorthand expanded (c/o fever x 3d -> Fever for 3 days). " +
+      "Keep negatives (no vomiting -> No vomiting). Add nothing not written.",
+    ),
+    examination: list("Each examination finding (O/E) in plain words, shorthand expanded. Add nothing not written."),
+    diagnosis: list(
+      "The doctor's diagnosis or impression as written, keeping marks of doubt such as '?'. " +
+      "Empty if none is written; never suggest one.",
+    ),
+    medicines: list(
+      "Each medicine with its dose and timing exactly as written (Tab PCM 650 1-0-1 x 3d). " +
+      "Never add or change a medicine or dose.",
+    ),
+    tests: list("Each test or investigation advised (CBC, X-ray)."),
+    advice: list("Each piece of advice other than tests and medicines."),
+    follow_up: text("When to come back."),
+    page_text: text("The full transcript of the page, line by line, including handwriting."),
+  },
+};
+
+/** Sarvam writes prose only beside a note field (tried), so the write-up asks for both. */
+export const SESSION_WRITEUP_SCHEMA = {
+  type: "object",
+  properties: {
+    note: {type: "string", description: `${NOTE_RULE} ${DATES_RULE}`},
+    summary: {
+      type: "string",
+      description:
+        "Write a plain-English paragraph of 3 to 6 sentences explaining this note: expand the " +
+        "abbreviations (c/o = complains of, O/E = on examination, Rx = prescription, 1-0-1 = morning " +
+        "and night, TDS = three times a day) and say whether each vital sign is within, above or below " +
+        `the usual adult range. Add no diagnosis or advice of your own. ${DATES_RULE}`,
+    },
+  },
+};
+
+export interface SessionVital {
+  name: string;
+  value: string;
+}
+
+export interface SessionNoteScanResult {
+  kind: "session_note";
+  visit_date: string;
+  vitals: SessionVital[];
+  complaints: string[];
+  examination: string[];
+  diagnosis: string[];
+  medicines: string[];
+  tests: string[];
+  advice: string[];
+  follow_up: string;
+  page_text: string;
+  /** The write-up as bullets; empty when the write-up job failed. */
+  note: string;
+  /** Plain-English explanation; empty when none could be written. */
+  explanation: string;
+  /** Languages Sarvam Translate found and turned into English ("mr-IN"). */
+  translated_from: string[];
+  /** Some lines couldn't be translated and are shown as written. */
+  translation_incomplete: boolean;
+}
+
+const VITALS: Array<[string, string]> = [
+  ["blood_pressure", "Blood pressure"],
+  ["heart_rate", "Heart rate"],
+  ["temperature", "Temperature"],
+  ["spo2", "SpO2"],
+  ["respiratory_rate", "Respiratory rate"],
+  ["weight", "Weight"],
+  ["height", "Height"],
+  ["blood_sugar", "Blood sugar"],
+];
+
+const MAX_LIST_ITEMS = 40;
+
+function capitalised(line: string): string {
+  return line ? line[0].toUpperCase() + line.slice(1) : line;
+}
+
+function boundedList(value: unknown, max = 300): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((l) => capitalised(bounded(l, max))).filter((l) => l !== "").slice(0, MAX_LIST_ITEMS);
+}
+
+/** "138/88 mmHg" and "BP - 138/88" carry the same reading. */
+function reading(value: string): string {
+  return value.replace(/[^0-9./]/g, "");
+}
+
+/** Only what we asked for, trimmed and bounded; vitals as ordered name/value pairs. */
+export function cleanSessionNote(facts: unknown, writeUp: unknown): SessionNoteScanResult {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) throw fail("internal", MSG.failed);
+  const f = facts as Record<string, unknown>;
+  const v = (f.vitals && typeof f.vitals === "object" && !Array.isArray(f.vitals) ?
+    f.vitals : {}) as Record<string, unknown>;
+  const vitals: SessionVital[] = [];
+  for (const [key, name] of VITALS) {
+    const value = bounded(v[key], 60);
+    if (value) vitals.push({name, value});
+  }
+  const seen = new Set(vitals.map((x) => reading(x.value)).filter((r) => r !== ""));
+  for (const line of boundedList(f.other_vitals, 120)) {
+    const at = line.search(/[:\-=]/);
+    const name = at > 0 ? line.slice(0, at).trim() : "";
+    const value = at > 0 ? line.slice(at + 1).trim() : line;
+    const r = reading(value);
+    // Sarvam sometimes repeats a vital already named above.
+    if (r !== "" && seen.has(r)) continue;
+    if (r !== "") seen.add(r);
+    vitals.push({name: capitalised(name) || "Other", value});
+  }
+  const w = (writeUp && typeof writeUp === "object" && !Array.isArray(writeUp) ?
+    writeUp : {}) as Record<string, unknown>;
+  return {
+    kind: "session_note",
+    visit_date: bounded(f.visit_date, 60),
+    vitals: vitals.slice(0, 20),
+    complaints: boundedList(f.complaints),
+    examination: boundedList(f.examination),
+    diagnosis: boundedList(f.diagnosis),
+    medicines: boundedList(f.medicines),
+    tests: boundedList(f.tests),
+    advice: boundedList(f.advice),
+    follow_up: capitalised(bounded(f.follow_up, 200)),
+    page_text: bounded(f.page_text, 20000),
+    note: boundedLines(w.note, MAX_NOTE_LENGTH),
+    explanation: bounded(w.summary, MAX_NOTE_LENGTH),
+    translated_from: [],
+    translation_incomplete: false,
+  };
+}
 
 export interface ScanExtractResult {
   patient_name: string;
@@ -230,18 +403,28 @@ async function jsonBody(res: Response): Promise<Record<string, unknown>> {
   throw fail("internal", MSG.failed);
 }
 
+/** What Extract reads: the page photo, or a text document we wrote. */
+interface Upload {
+  bytes: Buffer;
+  type: string;
+  name: string;
+}
+
+const pagePhoto = (image: Buffer): Upload => ({bytes: image, type: "image/jpeg", name: "page.jpg"});
+
 /** Sends the page; returns the job id. 503 is tried once more, under the same key. */
 async function submit(
   deps: ScanExtractDeps,
   key: string,
   idempotencyKey: string,
-  image: Buffer,
+  file: Upload,
+  schema: object,
   deadline: number,
 ): Promise<string> {
   for (let attempt = 1; ; attempt++) {
     const form = new FormData();
-    form.append("file", new Blob([new Uint8Array(image)], {type: "image/jpeg"}), "page.jpg");
-    form.append("schema", JSON.stringify(EXTRACT_SCHEMA));
+    form.append("file", new Blob([new Uint8Array(file.bytes)], {type: file.type}), file.name);
+    form.append("schema", JSON.stringify(schema));
     form.append("output_format", "json");
     form.append("mode", "basic");
 
@@ -356,16 +539,186 @@ export function cleanResult(raw: unknown): ScanExtractResult {
   };
 }
 
+// ─── Translate (Sarvam Translate, text) ─────────────────────────────────────
+
+const SARVAM_TRANSLATE_URL = "https://api.sarvam.ai/translate";
+/** mayura:v1 takes up to 1000 characters a request. */
+const TRANSLATE_CHUNK = 900;
+const TRANSLATE_TIMEOUT_MS = 15 * 1000;
+const TRANSLATE_PARALLEL = 6;
+/** The whole session-note reading; the app stops waiting at 70 s. */
+export const SESSION_BUDGET_MS = 62 * 1000;
+/** Time a text write-up needs; with less left, the explanation is skipped. */
+const WRITEUP_MIN_MS = 15 * 1000;
+
+/** Indian scripts (and Urdu), which Sarvam Translate turns into English. */
+const INDIC_SCRIPTS = [
+  "Arabic", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya",
+  "Tamil", "Telugu", "Kannada", "Malayalam", "Ol_Chiki", "Meetei_Mayek",
+];
+export const INDIC = new RegExp(`[${INDIC_SCRIPTS.map((s) => `\\p{Script=${s}}`).join("")}]`, "u");
+
+/** Sentences together, each piece short enough for one request. */
+function chunks(text: string): string[] {
+  const out: string[] = [];
+  let current = "";
+  for (const part of text.split(/(?<=[.!?।])\s+|\n+/)) {
+    if (!part.trim()) continue;
+    const next = current ? `${current} ${part}` : part;
+    if (next.length <= TRANSLATE_CHUNK) {
+      current = next;
+      continue;
+    }
+    if (current) out.push(current);
+    current = part.slice(0, TRANSLATE_CHUNK);
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+/** One text into English; null when Sarvam couldn't. 429 and 5xx are tried once more. */
+async function translateOne(
+  deps: ScanExtractDeps,
+  key: string,
+  text: string,
+  finishBy: number,
+): Promise<{text: string; language: string} | null> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const left = finishBy - deps.now();
+    if (left < 1000) return null;
+    let res: Response;
+    try {
+      res = await send(deps, SARVAM_TRANSLATE_URL, {
+        method: "POST",
+        headers: {"api-subscription-key": key, "Content-Type": "application/json"},
+        body: JSON.stringify({
+          input: text,
+          source_language_code: "auto",
+          target_language_code: "en-IN",
+          model: "mayura:v1",
+          mode: "formal",
+          numerals_format: "international",
+        }),
+      }, Math.min(TRANSLATE_TIMEOUT_MS, left));
+    } catch (_) {
+      return null;
+    }
+    if (res.ok) {
+      const body = await res.json().catch(() => null) as Record<string, unknown> | null;
+      const out = bounded(body?.translated_text, 4000);
+      return out ? {text: out, language: bounded(body?.source_language_code, 20)} : null;
+    }
+    console.warn(`[scanExtract] translate refused: HTTP ${res.status}`);
+    if (!passing(res.status) || attempt === 2) return null;
+    await deps.sleep(POLL_INTERVAL_MS);
+  }
+  return null;
+}
+
+/**
+ * Every field of [note] still in an Indian script, in English. A line Sarvam
+ * couldn't translate stays as written and marks the note incomplete.
+ */
+async function translateNote(
+  deps: ScanExtractDeps,
+  key: string,
+  clinicId: string,
+  note: SessionNoteScanResult,
+  finishBy: number,
+): Promise<SessionNoteScanResult> {
+  type Job = {text: string; put: (english: string) => void};
+  const jobs: Job[] = [];
+  const line = (get: () => string, put: (v: string) => void) => {
+    const text = get();
+    if (!INDIC.test(text)) return;
+    const parts = chunks(text);
+    const done: string[] = new Array(parts.length).fill("");
+    parts.forEach((p, i) => jobs.push({text: p, put: (en) => {
+      done[i] = en;
+      if (done.every((d) => d !== "")) put(done.join(" "));
+    }}));
+  };
+  for (const list of ["complaints", "examination", "diagnosis", "medicines", "tests", "advice"] as const) {
+    note[list].forEach((_, i) => line(() => note[list][i], (v) => {
+      note[list][i] = capitalised(v);
+    }));
+  }
+  note.vitals.forEach((v) => {
+    line(() => v.name, (en) => {
+      v.name = capitalised(en);
+    });
+    line(() => v.value, (en) => {
+      v.value = en;
+    });
+  });
+  line(() => note.follow_up, (v) => {
+    note.follow_up = capitalised(v);
+  });
+  line(() => note.explanation, (v) => {
+    note.explanation = v;
+  });
+  note.note.split("\n").forEach((l, i, all) => line(() => l, (v) => {
+    all[i] = v;
+    note.note = all.join("\n");
+  }));
+  if (jobs.length === 0) return note;
+
+  const languages = new Set<string>();
+  let failed = 0;
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const job = jobs[next++];
+      const out = await translateOne(deps, key, job.text, finishBy);
+      if (!out) {
+        failed++;
+        continue;
+      }
+      if (out.language && out.language !== "en-IN") languages.add(out.language);
+      job.put(out.text);
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(TRANSLATE_PARALLEL, jobs.length)}, worker));
+  await recordApiUsage(clinicId, "sarvam", "session_note_translate",
+    {count: jobs.length, ...(failed ? {error: true} : {})});
+  note.translated_from = [...languages].sort();
+  note.translation_incomplete = failed > 0;
+  // An explanation not fully in English is not shown; one is written again.
+  if (INDIC.test(note.explanation)) note.explanation = "";
+  if (INDIC.test(note.note)) note.note = "";
+  return note;
+}
+
+/** The English facts as a plain document, for Extract to write the note from. */
+export function sessionNoteText(n: SessionNoteScanResult): string {
+  const out = [`Session note${n.visit_date ? `, ${n.visit_date}` : ""}`, ""];
+  const add = (title: string, items: string[]) => {
+    if (items.length) out.push(`${title}: ${items.map((i) => i.replace(/[.\s]+$/, "")).join(". ")}.`);
+  };
+  add("Complaints", n.complaints);
+  add("Vitals", n.vitals.map((v) => `${v.name} ${v.value}`));
+  add("Examination", n.examination);
+  add("Doctor's impression", n.diagnosis);
+  add("Medicines", n.medicines);
+  add("Tests advised", n.tests);
+  add("Advice", n.advice);
+  if (n.follow_up) add("Follow-up", [n.follow_up]);
+  return out.join("\n");
+}
+
 export async function handleScanExtract(
   request: CallableRequest | {auth?: {uid?: string}; data?: unknown},
   deps: ScanExtractDeps = liveDeps,
-): Promise<ScanExtractResult> {
+): Promise<ScanExtractResult | SessionNoteScanResult> {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "Authentication required to read a scanned page.");
   }
-  const data = (request.data ?? {}) as {clinicId?: unknown; imageBase64?: unknown};
+  const data = (request.data ?? {}) as {clinicId?: unknown; imageBase64?: unknown; kind?: unknown};
   const clinicId = typeof data.clinicId === "string" ? data.clinicId : "";
   if (clinicId.includes("/")) throw fail("invalid-argument", "clinicId is invalid.");
+  if (data.kind !== undefined && data.kind !== "page" && data.kind !== "session_note") {
+    throw fail("invalid-argument", "kind is invalid.");
+  }
   const caller = await loadCaller(request, clinicId);
   requirePerm(caller, "clinical.edit");
   await requirePaidPlan(clinicId);
@@ -377,19 +730,94 @@ export async function handleScanExtract(
     throw fail("failed-precondition", MSG.notConfigured);
   }
 
+  if (data.kind !== "session_note") {
+    return extractJob(deps, key, clinicId, pagePhoto(image), EXTRACT_SCHEMA, "", "scan_extract", cleanResult);
+  }
+  return readSessionNote(deps, key, clinicId, image);
+}
+
+/**
+ * A session note: Extract, then Translate.
+ *
+ * 1. Extract, side by side: the facts from the photo, and the write-up
+ *    (explanation) from the photo.
+ * 2. Translate: whatever is still in an Indian language (Sarvam's Extract
+ *    leaves some lines as written) becomes English, the language detected
+ *    by Sarvam Translate.
+ * 3. Extract writes no explanation for a page not in English (tried: Marathi
+ *    photos and text documents both come back empty), so then it writes the
+ *    note again from the English facts as a text document, and that note is
+ *    the explanation.
+ */
+async function readSessionNote(
+  deps: ScanExtractDeps,
+  key: string,
+  clinicId: string,
+  image: Buffer,
+): Promise<SessionNoteScanResult> {
+  const finishBy = deps.now() + SESSION_BUDGET_MS;
+  const [facts, writeUp] = await Promise.allSettled([
+    extractJob(deps, key, clinicId, pagePhoto(image), SESSION_NOTE_SCHEMA, "session_note", "session_note_scan",
+      (r) => r, finishBy),
+    extractJob(deps, key, clinicId, pagePhoto(image), SESSION_WRITEUP_SCHEMA, "session_writeup", "session_note_scan",
+      (r) => r, finishBy),
+  ]);
+  // The facts are the reading; the explanation is shown only when it came.
+  if (facts.status === "rejected") throw facts.reason;
+  const note = await translateNote(
+    deps, key, clinicId, cleanSessionNote(facts.value, writeUp.status === "fulfilled" ? writeUp.value : null),
+    finishBy,
+  );
+  if (note.explanation || deps.now() + WRITEUP_MIN_MS > finishBy) return note;
+  try {
+    const text = Buffer.from(sessionNoteText(note), "utf8");
+    const again = await extractJob(deps, key, clinicId, {bytes: text, type: "text/plain", name: "note.txt"},
+      SESSION_WRITEUP_SCHEMA, "session_writeup_text", "session_note_scan", (r) => r, finishBy);
+    const w = (again && typeof again === "object" ? again : {}) as Record<string, unknown>;
+    const summary = bounded(w.summary, MAX_NOTE_LENGTH);
+    const lines = boundedLines(w.note, MAX_NOTE_LENGTH);
+    // Only English is shown as the explanation.
+    const explanation = summary || lines.split(/\n|•/).map((l) => l.trim()).filter((l) => l !== "").join(" ");
+    if (!INDIC.test(explanation)) {
+      note.explanation = explanation;
+      if (!note.note && !INDIC.test(lines)) note.note = lines;
+    }
+  } catch (_) {
+    // The structured reading stands without an explanation.
+  }
+  return note;
+}
+
+/**
+ * One Extract job seen through: a page of today's allowance taken, the page
+ * sent with [schema], waited for, and the result fetched and [clean]ed. The
+ * page is given back when Sarvam never held a job of ours.
+ */
+async function extractJob<T>(
+  deps: ScanExtractDeps,
+  key: string,
+  clinicId: string,
+  file: Upload,
+  schema: object,
+  tag: string,
+  feature: string,
+  clean: (raw: unknown) => T,
+  finishBy?: number,
+): Promise<T> {
   const day = istDay(new Date(deps.now()));
   await reservePage(clinicId, day);
 
   // The same page from the same clinic is the same job to Sarvam, so a retry
-  // is not billed twice.
-  const idempotencyKey = createHash("sha256").update(clinicId).update(image).digest("hex");
-  const deadline = deps.now() + DEADLINE_MS;
+  // is not billed twice. [tag] keeps different schemas on one page apart
+  // (empty for the original page reading, whose key is unchanged).
+  const idempotencyKey = createHash("sha256").update(clinicId).update(tag).update(file.bytes).digest("hex");
+  const deadline = Math.min(deps.now() + DEADLINE_MS, finishBy ?? Infinity);
 
   // Whether Sarvam holds a job of ours that is running or finished. Only that
   // counts against the day's pages.
   let accepted = false;
   const run = async (jobKey: string) => {
-    const jobId = await submit(deps, key, jobKey, image, deadline);
+    const jobId = await submit(deps, key, jobKey, file, schema, deadline);
     const jobUrl = `${SARVAM_BASE_URL}/job/${encodeURIComponent(jobId)}`;
     accepted = true;
     const dead = await waitForJob(deps, key, jobUrl, deadline);
@@ -405,12 +833,12 @@ export async function handleScanExtract(
       job = await run(randomUUID());
     }
     if (job.dead) throw job.dead;
-    const result = cleanResult(await fetchResult(deps, key, job.jobUrl));
-    await recordApiUsage(clinicId, "sarvam", "scan_extract");
+    const result = clean(await fetchResult(deps, key, job.jobUrl));
+    await recordApiUsage(clinicId, "sarvam", feature);
     return result;
   } catch (err) {
     if (!accepted) await releasePage(clinicId, day);
-    await recordApiUsage(clinicId, "sarvam", "scan_extract", {error: true});
+    await recordApiUsage(clinicId, "sarvam", feature, {error: true});
     if (err instanceof HttpsError) throw err;
     console.error(`[scanExtract] unexpected ${(err as Error)?.name ?? "error"}`);
     throw fail("internal", MSG.failed);

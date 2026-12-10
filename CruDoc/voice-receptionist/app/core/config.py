@@ -43,6 +43,22 @@ class Settings(BaseSettings):
     sarvam_webhook_secret: str = ""
     crudoc_voice_api_url: str = ""
 
+    # --- Curo AI (the in-app chatbot, app/curo) ---
+    # The Firebase project whose ID tokens the app sends.
+    firebase_project_id: str = ""
+    # CruDoc's Cloud Functions region host; Curo reads and writes clinic data
+    # only through its `curoData` function, as the signed-in user.
+    # e.g. https://asia-south1-svayatta-crudoc-dev.cloudfunctions.net
+    curo_functions_url: str = ""
+    # Defaults to gemini_model when empty.
+    curo_model: str = ""
+    # Comma-separated origins allowed to call /api/curo from a browser (web app).
+    curo_allowed_origins: str = ""
+    curo_messages_per_minute: int = 20
+    # Development only: a made-up demo clinic (app/curo/demo.py) instead of
+    # CruDoc's curoData function, to try Curo before that is deployed.
+    curo_demo_data: bool = False
+
     # Connection pool sizing -- production defaults, override via env if needed.
     db_pool_size: int = 10
     db_max_overflow: int = 20

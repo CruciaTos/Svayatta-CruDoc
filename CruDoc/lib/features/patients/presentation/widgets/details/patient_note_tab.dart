@@ -1,0 +1,625 @@
+import 'dart:ui' show lerpDouble;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/dental/specialties/oralmed/note_format.dart';
+import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
+import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/patients/data/note_headings.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
+import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+
+/// A line above the note: condition, allergies and the like.
+typedef NoteFact = ({String label, String value, VoidCallback? onTap});
+
+/// The phone's patient note: a tab resting at the bottom of the patient
+/// screen that pulls up to full height and is written in right there.
+/// Saves itself when pushed down, when the app is left and when the screen
+/// goes away.
+///
+/// Dentists' notes live in their oral medicine history record; everyone
+/// else's is the note on the patient, with its bold/italic/underline kept
+/// in a record beside it.
+class PatientNoteTab extends ConsumerStatefulWidget {
+  const PatientNoteTab({
+    super.key,
+    required this.patient,
+    required this.dental,
+    required this.canEdit,
+    required this.closedHeight,
+    this.facts = const [],
+    this.onOpenChanged,
+    this.startOpen = false,
+  });
+
+  final Patient patient;
+  final bool dental;
+  final bool canEdit;
+  final double closedHeight;
+
+  final List<NoteFact> facts;
+  final ValueChanged<bool>? onOpenChanged;
+
+  /// In a sheet of its own: always full height, with nothing to push down.
+  final bool startOpen;
+
+  @override
+  ConsumerState<PatientNoteTab> createState() => _PatientNoteTabState();
+}
+
+class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const _copyIcon = CruIconData(
+    'M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15',
+    rects: [(9, 9, 11, 11, 2)],
+  );
+
+  late final AnimationController _pull = AnimationController(
+    vsync: this,
+    value: widget.startOpen ? 1 : 0,
+  );
+  late bool _open = widget.startOpen;
+
+  final _focus = FocusNode();
+  final _scroll = ScrollController();
+
+  /// Null until the stored note has loaded, so it is never overwritten.
+  NoteController? _ctrl;
+
+  /// Text and styles as stored, to skip saving an unchanged note.
+  String _saved = '';
+
+  /// The dental history record, or the style record for other specialities.
+  DentalRecord? _record;
+  DentalRecord? _seen;
+  String _seenText = '';
+  DateTime? _updated;
+
+  late ProviderContainer _container;
+  ScaffoldMessengerState? _messenger;
+
+  String get _kind => widget.dental ? RecKind.omHistory : RecKind.noteStyle;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Kept so the note can still be saved while the screen is going away.
+    _container = ProviderScope.containerOf(context, listen: false);
+    _messenger = ScaffoldMessenger.maybeOf(context);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _save();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _save();
+    _ctrl?.dispose();
+    _focus.dispose();
+    _scroll.dispose();
+    _pull.dispose();
+    super.dispose();
+  }
+
+  String _snapshot() => '${_ctrl!.text.trimRight()}\n${_ctrl!.runs()}';
+
+  /// Takes the stored note when it first loads, and again when it changes
+  /// elsewhere, unless there is unsaved typing here.
+  void _adopt(DentalRecord? record) {
+    final old = _ctrl;
+    final newRecord = old == null || !identical(record, _seen);
+    // The note and its record reload one after the other, so only the one
+    // that changed counts; the other may still be the version before.
+    final newNote =
+        !widget.dental && (old == null || widget.patient.notes != _seenText);
+    if (!newRecord && !newNote) return;
+    _seen = record;
+    _seenText = widget.patient.notes;
+    if (newRecord) _record = record;
+    _updated = widget.dental ? record?.recordedAt : widget.patient.updatedAt;
+    if (old != null && _snapshot() != _saved) return;
+    final text = widget.dental
+        ? omNoteText(record)
+        : newNote
+        ? widget.patient.notes
+        : old!.text;
+    // Our own save coming back.
+    if (!newRecord && text.trimRight() == old.text.trimRight()) return;
+    // Styles belong to the exact text they were made on.
+    final styled =
+        widget.dental || '${record?.data['text'] ?? ''}' == text.trimRight();
+    final next = NoteController(
+      text: text,
+      runs: styled ? record?.data[widget.dental ? 'notesRuns' : 'runs'] : null,
+    );
+    if (old != null) {
+      if (old.text == next.text && '${old.runs()}' == '${next.runs()}') {
+        next.dispose();
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+    _ctrl = next;
+    _saved = _snapshot();
+  }
+
+  Future<void> _save() async {
+    final ctrl = _ctrl;
+    if (ctrl == null || !widget.canEdit) return;
+    final snapshot = _snapshot();
+    if (snapshot == _saved) return;
+    final before = _saved;
+    _saved = snapshot;
+    final text = ctrl.text.trimRight();
+    final runs = ctrl.runs(text.length);
+    final patientId = widget.patient.id;
+    final dental = widget.dental;
+    final kind = _kind;
+    final existing = _record;
+    final container = _container;
+    final messenger = _messenger;
+
+    DentalRecord? record;
+    if (dental) {
+      record = omNoteRecord(patientId, existing, text, runs);
+    } else if (runs.isNotEmpty || existing != null) {
+      final data = <String, dynamic>{'text': text, 'runs': runs};
+      record = existing == null
+          ? DentalRecord.create(patientId, kind, data)
+          : existing.copyWith(data: data, recordedAt: DateTime.now());
+    }
+    _record = record ?? existing;
+    _updated = DateTime.now();
+
+    // A turn later: providers can't be changed while widgets are being
+    // torn down.
+    await Future<void>(() async {
+      try {
+        if (!dental) {
+          await container
+              .read(patientRepositoryProvider)
+              .updateDoctorsNote(patientId, text);
+        }
+        if (record != null) {
+          await container
+              .read(dentalRecordsRepoProvider)
+              .save(container.read(dentalDoctorIdProvider), record);
+          container.invalidate(
+            patientRecordsProvider((patientId: patientId, kind: kind)),
+          );
+          container.invalidate(clinicRecordsProvider(kind));
+        }
+      } catch (_) {
+        _saved = before;
+        messenger?.showIsland(
+          const SnackBar(content: Text("Couldn't save the note. Try again.")),
+        );
+      }
+    });
+  }
+
+  void _setOpen(bool open, {bool focus = false}) {
+    if (widget.startOpen) return;
+    _pull.animateTo(
+      open ? 1 : 0,
+      duration: CruMotion.of(context),
+      curve: CruMotion.curve,
+    );
+    if (open != _open) {
+      setState(() => _open = open);
+      widget.onOpenChanged?.call(open);
+    }
+    if (open) {
+      if (focus && widget.canEdit) _focus.requestFocus();
+    } else {
+      _focus.unfocus();
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      _save();
+    }
+  }
+
+  void _drag(DragUpdateDetails d, double travel) {
+    if (travel > 0) _pull.value -= d.primaryDelta! / travel;
+  }
+
+  void _dragEnd(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    _setOpen(v.abs() > 300 ? v < 0 : _pull.value > 0.5);
+  }
+
+  void _insert(String Function(String before) build) {
+    final ctrl = _ctrl;
+    if (ctrl == null) return;
+    _setOpen(true);
+    final text = ctrl.text;
+    final sel = ctrl.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final before = text.substring(0, start);
+    final lead = before.isEmpty || before.endsWith('\n\n')
+        ? ''
+        : (before.endsWith('\n') ? '\n' : '\n\n');
+    final block = build(text);
+    // The cursor lands under the first heading inserted.
+    final cursor = before.length + lead.length + block.indexOf('\n') + 1;
+    ctrl.value = TextEditingValue(
+      text: '$before$lead$block${text.substring(end)}',
+      selection: TextSelection.collapsed(offset: cursor),
+    );
+    _focus.requestFocus();
+  }
+
+  void _insertHeading(String heading) => _insert((_) => '$heading:\n');
+
+  /// Every heading the note doesn't have yet (all of them when it has all).
+  void _insertAll(List<String> headings) => _insert((text) {
+    final lower = text.toLowerCase();
+    final missing = [
+      for (final h in headings)
+        if (!lower.contains('${h.toLowerCase()}:')) '$h:\n',
+    ];
+    return (missing.isEmpty ? [for (final h in headings) '$h:\n'] : missing)
+        .join('\n');
+  });
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: _ctrl?.text ?? ''));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showIsland(const SnackBar(content: Text('Note copied')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final records = ref.watch(
+      patientRecordsProvider((patientId: widget.patient.id, kind: _kind)),
+    );
+    if (records.hasValue) {
+      final list = records.value!;
+      _adopt(list.isEmpty ? null : list.first);
+    }
+    final headings = ref.watch(noteHeadingsProvider);
+    final ctrl = _ctrl;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+
+    return PopScope(
+      canPop: widget.startOpen || !_open,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _open) _setOpen(false);
+      },
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final full = box.maxHeight;
+          final closed = widget.closedHeight.clamp(0.0, full);
+          final travel = full - closed;
+
+          final header = GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _setOpen(!_open),
+            onVerticalDragUpdate: widget.startOpen
+                ? null
+                : (d) => _drag(d, travel),
+            onVerticalDragEnd: widget.startOpen ? null : _dragEnd,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CruSpace.s24,
+                CruSpace.s8,
+                CruSpace.s16,
+                CruSpace.s8,
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: CruSpace.s32 + CruSpace.s4,
+                    height: CruSpace.s4,
+                    decoration: ShapeDecoration(
+                      color: c.separator,
+                      shape: const StadiumBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            'Patient note',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: CruType.headline.tint(c.label),
+                          ),
+                        ),
+                      ),
+                      CruIconButton(
+                        icon: _copyIcon,
+                        semanticLabel: 'Copy note',
+                        tooltip: 'Copy',
+                        onPressed: _copy,
+                      ),
+                      if (widget.canEdit && ctrl != null) ...[
+                        const SizedBox(width: CruSpace.s8),
+                        _NoteMenu(
+                          label: 'Headings',
+                          icon: CruIcons.queue,
+                          items: () => [
+                            (
+                              label: 'All',
+                              on: false,
+                              onTap: () => _insertAll(headings),
+                            ),
+                            for (final h in headings)
+                              (
+                                label: h,
+                                on: false,
+                                onTap: () => _insertHeading(h),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(width: CruSpace.s8),
+                        _NoteMenu(
+                          label: 'Format',
+                          text: 'Aa',
+                          items: () => [
+                            for (final (label, flag) in const [
+                              ('Bold', NoteController.bold),
+                              ('Italic', NoteController.italic),
+                              ('Underline', NoteController.underline),
+                            ])
+                              (
+                                label: label,
+                                on: ctrl.has(flag),
+                                onTap: () {
+                                  _setOpen(true, focus: true);
+                                  ctrl.toggle(flag);
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+
+          final content = SingleChildScrollView(
+            controller: _scroll,
+            physics: _open
+                ? const ClampingScrollPhysics()
+                : const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s24,
+              0,
+              CruSpace.s24,
+              CruSpace.s24,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final f in widget.facts) _Fact(f),
+                const SizedBox(height: CruSpace.s12),
+                if (ctrl != null)
+                  TextField(
+                    controller: ctrl,
+                    focusNode: _focus,
+                    readOnly: !widget.canEdit,
+                    maxLines: null,
+                    minLines: _open ? 8 : 1,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: CruType.body.tint(c.label),
+                    cursorColor: c.accent,
+                    decoration: InputDecoration.collapsed(
+                      hintText: widget.canEdit
+                          ? 'Write a note…'
+                          : 'Nothing written yet',
+                      hintStyle: CruType.body.tint(c.label3),
+                    ),
+                  ),
+                if (_updated != null) ...[
+                  const SizedBox(height: CruSpace.s12),
+                  Text(
+                    'Updated ${PatientFormat.weekdayDate(_updated!)}',
+                    textAlign: TextAlign.right,
+                    style: CruType.caption.tabular.tint(c.label3),
+                  ),
+                ],
+              ],
+            ),
+          );
+
+          final sheet = Semantics(
+            container: true,
+            label: 'Patient note',
+            child: Material(
+              color: c.surface,
+              clipBehavior: Clip.antiAlias,
+              elevation: widget.startOpen ? 0 : CruSpace.s8,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(CruRadius.card),
+              ),
+              child: Padding(
+                padding: EdgeInsets.only(bottom: _open ? keyboard : 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    Expanded(
+                      // Closed, the whole tab is a handle: tap to write,
+                      // swipe up to read.
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _open
+                            ? () => _focus.requestFocus()
+                            : () => _setOpen(true, focus: true),
+                        onVerticalDragUpdate: _open
+                            ? null
+                            : (d) => _drag(d, travel),
+                        onVerticalDragEnd: _open ? null : _dragEnd,
+                        child: AbsorbPointer(
+                          // Fact rows stay tappable when open.
+                          absorbing: !_open,
+                          child: content,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          return AnimatedBuilder(
+            animation: _pull,
+            builder: (context, child) => Align(
+              alignment: Alignment.bottomCenter,
+              child: SizedBox(
+                width: double.infinity,
+                height: lerpDouble(closed, full, _pull.value),
+                child: child,
+              ),
+            ),
+            child: sheet,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Fact extends StatelessWidget {
+  const _Fact(this.fact);
+
+  final NoteFact fact;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final tap = fact.onTap;
+    Widget body(bool hovered) => Container(
+      padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.separator)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: CruSize.historyKeyColumn,
+            child: Text(fact.label, style: CruType.text.tint(c.label2)),
+          ),
+          const SizedBox(width: CruSpace.s12),
+          Expanded(
+            child: Text(
+              fact.value,
+              style: CruType.text.tabular.tint(
+                hovered ? c.accentText : c.label,
+              ),
+            ),
+          ),
+          if (tap != null) ...[
+            const SizedBox(width: CruSpace.s8),
+            CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+          ],
+        ],
+      ),
+    );
+    if (tap == null) return body(false);
+    return CruPressable(
+      onTap: tap,
+      scaleOnPress: false,
+      semanticLabel: '${fact.label}: ${fact.value}',
+      builder: (context, hovered) => body(hovered),
+    );
+  }
+}
+
+/// A capsule button with a drop-down list.
+class _NoteMenu extends StatelessWidget {
+  const _NoteMenu({
+    required this.label,
+    required this.items,
+    this.icon,
+    this.text,
+  });
+
+  /// Spoken name; the button shows [icon] or [text].
+  final String label;
+  final CruIconData? icon;
+  final String? text;
+
+  /// Read when the menu opens, so ticks match the selection then.
+  final List<({String label, bool on, VoidCallback onTap})> Function() items;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return CruPressable(
+      onTap: () async {
+        final box = context.findRenderObject()! as RenderBox;
+        final at = box.localToGlobal(Offset(0, box.size.height));
+        final list = items();
+        final chosen = await showMenu<int>(
+          context: context,
+          requestFocus: false,
+          color: c.surface,
+          position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, 0),
+          items: [
+            for (var i = 0; i < list.length; i++)
+              PopupMenuItem(
+                value: i,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        list[i].label,
+                        style: CruType.body.tint(c.label),
+                      ),
+                    ),
+                    if (list[i].on)
+                      CruIcon(CruIcons.check, size: 16, color: c.accent),
+                  ],
+                ),
+              ),
+          ],
+        );
+        if (chosen != null) list[chosen].onTap();
+      },
+      scaleOnPress: false,
+      semanticLabel: label,
+      builder: (context, hovered) => Container(
+        width: CruSize.control,
+        height: CruSize.control,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: hovered ? c.hoverFill : c.surface,
+          shape: cruShape(
+            CruRadius.control,
+            side: BorderSide(color: c.hairline),
+          ),
+        ),
+        child: icon != null
+            ? CruIcon(icon!, size: 18, color: c.label2)
+            : Text(text!, style: CruType.body.w600.tint(c.label2)),
+      ),
+    );
+  }
+}

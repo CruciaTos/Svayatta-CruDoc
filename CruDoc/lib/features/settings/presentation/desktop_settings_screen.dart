@@ -51,6 +51,7 @@ import 'package:doctor_management_app/core/widgets/legal_links_row.dart';
 import 'package:doctor_management_app/features/settings/presentation/delete_account_dialog.dart';
 import 'package:doctor_management_app/features/settings/presentation/documents/documents_settings_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/ai_assistance_section.dart';
+import 'package:doctor_management_app/features/settings/presentation/note_headings_section.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 
@@ -69,6 +70,9 @@ enum SettingsSection {
 
   accounts('Accounts & devices', CruIcons.arrowUpRight),
   appearance('Appearance', CruIcons.sun),
+
+  /// The headings offered in the patient note.
+  noteHeadings('Note headings', CruIcons.queue),
 
   /// AI assistance features, dictation, intelligence tools & safety.
   aiAssistance('AI assistance', CruIcons.sparkle),
@@ -108,6 +112,8 @@ bool showSettingsSection(WidgetRef ref, SettingsSection s) {
     // Clinic & documents moved to the Documents page in the sidebar.
     SettingsSection.clinic => false,
     SettingsSection.myFeatures => !isOwner,
+    SettingsSection.noteHeadings =>
+      access == null || access.can(ClinicPermission.clinicalView),
     SettingsSection.storage => !kIsWeb,
     SettingsSection.importExport =>
       access == null || access.can(ClinicPermission.patientsEdit),
@@ -161,6 +167,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
       SettingsSection.myFeatures => const MyFeaturesSection(),
       SettingsSection.accounts => _AccountsDevicesSection(user: user),
       SettingsSection.appearance => const _AppearanceSection(),
+      SettingsSection.noteHeadings => const NoteHeadingsSection(),
       SettingsSection.importExport => const ImportExportSection(),
       SettingsSection.storage => const StorageSection(),
       SettingsSection.callForwarding => const CallForwardingSection(),
@@ -419,10 +426,7 @@ class _SettingsCard extends StatelessWidget {
               ],
             ],
           ),
-          if (child != null) ...[
-            const SizedBox(height: CruSpace.s16),
-            child!,
-          ],
+          if (child != null) ...[const SizedBox(height: CruSpace.s16), child!],
         ],
       ),
     );
@@ -612,9 +616,7 @@ class _ProfileSectionState extends ConsumerState<_ProfileSection> {
       const DoctorLoyaltyCard(),
       _SettingsCard(
         title: 'Specialty',
-        child: _ActionRow(
-          title: specialty?.label ?? 'Loading…',
-        ),
+        child: _ActionRow(title: specialty?.label ?? 'Loading…'),
       ),
       const CrudocIdCard(),
       _SettingsCard(

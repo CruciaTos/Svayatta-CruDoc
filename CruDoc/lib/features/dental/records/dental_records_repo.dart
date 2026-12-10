@@ -30,6 +30,9 @@ abstract final class RecKind {
   /// Oral medicine history (one per patient, updated in place).
   static const omHistory = 'omHistory';
 
+  /// Bold, italic and underline of a patient's note (one per patient).
+  static const noteStyle = 'noteStyle';
+
   /// Eruption chart (one per patient, updated in place).
   static const eruption = 'eruption';
 

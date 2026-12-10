@@ -39,6 +39,7 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/chart
 import 'package:doctor_management_app/features/mobile/mobile_nav_bar.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/medical_history_card.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_note_tab.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/payments_block.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/session_history_card.dart';
@@ -324,6 +325,9 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
     }
   }
 
+  /// The patient whose note is pulled up (phone).
+  String? _noteOpenFor;
+
   /// The switch: a sub-screen open over Overview folds first.
   void _go(_Tab tab) {
     if (_open != null) _close();
@@ -572,35 +576,16 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
             initialCaseSheet: caseSheet,
           );
 
-          final history = clinical
+          // Phone has the pull-up note instead of this card.
+          final history = clinical && !phone
               ? MedicalHistoryCard(
-                  // Phone: the lower half of the screen, to its bottom edge.
-                  height: phone
-                      ? (MediaQuery.sizeOf(context).height * 0.5).clamp(
-                          280.0,
-                          600.0,
-                        )
-                      : null,
-                  bottomInset: showBottomBar
-                      ? MobileMetrics.bottom(context)
-                      : 0,
-                  noteUpdated: phone ? omHistory?.recordedAt : null,
                   summary: s,
                   caseSheet: caseSheet,
                   allergies: allergies,
                   onEdit: edit,
                   dental: isDentist
                       ? (
-                          // The phone card shows the notes themselves.
-                          line: !phone
-                              ? omCardLine(omHistory)
-                              : '${omHistory?.data['notesText'] ?? ''}'
-                                    .trim()
-                                    .isNotEmpty
-                              ? '${omHistory!.data['notesText']}'.trim()
-                              : omHistory?.data['notesText'] != null
-                              ? 'Nothing written yet'
-                              : omCardLine(omHistory),
+                          line: omCardLine(omHistory),
                           onOpen: () => showOmHistoryDialog(
                             context,
                             p,
@@ -608,31 +593,61 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                           ),
                         )
                       : null,
-                  onEditCondition: phone && canClinicalEdit
-                      ? () => _editConditionSheet(context, ref, p)
-                      : null,
-                  onEditAllergies: phone && canClinicalEdit
-                      ? (isDentist
-                            ? () => showDentalAllergiesSheet(
-                                context,
-                                p,
-                                existing: omHistory,
-                              )
-                            : isHomeopath
-                            ? openCaseSheet
-                            : null)
-                      : null,
-                  onEditMedications: phone && canClinicalEdit && isHomeopath
-                      ? openCaseSheet
-                      : null,
-                  onEditPastIllnesses: phone && canClinicalEdit && isHomeopath
-                      ? openCaseSheet
-                      : null,
-                  onEditNotes: phone && canClinicalEdit
-                      ? () => _editNotesSheet(context, ref, p)
-                      : null,
                 )
               : null;
+
+          final showNote = phone && clinical;
+          final noteClosed =
+              (MediaQuery.sizeOf(context).height * 0.34).clamp(240.0, 360.0) +
+              (showBottomBar ? MobileMetrics.bottom(context) / 2 : 0);
+          final medical = caseSheet?.medicalHistory;
+          final VoidCallback? editCaseSheet = canClinicalEdit && isHomeopath
+              ? openCaseSheet
+              : null;
+          final noteFacts = <NoteFact>[
+            if (s.condition != null)
+              (
+                label: 'Condition',
+                value: s.condition!,
+                onTap: canClinicalEdit
+                    ? () => _editConditionSheet(context, ref, p)
+                    : null,
+              ),
+            if (allergies != null)
+              (
+                label: 'Allergies',
+                value: allergies.none ? 'None known' : allergies.text,
+                onTap: canClinicalEdit && isDentist
+                    ? () => showDentalAllergiesSheet(
+                        context,
+                        p,
+                        existing: omHistory,
+                      )
+                    : editCaseSheet,
+              ),
+            if (medical != null && medical.pastMedications.trim().isNotEmpty)
+              (
+                label: 'Medications',
+                value: medical.pastMedications.trim(),
+                onTap: editCaseSheet,
+              ),
+            if (medical != null && medical.pastIllnesses.trim().isNotEmpty)
+              (
+                label: 'Past illnesses',
+                value: medical.pastIllnesses.trim(),
+                onTap: editCaseSheet,
+              ),
+            // Dentists' note is their dental history; this is the other one,
+            // on the patient record.
+            if (isDentist && p.notes.trim().isNotEmpty)
+              (
+                label: 'Notes',
+                value: p.notes.trim(),
+                onTap: canClinicalEdit
+                    ? () => _editNotesSheet(context, ref, p)
+                    : null,
+              ),
+          ];
           final overviewColumns = DetailsColumns(
             wide: wide,
             left: [history, card(_Sub.files)],
@@ -728,12 +743,6 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   ],
                 ),
               ),
-              // Edge to edge, unlike the cards around it.
-              if (history != null) ...[
-                if (dock != null || draftsCard != null)
-                  const SizedBox(height: CruSpace.cardGap),
-                history,
-              ],
               if (assignedDoctors != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -885,13 +894,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                                 // the phone's gesture/nav bar inset
                                 // clears the floating action bar, like
                                 // the main screens clear their nav bar
-                                // The note sheet reaches the bottom itself.
-                                bottom:
-                                    phone &&
-                                        t == _Tab.overview &&
-                                        history != null &&
-                                        assignedDoctors == null
-                                    ? 0
+                                bottom: showNote && t == _Tab.overview
+                                    ? noteClosed + CruSpace.cardGap
                                     : showBottomBar
                                     ? MobileMetrics.bottom(context)
                                     : padding.bottom,
@@ -1020,26 +1024,50 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   ],
                 );
 
-          if (!showBottomBar) return body;
+          if (!showBottomBar && !showNote) return body;
 
           return Stack(
             children: [
               body,
-              // Floats where the app's nav bar sits on the main screens.
-              Positioned(
-                left: MobileMetrics.gutter,
-                right: MobileMetrics.gutter,
-                bottom: MobileMetrics.navBottom(context),
-                child: _PatientDetailsBottomBar(
-                  isDentist: isDentist,
-                  canPhysio: canPhysio,
-                  isPhysio: isPhysio,
-                  canBook: canBook,
-                  onNewVisit: newVisit,
-                  onOpenChart: openChart,
-                  onOpenPhysio: openPhysioScreen,
+              if (showNote)
+                Positioned(
+                  key: ValueKey('note-${p.id}'),
+                  left: 0,
+                  right: 0,
+                  top: barBottom,
+                  bottom: 0,
+                  // Kept alive under a sub-screen or the Clinical page.
+                  child: Visibility(
+                    visible: open == null && tab == _Tab.overview,
+                    maintainState: true,
+                    child: PatientNoteTab(
+                      patient: p,
+                      dental: isDentist,
+                      canEdit: canClinicalEdit,
+                      closedHeight: noteClosed,
+                      facts: noteFacts,
+                      onOpenChanged: (value) =>
+                          setState(() => _noteOpenFor = value ? p.id : null),
+                    ),
+                  ),
                 ),
-              ),
+              // Floats where the app's nav bar sits on the main screens.
+              if (showBottomBar &&
+                  !(showNote && _noteOpenFor == p.id && tab == _Tab.overview))
+                Positioned(
+                  left: MobileMetrics.gutter,
+                  right: MobileMetrics.gutter,
+                  bottom: MobileMetrics.navBottom(context),
+                  child: _PatientDetailsBottomBar(
+                    isDentist: isDentist,
+                    canPhysio: canPhysio,
+                    isPhysio: isPhysio,
+                    canBook: canBook,
+                    onNewVisit: newVisit,
+                    onOpenChart: openChart,
+                    onOpenPhysio: openPhysioScreen,
+                  ),
+                ),
             ],
           );
         },

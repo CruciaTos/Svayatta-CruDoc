@@ -5,11 +5,11 @@ import 'package:flutter/painting.dart';
 /// The fish that can come with a plant. [weight] is how often each one is
 /// dealt, out of 100.
 enum FishKind {
-  goldfish('Goldfish', 40),
+  goldfish('Goldfish', 42),
   clownfish('Clownfish', 25),
   blueTang('Blue Tang', 20),
   betta('Betta', 12),
-  golden('Golden Fish', 3);
+  golden('Golden Fish', 1);
 
   const FishKind(this.label, this.weight);
 

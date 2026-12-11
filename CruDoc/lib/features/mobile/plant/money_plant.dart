@@ -72,7 +72,7 @@ class MoneyPlant {
   factory MoneyPlant.sprout(math.Random random, DateTime now) => MoneyPlant(
     seed: random.nextInt(1 << 30),
     variety: PlantVariety.deal(random),
-    fish: random.nextInt(50) == 0,
+    fish: random.nextInt(20) == 0,
     born: now.subtract(plantStage * plantStartStage),
   );
 

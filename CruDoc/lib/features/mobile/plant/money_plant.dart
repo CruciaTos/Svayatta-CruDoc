@@ -56,6 +56,9 @@ enum PlantCondition {
 }
 
 /// One person's money plant: what it is and how far along it has grown.
+/// Which deal of fish a saved plant had. Raise it to give everyone a new one.
+const fishDeal = 2;
+
 @immutable
 class MoneyPlant {
   const MoneyPlant({
@@ -83,7 +86,11 @@ class MoneyPlant {
       seed: json['seed'] as int,
       variety: PlantVariety.values.byName(json['variety'] as String),
       born: time(json['born'] as Object),
-      fish: json['fish'] as bool,
+      // Plants from before the fish were redone get a fresh deal, fixed by
+      // their seed: fish or not, everyone starts again.
+      fish: (json['fishDeal'] as int? ?? 1) >= fishDeal
+          ? json['fish'] as bool
+          : math.Random((json['seed'] as int) ^ 0xf15d).nextInt(20) == 0,
       regrown: {
         for (final e in (json['regrown'] as Map<String, dynamic>).entries)
           int.parse(e.key): time(e.value as Object),
@@ -97,6 +104,7 @@ class MoneyPlant {
     'variety': variety.name,
     'born': born.millisecondsSinceEpoch,
     'fish': fish,
+    'fishDeal': fishDeal,
     'regrown': {
       for (final e in regrown.entries)
         '${e.key}': e.value.millisecondsSinceEpoch,

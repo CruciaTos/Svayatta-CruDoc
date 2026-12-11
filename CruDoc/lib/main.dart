@@ -5,6 +5,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:inspire_blur/inspire_blur.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -74,6 +75,8 @@ const String _emulatorHost = String.fromEnvironment(
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The nav glass's shaders, loaded early so its first frame doesn't jank.
+  unawaited(Inspire.warmUp());
 
   try {
     await Firebase.initializeApp(

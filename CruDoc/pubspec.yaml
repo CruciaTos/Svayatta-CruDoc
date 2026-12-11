@@ -52,6 +52,8 @@ dependencies:
     path: ../dicom_net
   crudoc_j2k:
     path: packages/crudoc_j2k
+  # Smooth backdrop blur that fades in (the nav glass).
+  inspire_blur: ^0.4.1
   go_router: ^17.3.0
   firebase_auth: ^6.6.1
   cloud_functions: ^6.4.0

@@ -1,6 +1,6 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
+import 'package:inspire_blur/inspire_blur.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 
 import 'package:flutter/cupertino.dart';
@@ -85,9 +85,11 @@ abstract final class MobileMetrics {
       math.max(MediaQuery.paddingOf(context).bottom, CruSpace.s10) +
       CruSpace.s6;
 
-  /// Height of the blur zone under the floating nav.
+  /// How far above the nav the glass blur fades in.
+  static const double blurRamp = 96;
+
   static double blurHeight(BuildContext context) =>
-      navHeight + navBottom(context) + CruSpace.s32;
+      navHeight + navBottom(context) + blurRamp;
 
   /// Scroll padding so the last row clears the whole blur zone under the
   /// floating nav and is never covered by it at the end of a scroll.
@@ -95,30 +97,24 @@ abstract final class MobileMetrics {
 }
 
 /// Glass under the floating nav: page content passing beneath it is
-/// frosted, not washed out. The blur builds up over the strip above the
-/// nav from stacked backdrop blurs (a mask over one blur doesn't blur in
-/// Flutter), and is full from the nav's top edge down, so it wraps the
-/// whole pill. No colour veil. Never takes taps. Place it in the Stack
-/// just before the nav's Positioned.
+/// frosted, not washed out, with no colour veil. Above the nav the blur
+/// fades in continuously (inspire_blur's shader picks the blur per pixel
+/// row), strongest at the foot so it wraps the pill. Low-end mode
+/// skips it. Never takes taps. Place it in the Stack just before the
+/// nav's Positioned.
 class MobileNavBlur extends StatelessWidget {
   const MobileNavBlur({super.key, this.visible = true});
 
   /// False fades the blur away (the nav is sliding off).
   final bool visible;
 
-  /// Layers in the build-up; each adds a little blur, so they compound
-  /// into a smooth ramp (about sigma 20 under the nav).
-  static const _layers = 3;
-  static const _sigma = 11.5;
-
   @override
   Widget build(BuildContext context) {
-    final height = MobileMetrics.blurHeight(context);
     return Positioned(
       left: 0,
       right: 0,
       bottom: 0,
-      height: height,
+      height: MobileMetrics.blurHeight(context),
       child: IgnorePointer(
         child: AnimatedOpacity(
           opacity: visible ? 1 : 0,
@@ -126,29 +122,11 @@ class MobileNavBlur extends StatelessWidget {
           curve: Curves.easeOutCubic,
           child: LowEndMode.enabled.value
               ? const SizedBox.expand()
-              : RepaintBoundary(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      for (var i = 0; i < _layers; i++)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          top: CruSpace.s32 * i / (_layers - 1),
-                          child: ClipRect(
-                            child: BackdropFilter(
-                              filter: ui.ImageFilter.blur(
-                                sigmaX: _sigma,
-                                sigmaY: _sigma,
-                                tileMode: TileMode.mirror,
-                              ),
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+              // Soft: sigma 14, strongest at the screen's foot and fading
+              // out over the whole zone.
+              : Inspire.backdropBlur(
+                  clipBehavior: Clip.hardEdge,
+                  config: InspireBlurConfig.bottomToTop(sigma: 14),
                 ),
         ),
       ),

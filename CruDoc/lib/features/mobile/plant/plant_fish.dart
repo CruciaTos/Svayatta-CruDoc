@@ -57,6 +57,18 @@ class FishLook {
     FishKind.golden => _Gold.metal.label,
   };
 
+  /// Every look there is: goldfish, then golden, clownfish, tang, betta.
+  static final List<FishLook> all = [
+    for (var i = 0; i < _Gold.all.length; i++) FishLook(FishKind.goldfish, i),
+    const FishLook(FishKind.golden, 0),
+    for (var i = 0; i < _Clown.all.length; i++) FishLook(FishKind.clownfish, i),
+    for (var i = 0; i < _Tang.all.length; i++) FishLook(FishKind.blueTang, i),
+    for (var i = 0; i < _Betta.all.length; i++) FishLook(FishKind.betta, i),
+  ];
+
+  /// How many looks [kind] has.
+  static int countOf(FishKind kind) => all.where((l) => l.kind == kind).length;
+
   @override
   bool operator ==(Object other) =>
       other is FishLook && other.kind == kind && other.variant == variant;

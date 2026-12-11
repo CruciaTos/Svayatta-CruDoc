@@ -32,6 +32,7 @@ import 'package:doctor_management_app/features/mobile/plant/cat_cup.dart';
 import 'package:doctor_management_app/features/mobile/plant/gold_shine.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_collection_page.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
@@ -860,7 +861,7 @@ class _PlantGroup extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: CruSpace.s16),
       child: MobileRowGroup(
-        title: 'Your money plant',
+        title: 'Your bowl plant',
         indent: CruSpace.s16,
         header: DeskPlantPicture(plant: plant, now: now),
         children: [
@@ -870,6 +871,18 @@ class _PlantGroup extends ConsumerWidget {
           fact('Bowl', PlantBed.of(plant.seed).label),
           fact('Cup', '${CatCup.of(plant.seed).name} cat'),
           if (plant.fish) _FishRow(FishLook.of(plant.seed)),
+          MobileRow(
+            title: 'See every kind',
+            titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
+            chevron: true,
+            onTap: () => pushMobile(
+              context,
+              MobileHostPage(
+                backLabel: 'Settings',
+                child: PlantCollectionPage(plant: plant),
+              ),
+            ),
+          ),
         ],
       ),
     );

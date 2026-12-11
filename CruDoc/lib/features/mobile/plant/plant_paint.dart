@@ -18,11 +18,18 @@ Paint _line(Color c, double width) => Paint()
   ..strokeCap = StrokeCap.round
   ..strokeJoin = StrokeJoin.round;
 
-/// Everything on the desk dims with the room.
-void paintDimmed(Canvas canvas, Size size, double night, VoidCallback draw) {
+/// Everything on the desk dims with the room. [area] is as much of it as
+/// [draw] touches; the smaller, the cheaper.
+void paintDimmed(
+  Canvas canvas,
+  Size size,
+  double night,
+  VoidCallback draw, {
+  Rect? area,
+}) {
   if (night <= 0) return draw();
   canvas.saveLayer(
-    Offset.zero & size,
+    area ?? Offset.zero & size,
     Paint()
       ..colorFilter = ColorFilter.mode(
         Color.lerp(Colors.white, const Color(0xFFA7A5C0), night)!,

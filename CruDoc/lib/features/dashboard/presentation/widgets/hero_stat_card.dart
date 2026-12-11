@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/still_layer.dart';
 
 /// One smaller number beside the hero ("Waiting 2").
 class HeroStat {
@@ -55,12 +56,11 @@ class HeroScene {
 }
 
 /// What goes between each piece of the card's text and the picture: the
-/// picture softens and sinks into the wall just around the letters.
+/// picture sinks into the wall just around the letters.
 class HeroTextBacking {
   const HeroTextBacking({
     required this.wall,
     this.strength = 0.6,
-    this.blur = true,
     this.solid = false,
   });
 
@@ -70,7 +70,6 @@ class HeroTextBacking {
 
   /// How far what is behind sinks into the wall, 0 to 1.
   final double strength;
-  final bool blur;
 
   /// Writes everything in the strongest colour, giving up the greys and
   /// tints that get lost against a busy picture.
@@ -238,7 +237,11 @@ class HeroStatCard extends StatelessWidget {
                       CruSpace.s20,
                       CruSpace.s16,
                     ),
-                    child: progress,
+                    // Its shadows are soft blurs, and the picture around
+                    // it moves.
+                    child: progress == null
+                        ? null
+                        : StillLayer(child: progress),
                   ),
                 ],
               ),
@@ -446,10 +449,9 @@ class HeroStatCard extends StatelessWidget {
         );
 }
 
-/// The numbers over a picture. Just around each run of text, the picture
-/// behind is softened and sinks into the wall, feathering out like a drop
-/// shadow that blurs instead of darkening. It follows the letters, so each
-/// number and label gets its own.
+/// The numbers over a picture. Just around each run of text the picture
+/// sinks into the wall, feathering out like a drop shadow in the wall's own
+/// colour. It follows the letters, so each number and label gets its own.
 class _BackedText extends SingleChildRenderObjectWidget {
   const _BackedText({
     required this.backing,
@@ -479,9 +481,7 @@ class _RenderBackedText extends RenderProxyBox {
 
   HeroTextBacking _backing;
   set backing(HeroTextBacking value) {
-    final blurred = _backing.blur;
     _backing = value;
-    if (blurred != value.blur) markNeedsCompositingBitsUpdate();
     markNeedsPaint();
   }
 
@@ -492,22 +492,19 @@ class _RenderBackedText extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  /// The blur builds up in faint steps from far out to close in, so it
-  /// thickens gradually toward the letters: how far past them, and how
-  /// blurred.
-  static const _steps = [(11.0, 0.2), (7.0, 0.25), (4.0, 0.3), (1.0, 0.35)];
+  /// The glow, kept as an image: blurring it afresh on every frame is far
+  /// too much work for something that only changes with the text.
+  ui.Image? _glow;
 
-  final _clips = List.generate(
-    _steps.length,
-    (_) => LayerHandle<ClipPathLayer>(),
-  );
-  final _blurs = List.generate(
-    _steps.length,
-    (_) => LayerHandle<BackdropFilterLayer>(),
-  );
+  /// How far the glow reaches past the text's box.
+  static const double _reach = 32;
 
   @override
-  bool get alwaysNeedsCompositing => _backing.blur;
+  void markNeedsPaint() {
+    _glow?.dispose();
+    _glow = null;
+    super.markNeedsPaint();
+  }
 
   /// Where every run of text under here sits.
   List<Rect> _text() {
@@ -560,39 +557,30 @@ class _RenderBackedText extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
     if (child == null) return;
-    final text = _text();
-    if (_backing.blur && text.isNotEmpty) {
-      for (var i = 0; i < _steps.length; i++) {
-        final (spread, sigma) = _steps[i];
-        final path = _hug(text, spread);
-        _clips[i].layer = context.pushClipPath(
-          true,
-          offset,
-          path.getBounds(),
-          path,
-          (inside, at) {
-            final blur = _blurs[i].layer ??= BackdropFilterLayer();
-            blur.filter = ui.ImageFilter.blur(
-              sigmaX: sigma,
-              sigmaY: sigma,
-              tileMode: TileMode.clamp,
-            );
-            inside.pushLayer(blur, (_, _) {}, at);
-          },
-          oldLayer: _clips[i].layer,
-        );
-      }
+    final glow = _glow ??= _drawGlow();
+    if (glow != null) {
+      context.canvas.drawImageRect(
+        glow,
+        Offset.zero & (size + const Offset(_reach * 2, _reach * 2)),
+        (offset & size).inflate(_reach),
+        Paint()..filterQuality = FilterQuality.low,
+      );
     }
-    _glow(context, offset, text);
     context.paintChild(child, offset);
   }
 
   /// A gradient of wall colour round each run of text: fullest behind the
-  /// letters and fading out to nothing, so it has no edge.
-  void _glow(PaintingContext context, Offset offset, List<Rect> text) {
-    if (_backing.strength <= 0 || text.isEmpty) return;
-    context.canvas.saveLayer(
-      (offset & size).inflate(32),
+  /// letters and fading out to nothing, so it has no edge. One pixel to a
+  /// point is plenty for something this soft.
+  ui.Image? _drawGlow() {
+    final text = _text();
+    if (_backing.strength <= 0 || text.isEmpty) return null;
+    final area = (Offset.zero & size).inflate(_reach);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.translate(_reach, _reach);
+    canvas.saveLayer(
+      area,
       Paint()
         ..color = Colors.black.withValues(alpha: _backing.strength)
         ..imageFilter = ui.ImageFilter.blur(
@@ -601,24 +589,24 @@ class _RenderBackedText extends RenderProxyBox {
           tileMode: TileMode.decal,
         ),
     );
-    context.canvas.drawPath(
-      _hug(text, 4).shift(offset),
+    canvas.drawPath(
+      _hug(text, 4),
       Paint()
         ..shader = _backing.wall.createShader(
-          _around.inflateRect(offset & size),
+          _around.inflateRect(Offset.zero & size),
         ),
     );
-    context.canvas.restore();
+    canvas.restore();
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(area.width.ceil(), area.height.ceil());
+    picture.dispose();
+    return image;
   }
 
   @override
   void dispose() {
-    for (final handle in _clips) {
-      handle.layer = null;
-    }
-    for (final handle in _blurs) {
-      handle.layer = null;
-    }
+    _glow?.dispose();
+    _glow = null;
     super.dispose();
   }
 }

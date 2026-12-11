@@ -1,17 +1,16 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
+import 'package:doctor_management_app/features/mobile/plant/ambient_clock.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_paint.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
-import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/still_layer.dart';
 
 /// How far a far vine sinks into the wall, so it reads as behind.
 const double _distance = 0.14;
@@ -19,8 +18,8 @@ const double _distance = 0.14;
 /// The money plant in its bowl, drawn over a whole card whose bottom strip
 /// is [ground] tall. Without a [plant] yet, just the bowl of water.
 ///
-/// Most of it is still and painted once; the fish and a few swaying vines
-/// repaint on their own.
+/// Most of it holds still and is kept as an image; only the fish and a few
+/// swaying vines are drawn afresh, on the [AmbientClock].
 class MoneyPlantArt extends StatefulWidget {
   const MoneyPlantArt({
     super.key,
@@ -46,11 +45,7 @@ class MoneyPlantArt extends StatefulWidget {
 }
 
 class _MoneyPlantArtState extends State<MoneyPlantArt>
-    with TickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(
-    (time) => _seconds.value = time.inMicroseconds / 1e6,
-  );
-  final _seconds = ValueNotifier<double>(0);
+    with SingleTickerProviderStateMixin {
   late final _fall =
       AnimationController(
         vsync: this,
@@ -77,16 +72,13 @@ class _MoneyPlantArtState extends State<MoneyPlantArt>
     _dropCuttings(old.plant, widget.plant);
   }
 
-  /// Motion stops on low-end phones and with reduced motion.
+  /// Motion stops on low-end phones, with reduced motion and while the
+  /// card is on a page that is out of sight.
   void _sync() {
     _moving =
-        !LowEndMode.enabled.value && !MediaQuery.disableAnimationsOf(context);
-    final run = _moving && widget.plant != null;
-    if (run && !_ticker.isActive) {
-      _ticker.start();
-    } else if (!run && _ticker.isActive) {
-      _ticker.stop();
-    }
+        !LowEndMode.enabled.value &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.valuesOf(context).enabled;
     if (!_moving) {
       _fall.reset();
       _pieces = const [];
@@ -132,9 +124,7 @@ class _MoneyPlantArtState extends State<MoneyPlantArt>
 
   @override
   void dispose() {
-    _ticker.dispose();
     _fall.dispose();
-    _seconds.dispose();
     super.dispose();
   }
 
@@ -167,25 +157,37 @@ class _MoneyPlantArtState extends State<MoneyPlantArt>
           night: widget.night,
           wall: widget.wall,
         );
+        final back = CustomPaint(painter: _BackPainter(scene));
+        final front = CustomPaint(painter: _FrontPainter(scene));
         return Stack(
           fit: StackFit.expand,
           children: [
-            RepaintBoundary(child: CustomPaint(painter: _BackPainter(scene))),
-            if (plant != null && plant.fish)
+            // The fish swims between the back of the bowl and the glass;
+            // without one, both are one image.
+            if (plant != null && plant.fish) ...[
+              StillLayer(child: back),
               RepaintBoundary(
                 child: CustomPaint(
                   painter: _FishPainter(
                     scene,
-                    _seconds,
+                    AmbientClock.instance,
                     unwell: plant.overgrownAt(widget.now),
                     moving: _moving,
                   ),
                 ),
               ),
-            RepaintBoundary(child: CustomPaint(painter: _FrontPainter(scene))),
+              StillLayer(child: front),
+            ] else
+              StillLayer(
+                child: Stack(fit: StackFit.expand, children: [back, front]),
+              ),
             RepaintBoundary(
               child: CustomPaint(
-                painter: _SwayPainter(scene, _seconds, moving: _moving),
+                painter: _SwayPainter(
+                  scene,
+                  AmbientClock.instance,
+                  moving: _moving,
+                ),
               ),
             ),
             if (_pieces.isNotEmpty)
@@ -301,7 +303,11 @@ class _FishPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    paintDimmed(canvas, size, scene.night, () {
+    final bowl = Rect.fromCircle(
+      center: scene.foot + const Offset(0, -36),
+      radius: 42,
+    );
+    paintDimmed(canvas, size, scene.night, area: bowl, () {
       scene.atBowl(
         canvas,
         // Held still, it is caught side on.
@@ -462,17 +468,13 @@ class _FallPainter extends CustomPainter {
 /// Finds the vase in a test.
 const Key plantVaseKey = ValueKey('money-plant-vase');
 
-/// The tap on the vase: trims the long vines, and says what kind of plant
-/// it is. Laid over the card, it takes only the taps on the bowl.
-class PlantCareTarget extends StatefulWidget {
+/// The tap on the vase that trims the plant.
+class PlantCareTarget extends StatelessWidget {
   const PlantCareTarget({
     super.key,
-    required this.plant,
     required this.ground,
     required this.onTrim,
   });
-
-  final MoneyPlant plant;
 
   /// The height of the card's bottom strip.
   final double ground;
@@ -481,92 +483,32 @@ class PlantCareTarget extends StatefulWidget {
   final bool Function() onTrim;
 
   @override
-  State<PlantCareTarget> createState() => _PlantCareTargetState();
-}
-
-class _PlantCareTargetState extends State<PlantCareTarget> {
-  Timer? _hide;
-  bool _named = false;
-
-  void _tap() {
-    if (widget.onTrim()) HapticFeedback.lightImpact();
-    _hide?.cancel();
-    _hide = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _named = false);
-    });
-    setState(() => _named = true);
-  }
-
-  @override
-  void dispose() {
-    _hide?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    final variety = widget.plant.variety;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final foot = plantBowlFoot(box.biggest, widget.ground);
-        return Stack(
-          children: [
-            Positioned.fromRect(
-              rect: Rect.fromLTRB(
-                foot.dx - 46,
-                foot.dy - 76,
-                foot.dx + 40,
-                foot.dy + 8,
-              ),
-              child: Semantics(
-                button: true,
-                label: 'Trim the money plant',
-                child: GestureDetector(
-                  key: plantVaseKey,
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _tap,
-                ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final foot = plantBowlFoot(box.biggest, ground);
+      return Stack(
+        children: [
+          Positioned.fromRect(
+            rect: Rect.fromLTRB(
+              foot.dx - 46,
+              foot.dy - 76,
+              foot.dx + 40,
+              foot.dy + 8,
+            ),
+            child: Semantics(
+              button: true,
+              label: 'Trim the money plant',
+              child: GestureDetector(
+                key: plantVaseKey,
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (onTrim()) HapticFeedback.lightImpact();
+                },
               ),
             ),
-            // Beside the vase and above the cup, clear of the numbers.
-            Positioned(
-              left: foot.dx + 42,
-              top: foot.dy - 50,
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: _named ? 1 : 0,
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 220),
-                  curve: Curves.easeOutCubic,
-                  child: ExcludeSemantics(
-                    excluding: !_named,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: c.surface,
-                        shape: StadiumBorder(
-                          side: BorderSide(color: c.cardBorder),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: CruSpace.s12,
-                          vertical: CruSpace.s4,
-                        ),
-                        child: Text(
-                          '${variety.label} · ${variety.rarity.label}',
-                          style: CruType.micro.w600.tint(c.label),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
+          ),
+        ],
+      );
+    },
+  );
 }

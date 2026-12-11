@@ -25,9 +25,22 @@ const int plantStartStage = 40;
 /// in a row (a week at the usual pace).
 const int fishNeglectStages = 28;
 
-/// Only the overgrowth needs cutting, once it is longer than this. The
-/// vines that make the plant look its best are left alone.
-const double _worthTrimming = 110;
+/// A vine longer than this can be cut.
+const double _worthTrimming = 95;
+
+/// How the plant is doing, in words.
+enum PlantCondition {
+  sapling('Sapling'),
+  young('Young'),
+  growing('Growing'),
+  perfect('Perfect'),
+  overgrown('Overgrown'),
+  heavilyOvergrown('Heavily overgrown');
+
+  const PlantCondition(this.label);
+
+  final String label;
+}
 
 /// One person's money plant: what it is, when it was planted, and where
 /// each trimmed vine is growing back from.
@@ -152,6 +165,30 @@ class MoneyPlant {
 
   bool overgrownAt(DateTime now) => overgrownSinceAt(now) != null;
 
+  /// Overgrown once any vine has run wild, heavily from the third. Before
+  /// that, how full the vines around the bowl are, so a trim shows.
+  PlantCondition conditionAt(DateTime now) {
+    var wild = 0;
+    var near = 0;
+    var full = 0.0;
+    for (var i = 0; i < vinePlans.length; i++) {
+      final after = vinePlans[i].overgrownAfter;
+      if (after == null) {
+        near++;
+        full += grownAt(i, now);
+      } else if (!_startOf(i).add(plantStage * after).isAfter(now)) {
+        wild++;
+      }
+    }
+    if (wild >= 3) return PlantCondition.heavilyOvergrown;
+    if (wild > 0) return PlantCondition.overgrown;
+    full /= near;
+    if (full < 0.15) return PlantCondition.sapling;
+    if (full < 0.45) return PlantCondition.young;
+    if (full < 0.8) return PlantCondition.growing;
+    return PlantCondition.perfect;
+  }
+
   /// This plant, without its goldfish if it has been neglected too long.
   MoneyPlant checkedAt(DateTime now) {
     if (!fish) return this;
@@ -163,16 +200,22 @@ class MoneyPlant {
     return _with(fish: false);
   }
 
-  /// The three longest vines that need it, cut back to a third. Null when
-  /// none does. Neglect is judged first, so a late trim does not save the
-  /// goldfish.
+  /// Three of the long vines, cut back to a third: the overgrowth first,
+  /// then the longest. Null when none is long enough. Neglect is judged
+  /// first, so a late trim does not save the goldfish.
   MoneyPlant? trimmedAt(DateTime now) {
     final shape = PlantGeometry.reference(seed);
     double length(int i) => grownAt(i, now) * shape.vines[i].length;
-    final long = [
-      for (var i = 0; i < vinePlans.length; i++)
-        if (vinePlans[i].far && length(i) > _worthTrimming) i,
-    ]..sort((a, b) => length(b).compareTo(length(a)));
+    final long =
+        [
+          for (var i = 0; i < vinePlans.length; i++)
+            if (length(i) > _worthTrimming) i,
+        ]..sort((a, b) {
+          if (vinePlans[a].far != vinePlans[b].far) {
+            return vinePlans[a].far ? -1 : 1;
+          }
+          return length(b).compareTo(length(a));
+        });
     if (long.isEmpty) return null;
 
     final before = checkedAt(now);

@@ -261,9 +261,8 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
   /// Phones: a hold on the bottom bar or the page. It listens on after the
   /// finger lifts, until a tap or a silence.
   void _holdTalk() {
-    final onPage = VoiceHold.session.value?.onPage ?? false;
     setState(() {
-      _stopHint = onPage ? 'Tap to stop' : 'Tap bar to stop';
+      _stopHint = 'Tap to stop';
       _heard = '';
     });
     _engine.start().then(

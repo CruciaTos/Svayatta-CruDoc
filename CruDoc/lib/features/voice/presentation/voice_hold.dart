@@ -9,19 +9,21 @@ import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_controller.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// One hold-to-talk session: where the finger was, and whether it was on
-/// the page rather than a bottom bar.
+/// One hold-to-talk session: where the finger was, and the bottom bar on
+/// screen, if there is one.
 @immutable
 class VoiceHoldSession {
-  const VoiceHoldSession(this.at, {required this.onPage});
+  const VoiceHoldSession(this.at, {this.bar});
 
   /// Global position of the hold; the sweep starts here.
   final Offset at;
-  final bool onPage;
+
+  /// Where the bottom bar is, in global coordinates.
+  final Rect? bar;
 }
 
-/// Phone voice, switched on by holding the bottom bar (or the page, on a
-/// screen without one) and off by a tap, or when the speaker goes quiet.
+/// Phone voice, switched on by holding the page or the bottom bar and off
+/// by a tap, or when the speaker goes quiet.
 /// VoiceOverlay owns the microphone and registers itself with [attach].
 abstract final class VoiceHold {
   /// The session in progress; null while voice is off.
@@ -59,11 +61,11 @@ abstract final class VoiceHold {
     _level = null;
   }
 
-  static void begin(Offset at, {required bool onPage}) {
+  static void begin(Offset at, {required int viewId}) {
     final start = _start;
     if (start == null || session.value != null) return;
     MobileHaptics.commit();
-    session.value = VoiceHoldSession(at, onPage: onPage);
+    session.value = VoiceHoldSession(at, bar: _barOnScreen(viewId));
     start();
   }
 
@@ -84,16 +86,18 @@ abstract final class VoiceHold {
     return result;
   }
 
-  /// A bar that can be touched right now: not covered by a page or sheet,
-  /// and not slid away.
-  static bool _barOnScreen(int viewId) {
+  /// Where the bar that can be touched right now is: not covered by a page
+  /// or sheet, and not slid away.
+  static Rect? _barOnScreen(int viewId) {
     for (final bar in _bars) {
       final box = bar.context.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       final centre = box.localToGlobal(box.size.center(Offset.zero));
-      if (_hit(centre, viewId).path.any((e) => e.target == box)) return true;
+      if (_hit(centre, viewId).path.any((e) => e.target == box)) {
+        return box.localToGlobal(Offset.zero) & box.size;
+      }
     }
-    return false;
+    return null;
   }
 
   /// Holding a button or a text field is that control's business.
@@ -117,6 +121,15 @@ abstract final class VoiceHold {
 class _BarHold extends LongPressGestureRecognizer {
   _BarHold() : super(duration: const Duration(milliseconds: 420));
 
+  /// The view the finger is on.
+  int viewId = 0;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    viewId = event.viewId;
+    super.addAllowedPointer(event);
+  }
+
   @override
   bool isPointerAllowed(PointerDownEvent event) =>
       VoiceHold.available &&
@@ -129,6 +142,15 @@ class _BarHold extends LongPressGestureRecognizer {
 class _PageHold extends LongPressGestureRecognizer {
   _PageHold() : super(duration: const Duration(milliseconds: 600));
 
+  /// The view the finger is on.
+  int viewId = 0;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    viewId = event.viewId;
+    super.addAllowedPointer(event);
+  }
+
   @override
   bool isPointerAllowed(PointerDownEvent event) =>
       VoiceHold.available &&
@@ -136,12 +158,10 @@ class _PageHold extends LongPressGestureRecognizer {
       !TutorialController.isShowing &&
       event.pointer != VoiceHold._offPointer &&
       super.isPointerAllowed(event) &&
-      !VoiceHold._onControl(event.position, event.viewId) &&
-      !VoiceHold._barOnScreen(event.viewId);
+      !VoiceHold._onControl(event.position, event.viewId);
 }
 
-/// Wraps the whole app: on a screen without a bottom bar, holding the
-/// background starts voice.
+/// Wraps the whole app: holding the background of any screen starts voice.
 class VoiceHoldPage extends StatelessWidget {
   const VoiceHoldPage({super.key, required this.child});
 
@@ -156,7 +176,7 @@ class VoiceHoldPage extends StatelessWidget {
         _PageHold.new,
         (r) =>
             r.onLongPressStart = (d) =>
-                VoiceHold.begin(d.globalPosition, onPage: true),
+                VoiceHold.begin(d.globalPosition, viewId: r.viewId),
       ),
     },
     child: child,
@@ -177,8 +197,8 @@ class VoiceHoldOff extends StatelessWidget {
   );
 }
 
-/// The inside of a bottom bar: hold it to talk. A violet wave sweeps out
-/// from the finger and the bar listens until it is tapped.
+/// The inside of a bottom bar: hold it to talk. While voice is on it fills
+/// with violet and says how to stop.
 class VoiceHoldBar extends StatefulWidget {
   const VoiceHoldBar({super.key, required this.child});
 
@@ -210,7 +230,7 @@ class _VoiceHoldBarState extends State<VoiceHoldBar> {
         _BarHold.new,
         (r) =>
             r.onLongPressStart = (d) =>
-                VoiceHold.begin(d.globalPosition, onPage: false),
+                VoiceHold.begin(d.globalPosition, viewId: r.viewId),
       ),
     },
     child: Stack(
@@ -219,7 +239,7 @@ class _VoiceHoldBarState extends State<VoiceHoldBar> {
         widget.child,
         Positioned.fill(
           child: _HoldReveal(
-            onPage: false,
+            onBar: true,
             builder: (context, wave) => ClipPath(
               clipper: const ShapeBorderClipper(shape: StadiumBorder()),
               child: CustomPaint(
@@ -237,37 +257,44 @@ class _VoiceHoldBarState extends State<VoiceHoldBar> {
   );
 }
 
-/// The same wave over a whole page, for a hold on a screen without a bar.
-/// A tap anywhere stops.
+/// The wave over the whole screen. A tap anywhere stops. Without a bottom
+/// bar to say so, it shows its own "Tap to stop".
 class VoiceHoldScrim extends StatelessWidget {
   const VoiceHoldScrim({super.key});
 
   @override
   Widget build(BuildContext context) => _HoldReveal(
-    onPage: true,
+    onBar: false,
     builder: (context, wave) => CustomPaint(
       painter: _PageWave(wave, context.cru.ai),
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewPaddingOf(context).bottom + CruSpace.s24,
-          ),
-          child: Opacity(
-            opacity: wave.t,
-            child: Material(
-              type: MaterialType.transparency,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: context.cru.ai,
-                  shape: const StadiumBorder(),
+      child: wave.bar != null
+          ? const SizedBox.expand()
+          : Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom:
+                      MediaQuery.viewPaddingOf(context).bottom + CruSpace.s24,
                 ),
-                child: const SizedBox(height: 52, width: 232, child: _Label()),
+                child: Opacity(
+                  opacity: wave.t,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: context.cru.ai,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const SizedBox(
+                        height: 52,
+                        width: 232,
+                        child: _Label(),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
     ),
   );
 }
@@ -280,7 +307,11 @@ class _Wave {
     required this.t,
     required this.flow,
     required this.loud,
+    this.bar,
   });
+
+  /// The bottom bar on screen, in this widget's coordinates.
+  final Rect? bar;
 
   /// Where the finger was, in this widget's coordinates.
   final Offset from;
@@ -300,12 +331,14 @@ class _Wave {
   }
 }
 
-/// Runs the sweep for the bar (or page) sessions: out from the finger when
-/// one starts, back into it when it ends. While on, a tap stops it.
+/// Runs the sweep: out from the finger when a session starts, back into it
+/// when it ends. While on, a tap stops it.
 class _HoldReveal extends StatefulWidget {
-  const _HoldReveal({required this.onPage, required this.builder});
+  const _HoldReveal({required this.onBar, required this.builder});
 
-  final bool onPage;
+  /// Whether this one is a bottom bar's, which only runs when a bar was on
+  /// screen as the session began.
+  final bool onBar;
   final Widget Function(BuildContext context, _Wave wave) builder;
 
   @override
@@ -324,8 +357,12 @@ class _HoldRevealState extends State<_HoldReveal>
     duration: const Duration(milliseconds: 1800),
   );
   Offset _from = Offset.zero;
+  Rect? _bar;
 
-  bool get _mine => VoiceHold.session.value?.onPage == widget.onPage;
+  bool get _mine {
+    final session = VoiceHold.session.value;
+    return session != null && (!widget.onBar || session.bar != null);
+  }
 
   @override
   void initState() {
@@ -349,9 +386,13 @@ class _HoldRevealState extends State<_HoldReveal>
   void _sync() {
     if (!mounted) return;
     if (_mine) {
-      final at = VoiceHold.session.value!.at;
+      final session = VoiceHold.session.value!;
       final box = context.findRenderObject();
-      if (box is RenderBox && box.hasSize) _from = box.globalToLocal(at);
+      if (box is RenderBox && box.hasSize) {
+        _from = box.globalToLocal(session.at);
+        final bar = session.bar;
+        _bar = bar == null ? null : box.globalToLocal(bar.topLeft) & bar.size;
+      }
       if (MediaQuery.disableAnimationsOf(context)) {
         _sweep.value = 1;
       } else {
@@ -386,6 +427,7 @@ class _HoldRevealState extends State<_HoldReveal>
                 t: Curves.easeOutCubic.transform(_sweep.value),
                 flow: _flow.value,
                 loud: VoiceHold.level.value,
+                bar: _bar,
               ),
             ),
           ),
@@ -452,7 +494,8 @@ class _BarWave extends CustomPainter {
 }
 
 /// Over a page: a ring running out from the finger, leaving a violet glow
-/// along the foot of the screen.
+/// along the foot of the screen. The bottom bar is left clear, as it shows
+/// its own.
 class _PageWave extends CustomPainter {
   const _PageWave(this.wave, this.color);
 
@@ -461,6 +504,17 @@ class _PageWave extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final bar = wave.bar;
+    if (bar != null) {
+      canvas.clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(Offset.zero & size)
+          ..addRRect(
+            RRect.fromRectAndRadius(bar, Radius.circular(bar.height / 2)),
+          ),
+      );
+    }
     final foot = Rect.fromLTRB(0, size.height * 0.6, size.width, size.height);
     canvas.drawRect(
       foot,

@@ -5,12 +5,16 @@ import 'package:flutter/painting.dart';
 /// What lies at the bottom of the bowl. Which one a plant gets comes from its
 /// seed, so it never changes.
 enum PlantBed {
-  whitePebbles,
-  sand,
-  blackGravel,
-  riverStones,
-  blueGravel,
-  seaGlass;
+  whitePebbles('White pebbles'),
+  sand('Sand'),
+  blackGravel('Black gravel'),
+  riverStones('River stones'),
+  blueGravel('Blue gravel'),
+  seaGlass('Sea glass');
+
+  const PlantBed(this.label);
+
+  final String label;
 
   static PlantBed of(int seed) =>
       values[math.Random(seed ^ 0x5eed).nextInt(values.length)];

@@ -21,12 +21,17 @@ import 'package:doctor_management_app/features/dental/specialties/forms/forms_sc
 import 'package:doctor_management_app/features/dental/specialties/perio/perio_patients_screen.dart';
 import 'package:doctor_management_app/features/dental/specialties/prostho/lab_cases_screen.dart';
 import 'package:doctor_management_app/features/inventory/presentation/inventory_screen.dart';
+import 'package:doctor_management_app/features/mobile/home_desk_scene.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 import 'package:doctor_management_app/features/mobile/mobile_campaigns.dart';
 import 'package:doctor_management_app/features/mobile/mobile_invoices.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_revenue.dart';
 import 'package:doctor_management_app/features/mobile/mobile_wave.dart';
+import 'package:doctor_management_app/features/mobile/plant/cat_cup.dart';
+import 'package:doctor_management_app/features/mobile/plant/gold_shine.dart';
+import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/features/settings/presentation/documents/templates_tab.dart';
@@ -734,6 +739,7 @@ class _MobileSettingsList extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: CruSpace.s16),
+        const _PlantGroup(),
         MobileRowGroup(
           children: [
             const _AppearanceRow(),
@@ -830,6 +836,66 @@ class _MobileSettingsList extends ConsumerWidget {
         const Center(child: LegalLinksRow()),
         const SizedBox(height: CruSpace.s24),
       ],
+    );
+  }
+}
+
+/// The money plant on Home: what it looks like and what was dealt to this
+/// phone.
+class _PlantGroup extends ConsumerWidget {
+  const _PlantGroup();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.cru;
+    final now = DateTime.now();
+    final plant = ref.watch(moneyPlantProvider).value?.checkedAt(now);
+    if (plant == null) return const SizedBox.shrink();
+    Widget fact(String name, String value) => MobileRow(
+      title: name,
+      titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
+      trailing: Text(value, style: MobileType.row.tint(c.label2)),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: CruSpace.s16),
+      child: MobileRowGroup(
+        title: 'Your money plant',
+        indent: CruSpace.s16,
+        header: DeskPlantPicture(plant: plant, now: now),
+        children: [
+          fact('Plant', plant.variety.label),
+          fact('Rarity', plant.variety.rarity.label),
+          fact('Growth', plant.conditionAt(now).label),
+          fact('Bowl', PlantBed.of(plant.seed).label),
+          fact('Cup', '${CatCup.of(plant.seed).name} cat'),
+          if (plant.fish) const _GoldfishRow(),
+        ],
+      ),
+    );
+  }
+}
+
+/// The rare one, in gold.
+class _GoldfishRow extends StatelessWidget {
+  const _GoldfishRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = MobileType.row.copyWith(fontWeight: FontWeight.w600);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: CruSpace.s16,
+        vertical: CruSpace.s14,
+      ),
+      child: GoldShine(
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Goldfish', style: style),
+            Text('In the bowl', style: style),
+          ],
+        ),
+      ),
     );
   }
 }

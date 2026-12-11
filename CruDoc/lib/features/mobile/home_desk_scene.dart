@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/hero_stat_card.dart';
+import 'package:doctor_management_app/features/mobile/plant/ambient_clock.dart';
 import 'package:doctor_management_app/features/mobile/plant/cat_cup.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_layer.dart';
@@ -165,8 +167,7 @@ HeroScene homeDeskScene(
         _DeskThings(light: light, plant: shown, now: now, strip: strip),
     overlay: shown == null || onTrim == null
         ? null
-        : (strip) =>
-              PlantCareTarget(plant: shown, ground: strip, onTrim: onTrim),
+        : (strip) => PlantCareTarget(ground: strip, onTrim: onTrim),
     backing: HeroTextBacking(
       wall: LinearGradient(
         begin: Alignment.topCenter,
@@ -175,10 +176,55 @@ HeroScene homeDeskScene(
       ),
       // Very faint; a little more with leaves right behind the numbers.
       strength: overgrown ? 0.75 : 0.45,
-      blur: !LowEndMode.enabled.value,
       solid: overgrown,
     ),
   );
+}
+
+/// The desk with the plant and the cup as they are now, on its own.
+class DeskPlantPicture extends StatelessWidget {
+  const DeskPlantPicture({super.key, required this.plant, required this.now});
+
+  final MoneyPlant plant;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final light = DeskLight.at(now);
+    return AspectRatio(
+      aspectRatio: plantReferenceCard.aspectRatio,
+      child: FittedBox(
+        child: SizedBox.fromSize(
+          size: plantReferenceCard,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: plantReferenceGround,
+                child: _DeskBackdrop(light: light),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: plantReferenceGround,
+                child: ColoredBox(color: light.front),
+              ),
+              _DeskThings(
+                light: light,
+                plant: plant,
+                now: now,
+                strip: plantReferenceGround,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Where the cup and its steam are, on a card whose bottom strip is
@@ -422,27 +468,16 @@ class _DeskThings extends StatefulWidget {
   State<_DeskThings> createState() => _DeskThingsState();
 }
 
-class _DeskThingsState extends State<_DeskThings>
-    with SingleTickerProviderStateMixin {
-  late final _steam = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 5),
-  );
+class _DeskThingsState extends State<_DeskThings> {
+  bool _moving = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (LowEndMode.enabled.value || MediaQuery.disableAnimationsOf(context)) {
-      _steam.stop();
-    } else if (!_steam.isAnimating) {
-      _steam.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _steam.dispose();
-    super.dispose();
+    _moving =
+        !LowEndMode.enabled.value &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.valuesOf(context).enabled;
   }
 
   @override
@@ -472,7 +507,12 @@ class _DeskThingsState extends State<_DeskThings>
           ),
           RepaintBoundary(
             child: CustomPaint(
-              painter: _SteamPainter(_steam, light.night, widget.strip),
+              painter: _SteamPainter(
+                AmbientClock.instance,
+                light.night,
+                widget.strip,
+                moving: _moving,
+              ),
             ),
           ),
         ],
@@ -483,11 +523,13 @@ class _DeskThingsState extends State<_DeskThings>
 
 /// Two wisps drifting up from the chai.
 class _SteamPainter extends CustomPainter {
-  _SteamPainter(this.drift, this.night, this.strip) : super(repaint: drift);
+  _SteamPainter(this.seconds, this.night, this.strip, {required this.moving})
+    : super(repaint: moving ? seconds : null);
 
-  final Animation<double> drift;
+  final ValueListenable<double> seconds;
   final double night;
   final double strip;
+  final bool moving;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -498,6 +540,8 @@ class _SteamPainter extends CustomPainter {
       const Color(0xFFFFE6D6),
       night,
     )!;
+    // One drift up every five seconds.
+    final drift = moving ? seconds.value / 5 % 1 : 0.0;
     for (final (x, height, offset) in const [
       (-6.0, 26.0, 0.0),
       (5.0, 34.0, 0.45),
@@ -507,12 +551,10 @@ class _SteamPainter extends CustomPainter {
       for (var i = 1; i <= 16; i++) {
         final u = i / 16;
         // The wave travels upward and widens as it rises.
-        final sway =
-            math.sin(2 * math.pi * (u * 1.2 - drift.value + offset)) * 5 * u;
+        final sway = math.sin(2 * math.pi * (u * 1.2 - drift + offset)) * 5 * u;
         path.lineTo(root.dx + sway, root.dy - height * u);
       }
-      final breathe =
-          0.75 + 0.25 * math.sin(2 * math.pi * (drift.value + offset));
+      final breathe = 0.75 + 0.25 * math.sin(2 * math.pi * (drift + offset));
       final area = Rect.fromLTRB(
         root.dx - 6,
         root.dy - height,
@@ -532,19 +574,18 @@ class _SteamPainter extends CustomPainter {
           ],
         ).createShader(area);
       // A soft white body, which is what shows in front of the leaves, with
-      // a warm thread in it to show against the wall.
-      canvas.drawPath(
-        path,
-        wisp(Colors.white, 5, 0.95 - 0.5 * night)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.4),
-      );
+      // a warm thread in it to show against the wall. Two faint strokes
+      // stand in for a blur, which would cost far more.
+      final white = 0.95 - 0.5 * night;
+      canvas.drawPath(path, wisp(Colors.white, 6.5, white * 0.35));
+      canvas.drawPath(path, wisp(Colors.white, 4, white * 0.6));
       canvas.drawPath(path, wisp(color, 1.8, 0.7 - 0.25 * night));
     }
   }
 
   @override
   bool shouldRepaint(_SteamPainter old) =>
-      old.night != night || old.strip != strip;
+      old.night != night || old.strip != strip || old.moving != moving;
 }
 
 /// The top of the desk, along the bottom of the wall.
@@ -579,7 +620,13 @@ class _CupPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final foot = _cupFoot(size, strip);
-    paintDimmed(canvas, size, night, () {
+    final cupArea = Rect.fromLTRB(
+      foot.dx - 28,
+      foot.dy - 42,
+      foot.dx + 32,
+      foot.dy + 8,
+    );
+    paintDimmed(canvas, size, night, area: cupArea, () {
       canvas.save();
       canvas.translate(foot.dx, foot.dy);
       canvas.scale(1.2);

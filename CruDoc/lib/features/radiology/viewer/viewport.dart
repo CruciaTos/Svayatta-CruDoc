@@ -14,6 +14,7 @@ import 'package:doctor_management_app/features/radiology/viewer/viewer_icons.dar
 import 'package:doctor_management_app/features/radiology/viewer/viewer_pane.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_prefs.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 
 /// What the viewer screen does for its viewports: selection, saving
 /// annotations, linking panes and loading dropped images.
@@ -745,7 +746,7 @@ class _RadViewportState extends State<RadViewport>
               pane.cursor = null;
               pane.touch();
             },
-            child: Listener(
+            child: VoiceHoldOff(child: Listener(
               onPointerDown: _down,
               onPointerMove: _move,
               onPointerUp: _up,
@@ -811,7 +812,7 @@ class _RadViewportState extends State<RadViewport>
                     ),
                 ],
               ),
-            ),
+            )),
           );
   }
 }

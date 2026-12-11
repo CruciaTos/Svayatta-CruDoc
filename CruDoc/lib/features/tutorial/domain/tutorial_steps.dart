@@ -180,7 +180,7 @@ const List<TutorialStep> desktopVoiceSteps = [
   ),
 ];
 
-/// Voice on the phone: the floating mic and the black pill.
+/// Voice on the phone: the bottom bar and the black pill.
 const List<TutorialStep> mobileVoiceSteps = [
   TutorialStep(
     id: 'voice_welcome',
@@ -191,8 +191,8 @@ const List<TutorialStep> mobileVoiceSteps = [
   TutorialStep(
     id: 'voice_hold',
     title: 'Hold to talk',
-    body: 'Hold the mic, say what you need, then let go. Drag it anywhere.',
-    spots: [TutorialSpot(TutorialTarget.voiceBubble)],
+    body: 'Hold the bottom bar and say what you need. Tap it to stop.',
+    spots: [TutorialSpot(TutorialTarget.voiceNav)],
   ),
   TutorialStep(
     id: 'voice_pill',
@@ -206,7 +206,7 @@ const List<TutorialStep> mobileVoiceSteps = [
     body: 'Say "confirm" to save a form. Nothing saves before that.',
     spots: [
       TutorialSpot(TutorialTarget.island),
-      TutorialSpot(TutorialTarget.voiceBubble),
+      TutorialSpot(TutorialTarget.voiceNav),
     ],
   ),
 ];

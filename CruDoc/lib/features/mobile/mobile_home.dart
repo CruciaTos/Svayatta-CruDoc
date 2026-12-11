@@ -23,9 +23,11 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_models
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/activity/activity_feed.dart'
     show activityUnreadProvider;
+import 'package:doctor_management_app/features/mobile/home_desk_scene.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_notifications.dart';
+import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -50,13 +52,7 @@ class MobileHomeScreen extends ConsumerWidget {
     final greeting = DashFormat.greeting(data.now);
 
     final list = ListView(
-      // The Curo button sits above the floating nav; leave room for it.
-      padding: EdgeInsets.only(
-        bottom:
-            MobileMetrics.bottom(context) +
-            CuroLauncher.buttonHeight +
-            CruSpace.s12,
-      ),
+      padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
       children: [
         _HomeHeader(
           greeting: greeting,
@@ -67,6 +63,10 @@ class MobileHomeScreen extends ConsumerWidget {
         _GlanceRow(data: data),
         // The Quick actions heading brings its own 14 px above it.
         _QuickActions(modules: enabledModules),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
+          child: CuroChatBar(),
+        ),
         const SizedBox(height: CruSpace.s16),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
@@ -82,17 +82,7 @@ class MobileHomeScreen extends ConsumerWidget {
         ],
       ],
     );
-    // Curo AI floats over Home only, just above the floating nav.
-    return Stack(
-      children: [
-        list,
-        Positioned.fill(
-          child: CuroLauncher(
-            bottom: MobileMetrics.bottom(context) - CruSpace.s8 + CruSpace.s12,
-          ),
-        ),
-      ],
-    );
+    return list;
   }
 }
 
@@ -826,10 +816,25 @@ class _GlanceRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // The card follows the hour, not the app's theme, so its text does too.
+    final light = DeskLight.at(data.now);
+    return Theme(
+      data: light.dark ? CruTheme.evening() : CruTheme.day(),
+      child: Builder(builder: (context) => _card(context, ref, light)),
+    );
+  }
+
+  Widget _card(BuildContext context, WidgetRef ref, DeskLight light) {
     final c = context.cru;
     final g = data.glance;
     final collected = data.collected;
     final waiting = g?.waiting ?? 0;
+    final plant = ref.watch(moneyPlantProvider).value;
+    // The clock moving on may have cost a neglected plant its goldfish.
+    if (plant != null && !identical(plant.checkedAt(data.now), plant)) {
+      final keeper = ref.read(moneyPlantProvider.notifier);
+      Future.microtask(() => keeper.check(data.now));
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
       child: HeroStatCard(
@@ -845,7 +850,7 @@ class _GlanceRow extends ConsumerWidget {
             ? 'No appointments yet'
             : g.stillToSee == 0
             ? 'Everyone seen'
-            : '${g.stillToSee} still to see',
+            : null,
         onTap: () => _toTab(ref, MobileTab.schedule),
         stats: [
           HeroStat(
@@ -877,8 +882,18 @@ class _GlanceRow extends ConsumerWidget {
               onTap: () => openMobileRevenue(ref),
             ),
         ],
-        bar: g == null || g.total == 0 ? null : [HeroBarPart(g.seen, c.accent)],
+        // One block per patient: seen, then waiting, then still to come.
+        bar: g == null || g.total == 0
+            ? null
+            : [HeroBarPart(g.seen, c.green), HeroBarPart(waiting, c.amber)],
         barTotal: g?.total,
+        blocks: true,
+        scene: homeDeskScene(
+          light,
+          now: data.now,
+          plant: plant,
+          onTrim: () => ref.read(moneyPlantProvider.notifier).trim(data.now),
+        ),
       ),
     );
   }

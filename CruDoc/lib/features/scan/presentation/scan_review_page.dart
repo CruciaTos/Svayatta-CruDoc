@@ -28,7 +28,6 @@ import 'package:doctor_management_app/features/scan/data/scan_read_queue.dart';
 import 'package:doctor_management_app/features/scan/data/suggest/patient_matcher.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_suggestion_controller.dart';
-import 'package:doctor_management_app/features/voice/presentation/voice_bubble.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The two round buttons at the top right of an open note, and the room the
@@ -217,18 +216,8 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
     if (mounted) setState(() {});
   }
 
-  /// Set after the frame: the mic is built elsewhere.
-  void _keepMicAbove(double height) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) VoiceBubble.clearBelow.value = height;
-    });
-  }
-
   @override
   void dispose() {
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => VoiceBubble.clearBelow.value = 0,
-    );
     _suggest.dispose();
     _pager.dispose();
     for (final s in _shots.followedBy(_gone)) {
@@ -888,16 +877,6 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
     final batch = [for (final s in _shots) (photo: s, patient: s.patient)];
     final access = ClinicSession.instance.access;
     final canAdd = access?.can(ClinicPermission.patientsEdit) ?? true;
-    // The floating mic keeps clear of the note card and its buttons.
-    if (count > 0) {
-      final shot = _shots[_index];
-      _keepMicAbove(
-        below +
-            (shot.writing
-                ? _noteHeight(context, shot, _assistOf(shot)) + CruSpace.s24
-                : CruSpace.s32 * 3),
-      );
-    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {

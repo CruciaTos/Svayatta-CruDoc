@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 
 /// Holds the strokes of a [SignaturePad].
 class SignatureController extends ChangeNotifier {
@@ -89,23 +90,25 @@ class SignaturePad extends StatelessWidget {
             // A RawGestureDetector with a greedy pan recognizer: on a phone or
             // tablet the finger must draw on the pad, not scroll the dialog it
             // sits inside, so the pad has to win the gesture arena outright.
-            child: RawGestureDetector(
-              behavior: HitTestBehavior.opaque,
-              gestures: <Type, GestureRecognizerFactory>{
-                _SignPanRecognizer:
-                    GestureRecognizerFactoryWithHandlers<_SignPanRecognizer>(
-                      () => _SignPanRecognizer(),
-                      (r) {
-                        r.onStart = (d) => controller._start(d.localPosition);
-                        r.onUpdate = (d) => controller._add(d.localPosition);
-                      },
-                    ),
-              },
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) => CustomPaint(
-                  size: Size(box.maxWidth, height),
-                  painter: _PadPainter(controller, c.label),
+            child: VoiceHoldOff(
+              child: RawGestureDetector(
+                behavior: HitTestBehavior.opaque,
+                gestures: <Type, GestureRecognizerFactory>{
+                  _SignPanRecognizer:
+                      GestureRecognizerFactoryWithHandlers<_SignPanRecognizer>(
+                        () => _SignPanRecognizer(),
+                        (r) {
+                          r.onStart = (d) => controller._start(d.localPosition);
+                          r.onUpdate = (d) => controller._add(d.localPosition);
+                        },
+                      ),
+                },
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => CustomPaint(
+                    size: Size(box.maxWidth, height),
+                    painter: _PadPainter(controller, c.label),
+                  ),
                 ),
               ),
             ),

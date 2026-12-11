@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
 
@@ -64,7 +65,7 @@ class MobileNavBar extends StatefulWidget {
 /// The bar's look, for anything that floats in the nav bar's place: the
 /// Up next card's ink-blue gradient with an embossed rim (light along the
 /// top, grey along the bottom), pressed-in edges and the lift shadow.
-/// [child] sits inside the blue.
+/// [child] sits inside the blue. Holding the bar starts voice.
 class MobileNavPill extends StatelessWidget {
   const MobileNavPill({
     super.key,
@@ -142,7 +143,7 @@ class MobileNavPill extends StatelessWidget {
                 ],
               ),
             ),
-            child: child,
+            child: VoiceHoldBar(child: child),
           ),
         ),
       ),

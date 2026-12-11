@@ -23,6 +23,7 @@ import 'package:doctor_management_app/features/scan/data/scan_read_queue.dart';
 import 'package:doctor_management_app/features/scan/presentation/corner_editor.dart';
 import 'package:doctor_management_app/features/scan/presentation/outline_motion.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 
 /// How the document camera ended.
 class CameraScanResult {
@@ -1136,14 +1137,16 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
                       ),
                     ),
                   ),
-                  Listener(
-                    key: const ValueKey('scan-touch'),
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: _touchDown,
-                    onPointerMove: _touchMove,
-                    onPointerUp: _touchEnd,
-                    onPointerCancel: _touchEnd,
-                    child: const SizedBox.expand(),
+                  VoiceHoldOff(
+                    child: Listener(
+                      key: const ValueKey('scan-touch'),
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: _touchDown,
+                      onPointerMove: _touchMove,
+                      onPointerUp: _touchEnd,
+                      onPointerCancel: _touchEnd,
+                      child: const SizedBox.expand(),
+                    ),
                   ),
                   SafeArea(
                     child: Column(

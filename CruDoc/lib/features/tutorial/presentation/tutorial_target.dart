@@ -29,8 +29,8 @@ enum TutorialTarget {
 
   // Phone.
 
-  /// The floating mic.
-  voiceBubble,
+  /// The bottom bar, held to talk.
+  voiceNav,
   mobileUpNext,
   navHome,
   navSchedule,

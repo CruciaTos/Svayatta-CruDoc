@@ -42,7 +42,11 @@ class IslandVoice {
     required this.onTalkStart,
     required this.onTalkEnd,
     required this.onPick,
+    this.stopHint = 'Release to send',
   });
+
+  /// How to finish what is being said.
+  final String stopHint;
 
   /// Voice works on this device (the phone's own speech recognizer).
   final bool available;
@@ -448,6 +452,8 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
               child: IslandSurface(
                 stateKey: kind,
                 shape: shape,
+                lit: kind == _K.listening,
+                level: widget.voice.level,
                 superellipse: geo.useSuperellipse,
                 child: _content(kind, ctx, geo, update),
               ),
@@ -480,7 +486,7 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
         return _grown(
           geo,
           left: _lead(_LevelBars(level: v.level), 'Listening', _white60),
-          right: _caption('Release to send', _white60),
+          right: _caption(v.stopHint, _white60),
           body: v.heard.isEmpty
               ? null
               : Text(

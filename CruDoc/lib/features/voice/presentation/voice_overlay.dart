@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
+import 'package:doctor_management_app/core/services/auth_providers.dart';
+import 'package:doctor_management_app/core/services/demo_session_service.dart';
 import 'package:doctor_management_app/core/theme/cru_colors.dart';
 import 'package:doctor_management_app/core/theme/cru_tokens.dart';
 import 'package:doctor_management_app/core/theme/cru_type.dart';
@@ -17,7 +19,7 @@ import 'package:doctor_management_app/features/tutorial/presentation/tutorial_ta
 
 import 'package:doctor_management_app/features/voice/services/speech_engine.dart';
 import 'package:doctor_management_app/features/voice/voice_controller.dart';
-import 'package:doctor_management_app/features/voice/presentation/voice_bubble.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 
 /// Hold F2 anywhere in the app to talk. A pill at the top shows the words
 /// live while talking, then what the app understood, and prompts for
@@ -79,6 +81,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
     });
     _sub = _engine.transcripts.listen((t) {
       if (t.dictation) return;
+      if (t.isFinal) VoiceHold.ended();
       _voice.onTranscript(t);
       if (mounted) {
         setState(() {
@@ -248,7 +251,31 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
   }
 
   void _talk() {
+    _stopHint = 'Release to send';
     _engine.start().catchError(_onTalkFailed);
+  }
+
+  /// How the island says to finish what is being said.
+  String _stopHint = 'Release to send';
+
+  /// Phones: a hold on the bottom bar or the page. It listens on after the
+  /// finger lifts, until a tap or a silence.
+  void _holdTalk() {
+    final onPage = VoiceHold.session.value?.onPage ?? false;
+    setState(() {
+      _stopHint = onPage ? 'Tap to stop' : 'Tap bar to stop';
+      _heard = '';
+    });
+    _engine.start().then(
+      (_) {
+        // The scribe has the mic, or a tap came first.
+        if (!_engine.isListening) VoiceHold.ended();
+      },
+      onError: (Object e) {
+        VoiceHold.ended();
+        _onTalkFailed(e);
+      },
+    );
   }
 
   /// Tablets: a tap on the pill's mic listens until the doctor pauses.
@@ -283,6 +310,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
     _shrink?.cancel();
     _voice.understood.removeListener(_onUnderstood);
     _voice.dispose();
+    if (!_isDuplicate) VoiceHold.detach();
     super.dispose();
   }
 
@@ -292,12 +320,26 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
     // Phone-sized: the island in the status bar instead of the pill.
     if (!usesDesktopLayout(context)) {
       AppNotices.hosted = false; // MobileIsland sets it when signed in
+      final signedIn =
+          ref.watch(authStateProvider).value != null ||
+          DemoSessionService.isDemoMode;
+      if (signedIn && _loaded && _error == null) {
+        VoiceHold.attach(
+          start: _holdTalk,
+          stop: _engine.stop,
+          level: _engine.level,
+        );
+      } else {
+        VoiceHold.detach();
+      }
       return Stack(
         children: [
-          widget.child,
+          VoiceHoldPage(child: widget.child),
+          const Positioned.fill(child: VoiceHoldScrim()),
           Positioned.fill(
             child: ListenableBuilder(
               listenable: Listenable.merge([
+                VoiceHold.session,
                 _voice.understood,
                 _voice.ready,
                 _voice.hint,
@@ -309,7 +351,8 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
                     context,
                 voice: IslandVoice(
                   available: _loaded && _error == null,
-                  listening: _listening,
+                  listening: _listening || VoiceHold.session.value != null,
+                  stopHint: _stopHint,
                   heard: _heard,
                   understood: _showResult ? _voice.understood.value : null,
                   ready: _voice.ready.value,
@@ -326,23 +369,11 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
               ),
             ),
           ),
-          // The floating mic, wherever the doctor has put it.
-          if (_loaded && _error == null)
-            Positioned.fill(
-              child: VoiceBubble(
-                listening: _listening,
-                level: _engine.level,
-                onTalkStart: _talk,
-                onTalkEnd: () {
-                  if (!_engine.handsFree) _engine.stop();
-                },
-                onTap: SpeechEngine.onPhone ? _talkOnce : _toggleHandsFree,
-              ),
-            ),
         ],
       );
     }
     AppNotices.hosted = true;
+    VoiceHold.detach();
     final listenable = Listenable.merge([
       _voice.understood,
       _voice.ready,

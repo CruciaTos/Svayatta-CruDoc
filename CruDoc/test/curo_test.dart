@@ -264,7 +264,9 @@ void main() {
         if (!f.path.endsWith('.dart') || f.path.contains('${Platform.pathSeparator}curo${Platform.pathSeparator}')) {
           continue;
         }
-        if (f.readAsStringSync().contains('CuroLauncher(')) {
+        final source = f.readAsStringSync();
+        if (source.contains('CuroLauncher(') ||
+            source.contains('CuroChatBar(')) {
           placed.add(f.uri.pathSegments.last);
         }
       }

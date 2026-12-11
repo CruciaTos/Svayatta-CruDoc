@@ -10,6 +10,7 @@ import 'package:doctor_management_app/core/pdf/render/doc_context.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_body_sections.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 
 enum _DragTargetKind { block, handle, headerEdge, footerEdge }
 
@@ -345,238 +346,240 @@ class _EditorCanvasState extends State<EditorCanvas> {
     final contentLeft = t.paper.margins.left * s;
     final contentWidth = t.paper.contentWidthMm * s;
 
-    return Listener(
-      onPointerDown: _onPointerDown,
-      onPointerMove: _onPointerMove,
-      onPointerUp: _onPointerUp,
-      onPointerCancel: _onPointerCancel,
-      child: Container(
-        width: _paperWidthPx,
-        height: _paperHeightPx,
-        decoration: BoxDecoration(
-          // Paper is white in both appearances.
-          color: CruBrand.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.12),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            // The real page, rendered without its blocks (it includes the
-            // letterhead background). Placeholder rows until it arrives.
-            if (widget.bodyImage != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Image.memory(
-                    widget.bodyImage!,
-                    fit: BoxFit.fill,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.medium,
-                  ),
-                ),
+    return VoiceHoldOff(
+      child: Listener(
+        onPointerDown: _onPointerDown,
+        onPointerMove: _onPointerMove,
+        onPointerUp: _onPointerUp,
+        onPointerCancel: _onPointerCancel,
+        child: Container(
+          width: _paperWidthPx,
+          height: _paperHeightPx,
+          decoration: BoxDecoration(
+            // Paper is white in both appearances.
+            color: CruBrand.white,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.12),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
               ),
-
-            // Letterhead background image
-            if (widget.bodyImage == null &&
-                bgBytes != null &&
-                t.background != null)
-              Positioned.fill(
-                child: Opacity(
-                  opacity: t.background!.opacity.clamp(0.0, 1.0),
-                  child: Image.memory(bgBytes, fit: BoxFit.fill),
-                ),
-              ),
-
-            // Margins outline (on a phone only while moving something)
-            if (!_roll && (!widget.touch || _moving))
-              Positioned(
-                left: contentLeft,
-                top: headerZoneTop,
-                width: contentWidth,
-                height: (t.paper.contentHeightMm) * s,
-                child: IgnorePointer(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      border: Border.all(color: c.separator, width: 0.5),
+            ],
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // The real page, rendered without its blocks (it includes the
+              // letterhead background). Placeholder rows until it arrives.
+              if (widget.bodyImage != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Image.memory(
+                      widget.bodyImage!,
+                      fit: BoxFit.fill,
+                      gaplessPlayback: true,
+                      filterQuality: FilterQuality.medium,
                     ),
                   ),
                 ),
-              ),
 
-            // Header Zone Tint (mouse only)
-            if (!_roll && !widget.touch && t.headerMm > 0)
-              Positioned(
-                left: contentLeft,
-                top: headerZoneTop,
-                width: contentWidth,
-                height: headerZoneHeight,
-                child: IgnorePointer(
-                  child: Container(
-                    color: c.accentTint.withValues(alpha: 0.12),
-                    alignment: Alignment.topLeft,
-                    padding: const EdgeInsets.all(4),
-                    child: widget.touch
-                        ? null
-                        : Text(
-                            'HEADER',
-                            style: TextStyle(
-                              fontFamily: 'Geist',
-                              fontSize: 9,
-                              letterSpacing: 1.2,
-                              fontWeight: FontWeight.bold,
-                              color: c.accentText.withValues(alpha: 0.5),
-                            ),
-                          ),
+              // Letterhead background image
+              if (widget.bodyImage == null &&
+                  bgBytes != null &&
+                  t.background != null)
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: t.background!.opacity.clamp(0.0, 1.0),
+                    child: Image.memory(bgBytes, fit: BoxFit.fill),
                   ),
                 ),
-              ),
 
-            // Footer Zone Tint (mouse only)
-            if (!_roll && !widget.touch && t.footerMm > 0)
-              Positioned(
-                left: contentLeft,
-                top: footerZoneTop,
-                width: contentWidth,
-                height: footerZoneHeight,
-                child: IgnorePointer(
-                  child: Container(
-                    color: c.accentTint.withValues(alpha: 0.12),
-                    alignment: Alignment.topLeft,
-                    padding: const EdgeInsets.all(4),
-                    child: widget.touch
-                        ? null
-                        : Text(
-                            'FOOTER',
-                            style: TextStyle(
-                              fontFamily: 'Geist',
-                              fontSize: 9,
-                              letterSpacing: 1.2,
-                              fontWeight: FontWeight.bold,
-                              color: c.accentText.withValues(alpha: 0.5),
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-
-            // Body placeholder rows until the rendered page arrives
-            if (widget.bodyImage == null && !_roll)
-              Positioned(
-                left: contentLeft,
-                top: headerZoneTop + headerZoneHeight,
-                width: contentWidth,
-                height: math.max(
-                  0,
-                  footerZoneTop - (headerZoneTop + headerZoneHeight),
-                ),
-                child: IgnorePointer(child: _buildBodyPlaceholders()),
-              ),
-
-            // While moving on a phone: the zone it can go in, faintly.
-            if (widget.touch && _moving && ctrl.selected != null)
-              Positioned(
-                left: contentLeft,
-                top: ctrl.selected!.zone == DocZone.header
-                    ? headerZoneTop
-                    : footerZoneTop,
-                width: contentWidth,
-                height: ctrl.selected!.zone == DocZone.header
-                    ? headerZoneHeight
-                    : footerZoneHeight,
-                child: IgnorePointer(
-                  child: ColoredBox(color: c.label.withValues(alpha: 0.03)),
-                ),
-              ),
-
-            // Blocks
-            for (final b in t.blocks)
-              if (_shows(b)) _buildBlockWidget(b, hasLogo: hasLogo),
-
-            // The selection sits above every block so its handles show.
-            if (ctrl.selected case final sel? when _shows(sel))
-              _buildSelection(sel),
-
-            // Guides while dragging
-            if (ctrl.guideZone != null) ...[
-              for (final gx in ctrl.guideX)
-                Positioned(
-                  left: contentLeft + gx * s,
-                  top: ctrl.guideZone == DocZone.header
-                      ? headerZoneTop
-                      : footerZoneTop,
-                  width: 1,
-                  height: ctrl.guideZone == DocZone.header
-                      ? headerZoneHeight
-                      : footerZoneHeight,
-                  child: IgnorePointer(child: Container(color: c.accent)),
-                ),
-              for (final gy in ctrl.guideY)
+              // Margins outline (on a phone only while moving something)
+              if (!_roll && (!widget.touch || _moving))
                 Positioned(
                   left: contentLeft,
-                  top:
-                      (ctrl.guideZone == DocZone.header
-                          ? headerZoneTop
-                          : footerZoneTop) +
-                      gy * s,
+                  top: headerZoneTop,
                   width: contentWidth,
-                  height: 1,
-                  child: IgnorePointer(child: Container(color: c.accent)),
+                  height: (t.paper.contentHeightMm) * s,
+                  child: IgnorePointer(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: c.separator, width: 0.5),
+                      ),
+                    ),
+                  ),
+                ),
+
+              // Header Zone Tint (mouse only)
+              if (!_roll && !widget.touch && t.headerMm > 0)
+                Positioned(
+                  left: contentLeft,
+                  top: headerZoneTop,
+                  width: contentWidth,
+                  height: headerZoneHeight,
+                  child: IgnorePointer(
+                    child: Container(
+                      color: c.accentTint.withValues(alpha: 0.12),
+                      alignment: Alignment.topLeft,
+                      padding: const EdgeInsets.all(4),
+                      child: widget.touch
+                          ? null
+                          : Text(
+                              'HEADER',
+                              style: TextStyle(
+                                fontFamily: 'Geist',
+                                fontSize: 9,
+                                letterSpacing: 1.2,
+                                fontWeight: FontWeight.bold,
+                                color: c.accentText.withValues(alpha: 0.5),
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+
+              // Footer Zone Tint (mouse only)
+              if (!_roll && !widget.touch && t.footerMm > 0)
+                Positioned(
+                  left: contentLeft,
+                  top: footerZoneTop,
+                  width: contentWidth,
+                  height: footerZoneHeight,
+                  child: IgnorePointer(
+                    child: Container(
+                      color: c.accentTint.withValues(alpha: 0.12),
+                      alignment: Alignment.topLeft,
+                      padding: const EdgeInsets.all(4),
+                      child: widget.touch
+                          ? null
+                          : Text(
+                              'FOOTER',
+                              style: TextStyle(
+                                fontFamily: 'Geist',
+                                fontSize: 9,
+                                letterSpacing: 1.2,
+                                fontWeight: FontWeight.bold,
+                                color: c.accentText.withValues(alpha: 0.5),
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+
+              // Body placeholder rows until the rendered page arrives
+              if (widget.bodyImage == null && !_roll)
+                Positioned(
+                  left: contentLeft,
+                  top: headerZoneTop + headerZoneHeight,
+                  width: contentWidth,
+                  height: math.max(
+                    0,
+                    footerZoneTop - (headerZoneTop + headerZoneHeight),
+                  ),
+                  child: IgnorePointer(child: _buildBodyPlaceholders()),
+                ),
+
+              // While moving on a phone: the zone it can go in, faintly.
+              if (widget.touch && _moving && ctrl.selected != null)
+                Positioned(
+                  left: contentLeft,
+                  top: ctrl.selected!.zone == DocZone.header
+                      ? headerZoneTop
+                      : footerZoneTop,
+                  width: contentWidth,
+                  height: ctrl.selected!.zone == DocZone.header
+                      ? headerZoneHeight
+                      : footerZoneHeight,
+                  child: IgnorePointer(
+                    child: ColoredBox(color: c.label.withValues(alpha: 0.03)),
+                  ),
+                ),
+
+              // Blocks
+              for (final b in t.blocks)
+                if (_shows(b)) _buildBlockWidget(b, hasLogo: hasLogo),
+
+              // The selection sits above every block so its handles show.
+              if (ctrl.selected case final sel? when _shows(sel))
+                _buildSelection(sel),
+
+              // Guides while dragging
+              if (ctrl.guideZone != null) ...[
+                for (final gx in ctrl.guideX)
+                  Positioned(
+                    left: contentLeft + gx * s,
+                    top: ctrl.guideZone == DocZone.header
+                        ? headerZoneTop
+                        : footerZoneTop,
+                    width: 1,
+                    height: ctrl.guideZone == DocZone.header
+                        ? headerZoneHeight
+                        : footerZoneHeight,
+                    child: IgnorePointer(child: Container(color: c.accent)),
+                  ),
+                for (final gy in ctrl.guideY)
+                  Positioned(
+                    left: contentLeft,
+                    top:
+                        (ctrl.guideZone == DocZone.header
+                            ? headerZoneTop
+                            : footerZoneTop) +
+                        gy * s,
+                    width: contentWidth,
+                    height: 1,
+                    child: IgnorePointer(child: Container(color: c.accent)),
+                  ),
+              ],
+
+              // Zone Edge Handle: Header (mouse only)
+              if (!_roll && !widget.touch)
+                Positioned(
+                  left: contentLeft,
+                  top: headerZoneTop + headerZoneHeight - 6,
+                  width: contentWidth,
+                  height: 12,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.resizeUpDown,
+                    child: Container(
+                      color: Colors.transparent,
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: c.accent.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+              // Zone Edge Handle: Footer (mouse only)
+              if (!_roll && !widget.touch)
+                Positioned(
+                  left: contentLeft,
+                  top: footerZoneTop - 6,
+                  width: contentWidth,
+                  height: 12,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.resizeUpDown,
+                    child: Container(
+                      color: Colors.transparent,
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: c.accent.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
             ],
-
-            // Zone Edge Handle: Header (mouse only)
-            if (!_roll && !widget.touch)
-              Positioned(
-                left: contentLeft,
-                top: headerZoneTop + headerZoneHeight - 6,
-                width: contentWidth,
-                height: 12,
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.resizeUpDown,
-                  child: Container(
-                    color: Colors.transparent,
-                    alignment: Alignment.center,
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: c.accent.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-            // Zone Edge Handle: Footer (mouse only)
-            if (!_roll && !widget.touch)
-              Positioned(
-                left: contentLeft,
-                top: footerZoneTop - 6,
-                width: contentWidth,
-                height: 12,
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.resizeUpDown,
-                  child: Container(
-                    color: Colors.transparent,
-                    alignment: Alignment.center,
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: c.accent.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
+          ),
         ),
       ),
     );

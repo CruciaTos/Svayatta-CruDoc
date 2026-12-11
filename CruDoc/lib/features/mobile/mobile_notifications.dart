@@ -15,7 +15,6 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:doctor_management_app/features/support/data/resolved_tickets.dart';
-import 'package:doctor_management_app/features/voice/presentation/voice_bubble.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// A bell, for Notifications. CruIcons has none yet; same stroke style
@@ -64,10 +63,6 @@ class _MobileNotificationsScreenState
   /// the dot.
   DateTime? _seenBefore;
 
-  /// The foot of the list, so the voice bubble can park under it rather
-  /// than on top of a row's time.
-  final GlobalKey _foot = GlobalKey();
-
   @override
   void initState() {
     super.initState();
@@ -75,29 +70,6 @@ class _MobileNotificationsScreenState
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => ref.read(activitySeenProvider.notifier).markSeen(),
     );
-  }
-
-  @override
-  void dispose() {
-    // The next page has its own say; this one gives the bubble back.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => VoiceBubble.restBelow.value = 0,
-    );
-    super.dispose();
-  }
-
-  /// Tells the voice bubble where this page's rows end. Only while the
-  /// whole list is on screen: one that scrolls slides under the bubble
-  /// anyway, and a bubble chasing it would jump about.
-  void _claimRest() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final box = _foot.currentContext?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) return;
-      final y = box.localToGlobal(Offset.zero).dy;
-      final height = MediaQuery.sizeOf(context).height;
-      VoiceBubble.restBelow.value = y > 0 && y < height ? y : 0;
-    });
   }
 
   /// What a notification line is: a sentence, not a name. It sits a
@@ -123,7 +95,6 @@ class _MobileNotificationsScreenState
         incoming.isEmpty &&
         last == null;
 
-    _claimRest();
     // One card per section, laid out with a gap between them.
     final cards = <Widget>[
       if (incoming.isNotEmpty)
@@ -264,7 +235,6 @@ class _MobileNotificationsScreenState
           if (i > 0) const SizedBox(height: CruSpace.s16),
           cards[i],
         ],
-        SizedBox(key: _foot),
       ],
     );
   }

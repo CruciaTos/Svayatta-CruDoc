@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -78,7 +79,14 @@ class IslandSurface extends StatefulWidget {
     required this.shape,
     required this.superellipse,
     required this.child,
+    this.lit = false,
+    this.level,
   });
+
+  /// Voice is listening: a violet glow around the shape, swelling with
+  /// [level], with one ring leaving it as it lights up.
+  final bool lit;
+  final ValueListenable<double>? level;
 
   final Object stateKey;
   final IslandShape shape;
@@ -92,9 +100,15 @@ class IslandSurface extends StatefulWidget {
 }
 
 class _IslandSurfaceState extends State<IslandSurface>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, value: 1)
     ..addStatusListener(_onStatus);
+  late final AnimationController _glow = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+    reverseDuration: const Duration(milliseconds: 260),
+    value: widget.lit ? 1 : 0,
+  );
   final _roKey = GlobalKey();
   _Slot? _out;
   late _Slot _in;
@@ -118,6 +132,15 @@ class _IslandSurfaceState extends State<IslandSurface>
   @override
   void didUpdateWidget(IslandSurface old) {
     super.didUpdateWidget(old);
+    if (widget.lit != old.lit) {
+      if (_reduce) {
+        _glow.value = widget.lit ? 1 : 0;
+      } else if (widget.lit) {
+        _glow.forward();
+      } else {
+        _glow.reverse();
+      }
+    }
     final next = _Slot(widget.stateKey, widget.shape, widget.child);
     if (widget.stateKey != old.stateKey) {
       // Snapshot what is on screen right now (mid-flight or not) before the
@@ -162,6 +185,7 @@ class _IslandSurfaceState extends State<IslandSurface>
   @override
   void dispose() {
     _c.dispose();
+    _glow.dispose();
     super.dispose();
   }
 
@@ -174,6 +198,8 @@ class _IslandSurfaceState extends State<IslandSurface>
       child: _IslandRender(
         key: _roKey,
         animation: _c,
+        glow: _glow,
+        level: widget.level,
         superellipse: widget.superellipse,
         snapShape: _reduce,
         onRetarget: _onRetarget,
@@ -205,6 +231,8 @@ class _IslandRender extends MultiChildRenderObjectWidget {
   const _IslandRender({
     super.key,
     required this.animation,
+    required this.glow,
+    required this.level,
     required this.superellipse,
     required this.snapShape,
     required this.onRetarget,
@@ -212,6 +240,8 @@ class _IslandRender extends MultiChildRenderObjectWidget {
   });
 
   final Animation<double> animation;
+  final Animation<double> glow;
+  final ValueListenable<double>? level;
   final bool superellipse;
   final bool snapShape;
   final VoidCallback onRetarget;
@@ -220,6 +250,8 @@ class _IslandRender extends MultiChildRenderObjectWidget {
   RenderIslandSurface createRenderObject(BuildContext context) =>
       RenderIslandSurface(
         animation: animation,
+        glow: glow,
+        level: level,
         superellipse: superellipse,
         snapShape: snapShape,
         onRetarget: onRetarget,
@@ -229,6 +261,7 @@ class _IslandRender extends MultiChildRenderObjectWidget {
   void updateRenderObject(BuildContext context, RenderIslandSurface ro) {
     ro
       ..animation = animation
+      ..level = level
       ..superellipse = superellipse
       ..snapShape = snapShape
       ..onRetarget = onRetarget;
@@ -268,10 +301,14 @@ class RenderIslandSurface extends RenderBox
         RenderBoxContainerDefaultsMixin<RenderBox, _IslandParentData> {
   RenderIslandSurface({
     required Animation<double> animation,
+    required Animation<double> glow,
+    required ValueListenable<double>? level,
     required bool superellipse,
     required bool snapShape,
     required this.onRetarget,
   }) : _animation = animation,
+       _glow = glow,
+       _level = level,
        _superellipse = superellipse,
        _snap = snapShape;
 
@@ -287,6 +324,20 @@ class RenderIslandSurface extends RenderBox
     _animation = v;
     if (attached) _animation.addListener(markNeedsPaint);
     markNeedsPaint();
+  }
+
+  final Animation<double> _glow;
+
+  ValueListenable<double>? _level;
+  set level(ValueListenable<double>? v) {
+    if (identical(v, _level)) return;
+    if (attached) _level?.removeListener(_onLevel);
+    _level = v;
+    if (attached) _level?.addListener(_onLevel);
+  }
+
+  void _onLevel() {
+    if (_glow.value > 0) markNeedsPaint();
   }
 
   bool _superellipse;
@@ -361,11 +412,15 @@ class RenderIslandSurface extends RenderBox
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _animation.addListener(markNeedsPaint);
+    _glow.addListener(markNeedsPaint);
+    _level?.addListener(_onLevel);
   }
 
   @override
   void detach() {
     _animation.removeListener(markNeedsPaint);
+    _glow.removeListener(markNeedsPaint);
+    _level?.removeListener(_onLevel);
     super.detach();
   }
 
@@ -466,6 +521,7 @@ class RenderIslandSurface extends RenderBox
     if (_to == null) return;
     final v = _visual;
     final rr = _rrect(v);
+    if (_glow.value > 0) _paintGlow(context.canvas, rr.shift(offset));
     void content(PaintingContext ctx, Offset o) {
       if (_superellipse) {
         ctx.canvas.drawRSuperellipse(_squircle(rr).shift(o), _black);
@@ -488,6 +544,29 @@ class RenderIslandSurface extends RenderBox
     } else {
       context.pushClipRRect(needsCompositing, offset, v.rect, rr, content);
     }
+  }
+
+  static const _violet = Color(0xFF9B5CF6);
+
+  /// Drawn under the black shape, so only what spills past it shows.
+  void _paintGlow(Canvas canvas, RRect shape) {
+    final g = _glow.value;
+    final loud = _level?.value ?? 0;
+    canvas.drawRRect(
+      shape.inflate(2 + 4 * loud),
+      Paint()
+        ..color = _violet.withValues(alpha: 0.9 * g)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 7 + 9 * loud),
+    );
+    if (_glow.status != AnimationStatus.forward) return;
+    final t = Curves.easeOutCubic.transform(g);
+    canvas.drawRRect(
+      shape.inflate(24 * t),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..color = _violet.withValues(alpha: 1 - t),
+    );
   }
 
   void _paintChild(

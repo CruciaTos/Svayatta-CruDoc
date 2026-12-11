@@ -562,7 +562,7 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
     });
 
-    testWidgets('on the phone: the floating mic, then the black pill', (
+    testWidgets('on the phone: the bottom bar, then the black pill', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -588,7 +588,7 @@ void main() {
       await _settle(tester);
       await _tap(tester, 'Start tour');
       expect(find.text('Hold to talk'), findsOneWidget);
-      expect(_state(tester).spot?.target, TutorialTarget.voiceBubble);
+      expect(_state(tester).spot?.target, TutorialTarget.voiceNav);
       await _tap(tester, 'Next');
       expect(_state(tester).spot?.target, TutorialTarget.island);
       await _tap(tester, 'Skip');

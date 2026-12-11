@@ -293,10 +293,15 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                                 : Offset.zero,
                             duration: CruMotion.of(context, CruMotion.standard),
                             curve: CruMotion.curve,
-                            child: MobileNavBar(
-                              controller: _pages,
-                              items: _items,
-                              badges: {MobileTab.schedule: waiting},
+                            // The tour points here for hold-to-talk.
+                            child: TutorialAnchor(
+                              target: TutorialTarget.voiceNav,
+                              shape: TutorialShape.stadium,
+                              child: MobileNavBar(
+                                controller: _pages,
+                                items: _items,
+                                badges: {MobileTab.schedule: waiting},
+                              ),
                             ),
                           ),
                         ),

@@ -5,7 +5,81 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_chat_panel.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// The floating "Curo AI" button, for the home page and dashboard only.
+/// The Curo conversation as a sheet, on a phone.
+Future<void> showCuroSheet(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  backgroundColor: context.cru.surface,
+  shape: const RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(CruRadius.card)),
+  ),
+  builder: (sheet) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom),
+    child: FractionallySizedBox(
+      heightFactor: 0.9,
+      child: CuroChatPanel(onClose: () => Navigator.of(sheet).pop()),
+    ),
+  ),
+);
+
+/// Curo on the phone's Home: a chat bar in the page. Tapping it opens the
+/// conversation with the keyboard up. Same gate as [CuroLauncher].
+class CuroChatBar extends ConsumerWidget {
+  const CuroChatBar({super.key});
+
+  static const height = 56.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(clinicAccessProvider).value;
+    if (access == null || !access.allowsModule('ai_assistant')) {
+      return const SizedBox.shrink();
+    }
+    final c = context.cru;
+    return CruPressable(
+      onTap: () => showCuroSheet(context),
+      semanticLabel: 'Ask Curo AI',
+      builder: (context, hovered) => Container(
+        height: height,
+        padding: const EdgeInsets.only(left: CruSpace.s16, right: CruSpace.s8),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(CruRadius.full),
+          border: Border.all(color: c.separator),
+          boxShadow: c.paneShadow,
+        ),
+        child: Row(
+          children: [
+            CruIcon(CruIcons.sparkle, size: 20, color: c.ai),
+            const SizedBox(width: CruSpace.s12),
+            Expanded(
+              child: Text(
+                'Ask Curo anything…',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CruType.body.tint(c.label3),
+              ),
+            ),
+            Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: c.ai, shape: BoxShape.circle),
+              child: CruIcon(
+                CruIcons.send,
+                size: 18,
+                color: c.primaryButtonText,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The floating "Curo AI" button, for the computer's dashboard.
 ///
 /// Put it in a Stack over the page (`Positioned.fill(child: CuroLauncher())`).
 /// On a computer it opens the chat as a panel anchored above the button,
@@ -15,7 +89,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 class CuroLauncher extends ConsumerStatefulWidget {
   const CuroLauncher({super.key, this.bottom = CruSpace.s24});
 
-  /// Distance from the bottom edge (a phone passes its floating nav's room).
+  /// Distance from the bottom edge.
   final double bottom;
 
   static const buttonHeight = 48.0;
@@ -49,7 +123,7 @@ class _CuroLauncherState extends ConsumerState<CuroLauncher>
 
   void _toggle(bool phone) {
     if (phone) {
-      _openSheet();
+      showCuroSheet(context);
       return;
     }
     setState(() {
@@ -64,26 +138,6 @@ class _CuroLauncherState extends ConsumerState<CuroLauncher>
   void _close() => setState(() {
     _panel.reverse();
   });
-
-  Future<void> _openSheet() {
-    final c = context.cru;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: c.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(CruRadius.card)),
-      ),
-      builder: (sheet) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom),
-        child: FractionallySizedBox(
-          heightFactor: 0.9,
-          child: CuroChatPanel(onClose: () => Navigator.of(sheet).pop()),
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {

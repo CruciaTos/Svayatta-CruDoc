@@ -176,11 +176,11 @@ class FakeMobileShell extends StatelessWidget {
           height: 30,
         ),
         fakeTarget(
-          TutorialTarget.voiceBubble,
-          left: 296,
-          top: 420,
-          width: 54,
-          height: 54,
+          TutorialTarget.voiceNav,
+          left: 16,
+          top: 520,
+          width: 328,
+          height: 53,
         ),
         fakeTarget(
           TutorialTarget.mobileUpNext,

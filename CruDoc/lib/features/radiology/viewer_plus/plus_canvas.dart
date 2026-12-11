@@ -18,6 +18,7 @@ import 'package:doctor_management_app/features/radiology/data/radiology_models.d
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/imaging/rad_pixels.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 
 /// Colours of the image stage. Radiographs are read on black whatever the
 /// app theme, so lines and text on the stage use the Evening tokens.
@@ -398,40 +399,42 @@ class _PlusCanvasState extends State<PlusCanvas> {
     return LayoutBuilder(
       builder: (context, box) {
         widget.view.setViewport(box.biggest);
-        return Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: _down,
-          onPointerMove: _move,
-          onPointerUp: _up,
-          onPointerCancel: _up,
-          onPointerSignal: _signal,
-          onPointerPanZoomStart: (_) => _pinch = 1,
-          onPointerPanZoomUpdate: (e) {
-            widget.view.pan(e.localPanDelta);
-            if (e.scale > 0 && e.scale != _pinch) {
-              widget.view.zoomAt(e.localPosition, e.scale / _pinch);
-              _pinch = e.scale;
-            }
-          },
-          child: MouseRegion(
-            cursor: _drag == _StageDrag.pan
-                ? SystemMouseCursors.grabbing
-                : widget.cursor,
-            onHover: (e) =>
-                widget.onHover?.call(widget.view.toImage(e.localPosition)),
-            onExit: (_) => widget.onHover?.call(null),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: PlusStage.background),
-                CustomPaint(
-                  painter: _StagePainter(
-                    widget.painter,
-                    Listenable.merge([widget.view, ?widget.repaint]),
+        return VoiceHoldOff(
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _down,
+            onPointerMove: _move,
+            onPointerUp: _up,
+            onPointerCancel: _up,
+            onPointerSignal: _signal,
+            onPointerPanZoomStart: (_) => _pinch = 1,
+            onPointerPanZoomUpdate: (e) {
+              widget.view.pan(e.localPanDelta);
+              if (e.scale > 0 && e.scale != _pinch) {
+                widget.view.zoomAt(e.localPosition, e.scale / _pinch);
+                _pinch = e.scale;
+              }
+            },
+            child: MouseRegion(
+              cursor: _drag == _StageDrag.pan
+                  ? SystemMouseCursors.grabbing
+                  : widget.cursor,
+              onHover: (e) =>
+                  widget.onHover?.call(widget.view.toImage(e.localPosition)),
+              onExit: (_) => widget.onHover?.call(null),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const ColoredBox(color: PlusStage.background),
+                  CustomPaint(
+                    painter: _StagePainter(
+                      widget.painter,
+                      Listenable.merge([widget.view, ?widget.repaint]),
+                    ),
                   ),
-                ),
-                ...widget.overlays,
-              ],
+                  ...widget.overlays,
+                ],
+              ),
             ),
           ),
         );

@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/patients/data/providers/patient_p
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 
 const int _maxItems = 15;
 
@@ -115,24 +116,23 @@ List<AiTool> queueTools() => [
       if (off != null) return off;
       final waitingOnly = args['waitingOnly'] == true;
       final all = await ctx.read(todaysQueueProvider.future);
-      final hits =
-          all
-              .where(
-                (e) =>
-                    !e.isDeleted &&
-                    (!waitingOnly || e.status == QueueStatus.waiting),
-              )
-              .toList()
-            ..sort((a, b) {
-              final ra = a.priority == QueuePriority.urgent ? 0 : 1;
-              final rb = b.priority == QueuePriority.urgent ? 0 : 1;
-              if (ra != rb) return ra.compareTo(rb);
-              return a.tokenNumber.compareTo(b.tokenNumber);
-            });
+      final visits = await ctx.read(todaysVisitsProvider.future);
+      // The one call order (not a sort of its own): waiting patients who are
+      // here as callNext calls them, then those being seen, then bookings
+      // not here yet (marked expected), then the finished.
+      final listing = queueListing(
+        all,
+        DateTime.now(),
+        visitStatuses: {for (final v in visits) v.id: v.status},
+        waitingOnly: waitingOnly,
+      );
       return AiToolResult.ok({
-        'total': hits.length,
+        'total': listing.length,
         'entries': await Future.wait([
-          for (final e in hits.take(_maxItems)) _entryJson(ctx, e),
+          for (final l in listing.take(_maxItems))
+            _entryJson(ctx, l.entry).then(
+              (j) => l.expected ? {...j, 'expected': true} : j,
+            ),
         ]),
       });
     },

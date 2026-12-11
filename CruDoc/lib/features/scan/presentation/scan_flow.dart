@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
@@ -13,7 +12,6 @@ import 'package:doctor_management_app/features/scan/presentation/scan_bill_page.
 import 'package:doctor_management_app/features/scan/presentation/scan_note_page.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_record_page.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_review_page.dart';
-import 'package:doctor_management_app/features/scan/presentation/scan_session_note_page.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_suggestion_controller.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -85,108 +83,6 @@ Future<void> startScanFlow(
     inventory: inventory,
     revenue: revenue,
   );
-}
-
-/// What the dashboard's Scan is for, switched in the camera.
-enum DashboardScan {
-  /// A supplier's bill into stock: the inventory scan ([ScanBillPage]).
-  inventory('Inventory'),
-
-  /// A doctor's session note read by Sarvam ([ScanSessionNotePage]).
-  sessionNote('Session notes');
-
-  const DashboardScan(this.label);
-
-  final String label;
-}
-
-const _dashboardScanKey = 'scan.dashboard.mode.v1';
-
-/// The dashboard's Scan: the camera opens with an Inventory / Session notes
-/// switch (only the ones this person may use), starting on the one used
-/// last. Photos can be taken or added from the gallery. Done opens the
-/// inventory scan for a supplier bill, or the Sarvam session-note reading.
-Future<void> startDashboardScan(
-  BuildContext context, {
-  required bool clinical,
-  required bool inventory,
-  required bool revenue,
-}) async {
-  final root = mobileRoot(context);
-  final modes = [
-    if (inventory) DashboardScan.inventory,
-    if (clinical) DashboardScan.sessionNote,
-  ];
-  if (modes.isEmpty) {
-    mobileSay(
-      root,
-      'Scanning needs permission to write clinical records or manage '
-      'inventory.',
-    );
-    return;
-  }
-  var initial = 0;
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getString(_dashboardScanKey);
-    initial = modes
-        .indexWhere((m) => m.name == last)
-        .clamp(0, modes.length - 1);
-  } catch (_) {}
-  if (!root.mounted) return;
-
-  final List<ScannedPage> pages;
-  final int? picked;
-  try {
-    (pages, picked) = await ScanCapture.captureFor(
-      root,
-      modes: modes.length > 1 ? [for (final m in modes) m.label] : const [],
-      initialMode: initial,
-    );
-  } on ScanCaptureException catch (e) {
-    if (root.mounted) mobileSay(root, e.message);
-    return;
-  }
-  if (pages.isEmpty || !root.mounted) return;
-
-  var mode = modes.length == 1
-      ? modes.first
-      : picked == null
-      ? null
-      : modes[picked.clamp(0, modes.length - 1)];
-  // The system scanner has no switch: ask now.
-  if (mode == null) {
-    await showMobileActionSheet(
-      root,
-      title: 'Use this scan for',
-      leading: ScanStack(pages: pages),
-      actions: [
-        for (final m in modes)
-          MobileSheetAction(
-            label: m.label,
-            detail: m == DashboardScan.inventory
-                ? 'A supplier bill, added to inventory'
-                : 'Read into vitals, symptoms and an explanation',
-            icon: m == DashboardScan.inventory ? CruIcons.box : CruIcons.pen,
-            tone: m == DashboardScan.inventory
-                ? MobileTone.teal
-                : MobileTone.blue,
-            onTap: () => mode = m,
-          ),
-      ],
-    );
-  }
-  final chosen = mode;
-  if (chosen == null || !root.mounted) return;
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_dashboardScanKey, chosen.name);
-  } catch (_) {}
-  if (!root.mounted) return;
-  await pushMobile<void>(root, switch (chosen) {
-    DashboardScan.inventory => ScanBillPage(pages: pages, revenue: revenue),
-    DashboardScan.sessionNote => ScanSessionNotePage(pages: pages),
-  });
 }
 
 /// What else the pages can become: the AI reads them into the chosen place.

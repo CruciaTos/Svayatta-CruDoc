@@ -35,6 +35,10 @@ class UpNextCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final home = data.isHomeVisit && ref.watch(isPhysiotherapyProvider);
     final soft = home ? HomeVisitInk.accent : const Color(0xFFBFDBFE);
+    // Someone else is still being served and sessions don't run in parallel:
+    // Start can't work, so the way out is shown right here.
+    final blocked =
+        data.servingName != null && !ref.watch(isPhysiotherapyProvider);
     return CruInkCard(
       semanticLabel: home ? 'Up next, home visit' : 'Up next',
       colors: home ? HomeVisitInk.gradient : null,
@@ -93,8 +97,9 @@ class UpNextCard extends ConsumerWidget {
                             context,
                             data.patient!,
                           ),
-                    tooltip:
-                        data.patient != null ? 'Open patient history' : null,
+                    tooltip: data.patient != null
+                        ? 'Open patient history'
+                        : null,
                     scaleOnPress: false,
                     builder: (context, hovered) => Container(
                       padding: const EdgeInsets.all(2),
@@ -225,17 +230,94 @@ class UpNextCard extends ConsumerWidget {
                 child: CruButton(
                   label: home ? 'Start session' : 'Start consultation',
                   icon: CruIcons.play,
-                  onPressed: () => DashboardActions.startConsultation(
-                    context,
-                    ref,
-                    data,
-                    navigate: navigate,
-                  ),
+                  // Greyed while someone is being served: the Finish / Not
+                  // started actions below are the way forward.
+                  onPressed: blocked
+                      ? null
+                      : () => DashboardActions.startConsultation(
+                          context,
+                          ref,
+                          data,
+                          navigate: navigate,
+                        ),
                 ),
               ),
+              if (blocked) ...[
+                const SizedBox(height: CruSpace.s8),
+                Text(
+                  'With ${data.servingName} now',
+                  style: CruType.caption.tabular.tint(soft),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: CruSpace.s8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _BlockedAction(
+                        label: 'Open',
+                        onTap: () => navigate(DesktopTab.queue),
+                      ),
+                    ),
+                    const SizedBox(width: CruSpace.s8),
+                    Expanded(
+                      child: _BlockedAction(
+                        label: 'Finish',
+                        onTap: () =>
+                            DashboardActions.finishServing(context, ref, data),
+                      ),
+                    ),
+                    if (data.servingCalledOnly) ...[
+                      const SizedBox(width: CruSpace.s8),
+                      Expanded(
+                        child: _BlockedAction(
+                          label: 'Not started',
+                          onTap: () => DashboardActions.releaseServing(
+                            context,
+                            ref,
+                            data,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// A small see-through action on the ink card (the card's one filled button
+/// stays Start).
+class _BlockedAction extends StatelessWidget {
+  const _BlockedAction({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return CruPressable(
+      onTap: onTap,
+      semanticLabel: label,
+      scaleOnPress: false,
+      builder: (context, hovered) => Container(
+        height: CruSize.control,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: Colors.white.withValues(alpha: hovered ? 0.24 : 0.16),
+          shape: cruShape(CruRadius.control),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: CruType.text.tint(Colors.white),
+        ),
       ),
     );
   }

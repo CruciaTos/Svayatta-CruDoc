@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
+import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/add_patient.dart';
@@ -230,10 +231,11 @@ abstract final class DashboardActions {
 
   /// Calls the Up next token and starts the consultation.
   ///
-  /// The repository can only call the next token in its own order
-  /// (`callNext`). When that isn't the Up next patient (for example a
-  /// booked visit with a lower token number hasn't arrived yet), the
-  /// doctor is sent to the Queue screen instead of calling someone else.
+  /// The card and the repository share one call order, so the patient shown
+  /// is the one called. The call and the start are one write
+  /// (`callAndStart`): a failure leaves the token waiting, never stuck as
+  /// called. Someone already being served blocks it unless sessions run in
+  /// parallel (physiotherapy), the same rule the Queue screen uses.
   static Future<void> startConsultation(
     BuildContext context,
     WidgetRef ref,
@@ -245,7 +247,8 @@ abstract final class DashboardActions {
       SnackBar(content: Text(m), behavior: SnackBarBehavior.floating),
     );
 
-    if (upNext.servingName != null) {
+    final allowConcurrent = ref.read(isPhysiotherapyProvider);
+    if (upNext.servingName != null && !allowConcurrent) {
       say('Finish the consultation with ${upNext.servingName} first.');
       navigate(DesktopTab.queue);
       return;
@@ -258,17 +261,59 @@ abstract final class DashboardActions {
       navigate(DesktopTab.queue);
       return;
     }
+    // A second tap while the first is still writing does nothing.
+    if (!_inFlight.add('start:${upNext.entryId}')) return;
     final repo = ref.read(queueRepositoryProvider);
     try {
-      final called = await repo.callNext();
-      await repo.startConsultation(called.id);
+      await repo.callAndStart(
+        entryId: upNext.entryId,
+        allowConcurrent: allowConcurrent,
+      );
       say('Started consultation with ${upNext.name}.');
     } on QueueException catch (e) {
       say(e.message);
     } catch (e, st) {
       debugPrint('startConsultation failed: $e\n$st');
       say("Couldn't start the consultation. Try again.");
+    } finally {
+      _inFlight.remove('start:${upNext.entryId}');
     }
+  }
+
+  /// Actions on their way, so a double tap cannot fire one twice.
+  static final Set<String> _inFlight = {};
+
+  /// Finishes the consultation that is blocking the Up next card.
+  static Future<void> finishServing(
+    BuildContext context,
+    WidgetRef ref,
+    UpNextData u,
+  ) {
+    final id = u.servingEntryId;
+    if (id == null) return Future.value();
+    return _run(
+      context,
+      () => ref.read(queueRepositoryProvider).complete(id),
+      'Finished with ${u.servingName}.',
+      key: 'finish:$id',
+    );
+  }
+
+  /// The blocking token was called but never started: back to waiting, in
+  /// its place in line.
+  static Future<void> releaseServing(
+    BuildContext context,
+    WidgetRef ref,
+    UpNextData u,
+  ) {
+    final id = u.servingEntryId;
+    if (id == null) return Future.value();
+    return _run(
+      context,
+      () => ref.read(queueRepositoryProvider).releaseCalled(id),
+      '${u.servingName} is back in the line.',
+      key: 'release:$id',
+    );
   }
 
   static Future<void> skip(BuildContext context, WidgetRef ref, UpNextData u) =>
@@ -276,6 +321,7 @@ abstract final class DashboardActions {
         context,
         () => ref.read(queueRepositoryProvider).skip(u.entryId),
         '${u.name} moved out of the line. Requeue from the Queue screen.',
+        key: 'skip:${u.entryId}',
       );
 
   static Future<void> cancel(
@@ -286,13 +332,16 @@ abstract final class DashboardActions {
     context,
     () => ref.read(queueRepositoryProvider).cancel(u.entryId),
     'Token cancelled for ${u.name}.',
+    key: 'cancel:${u.entryId}',
   );
 
   static Future<void> _run(
     BuildContext context,
     Future<void> Function() action,
-    String done,
-  ) async {
+    String done, {
+    String? key,
+  }) async {
+    if (key != null && !_inFlight.add(key)) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await action();
@@ -311,6 +360,8 @@ abstract final class DashboardActions {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    } finally {
+      if (key != null) _inFlight.remove(key);
     }
   }
 }

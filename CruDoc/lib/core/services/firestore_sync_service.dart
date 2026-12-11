@@ -1357,6 +1357,9 @@ class FirestoreSyncService {
           'therapistNotes': row['therapistNotes'] == null
               ? null
               : FieldCipher.encrypt(row['therapistNotes'] as String?),
+          'therapistNotesAt': row['therapistNotesAt'] == null
+              ? null
+              : _timestampFromMillis(row['therapistNotesAt']),
           'reminderStatus': row['reminderStatus'] as String?,
           'calendarEventId': row['calendarEventId'] as String?,
           'attendingDoctorUid': row['attendingDoctorUid'] as String? ?? '',

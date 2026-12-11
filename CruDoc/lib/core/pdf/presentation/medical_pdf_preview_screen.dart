@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
@@ -31,6 +32,7 @@ import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
+import 'package:doctor_management_app/features/scribe/domain/session_note_sections.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 class MedicalPdfPreviewScreen extends ConsumerStatefulWidget {
@@ -213,9 +215,24 @@ class _MedicalPdfPreviewScreenState
         await f.writeAsBytes(rendered.bytes);
       }
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showIsland(const SnackBar(content: Text('Saved')));
+        final patient = widget.documentData.patient;
+        final offerSend =
+            widget.documentData is PdfPrescriptionDocumentData &&
+            (patient.phone?.trim() ?? '').isNotEmpty;
+        ScaffoldMessenger.of(context).showIsland(
+          offerSend
+              ? SnackBar(
+                  content: Text(
+                    'Saved. Send to ${patient.fullName.trim().split(RegExp(r'\s+')).first} on WhatsApp?',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                  action: SnackBarAction(
+                    label: 'WhatsApp',
+                    onPressed: () => unawaited(_whatsApp(rendered)),
+                  ),
+                )
+              : const SnackBar(content: Text('Saved')),
+        );
       }
     }
     await _recordAction(rendered);
@@ -292,6 +309,35 @@ class _MedicalPdfPreviewScreenState
     if (docName.isNotEmpty) b.writeln('Doctor: $docName');
 
     final data = widget.documentData;
+    if (data is PdfPrescriptionDocumentData) {
+      final lines = <String>[
+        for (final m in data.medications)
+          if (m.drugName.trim().isNotEmpty)
+            '• ${[
+              for (final part in [m.drugName, m.dosage, m.frequency, m.duration, m.instructions])
+                if (part.trim().isNotEmpty) part.trim(),
+            ].join(', ')}',
+      ];
+      if (lines.isNotEmpty) {
+        b.writeln();
+        b.writeln('*Medicines*');
+        lines.forEach(b.writeln);
+      }
+      final advice = data.advice.trim();
+      if (advice.isNotEmpty) {
+        b.writeln();
+        b.writeln('*Advice*');
+        b.writeln(advice);
+      }
+      final followUp = data.followUp.trim();
+      if (followUp.isNotEmpty) {
+        final when = FollowUpDate.parse(followUp, data.documentDate);
+        b.writeln();
+        b.writeln(
+          'Next visit: ${when == null ? followUp : DateFormat('EEE d MMM').format(when)}',
+        );
+      }
+    }
     if (data is PdfInvoiceDocumentData) {
       b.writeln();
       b.writeln('Total: ${formatPaise(toPaise(data.totals.grandTotal))}');

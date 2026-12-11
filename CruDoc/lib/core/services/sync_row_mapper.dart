@@ -204,6 +204,9 @@ Map<String, Object?> syncSqliteRowFor(
         'therapistNotes': data['therapistNotes'] == null
             ? null
             : decrypt(data['therapistNotes'] as String?),
+        'therapistNotesAt': data['therapistNotesAt'] == null
+            ? null
+            : _millis(data['therapistNotesAt']),
         'reminderStatus': data['reminderStatus'] as String?,
         'calendarEventId': data['calendarEventId'] as String?,
         'attendingDoctorUid': data['attendingDoctorUid'] as String? ?? '',

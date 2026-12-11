@@ -321,8 +321,8 @@ void main() {
       expect(data.upNext?.waitMinutes, 0);
     });
 
-    test('isNextInCallOrder is false when a future pre-booked token has a '
-        'lower token number', () {
+    test('a future pre-booked token with a lower number never blocks the '
+        'arrived patient: Up next is exactly what callNext calls', () {
       final upNext = schedule(
         queue: [
           mkToken('future',
@@ -340,7 +340,7 @@ void main() {
       expect(upNext.entryId, 'arrived');
       expect(upNext.name, 'Deepak Kumar');
       expect(upNext.waitMinutes, 18); // 11:40 -> 11:58
-      expect(upNext.isNextInCallOrder, isFalse);
+      expect(upNext.isNextInCallOrder, isTrue);
     });
 
     test('isNextInCallOrder is true when the future pre-booked token comes '

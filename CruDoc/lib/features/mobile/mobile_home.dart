@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/hero_stat_card.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
@@ -99,23 +100,25 @@ void _navigateDesktopTab(WidgetRef ref, int desktopTab) =>
         _ => MobileTab.home,
       });
 
-/// The consultation in progress, if any (its queue token and visit).
-ScheduleItem? _serving(DashboardData data) {
-  for (final s in data.schedule ?? const <ScheduleItem>[]) {
-    if (s.status == ScheduleStatus.inConsultation) return s;
-  }
-  return null;
-}
+/// Who is being served: the dashboard's own pick (the consultation in
+/// progress, else the first one called), not a second rule of this screen.
+ScheduleItem? _serving(DashboardData data) => data.serving;
 
-/// The next booked arrival when no one is waiting: the earliest clinic
-/// appointment or home visit today not yet checked in (a checked-in
-/// visit is in the queue instead, so no one shows twice).
+/// The next booked arrival when no one is waiting: the dashboard's
+/// `nextBooking` (the earliest visit today not yet here and not in the
+/// past), with its row. A checked-in visit is in the queue instead, so no
+/// one shows twice.
 ScheduleItem? _nextBooked(DashboardData data) {
-  final booked = [
-    for (final s in data.schedule ?? const <ScheduleItem>[])
-      if (s.status == ScheduleStatus.booked && s.visitId != null) s,
-  ]..sort((a, b) => a.time.compareTo(b.time));
-  return booked.firstOrNull;
+  final at = data.nextBooking;
+  if (at == null) return null;
+  return (data.schedule ?? const <ScheduleItem>[])
+      .where(
+        (s) =>
+            s.status == ScheduleStatus.booked &&
+            s.visitId != null &&
+            s.time == at,
+      )
+      .firstOrNull;
 }
 
 /// The home-visit card colours.
@@ -148,8 +151,7 @@ class _NowCard extends ConsumerWidget {
         if (context.mounted) mobileSay(context, '${serving.firstName} done.');
         return;
       }
-      final called = await repo.callNext();
-      await repo.startConsultation(called.id);
+      await repo.callAndStart(entryId: next.entryId);
       if (context.mounted) {
         mobileSay(
           context,
@@ -413,6 +415,54 @@ class _NowCard extends ConsumerWidget {
                       }
                     },
                   ),
+                  // Someone was called but never started, so Start can't
+                  // work: the way out is right here.
+                  if (serving == null &&
+                      up.servingName != null &&
+                      !ref.watch(isPhysiotherapyProvider)) ...[
+                    const SizedBox(height: CruSpace.s8),
+                    Text(
+                      'With ${up.servingName} now',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MobileType.caption.tint(soft),
+                    ),
+                    const SizedBox(height: CruSpace.s8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _InkMini(
+                            label: 'Open',
+                            onTap: () => _navigateDesktopTab(
+                              ref,
+                              DesktopTab.queue,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: CruSpace.s8),
+                        Expanded(
+                          child: _InkMini(
+                            label: 'Finish',
+                            onTap: () =>
+                                DashboardActions.finishServing(context, ref, up),
+                          ),
+                        ),
+                        if (up.servingCalledOnly) ...[
+                          const SizedBox(width: CruSpace.s8),
+                          Expanded(
+                            child: _InkMini(
+                              label: 'Not started',
+                              onTap: () => DashboardActions.releaseServing(
+                                context,
+                                ref,
+                                up,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -651,6 +701,39 @@ class _InkPill extends StatelessWidget {
           ],
           Text(text, style: MobileType.caption.w600.tabular.tint(color)),
         ],
+      ),
+    );
+  }
+}
+
+/// A small see-through action under the ink card's button.
+class _InkMini extends StatelessWidget {
+  const _InkMini({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return CruPressable(
+      onTap: () {
+        MobileHaptics.commit();
+        onTap();
+      },
+      semanticLabel: label,
+      builder: (context, _) => Container(
+        height: 40,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: Colors.white.withValues(alpha: 0.13),
+          shape: const StadiumBorder(),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: MobileType.caption.w600.tint(Colors.white),
+        ),
       ),
     );
   }
@@ -965,14 +1048,13 @@ class _QuickActions extends ConsumerWidget {
           MobileTone.amber,
           (ctx, _) => DashboardActions.newVisit(ctx),
         ),
-      // Paper in: supplier bills into inventory, or a session note read
-      // by Sarvam; switched in the camera.
+      // Paper in: handwritten notes, reports, supplier bills.
       if (documentScanSupported)
         _Action(
           'Scan',
           CruIcons.scan,
           MobileTone.sky,
-          (ctx, r) => startDashboardScan(
+          (ctx, r) => startScanFlow(
             ctx,
             clinical: r.read(clinicCanProvider(ClinicPermission.clinicalEdit)),
             inventory:

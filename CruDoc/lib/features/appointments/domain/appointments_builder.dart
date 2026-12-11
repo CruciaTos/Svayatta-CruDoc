@@ -4,6 +4,7 @@ import 'package:doctor_management_app/features/appointments/data/model/visits_mo
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 
 /// Clicks on empty time snap to this grid. The clinic's slot length isn't
 /// stored (GAP), so this is the smallest duration the schedule dialog
@@ -50,19 +51,35 @@ abstract final class ApptsBuilder {
 
   /// Turns visits into calendar items. Cancelled and deleted visits are
   /// dropped. Today's queue decides waiting / in consultation, the same
-  /// way the dashboard does.
+  /// way the dashboard does: the token is the truth when a visit has a live
+  /// one (see [statusFor]).
+  ///
+  /// [visible] hides items from the display (the doctor filter) after
+  /// everything is worked out from all [visits] and the whole [todaysQueue],
+  /// so a filter cannot change who is next ([ApptItem.callRank]).
   static List<ApptItem> items({
     required List<Visit> visits,
     required List<Patient> patients,
     required List<QueueEntry> todaysQueue,
     required DateTime now,
+    bool Function(Visit visit)? visible,
   }) {
     final patientsById = {for (final p in patients) p.id: p};
-    final queueByVisit = <String, QueueEntry>{
+    final liveQueue = [
       for (final e in todaysQueue)
+        if (!e.isDeleted) e,
+    ];
+    final queueByVisit = <String, QueueEntry>{
+      for (final e in liveQueue)
         if (e.linkedVisitId != null && e.linkedVisitId!.isNotEmpty)
           e.linkedVisitId!: e,
     };
+    final order = callOrder(
+      liveQueue,
+      now,
+      visitStatuses: {for (final v in visits) v.id: v.status},
+    );
+    final rankOf = {for (var i = 0; i < order.length; i++) order[i].id: i};
 
     final live =
         visits
@@ -78,13 +95,17 @@ abstract final class ApptsBuilder {
 
     return _grouped([
       for (final v in live)
-        _item(
-          v,
-          patientsById[v.patientId],
-          sameDay(v.scheduledStart, now) ? queueByVisit[v.id] : null,
-          firstVisitId[v.patientId] == v.id,
-          now,
-        ),
+        if (visible == null || visible(v))
+          _item(
+            v,
+            patientsById[v.patientId],
+            sameDay(v.scheduledStart, now) ? queueByVisit[v.id] : null,
+            firstVisitId[v.patientId] == v.id,
+            now,
+            sameDay(v.scheduledStart, now) && queueByVisit[v.id] != null
+                ? rankOf[queueByVisit[v.id]!.id]
+                : null,
+          ),
     ]);
   }
 
@@ -124,12 +145,39 @@ abstract final class ApptsBuilder {
                 : (i.status == status ? 1 : 0)),
       );
 
+  /// What a visit shows as, from its token when it has one and from the
+  /// visit alone when it has none: done, in consultation, waiting (the
+  /// patient is here), booked (not here yet or skipped), or missed. Shared by
+  /// the calendar, its detail dialog and the selection, so they never
+  /// disagree with the Up next card.
+  static ApptStatus statusFor(Visit v, QueueEntry? q, DateTime now) {
+    // A deleted token is no token.
+    final token = q == null || q.isDeleted ? null : q;
+    final effective = token == null
+        ? tokenStatusForVisit(v.status)
+        : effectiveTokenStatus(token, v.status);
+    return switch (effective) {
+      QueueStatus.completed => ApptStatus.done,
+      QueueStatus.inConsultation ||
+      QueueStatus.called => ApptStatus.inConsultation,
+      // A pre-booked visit enters the queue as "waiting" at its appointment
+      // time, before the patient arrives, so it only counts as waiting once
+      // that time has passed (same rule as the dashboard).
+      QueueStatus.waiting when token != null && hasArrived(token, now) =>
+        ApptStatus.waiting,
+      QueueStatus.skipped when v.status == VisitStatus.missed =>
+        ApptStatus.missed,
+      _ => ApptStatus.booked,
+    };
+  }
+
   static ApptItem _item(
     Visit v,
     Patient? p,
     QueueEntry? q,
     bool isFirst,
     DateTime now,
+    int? callRank,
   ) {
     final name = p == null ? 'Patient' : p.fullName.trim();
     final parts = name
@@ -141,21 +189,7 @@ abstract final class ApptsBuilder {
         ? '$first ${parts.last[0].toUpperCase()}.'
         : first;
 
-    // A pre-booked visit enters the queue as "waiting" at its appointment
-    // time, before the patient arrives, so it only counts as waiting once
-    // that time has passed (same rule as the dashboard).
-    final arrived = q != null && !q.checkedInAt.isAfter(now);
-    final status = switch (v.status) {
-      VisitStatus.completed => ApptStatus.done,
-      VisitStatus.missed => ApptStatus.missed,
-      _ => switch (q?.status) {
-        QueueStatus.completed => ApptStatus.done,
-        QueueStatus.inConsultation ||
-        QueueStatus.called => ApptStatus.inConsultation,
-        QueueStatus.waiting when arrived => ApptStatus.waiting,
-        _ => ApptStatus.booked,
-      },
-    };
+    final status = statusFor(v, q, now);
 
     final reason = _clean(v.treatmentType) ?? _clean(q?.reason);
     return ApptItem(
@@ -171,6 +205,7 @@ abstract final class ApptsBuilder {
       waitMinutes: status == ApptStatus.waiting
           ? math.max(0, now.difference(q!.checkedInAt).inMinutes)
           : null,
+      callRank: status == ApptStatus.waiting ? callRank : null,
     );
   }
 
@@ -345,12 +380,15 @@ abstract final class ApptsBuilder {
     );
   }
 
-  /// Default Day selection: the first patient waiting, otherwise the next
-  /// upcoming visit, otherwise null.
+  /// Default Day selection: the patient `callNext` would call (first in
+  /// call order), otherwise the next upcoming visit, otherwise null.
   static ApptItem? defaultSelection(List<ApptItem> dayItems, DateTime now) {
+    ApptItem? next;
     for (final i in dayItems) {
-      if (i.status == ApptStatus.waiting) return i;
+      final r = i.callRank;
+      if (r != null && (next == null || r < next.callRank!)) next = i;
     }
+    if (next != null) return next;
     for (final i in dayItems) {
       if (i.status == ApptStatus.booked && !i.start.isBefore(now)) return i;
     }

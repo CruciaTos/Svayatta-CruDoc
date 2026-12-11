@@ -77,8 +77,8 @@ bool _isCalledTooLong(QueueEntryWithPatient item, DateTime now) {
 /// arrived: in the queue, but not here yet.
 bool _isExpected(QueueEntryWithPatient item, DateTime now) =>
     item.entry.status == QueueStatus.waiting &&
-    item.isPrebooked &&
-    item.entry.checkedInAt.isAfter(now);
+    (item.synthesized ||
+        (item.isPrebooked && item.entry.checkedInAt.isAfter(now)));
 
 bool _isActiveUrgent(QueueEntryWithPatient item) =>
     item.entry.priority == QueuePriority.urgent &&
@@ -105,7 +105,6 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
   /// Everyone on each shared token (patients seen together), by group id;
   /// rebuilt with the board.
   Map<String, List<QueueEntryWithPatient>> _groups = const {};
-  bool _sortLongestWait = false;
   Timer? _ticker;
 
   @override
@@ -360,6 +359,10 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
     // Physiotherapy runs several sessions at once.
     final concurrent = ref.watch(isPhysiotherapyProvider);
     final waitingTokens = ref.watch(waitingQueueProvider);
+    // Who is next and how many are ready come from the unfiltered call order
+    // (what callNext calls), never from the filtered lists below.
+    final callable = ref.watch(callableQueueProvider);
+    final nextUp = ref.watch(nextUpQueueProvider);
     final selectedPeriod = ref.watch(queuePeriodProvider);
     final selectedSession = ref.watch(queueSessionFilterProvider);
     final selectedSource = ref.watch(queueSourceFilterProvider);
@@ -374,7 +377,7 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
     final expectedCount = waitingTokens
         .where((t) => _isExpected(t, now))
         .length;
-    final waitingCount = waitingTokens.length - expectedCount;
+    final waitingCount = callable.length;
 
     int countStatus(QueueStatus s) =>
         allTokens.where((t) => t.entry.status == s).length;
@@ -422,7 +425,7 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
               shortTitle: DateFormat('EEE, d MMMM').format(now),
               // What the token display shows: who is in, who is next.
               summary: loaded
-                  ? _servingLine(serving, waitingTokens, now, concurrent)
+                  ? _servingLine(serving, nextUp, concurrent)
                   : null,
             ),
             primary: _nextStepButton(serving, waitingCount, concurrent),
@@ -586,14 +589,6 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
                   ),
                 ],
               ];
-              final sort = _MenuSelect<bool>(
-                prefix: 'Sort',
-                value: _sortLongestWait,
-                options: const [false, true],
-                shortLabel: (v) => v ? 'Longest wait' : 'Queue order',
-                itemLabel: (v) => v ? 'Longest wait first' : 'Queue order',
-                onSelected: (v) => setState(() => _sortLongestWait = v),
-              );
               final checkIn = CruButton(
                 label: 'Check in patient',
                 kind: CruButtonKind.secondary,
@@ -611,8 +606,6 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
                       const SizedBox(width: CruSpace.s12),
                       ...search,
                       const SizedBox(width: CruSpace.s12),
-                      sort,
-                      const SizedBox(width: CruSpace.s12),
                       checkIn,
                     ],
                   ),
@@ -624,17 +617,9 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
                 children: [
                   SizedBox(
                     height: CruSize.control,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(children: chips),
-                          ),
-                        ),
-                        const SizedBox(width: CruSpace.s12),
-                        sort,
-                      ],
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: chips),
                     ),
                   ),
                   const SizedBox(height: CruSpace.s12),
@@ -681,6 +666,8 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
                 showExpected: isAppointmentsEnabled,
                 avgConsult: avgConsult,
                 now: now,
+                callableCount: callable.length,
+                nextUpEntryId: nextUp?.entry.id,
               ),
             ),
           ),
@@ -700,17 +687,9 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
   /// sessions run in parallel), or what the queue is waiting for.
   static TextSpan _servingLine(
     List<QueueEntryWithPatient> serving,
-    List<QueueEntryWithPatient> waitingTokens,
-    DateTime now,
+    QueueEntryWithPatient? next,
     bool concurrent,
   ) {
-    QueueEntryWithPatient? next;
-    for (final t in waitingTokens) {
-      if (t.entry.tokenNumber > 0 && !_isExpected(t, now)) {
-        next = t;
-        break;
-      }
-    }
     // A shared token appears once.
     final tokens = {
       for (final s in serving) '#${s.entry.tokenNumber}',
@@ -719,7 +698,11 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
       serving.isEmpty
           ? (concurrent ? 'Nobody in session' : 'Nobody with the doctor')
           : (concurrent ? 'In session $tokens' : 'Now serving $tokens'),
-      next == null ? 'nobody waiting' : 'next #${next.entry.tokenNumber}',
+      next == null
+          ? 'nobody waiting'
+          : next.entry.tokenNumber > 0
+          ? 'next #${next.entry.tokenNumber}'
+          : 'next ${next.displayName}',
     ];
     return TextSpan(text: parts.join(' · '));
   }
@@ -778,6 +761,8 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
     required bool showExpected,
     required Duration? avgConsult,
     required DateTime now,
+    required int callableCount,
+    required String? nextUpEntryId,
   }) {
     List<QueueEntryWithPatient> withStatus(Set<QueueStatus> statuses) =>
         allTokens
@@ -816,27 +801,16 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
           .where((t) => !_isExpected(t, now) && _matchesSearch(t))
           .toList(),
     );
-    final readyCount = waitingTokens.where((t) => !_isExpected(t, now)).length;
-    if (_sortLongestWait) {
-      waiting.sort(
-        (a, b) => a.entry.checkedInAt.compareTo(b.entry.checkedInAt),
-      );
-    }
+    final readyCount = callableCount;
     final called = oneCardPerToken(withStatus({QueueStatus.called}));
     final inConsult = oneCardPerToken(withStatus({QueueStatus.inConsultation}));
     final skipped = withStatus({QueueStatus.skipped, QueueStatus.cancelled})
       ..sort((a, b) => b.entry.updatedAt.compareTo(a.entry.updatedAt));
     // The token `callNext` will pick: provider order mirrors the repository's
     // (urgent first, then lowest token number). Only callable for today.
-    String? nextUpId;
-    if (isToday && (activeServing == null || concurrent)) {
-      for (final t in waitingTokens) {
-        if (t.entry.tokenNumber > 0 && !_isExpected(t, now)) {
-          nextUpId = t.entry.id;
-          break;
-        }
-      }
-    }
+    final String? nextUpId = isToday && (activeServing == null || concurrent)
+        ? nextUpEntryId
+        : null;
 
     final columns = <Widget>[
       if (showExpected)

@@ -7,10 +7,12 @@ import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
+import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 
@@ -122,10 +124,17 @@ class DateBounds {
   });
 }
 
+/// Today's date (midnight). Changes only when the day turns over, so what
+/// depends on it rebuilds at midnight but not on every clock tick.
+final _queueTodayProvider = Provider<DateTime>((ref) {
+  final now = ref.watch(dashboardNowProvider);
+  return DateTime(now.year, now.month, now.day);
+});
+
 final activeQueueDateBoundsProvider = Provider<DateBounds>((ref) {
   final period = ref.watch(queuePeriodProvider);
   final customRange = ref.watch(queueCustomDateRangeProvider);
-  final now = DateTime.now();
+  final now = ref.watch(_queueTodayProvider);
 
   return switch (period) {
     QueuePeriod.today => DateBounds(
@@ -134,7 +143,7 @@ final activeQueueDateBoundsProvider = Provider<DateBounds>((ref) {
       label: 'Today',
     ),
     QueuePeriod.tomorrow => () {
-      final tomorrow = now.add(const Duration(days: 1));
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
       return DateBounds(
         start: DateTime(tomorrow.year, tomorrow.month, tomorrow.day),
         end: DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 23, 59, 59),
@@ -143,8 +152,8 @@ final activeQueueDateBoundsProvider = Provider<DateBounds>((ref) {
     }(),
     QueuePeriod.thisWeek => () {
       final weekday = now.weekday; // 1 = Mon, 7 = Sun
-      final monday = now.subtract(Duration(days: weekday - 1));
-      final sunday = monday.add(const Duration(days: 6));
+      final monday = DateTime(now.year, now.month, now.day - (weekday - 1));
+      final sunday = DateTime(monday.year, monday.month, monday.day + 6);
       return DateBounds(
         start: DateTime(monday.year, monday.month, monday.day),
         end: DateTime(sunday.year, sunday.month, sunday.day, 23, 59, 59),
@@ -199,11 +208,22 @@ class QueueEntryWithPatient {
   final Patient? patient;
   final Visit? linkedVisit;
 
+  /// A booked visit shown before its token exists in the database (it is
+  /// being checked in right now). It is listed, but `callNext` cannot call
+  /// it yet, so it is never counted as ready.
+  final bool synthesized;
+
   const QueueEntryWithPatient({
     required this.entry,
     required this.patient,
     this.linkedVisit,
+    this.synthesized = false,
   });
+
+  /// The token's status once its visit's is taken into account (see
+  /// [effectiveTokenStatus]).
+  QueueStatus get effectiveStatus =>
+      effectiveTokenStatus(entry, linkedVisit?.status);
 
   /// True when this entry corresponds to a pre-booked clinic appointment.
   bool get isPrebooked => entry.isPrebooked || linkedVisit != null;
@@ -247,21 +267,19 @@ bool _matchesSource(QueueEntryWithPatient item, QueueSourceFilter source) {
   }
 }
 
-/// Unified reactive queue provider:
-/// 1. Filters queue entries to the selected [QueuePeriod] bounds.
+/// The queue for the selected period with no display filter applied:
+/// 1. Queue entries within the selected [QueuePeriod] bounds.
 /// 2. If Appointments feature is enabled by Super Admin, seamlessly checks in / links
 ///    pre-booked clinic visits for that period so they appear with badges & timing.
-/// 3. Applies [QueueSessionFilter] (morning/afternoon/evening) and [QueueSourceFilter].
-final periodQueueWithPatientsProvider = Provider<AsyncValue<List<QueueEntryWithPatient>>>((
+///
+/// "Who is next" and "how many are ready" come from this list, never from
+/// the filtered one, so a filter cannot change who is called.
+final periodQueueUnfilteredProvider = Provider<AsyncValue<List<QueueEntryWithPatient>>>((
   ref,
 ) {
   final queueAsync = ref.watch(allQueueProvider);
   final patientsAsync = ref.watch(patientsStreamProvider);
   final bounds = ref.watch(activeQueueDateBoundsProvider);
-  final sessionFilter = ref.watch(queueSessionFilterProvider);
-  final sourceFilter = ref.watch(queueSourceFilterProvider);
-  final doctorFilter = ref.watch(scheduleDoctorFilterProvider);
-  final tenantId = ClinicSession.instance.tenantId ?? '';
   final isAppointmentsEnabled = ref.watch(isAppointmentsFeatureEnabledProvider);
 
   // If appointments enabled, also watch allVisitsProvider
@@ -316,7 +334,10 @@ final periodQueueWithPatientsProvider = Provider<AsyncValue<List<QueueEntryWithP
   // 2. If appointments feature is enabled, find any clinic visits in the period
   // that do not yet have a queue entry and ensure/synthesize them into the queue.
   if (isAppointmentsEnabled) {
-    final queuedVisitIds = periodEntries
+    // Every live token, not only the ones inside the period: a visit that
+    // already has a token (whatever its check-in time) is never checked in
+    // again just because its token falls outside the period.
+    final queuedVisitIds = allEntries
         .map((e) => e.linkedVisitId)
         .whereType<String>()
         .toSet();
@@ -339,11 +360,7 @@ final periodQueueWithPatientsProvider = Provider<AsyncValue<List<QueueEntryWithP
           patientId: visit.patientId,
           tokenNumber: 0,
           queueDate: queueDateKeyFor(visit.scheduledStart),
-          status: visit.status == VisitStatus.completed
-              ? QueueStatus.completed
-              : (visit.status == VisitStatus.cancelled
-                    ? QueueStatus.cancelled
-                    : QueueStatus.waiting),
+          status: tokenStatusForVisit(visit.status),
           priority: QueuePriority.normal,
           reason:
               visit.treatmentType ??
@@ -362,13 +379,29 @@ final periodQueueWithPatientsProvider = Provider<AsyncValue<List<QueueEntryWithP
           entry: tempEntry,
           patient: patientsById[visit.patientId],
           linkedVisit: visit,
+          synthesized: true,
         );
       }
     }
   }
 
-  // 3. Apply session (time-of-day), source (walk-in vs prebooked), and doctor filters
-  final filtered = combinedByTokenId.values.where((item) {
+  return AsyncValue.data(combinedByTokenId.values.toList());
+});
+
+/// [periodQueueUnfilteredProvider] with the display filters applied:
+/// [QueueSessionFilter] (morning/afternoon/evening), [QueueSourceFilter] and
+/// the doctor filter.
+final periodQueueWithPatientsProvider = Provider<AsyncValue<List<QueueEntryWithPatient>>>((
+  ref,
+) {
+  final all = ref.watch(periodQueueUnfilteredProvider);
+  final sessionFilter = ref.watch(queueSessionFilterProvider);
+  final sourceFilter = ref.watch(queueSourceFilterProvider);
+  final doctorFilter = ref.watch(scheduleDoctorFilterProvider);
+  final tenantId = ClinicSession.instance.tenantId ?? '';
+  if (!all.hasValue) return all;
+
+  final filtered = all.value!.where((item) {
     final time = item.appointmentTime ?? item.entry.checkedInAt;
     if (!_matchesSession(time, sessionFilter)) return false;
     if (!_matchesSource(item, sourceFilter)) return false;
@@ -388,12 +421,37 @@ final periodQueueWithPatientsProvider = Provider<AsyncValue<List<QueueEntryWithP
   return AsyncValue.data(filtered);
 });
 
+/// Today's tokens `QueueRepository.callNext` can call, in the order it calls
+/// them: [callOrder] over the unfiltered queue. Not display-filtered, and
+/// without booked visits not yet checked in (they cannot be called).
+final callableQueueProvider = Provider<List<QueueEntryWithPatient>>((ref) {
+  final all = ref.watch(periodQueueUnfilteredProvider).value ?? const [];
+  final now = ref.watch(dashboardNowProvider);
+  final todayKey = queueDateKeyFor(now);
+  final real = [
+    for (final i in all)
+      if (!i.synthesized && i.entry.queueDate == todayKey) i,
+  ];
+  final byId = {for (final i in real) i.entry.id: i};
+  final order = callOrder(
+    [for (final i in real) i.entry],
+    now,
+    visitStatuses: {
+      for (final i in real)
+        if (i.linkedVisit != null) i.linkedVisit!.id: i.linkedVisit!.status,
+    },
+  );
+  return [for (final e in order) byId[e.id]!];
+});
+
+/// The token that is next: the first of [callableQueueProvider].
+final nextUpQueueProvider = Provider<QueueEntryWithPatient?>(
+  (ref) => ref.watch(callableQueueProvider).firstOrNull,
+);
+
 /// Drop-in replacement for [todaysQueueWithPatientsProvider] so all existing
 /// screens automatically benefit from the connected appointments and period filters.
 final todaysQueueWithPatientsProvider = periodQueueWithPatientsProvider;
-
-int _priorityRank(QueuePriority priority) =>
-    priority == QueuePriority.urgent ? 0 : 1;
 
 /// The token currently being served ([QueueStatus.called] or
 /// [QueueStatus.inConsultation]), if any.
@@ -417,29 +475,32 @@ final servingQueueEntriesProvider = Provider<List<QueueEntryWithPatient>>((
   ];
 });
 
-/// Tokens still [QueueStatus.waiting], in call order — urgent tokens
-/// first, then lowest token number (with unassigned pre-booked tokens ordered by scheduled time).
+/// Tokens still [QueueStatus.waiting], in call order: the ones that have
+/// arrived first, in exactly the order `QueueRepository.callNext` calls them
+/// (see [callOrder]), then pre-booked tokens whose slot hasn't come yet,
+/// by appointment time. Those are listed but not callable.
 final waitingQueueProvider = Provider<List<QueueEntryWithPatient>>((ref) {
   final combined = ref.watch(periodQueueWithPatientsProvider).value ?? const [];
-  final waiting =
-      combined.where((i) => i.entry.status == QueueStatus.waiting).toList()
-        ..sort((a, b) {
-          final rankCompare = _priorityRank(
-            a.entry.priority,
-          ).compareTo(_priorityRank(b.entry.priority));
-          if (rankCompare != 0) return rankCompare;
-
-          // If both have assigned token numbers, order by token number
-          if (a.entry.tokenNumber > 0 && b.entry.tokenNumber > 0) {
-            return a.entry.tokenNumber.compareTo(b.entry.tokenNumber);
-          }
-
-          // Otherwise order by scheduled / check-in time
-          final timeA = a.appointmentTime ?? a.entry.checkedInAt;
-          final timeB = b.appointmentTime ?? b.entry.checkedInAt;
-          return timeA.compareTo(timeB);
-        });
-  return waiting;
+  final callable = {
+    for (final i in ref.watch(callableQueueProvider)) i.entry.id,
+  };
+  final waiting = combined
+      .where(
+        (i) =>
+            i.entry.status == QueueStatus.waiting &&
+            i.effectiveStatus == QueueStatus.waiting,
+      )
+      .toList();
+  final arrived = [
+    for (final i in waiting)
+      if (callable.contains(i.entry.id)) i,
+  ]..sort((a, b) => compareCallOrder(a.entry, b.entry));
+  final expected = [
+    for (final i in waiting)
+      if (!callable.contains(i.entry.id)) i,
+  ]..sort((a, b) => (a.appointmentTime ?? a.entry.checkedInAt)
+      .compareTo(b.appointmentTime ?? b.entry.checkedInAt));
+  return [...arrived, ...expected];
 });
 
 /// Tokens already resolved ([QueueStatus.completed], [QueueStatus.skipped],

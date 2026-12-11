@@ -7,6 +7,7 @@ import {classifyReply, optIn, optOut} from "./optouts";
 import {sendSessionText} from "./send";
 import {WhatsAppConfig, getMode} from "./config";
 import {getTenantCreds} from "./tenants";
+import {handleFollowUpReply} from "../followups/reply";
 
 /**
  * Meta's callbacks: delivery receipts, and anything a patient writes back.
@@ -215,9 +216,17 @@ async function handleInbound(
     const from = String(m.from || "").replace(/\D/g, "");
     if (!from) continue;
 
+    // A pick from a list we sent (the follow-up slot menu) arrives as
+    // interactive.list_reply with the row's id and title.
+    const listReply = m.interactive?.list_reply;
+    const listReplyId = typeof listReply?.id === "string" ? listReply.id : "";
+
     const text = m.type === "text" ?
       String(m.text?.body || "") :
-      String(m.button?.text || m.interactive?.button_reply?.title || "");
+      String(
+        m.button?.text || m.interactive?.button_reply?.title ||
+        listReply?.title || "",
+      );
 
     const intent = classifyReply(text);
     await recordReply(
@@ -248,6 +257,24 @@ async function handleInbound(
       );
       console.log(`[WhatsApp] ${from} opted back in`);
       continue;
+    }
+
+    // A patient answering a follow-up ask ("which time suits you?") is
+    // booked here. After STOP/START so opting out always wins, before the
+    // generic reply so a patient mid-booking is not told this number is
+    // unmonitored.
+    try {
+      const consumed = await handleFollowUpReply({
+        from,
+        text,
+        listReplyId,
+        messageId: String(m.id || ""),
+        receivedAt: timestampFrom(m.timestamp),
+        config: tenantConfig,
+      });
+      if (consumed) continue;
+    } catch (err) {
+      console.error("[WhatsApp Webhook] follow-up reply failed", err);
     }
 
     // A clinic's own number is watched by the clinic in its WhatsApp Business

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/services.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -10,17 +11,19 @@ import 'package:intl/intl.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
+import 'package:doctor_management_app/features/appointments/data/followup_ask_service.dart';
 import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart'
     show DentalPanelDialog;
 import 'package:doctor_management_app/features/files/data/file_models.dart';
+import 'package:doctor_management_app/features/files/data/file_types.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
-import 'package:doctor_management_app/features/files/domain/files_builder.dart';
 import 'package:doctor_management_app/features/files/presentation/files_actions.dart';
 import 'package:doctor_management_app/features/files/presentation/widgets/file_thumb.dart';
 import 'package:doctor_management_app/features/files/presentation/widgets/files_style.dart';
@@ -28,6 +31,11 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/features/patients/data/providers/session_files_provider.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_note_tab.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/vitals_trend.dart';
+import 'package:doctor_management_app/features/scan/data/sarvam/sarvam_scan_reader.dart';
+import 'package:doctor_management_app/features/scribe/domain/session_note_sections.dart';
+import 'package:doctor_management_app/features/scan/presentation/sarvam_note_reading.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
@@ -88,6 +96,10 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
   bool _saveFailed = false;
   bool _updatingStatus = false;
   bool _addingFiles = false;
+  bool _reading = false;
+
+  /// When this dialog last saved the note, until the visit catches up.
+  DateTime? _wroteAt;
 
   /// Typed in since opening: only then is "Saved" worth saying.
   bool _edited = false;
@@ -97,6 +109,130 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
     super.initState();
     // Read now: the note may still need saving in dispose, after ref is gone.
     _repo = ref.read(visitRepositoryProvider);
+    unawaited(_initAsk());
+  }
+
+  /// The WhatsApp ask for the note's follow-up date (see [_syncAsk]).
+  bool _askOn = true;
+  bool _askBusy = false;
+
+  /// The follow-up day the server was last told to ask about (on).
+  DateTime? _askSent;
+
+  Future<void> _initAsk() async {
+    try {
+      final last = await FollowUpAskService.lastSent(widget.visit.id);
+      if (!mounted) return;
+      final target = _followUpTarget();
+      final sentOn = await FollowUpAskService.lastOnDate(widget.visit.id);
+      if (!mounted) return;
+      setState(() {
+        _askSent = sentOn;
+        // Turned off earlier for this very date: it stays off.
+        if (last != null &&
+            last.endsWith('|off') &&
+            target != null &&
+            last.startsWith(_ymd(target))) {
+          _askOn = false;
+        }
+      });
+      await _syncAsk();
+    } catch (_) {}
+  }
+
+  static String _ymd(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+  /// The note's follow-up day, when it is far enough off to ask about:
+  /// at least 2 days from today, the visit not cancelled, a phone number
+  /// to ask on, and the user allowed to write.
+  DateTime? _followUpTarget({String? text}) {
+    if (widget.patient.phone.trim().isEmpty) return null;
+    if (!ref.read(clinicCanProvider(ClinicPermission.clinicalEdit))) {
+      return null;
+    }
+    final summary = ref.read(patientSummaryProvider(widget.patient.id)).value;
+    var status = widget.visit.status;
+    for (final v in summary?.visits ?? const <Visit>[]) {
+      if (v.id == widget.visit.id) status = v.status;
+    }
+    if (status == VisitStatus.cancelled) return null;
+    final f = SessionNoteSections.parse(
+      text ?? _note.text,
+    ).followUpDate(widget.visit.scheduledStart);
+    if (f == null) return null;
+    final now = ref.read(dashboardNowProvider);
+    final today = DateTime(now.year, now.month, now.day);
+    return f.difference(today).inDays >= 2 ? f : null;
+  }
+
+  /// Tells the server about the ask once the note is saved: on for the
+  /// follow-up day while the switch is on, off for a day that no longer
+  /// applies. Silent unless [silent] is false (a tap on the switch).
+  Future<void> _syncAsk({bool silent = true}) async {
+    if (!mounted || _noteDirty) return;
+    final target = _followUpTarget(text: _savedNote);
+    final wanted = _askOn ? target : null;
+    try {
+      final old = _askSent;
+      if (old != null && old != wanted) {
+        await setFollowUpAsk(
+          patientId: widget.patient.id,
+          visitId: widget.visit.id,
+          targetDate: old,
+          enabled: false,
+        );
+        _askSent = null;
+      }
+      if (wanted != null && wanted != _askSent) {
+        await setFollowUpAsk(
+          patientId: widget.patient.id,
+          visitId: widget.visit.id,
+          targetDate: wanted,
+          enabled: true,
+        );
+        _askSent = wanted;
+      }
+    } catch (_) {
+      if (!silent) rethrow;
+    }
+  }
+
+  Future<void> _toggleAsk() async {
+    if (_askBusy) return;
+    final next = !_askOn;
+    setState(() {
+      _askOn = next;
+      _askBusy = true;
+    });
+    try {
+      if (_noteDirty) await _saveNote();
+      await _syncAsk(silent: false);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _askOn = !next);
+        _say("Couldn't set the WhatsApp ask. Try again.");
+      }
+    } finally {
+      if (mounted) setState(() => _askBusy = false);
+    }
+  }
+
+  /// The patient's readings of [label] across visits, in a small sheet.
+  Future<void> _openTrend(String label) async {
+    var visits = <Visit>[widget.visit];
+    try {
+      visits = await ref.read(
+        visitsForPatientProvider(widget.patient.id).future,
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    final readings = vitalHistory(
+      label: label,
+      visits: visits,
+      openVisit: _live(),
+      liveText: _note.text,
+    );
+    await showVitalTrend(context, label: label, readings: readings);
   }
 
   bool get _noteDirty => _note.text.trim() != _savedNote;
@@ -142,6 +278,7 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
     try {
       await _writeNote(text);
       _savedNote = text;
+      _wroteAt = DateTime.now();
     } catch (_) {
       _saveFailed = true;
     }
@@ -150,6 +287,8 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
     // More was typed while saving.
     if (_noteDirty && !_saveFailed) {
       _autosave = Timer(_autosaveDelay, _saveNote);
+    } else if (!_saveFailed) {
+      unawaited(_syncAsk());
     }
   }
 
@@ -171,6 +310,120 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
       _note.text = text;
       _savedNote = text.trim();
     });
+    unawaited(_syncAsk());
+  }
+
+  void _say(String text, {SnackBarAction? action}) =>
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showIsland(
+          SnackBar(
+            content: Text(text),
+            behavior: SnackBarBehavior.floating,
+            action: action,
+            duration: Duration(seconds: action == null ? 4 : 10),
+          ),
+        );
+
+  Future<void> _copyNote() async {
+    await Clipboard.setData(ClipboardData(text: _note.text));
+    if (mounted) _say('Note copied');
+  }
+
+  /// A heading on its own line at the cursor, as session notes are written.
+  void _insertHeading(String heading) {
+    final text = _note.text;
+    final sel = _note.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final before = text.substring(0, start);
+    final lead = before.isEmpty || before.endsWith('\n\n')
+        ? ''
+        : (before.endsWith('\n') ? '\n' : '\n\n');
+    final block = '$heading\n';
+    _note.value = TextEditingValue(
+      text: '$before$lead$block${text.substring(end)}',
+      selection: TextSelection.collapsed(
+        offset: before.length + lead.length + block.length,
+      ),
+    );
+    _noteChanged(_note.text);
+  }
+
+  /// Sarvam reads this visit's pictures more accurately than the phone
+  /// did. Everything it read goes into the session note; its English
+  /// write-up goes under the text already on the patient note.
+  Future<void> _readWithSarvam(List<PatientFile> pictures) async {
+    if (_reading) return;
+    await _saveNote();
+    if (!mounted) return;
+    setState(() => _reading = true);
+    try {
+      final read = await readPicturesWithSarvam(context, pictures);
+      if (read == null || !mounted) return;
+      final container = ProviderScope.containerOf(context, listen: false);
+      final before = _note.text;
+      final text = sarvamSessionNoteText(read);
+      final current = _note.text.trimRight();
+      if (!current.contains(text)) {
+        _note.text = current.isEmpty ? text : '$current\n\n$text';
+        _noteChanged(_note.text);
+      }
+      final english = sarvamEnglishWriteUp(read);
+      Future<void> Function()? undoPatient;
+      if (english.isNotEmpty) {
+        final day = DateFormat('d MMM y').format(widget.visit.scheduledStart);
+        undoPatient = await appendToPatientNote(
+          container,
+          patient: widget.patient,
+          dental: ref.read(isDentistProvider),
+          text: '$day\n$english',
+        );
+      }
+      if (!mounted) return;
+      _say(
+        undoPatient != null
+            ? 'Read by Sarvam AI: in the session note, and the write-up on '
+                  "${widget.patient.firstName}'s note."
+            : 'Read by Sarvam AI: added to the session note.',
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => unawaited(_undoSarvam(before, undoPatient)),
+        ),
+      );
+    } on AiConsentRequired catch (e) {
+      if (mounted) _say(e.toString());
+    } on SarvamScanException catch (e) {
+      if (mounted) _say(e.message);
+    } catch (_) {
+      if (mounted) _say("Couldn't read the pictures. Try again.");
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+  }
+
+  /// Puts the session note, and the patient note, back as they were before
+  /// Sarvam added to them. Works after this pop-up is closed too.
+  Future<void> _undoSarvam(
+    String before,
+    Future<void> Function()? undoPatient,
+  ) async {
+    final text = before.trim();
+    _autosave?.cancel();
+    if (mounted) {
+      setState(() {
+        _note.text = before;
+        _savedNote = text;
+      });
+    }
+    try {
+      await _repo.updateVisit(widget.visit.id, {
+        'therapistNotes': text.isEmpty ? null : text,
+      });
+      await undoPatient?.call();
+    } catch (_) {
+      if (mounted) _say("Couldn't undo. Try again.");
+    }
   }
 
   Future<void> _setStatus(VisitStatus status) async {
@@ -227,6 +480,7 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
   }
 
   void _prescription(Visit visit) {
+    final note = SessionNoteSections.parse(_note.text);
     final cfg = DoctorLetterheadConfig.fromProfileData(
       ref.read(doctorProfileProvider).value,
       FirebaseAuth.instance.currentUser,
@@ -239,6 +493,7 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
         letterheadConfig: cfg,
         initialVisit: visit,
         initialPatient: widget.patient,
+        prefill: note.isEmpty ? null : note,
       ),
     );
   }
@@ -288,7 +543,74 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
       if (visit.visitType == VisitType.home) 'Home visit',
     ].join(' · ');
 
+    final pictures = [
+      for (final f in files)
+        if (PatientFileTypes.isViewableImage(f.contentType)) f,
+    ];
+
     final sections = <Widget>[
+      if (canWrite || canBill || isPhysio)
+        Padding(
+          padding: _Section._inset,
+          child: Wrap(
+            spacing: CruSpace.s8,
+            runSpacing: CruSpace.s8,
+            children: [
+              if (canWrite)
+                CruCapsuleButton(
+                  label: 'Prescription',
+                  icon: CruIcons.fileText,
+                  onPressed: () => _prescription(visit),
+                ),
+              if (canBill)
+                CruCapsuleButton(
+                  label: 'Bill',
+                  icon: CruIcons.rupee,
+                  onPressed: () => showDesktopCreateInvoiceDialog(
+                    context,
+                    initialPatient: widget.patient,
+                    attendingDoctorUid: visit.attendingDoctorUid.isNotEmpty
+                        ? visit.attendingDoctorUid
+                        : null,
+                  ),
+                ),
+              Builder(
+                builder: (context) {
+                  // The note's own follow-up date, when it names one.
+                  final next = SessionNoteSections.parse(
+                    _note.text,
+                  ).followUpDate(visit.scheduledStart);
+                  return CruCapsuleButton(
+                    label: next == null
+                        ? 'Book follow-up'
+                        : 'Book ${DateFormat('EEE d MMM').format(next)}',
+                    icon: CruIcons.calendar,
+                    onPressed: () => ApptActions.newAppointment(
+                      context,
+                      ref,
+                      patient: widget.patient,
+                      day:
+                          next ??
+                          visit.scheduledStart.add(const Duration(days: 7)),
+                    ),
+                  );
+                },
+              ),
+              if (isPhysio)
+                CruCapsuleButton(
+                  label: 'Session photos',
+                  icon: FileIcons.image,
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => PhysioPhotosDialog(
+                      patient: widget.patient,
+                      initialVisitId: visit.id,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       if (canSchedule)
         _Section(
           label: 'How it went',
@@ -323,6 +645,18 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
             ],
           ),
         ),
+      // The visit's files, as pictures, right above the note they belong to.
+      if (clinical && (files.isNotEmpty || canWrite))
+        _FilesStrip(
+          files: files,
+          adding: _addingFiles,
+          onAdd: canWrite ? () => _addFiles(visit) : null,
+          onOpen: (f) => FilesActions.open(
+            context,
+            f,
+            patientName: widget.patient.fullName,
+          ),
+        ),
       if (clinical)
         _Section(
           label: 'Session note',
@@ -337,16 +671,67 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
                   hasNote: _savedNote.isNotEmpty,
                   onRetry: _saveNote,
                 ),
+              const SizedBox(width: CruSpace.s8),
+              CruIconButton(
+                icon: noteCopyIcon,
+                semanticLabel: 'Copy note',
+                tooltip: 'Copy',
+                onPressed: _copyNote,
+              ),
               if (canWrite) ...[
-                const SizedBox(width: CruSpace.s12),
-                _TranscribeButton(onPressed: () => _transcribe(visit)),
+                const SizedBox(width: CruSpace.s8),
+                NoteMenu(
+                  label: 'Headings',
+                  icon: CruIcons.queue,
+                  items: () => [
+                    for (final h in _sessionHeadings)
+                      (label: h, on: false, onTap: () => _insertHeading(h)),
+                  ],
+                ),
               ],
             ],
           ),
-          child: _NoteField(
-            controller: _note,
-            readOnly: !canWrite,
-            onChanged: _noteChanged,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_savedNote.isNotEmpty &&
+                  (_wroteAt ?? visit.therapistNotesAt) != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      'Updated ${PatientFormat.weekdayDate(_wroteAt ?? visit.therapistNotesAt!)}',
+                      style: CruType.caption.tabular.tint(c.label3),
+                    ),
+                  ),
+                ),
+              _NoteField(
+                controller: _note,
+                readOnly: !canWrite,
+                onChanged: _noteChanged,
+              ),
+              if (canWrite) ...[
+                const SizedBox(height: CruSpace.s12),
+                Wrap(
+                  spacing: CruSpace.s8,
+                  runSpacing: CruSpace.s8,
+                  children: [
+                    _AiButton(
+                      label: 'Transcribe',
+                      icon: CruIcons.mic,
+                      semanticLabel: 'Transcribe this visit with Scribe',
+                      onPressed: () => _transcribe(visit),
+                    ),
+                    if (pictures.isNotEmpty)
+                      _SarvamButton(
+                        reading: _reading,
+                        onPressed: () => _readWithSarvam(pictures),
+                      ),
+                  ],
+                ),
+              ],
+            ],
           ),
         ),
       if (scribeNotes.isNotEmpty)
@@ -363,90 +748,6 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
                     context,
                     note: n,
                     patient: widget.patient,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      if (clinical)
-        _Section(
-          label: files.isEmpty ? 'Files' : 'Files · ${files.length}',
-          rows: files.isNotEmpty,
-          trailing: canWrite
-              ? CruCapsuleButton(
-                  label: _addingFiles ? 'Adding…' : 'Add',
-                  icon: FileIcons.upload,
-                  height: CruSize.rowCapsule,
-                  semanticLabel: 'Add files to this visit',
-                  onPressed: _addingFiles ? null : () => _addFiles(visit),
-                )
-              : null,
-          child: files.isEmpty
-              ? Text(
-                  'Nothing filed for this visit yet.',
-                  style: CruType.subhead.tint(c.label2),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final f in files)
-                      _FileRow(
-                        file: f,
-                        now: now,
-                        onOpen: () => FilesActions.open(
-                          context,
-                          f,
-                          patientName: widget.patient.fullName,
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-      if (canWrite || canBill || isPhysio)
-        _Section(
-          label: 'For this visit',
-          child: Wrap(
-            spacing: CruSpace.s8,
-            runSpacing: CruSpace.s8,
-            children: [
-              if (canWrite)
-                CruCapsuleButton(
-                  label: 'Prescription',
-                  icon: CruIcons.fileText,
-                  onPressed: () => _prescription(visit),
-                ),
-              if (canBill)
-                CruCapsuleButton(
-                  label: 'Bill',
-                  icon: CruIcons.rupee,
-                  onPressed: () => showDesktopCreateInvoiceDialog(
-                    context,
-                    initialPatient: widget.patient,
-                    attendingDoctorUid: visit.attendingDoctorUid.isNotEmpty
-                        ? visit.attendingDoctorUid
-                        : null,
-                  ),
-                ),
-              CruCapsuleButton(
-                label: 'Book follow-up',
-                icon: CruIcons.calendar,
-                onPressed: () => ApptActions.newAppointment(
-                  context,
-                  ref,
-                  patient: widget.patient,
-                  day: visit.scheduledStart.add(const Duration(days: 7)),
-                ),
-              ),
-              if (isPhysio)
-                CruCapsuleButton(
-                  label: 'Session photos',
-                  icon: FileIcons.image,
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => PhysioPhotosDialog(
-                      patient: widget.patient,
-                      initialVisitId: visit.id,
-                    ),
                   ),
                 ),
             ],
@@ -476,6 +777,44 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
               ),
             ),
           ],
+          // The vitals in the note, at a glance; no room when there are none.
+          if (clinical)
+            ListenableBuilder(
+              listenable: _note,
+              builder: (context, _) {
+                final parsed = SessionNoteSections.parse(_note.text);
+                final vitals = parsed.vitals;
+                final next = parsed.followUpDate(visit.scheduledStart);
+                final today = DateTime(now.year, now.month, now.day);
+                final showAsk =
+                    next != null &&
+                    next.difference(today).inDays >= 2 &&
+                    visit.status != VisitStatus.cancelled &&
+                    widget.patient.phone.trim().isNotEmpty &&
+                    canWrite;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (vitals.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: CruSpace.s16),
+                        child: _VitalChips(vitals: vitals, onOpen: _openTrend),
+                      ),
+                    if (showAsk)
+                      Padding(
+                        padding: const EdgeInsets.only(top: CruSpace.s16),
+                        child: _FollowUpAskRow(
+                          followUp: next,
+                          askOn: FollowUpAskService.askDate(next, now),
+                          on: _askOn,
+                          busy: _askBusy,
+                          onToggle: _toggleAsk,
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
           for (final s in sections) ...[
             const SizedBox(height: CruSpace.s16),
             s,
@@ -536,7 +875,8 @@ class _Section extends StatelessWidget {
   }
 }
 
-/// The session note: an inset field that grows with the text.
+/// The session note, written the way the patient note is: plain text, no
+/// box, growing with what is written.
 class _NoteField extends StatelessWidget {
   const _NoteField({
     required this.controller,
@@ -551,35 +891,36 @@ class _NoteField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: CruSpace.s16,
-        vertical: CruSpace.s12,
-      ),
-      decoration: ShapeDecoration(
-        color: c.inset,
-        shape: cruShape(CruRadius.control),
-      ),
-      child: TextField(
-        controller: controller,
-        readOnly: readOnly,
-        onChanged: onChanged,
-        minLines: 4,
-        maxLines: 12,
-        keyboardType: TextInputType.multiline,
-        textCapitalization: TextCapitalization.sentences,
-        cursorColor: c.accent,
-        style: CruType.note.tint(c.label),
-        decoration: InputDecoration.collapsed(
-          hintText: readOnly
-              ? 'No note for this visit'
-              : 'What was done, findings, advice…',
-          hintStyle: CruType.note.tint(c.label3),
-        ),
+    return TextField(
+      controller: controller,
+      readOnly: readOnly,
+      onChanged: onChanged,
+      minLines: 6,
+      maxLines: null,
+      keyboardType: TextInputType.multiline,
+      textCapitalization: TextCapitalization.sentences,
+      cursorColor: c.accent,
+      style: CruType.body.tint(c.label),
+      decoration: InputDecoration.collapsed(
+        hintText: readOnly ? 'No note for this visit' : 'Write a note…',
+        hintStyle: CruType.body.tint(c.label3),
       ),
     );
   }
 }
+
+/// The headings a session note is written under: what Sarvam reads a
+/// scanned note into, so a typed note and a scanned one match.
+const _sessionHeadings = [
+  'Vitals',
+  'Symptoms',
+  'Examination',
+  "Doctor's impression",
+  'Medicines',
+  'Tests advised',
+  'Advice',
+  'Follow-up',
+];
 
 /// "Saving…", "Saved", or "Not saved · Retry" beside the note label.
 class _SaveState extends StatelessWidget {
@@ -613,18 +954,26 @@ class _SaveState extends StatelessWidget {
   }
 }
 
-/// "✦ Transcribe" in AI violet: records the consultation with Scribe.
-class _TranscribeButton extends StatelessWidget {
-  const _TranscribeButton({required this.onPressed});
-  final VoidCallback onPressed;
+/// An AI action in violet (Transcribe, Read with Sarvam).
+class _AiButton extends StatelessWidget {
+  const _AiButton({
+    required this.label,
+    required this.icon,
+    required this.semanticLabel,
+    required this.onPressed,
+  });
+
+  final String label;
+  final CruIconData icon;
+  final String semanticLabel;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     return CruPressable(
       onTap: onPressed,
-      semanticLabel: 'Transcribe this visit with Scribe',
-      tooltip: 'Record the consultation; Scribe writes the note',
+      semanticLabel: semanticLabel,
       builder: (context, hovered) => AnimatedContainer(
         duration: CruMotion.of(context, CruMotion.fast),
         curve: CruMotion.curve,
@@ -637,11 +986,263 @@ class _TranscribeButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CruIcon(CruIcons.mic, size: 14, strokeWidth: 2, color: c.ai),
+            CruIcon(icon, size: 14, strokeWidth: 2, color: c.ai),
             const SizedBox(width: CruSpace.s6),
-            Text('Transcribe', style: CruType.subhead.w500.tint(c.ai)),
+            Text(label, style: CruType.subhead.w500.tint(c.ai)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The vitals from the session note as small pills: "BP 138/88". BP, HR,
+/// Temp and SpO₂ open their trend; a reading outside the general range
+/// gets a small grey arrow.
+class _VitalChips extends StatelessWidget {
+  const _VitalChips({required this.vitals, required this.onOpen});
+
+  final List<({String name, String value})> vitals;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: _Section._inset,
+      child: Row(
+        children: [
+          for (final v in vitals) ...[
+            _pill(c, v),
+            const SizedBox(width: CruSpace.s8),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(CruColors c, ({String name, String value}) v) {
+    final label = v.name.isEmpty ? '' : SessionNoteSections.vitalLabel(v.name);
+    final hint = label.isEmpty ? null : vitalHint(label, v.value);
+    final tappable = isTrendVital(label);
+    Widget content(bool hovered) => Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: CruSpace.s12,
+        vertical: CruSpace.s4,
+      ),
+      decoration: ShapeDecoration(
+        color: hovered ? c.hoverFill : c.inset,
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                if (v.name.isNotEmpty)
+                  TextSpan(
+                    text: '$label  ',
+                    style: CruType.subhead.tabular.tint(c.label2),
+                  ),
+                TextSpan(
+                  text: v.value,
+                  style: CruType.subhead.tabular.w500.tint(c.label),
+                ),
+              ],
+            ),
+          ),
+          if (hint != null) ...[
+            const SizedBox(width: CruSpace.s4),
+            VitalHintGlyph(up: hint.up),
+          ],
+        ],
+      ),
+    );
+    if (!tappable) return content(false);
+    return CruPressable(
+      onTap: () => onOpen(label),
+      semanticLabel: 'Show the $label readings over time',
+      builder: (context, hovered) => content(hovered),
+    );
+  }
+}
+
+/// "Follow-up  Tue 21 Dec" and the switch for the WhatsApp ask that goes
+/// out a few days before it.
+class _FollowUpAskRow extends StatelessWidget {
+  const _FollowUpAskRow({
+    required this.followUp,
+    required this.askOn,
+    required this.on,
+    required this.busy,
+    required this.onToggle,
+  });
+
+  final DateTime followUp;
+  final DateTime askOn;
+  final bool on;
+  final bool busy;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final fmt = DateFormat('EEE d MMM');
+    return Padding(
+      padding: _Section._inset,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'Follow-up  ',
+                    style: CruType.subhead.tint(c.label2),
+                  ),
+                  TextSpan(
+                    text: fmt.format(followUp),
+                    style: CruType.subhead.tabular.w500.tint(c.label),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: CruSpace.s12),
+          Flexible(
+            child: CruPressable(
+              onTap: busy ? null : onToggle,
+              semanticLabel: 'Ask on WhatsApp, ${on ? 'on' : 'off'}',
+              builder: (context, hovered) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Ask on WhatsApp ${fmt.format(askOn)}',
+                      style: CruType.subhead.tabular.tint(c.label2),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: CruSpace.s8),
+                  CruSwitch(value: on, enabled: !busy, hovered: hovered),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sarvam AI's own mark as the button that reads the visit's pictures with
+/// Sarvam: black on light, white on dark. Dimmed while it is reading.
+class _SarvamButton extends StatelessWidget {
+  const _SarvamButton({required this.reading, required this.onPressed});
+
+  final bool reading;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return CruPressable(
+      onTap: reading ? null : onPressed,
+      semanticLabel: reading
+          ? 'Reading with Sarvam AI'
+          : 'Read this visit’s pictures with Sarvam AI',
+      tooltip: 'Read with Sarvam AI',
+      builder: (context, _) => AnimatedOpacity(
+        duration: CruMotion.of(context, CruMotion.fast),
+        opacity: reading ? 0.4 : 1,
+        child: SizedBox(
+          width: CruSize.rowCapsule,
+          height: CruSize.rowCapsule,
+          child: Padding(
+            padding: const EdgeInsets.all(CruSpace.s4),
+            child: Image.asset(
+              dark
+                  ? 'assets/images/sarvam/sarvam_white.png'
+                  : 'assets/images/sarvam/sarvam_black.png',
+              fit: BoxFit.contain,
+              semanticLabel: 'Sarvam AI',
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The visit's files as a row of pictures that scrolls sideways, with an
+/// Add tile at the end.
+class _FilesStrip extends StatelessWidget {
+  const _FilesStrip({
+    required this.files,
+    required this.adding,
+    required this.onAdd,
+    required this.onOpen,
+  });
+
+  final List<PatientFile> files;
+  final bool adding;
+  final VoidCallback? onAdd;
+  final ValueChanged<PatientFile> onOpen;
+
+  static const _w = 88.0;
+  static const _h = 104.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return SizedBox(
+      height: _h,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: _Section._inset,
+        children: [
+          for (final f in files) ...[
+            CruPressable(
+              onTap: () => onOpen(f),
+              semanticLabel: 'Open ${f.name}',
+              builder: (context, _) => FileThumb(
+                file: f,
+                width: _w,
+                height: _h,
+                radius: CruRadius.control,
+              ),
+            ),
+            const SizedBox(width: CruSpace.s8),
+          ],
+          if (onAdd != null)
+            CruPressable(
+              onTap: adding ? null : onAdd,
+              semanticLabel: 'Add files to this visit',
+              builder: (context, hovered) => Container(
+                width: _w,
+                height: _h,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  color: hovered ? c.hoverFill : c.inset,
+                  shape: cruShape(CruRadius.control),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CruIcon(FileIcons.upload, size: 20, color: c.label2),
+                    const SizedBox(height: CruSpace.s4),
+                    Text(
+                      adding ? 'Adding…' : 'Add',
+                      style: CruType.subhead.tint(c.label2),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -685,27 +1286,6 @@ class _ScribeNoteRow extends StatelessWidget {
       trailing: CruIcon(CruIcons.chevronRight, size: 18, color: c.label3),
     );
   }
-}
-
-/// A file of this visit: thumbnail, name, when it was added and its type.
-class _FileRow extends StatelessWidget {
-  const _FileRow({required this.file, required this.now, required this.onOpen});
-
-  final PatientFile file;
-  final DateTime now;
-  final VoidCallback onOpen;
-
-  @override
-  Widget build(BuildContext context) => _HoverRow(
-    onTap: onOpen,
-    semanticLabel: 'Open ${file.name}',
-    leading: FileThumb(file: file),
-    title: file.name,
-    subtitle: file.note.isNotEmpty
-        ? file.note.replaceAll('\n', ' ')
-        : '${FilesBuilder.dateLabel(file.createdAt, now)} · '
-              '${FilesBuilder.typeLabel(file)}',
-  );
 }
 
 /// A pressable row with a hover fill: 36 px leading, title and subtitle.

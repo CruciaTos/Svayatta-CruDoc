@@ -10,6 +10,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dashboard_fixtures.dart';
 import 'dashboard_harness.dart';
@@ -29,6 +30,9 @@ Future<void> _render(
 
 void main() {
   setUpAll(loadGeist);
+  // The shell reads saved settings. AI consent is already answered, or its
+  // first-run dialog would cover every frame.
+  setUp(() => SharedPreferences.setMockInitialValues({'ai.consent.v1': 'yes'}));
 
   testWidgets('Day, 1440 x 1148', (tester) async {
     await _render(tester, evening: false, logical: const Size(1440, 1148));

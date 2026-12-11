@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/local_storage_manager.dart';
+import 'package:doctor_management_app/features/appointments/data/followup_clinic_requests.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -127,9 +128,18 @@ class AttentionItem {
   final String detail;
 }
 
+/// A follow-up the clinic has to chase by phone, with its patient.
+class FollowUpAttention {
+  const FollowUpAttention({required this.request, required this.patient});
+
+  final FollowUpNeedsClinic request;
+  final Patient patient;
+}
+
 class ActivityFeed {
   const ActivityFeed({
     required this.items,
+    this.followUps = const [],
     required this.attention,
     required this.birthdays,
     required this.names,
@@ -141,6 +151,9 @@ class ActivityFeed {
   /// Newest first.
   final List<ActivityItem> items;
   final List<AttentionItem> attention;
+
+  /// Follow-ups waiting on the clinic (newest first); each has a patient.
+  final List<FollowUpAttention> followUps;
 
   /// Patients whose birthday is today.
   final List<Patient> birthdays;
@@ -593,7 +606,15 @@ final activityFeedProvider = Provider<ActivityFeed>((ref) {
         p,
   ];
 
+  final followUps = [
+    for (final r in ref.watch(followUpsNeedingClinicProvider).value ??
+        const <FollowUpNeedsClinic>[])
+      if (byId[r.patientId] != null)
+        FollowUpAttention(request: r, patient: byId[r.patientId]!),
+  ];
+
   return ActivityFeed(
+    followUps: followUps,
     items: items.length > activityMax ? items.sublist(0, activityMax) : items,
     attention: attention,
     birthdays: birthdays,
@@ -610,6 +631,8 @@ final activityFeedProvider = Provider<ActivityFeed>((ref) {
 final activityUnreadProvider = Provider<bool>((ref) {
   final incoming = ref.watch(incomingOffersProvider).value ?? const [];
   if (incoming.isNotEmpty) return true;
+  // A follow-up waiting on the clinic keeps the dot until it is handled.
+  if (ref.watch(activityFeedProvider).followUps.isNotEmpty) return true;
   final seen = ref.watch(activitySeenProvider);
   if (seen == null) return false;
   final tickets = ref.watch(resolvedTicketsProvider).value ?? const [];

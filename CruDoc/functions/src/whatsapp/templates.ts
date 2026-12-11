@@ -105,6 +105,37 @@ export const RECALL_REMINDER: TemplateSpec = {
 };
 
 /**
+ * The follow-up slot request: the doctor's note named a day to come back, and
+ * about five days before it we ask the patient which time suits them. The
+ * patient's reply (free text, or a pick from a list of free slots) is then
+ * booked by the server (src/followups).
+ *
+ * Names no treatment, like the reminder and the recall. It reads as a
+ * utility message about a visit the patient already had; if Meta
+ * re-categorises it as MARKETING, resubmit under that category and change it
+ * here to match.
+ */
+export const FOLLOWUP_SLOT_REQUEST: TemplateSpec = {
+  key: "followup_slot_request",
+  name: "followup_slot_request_v1",
+  category: "UTILITY",
+  language: "en",
+  // Doctor before clinic so the variables are numbered in order of appearance
+  // ("{{2}} at {{3}}"), which the template tests hold every body to.
+  paramOrder: ["patientFirstName", "doctorName", "clinicName", "date"],
+  body:
+    "Hi {{1}}, {{2}} at {{3}} would like to see you again on {{4}}. " +
+    "Please reply with the time that suits you best (for example 5 PM) and " +
+    "we will book it for you. Reply STOP to stop messages.",
+  example: {
+    patientFirstName: "Rahul",
+    clinicName: "Smile Dental Clinic",
+    doctorName: "Dr. Mehta",
+    date: "Mon, 21 Dec",
+  },
+};
+
+/**
  * A general clinic campaign — a health advisory, a camp, a vaccination drive,
  * a reopening notice.
  *
@@ -142,6 +173,7 @@ export const CLINIC_CAMPAIGN: TemplateSpec = {
 export const TEMPLATES: Record<string, TemplateSpec> = {
   [APPOINTMENT_REMINDER.key]: APPOINTMENT_REMINDER,
   [RECALL_REMINDER.key]: RECALL_REMINDER,
+  [FOLLOWUP_SLOT_REQUEST.key]: FOLLOWUP_SLOT_REQUEST,
   [CLINIC_CAMPAIGN.key]: CLINIC_CAMPAIGN,
 };
 

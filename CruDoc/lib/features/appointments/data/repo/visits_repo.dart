@@ -13,6 +13,8 @@ import 'package:doctor_management_app/features/patients/data/repo/patient_reposi
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/services/visits_local_service.dart';
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
+import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
+import 'package:doctor_management_app/features/queue/data/services/queue_local_service.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/repo/revenue_repo.dart';
 import 'package:doctor_management_app/features/messaging/data/repo/messaging_repository.dart';
@@ -47,17 +49,25 @@ class VisitRepository {
     PatientRepository? patientRepository,
     RevenueRepository? revenueRepository,
     MessagingRepository? messagingRepository,
+    QueueLocalService? queueLocalService,
   }) : _localService = localService ?? VisitLocalService(),
        _syncService = syncService ?? FirestoreSyncService.instance,
        _patientRepository = patientRepository ?? PatientRepository(),
        _revenueRepository = revenueRepository ?? RevenueRepository(),
-       _messagingRepository = messagingRepository ?? MessagingRepository();
+       _messagingRepository = messagingRepository ?? MessagingRepository(),
+       _queueLocalServiceOverride = queueLocalService;
 
   final VisitLocalService _localService;
   final FirestoreSyncService _syncService;
   final PatientRepository _patientRepository;
   final RevenueRepository _revenueRepository;
   final MessagingRepository _messagingRepository;
+  final QueueLocalService? _queueLocalServiceOverride;
+
+  /// The walk-in queue, reached only when a visit's status or time changes
+  /// (see [_followQueue]); built on first use.
+  QueueLocalService get _queueLocal =>
+      _queueLocalServiceOverride ?? QueueLocalService();
 
   /// The signed-in doctor's UID — see PatientRepository for why this
   /// matters and what it guards against.
@@ -614,6 +624,11 @@ class VisitRepository {
     }
 
     localData['updatedAt'] = DateTime.now();
+    // Whoever writes the session note (typed, Scribe, a scan, the assistant),
+    // it is stamped, apart from the visit's own date.
+    if (localData.containsKey('therapistNotes')) {
+      localData.putIfAbsent('therapistNotesAt', () => localData['updatedAt']);
+    }
 
     await _localService.updateVisit(visitId, localData);
     unawaited(_syncService.triggerPostWriteSync());
@@ -656,6 +671,7 @@ class VisitRepository {
       'scheduledStart': newStart,
       'durationMinutes': duration,
     });
+    await _followQueueReschedule(visitId, newStart);
   }
 
   /// Updates only the [VisitStatus] — the enum is the only way to move
@@ -684,10 +700,27 @@ class VisitRepository {
   /// History — that section renders live from this patient's [Visit]
   /// documents, so the completed visit (and its payment status) shows
   /// up there automatically.
-  Future<void> updateStatus(String visitId, VisitStatus status) async {
+  Future<void> updateStatus(String visitId, VisitStatus status) {
+    // One at a time per visit, across every repository instance: the Schedule
+    // and the Queue can both finish the same visit at once, and each reads
+    // "not paid yet" before either writes. Without this both took the payment.
+    final previous = _statusChains[visitId] ?? Future<void>.value();
+    final run = previous.catchError((Object _) {}).then(
+      (_) => _applyStatus(visitId, status),
+    );
+    _statusChains[visitId] = run;
+    return run.whenComplete(() {
+      if (identical(_statusChains[visitId], run)) _statusChains.remove(visitId);
+    });
+  }
+
+  static final Map<String, Future<void>> _statusChains = {};
+
+  Future<void> _applyStatus(String visitId, VisitStatus status) async {
     final before = await _localService.getVisit(visitId);
 
     await updateVisit(visitId, {'status': status.value});
+    if (before != null) await _followQueue(before, status);
 
     if (status != VisitStatus.completed) return;
     if (before == null) return;
@@ -741,6 +774,83 @@ class VisitRepository {
           updatedAt: now,
         ),
       );
+    }
+  }
+
+  /// Keeps the visit's queue token in step when the Schedule changes the
+  /// visit's status, so a token never outlives what it was for (a cancelled
+  /// appointment still showing as Up next, a finished one still waiting).
+  ///
+  /// - completed: an open or skipped token is completed.
+  /// - cancelled: an open or skipped token is cancelled.
+  /// - missed: a waiting or called token is skipped (it can be requeued); one
+  ///   already in consultation is left alone, the patient is here.
+  /// - back to scheduled, from cancelled or missed: a cancelled or skipped
+  ///   token is waiting again.
+  ///
+  /// Never blocks the visit change: a failure is logged.
+  Future<void> _followQueue(Visit before, VisitStatus status) async {
+    if (kIsWeb) return;
+    try {
+      final entry = await _queueLocal.getEntryByLinkedVisitId(before.id);
+      if (entry == null) return;
+      final s = entry.status;
+      final open =
+          s == QueueStatus.waiting ||
+          s == QueueStatus.called ||
+          s == QueueStatus.inConsultation;
+      final now = DateTime.now();
+      final data = <String, dynamic>{'updatedAt': now};
+      switch (status) {
+        case VisitStatus.completed:
+          if (!open && s != QueueStatus.skipped) return;
+          data['status'] = QueueStatus.completed.value;
+          data['completedAt'] = now;
+        case VisitStatus.cancelled:
+          if (!open && s != QueueStatus.skipped) return;
+          data['status'] = QueueStatus.cancelled.value;
+        case VisitStatus.missed:
+          if (s != QueueStatus.waiting && s != QueueStatus.called) return;
+          data['status'] = QueueStatus.skipped.value;
+        case VisitStatus.scheduled:
+          final wasOff =
+              before.status == VisitStatus.cancelled ||
+              before.status == VisitStatus.missed;
+          if (!wasOff ||
+              (s != QueueStatus.cancelled && s != QueueStatus.skipped)) {
+            return;
+          }
+          data['status'] = QueueStatus.waiting.value;
+          data['calledAt'] = null;
+      }
+      await _queueLocal.updateEntry(entry.id, data);
+      unawaited(_syncService.triggerPostWriteSync());
+    } catch (e) {
+      debugPrint('Visit ${before.id}: queue token did not follow: $e');
+    }
+  }
+
+  /// A visit that moved to a new time: its waiting token moves with it, so
+  /// no ghost is left at the old time. Same day: the token keeps its number
+  /// and its place is the new time. Another day: the old token goes (the
+  /// visit is checked in again on its new day). A token already called, seen
+  /// or finished stays as it is.
+  Future<void> _followQueueReschedule(String visitId, DateTime newStart) async {
+    if (kIsWeb) return;
+    try {
+      final entry = await _queueLocal.getEntryByLinkedVisitId(visitId);
+      if (entry == null || entry.status != QueueStatus.waiting) return;
+      if (queueDateKeyFor(newStart) == entry.queueDate) {
+        await _queueLocal.updateEntry(entry.id, {
+          'checkedInAt': newStart,
+          'updatedAt': DateTime.now(),
+        });
+      } else {
+        await _queueLocal.softDeleteEntry(entry.id);
+      }
+      unawaited(_syncService.triggerPostWriteSync());
+    } catch (e) {
+      debugPrint('Visit $visitId: queue token did not follow the move: $e');
     }
   }
 

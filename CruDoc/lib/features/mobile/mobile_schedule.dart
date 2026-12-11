@@ -1429,9 +1429,9 @@ class _WalkInRow extends ConsumerWidget {
           icon: CruIcons.play,
           tone: MobileTone.blue,
           onCommit: () => _run(context, () async {
-            final repo = ref.read(queueRepositoryProvider);
-            final called = await repo.callNext();
-            await repo.startConsultation(called.id);
+            await ref
+                .read(queueRepositoryProvider)
+                .callAndStart(entryId: id);
           }, 'Started with $first.'),
         );
       case ScheduleStatus.inConsultation || ScheduleStatus.called:
@@ -1668,10 +1668,9 @@ class _ApptRow extends ConsumerWidget {
           icon: CruIcons.play,
           tone: MobileTone.blue,
           onCommit: () => _run(context, () async {
-            final called = await ref.read(queueRepositoryProvider).callNext();
             await ref
                 .read(queueRepositoryProvider)
-                .startConsultation(called.id);
+                .callAndStart(entryId: entry.id);
           }, 'Started with $first.'),
         );
       case ApptStatus.inConsultation:

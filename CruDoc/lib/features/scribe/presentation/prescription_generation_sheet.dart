@@ -11,6 +11,7 @@ import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/scribe/domain/session_note_sections.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Drug row model for clinical prescription.
@@ -37,11 +38,17 @@ class PrescriptionGenerationSheet extends StatefulWidget {
     required this.letterheadConfig,
     this.initialVisit,
     this.initialPatient,
+    this.prefill,
   });
 
   final DoctorLetterheadConfig letterheadConfig;
   final Visit? initialVisit;
   final Patient? initialPatient;
+
+  /// The visit's session note, when it has one: its vitals, symptoms,
+  /// impression, medicines, tests, advice and follow-up start in the
+  /// matching fields for the doctor to check.
+  final SessionNoteSections? prefill;
 
   @override
   State<PrescriptionGenerationSheet> createState() =>
@@ -107,16 +114,50 @@ class _PrescriptionGenerationSheetState
     );
     // Only what is known about this patient and visit; the rest starts
     // empty (sample text here would print on a real prescription).
-    _vitalsCtrl = TextEditingController();
+    final note = widget.prefill;
+    _vitalsCtrl = TextEditingController(
+      text: note == null
+          ? ''
+          : [
+              for (final v in note.vitals)
+                v.name.isEmpty
+                    ? v.value
+                    : '${SessionNoteSections.vitalLabel(v.name)} ${v.value}',
+            ].join(', '),
+    );
     _complaintsCtrl = TextEditingController(
-      text: widget.initialVisit?.treatmentType ?? '',
+      text: note != null && note.symptoms.isNotEmpty
+          ? [
+              note.symptoms.join(', '),
+              if (note.examination.isNotEmpty)
+                'O/E: ${note.examination.join(', ')}',
+            ].join(' · ')
+          : widget.initialVisit?.treatmentType ?? '',
     );
     _diagnosisCtrl = TextEditingController(
-      text: widget.initialPatient?.diagnosis.join(', ') ?? '',
+      text: note != null && note.diagnosis.isNotEmpty
+          ? note.diagnosis.join(', ')
+          : widget.initialPatient?.diagnosis.join(', ') ?? '',
     );
-    _labTestsCtrl = TextEditingController();
-    _adviceCtrl = TextEditingController();
-    _followUpCtrl = TextEditingController();
+    _labTestsCtrl = TextEditingController(text: note?.tests.join(', ') ?? '');
+    _adviceCtrl = TextEditingController(text: note?.advice.join('; ') ?? '');
+    _followUpCtrl = TextEditingController(
+      text: note?.followUp.join(', ') ?? '',
+    );
+    if (note != null && note.medicines.isNotEmpty) {
+      _drugs
+        ..clear()
+        ..addAll([
+          for (final m in note.medicines)
+            PrescriptionDrugRow(
+              drugName: m.name,
+              dosage: m.dosage,
+              frequency: m.frequency,
+              duration: m.duration,
+              instructions: m.instructions,
+            ),
+        ]);
+    }
   }
 
   @override

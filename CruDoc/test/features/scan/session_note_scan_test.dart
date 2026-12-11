@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,8 +11,6 @@ import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/features/scan/data/sarvam/sarvam_scan_reader.dart';
 import 'package:doctor_management_app/features/scan/data/sarvam/sarvam_session_note_reader.dart';
 import 'package:doctor_management_app/features/scan/data/scan_capture.dart';
-import 'package:doctor_management_app/features/scan/presentation/scan_session_note_page.dart';
-import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// What scanExtract (kind "session_note") answers for a fever visit.
 const _answer = {
@@ -66,25 +62,6 @@ class _Fn {
   }
 
   SarvamSessionNoteReader get reader => SarvamSessionNoteReader(call: call);
-}
-
-void _phone(WidgetTester tester) {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(390, 844);
-  addTearDown(tester.view.reset);
-}
-
-Widget _app(_Fn fn) => ProviderScope(
-  child: MaterialApp(
-    theme: CruTheme.day(),
-    home: ScanSessionNotePage(pages: [_photo()], reader: fn.reader),
-  ),
-);
-
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 8; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
 }
 
 void main() {
@@ -211,112 +188,6 @@ void main() {
           ),
         ),
       );
-    });
-  });
-
-  group('page', () {
-    testWidgets('shows the structured output and the explanation', (
-      tester,
-    ) async {
-      _phone(tester);
-      final fn = _Fn()..gate = Completer<void>();
-      await tester.pumpWidget(_app(fn));
-      await _settle(tester);
-      expect(find.text('Reading the note…'), findsOneWidget);
-      expect(find.text('SAVE TO SESSION NOTES'), findsNothing);
-
-      fn.gate!.complete();
-      await _settle(tester);
-      expect(find.text('Structured output'), findsOneWidget);
-      expect(find.byType(SessionVitalsTable), findsOneWidget);
-      expect(find.text('138/88'), findsOneWidget);
-      expect(find.text('Heart rate'), findsOneWidget);
-      expect(find.text('Fever for 3 days'), findsOneWidget);
-      expect(find.text("Doctor's impression"), findsOneWidget);
-      expect(find.text('SAVE TO SESSION NOTES'), findsOneWidget);
-
-      await tester.scrollUntilVisible(
-        find.byType(SessionExplanationCard),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.textContaining('slightly high'), findsOneWidget);
-      expect(
-        find.text('General information from the note, not a diagnosis.'),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('says what was translated, and what could not be', (
-      tester,
-    ) async {
-      _phone(tester);
-      final fn = _Fn({
-        ..._answer,
-        'translated_from': ['mr-IN', 'hi-IN'],
-        'translation_incomplete': true,
-      });
-      await tester.pumpWidget(_app(fn));
-      await _settle(tester);
-      expect(
-        find.textContaining('translated from Marathi and Hindi into English'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('could not be translated'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('an English note says nothing about translation', (
-      tester,
-    ) async {
-      _phone(tester);
-      await tester.pumpWidget(_app(_Fn()));
-      await _settle(tester);
-      expect(find.textContaining('translated from'), findsNothing);
-      expect(find.textContaining('Read by Sarvam AI from the note'), findsOne);
-    });
-
-    testWidgets('a refusal can be tried again', (tester) async {
-      _phone(tester);
-      final fn = _Fn(
-        const CallableException('deadline-exceeded', 'DEADLINE_EXCEEDED'),
-      );
-      await tester.pumpWidget(_app(fn));
-      await _settle(tester);
-      expect(
-        find.text('Sarvam took too long to read this page. Try again.'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Try again'));
-      await _settle(tester);
-      expect(fn.calls.length, 2);
-    });
-
-    testWidgets('asks before the first page goes to Sarvam', (tester) async {
-      _phone(tester);
-      await SarvamConsent.set(false);
-      final fn = _Fn();
-      await tester.pumpWidget(_app(fn));
-      await _settle(tester);
-      expect(find.text('Read this note with Sarvam AI?'), findsOneWidget);
-      await tester.tap(find.text('Send'));
-      await _settle(tester);
-      expect(fn.calls.length, 1);
-      expect(await SarvamConsent.granted, isTrue);
-      expect(find.text('Structured output'), findsOneWidget);
-    });
-
-    testWidgets('without the clinic AI switched on, nothing is sent', (
-      tester,
-    ) async {
-      _phone(tester);
-      await AiConsent.set(false);
-      final fn = _Fn();
-      await tester.pumpWidget(_app(fn));
-      await _settle(tester);
-      expect(fn.calls, isEmpty);
-      expect(find.textContaining('AI is off'), findsOneWidget);
     });
   });
 }

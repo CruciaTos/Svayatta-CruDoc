@@ -411,6 +411,9 @@ class VisitLocalService {
       'groupId': visit.groupId,
       'treatmentType': visit.treatmentType,
       'therapistNotes': visit.therapistNotes,
+      'therapistNotesAt': visit.therapistNotesAt == null
+          ? null
+          : _dateTimeToMillis(visit.therapistNotesAt!),
       'reminderStatus': visit.reminderStatus,
       'calendarEventId': visit.calendarEventId,
       'attendingDoctorUid': visit.attendingDoctorUid,
@@ -430,6 +433,7 @@ class VisitLocalService {
         case 'scheduledStart':
         case 'createdAt':
         case 'updatedAt':
+        case 'therapistNotesAt':
           if (entry.value is DateTime) {
             row[entry.key] = _dateTimeToMillis(entry.value as DateTime);
           } else if (entry.value is int) {
@@ -497,6 +501,9 @@ class VisitLocalService {
       groupId: row['groupId'] as String?,
       treatmentType: row['treatmentType'] as String?,
       therapistNotes: row['therapistNotes'] as String?,
+      therapistNotesAt: row['therapistNotesAt'] == null
+          ? null
+          : _millisToDateTime(row['therapistNotesAt']),
       reminderStatus: row['reminderStatus'] as String?,
       calendarEventId: row['calendarEventId'] as String?,
       attendingDoctorUid: row['attendingDoctorUid'] as String? ?? '',

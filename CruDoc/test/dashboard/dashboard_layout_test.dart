@@ -118,7 +118,10 @@ void main() {
     expect(find.text('5 seen this morning'), findsOneWidget);
     expect(find.text('Evening session · 3 booked'), findsOneWidget);
     expect(find.text('Paracetamol 650 is low'), findsOneWidget);
-    expect(find.text('Sanjeevani Clinic'), findsOneWidget);
+    // The sidebar profile shows the doctor's name; the clinic name left it
+    // in 61d7ffa8 and nothing on the dashboard draws it now.
+    expect(find.text('Dr. Ananya Deshpande'), findsOneWidget);
+    expect(find.text('Sanjeevani Clinic'), findsNothing);
     expect(find.text('Free trial · 12 days left'), findsOneWidget);
   });
 

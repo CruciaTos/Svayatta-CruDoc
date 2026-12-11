@@ -6,6 +6,9 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
+import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
+import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -347,7 +350,7 @@ class _DesktopSessionDetailsDialogState
               spacing: CruSpace.s6,
               runSpacing: CruSpace.s6,
               children: [
-                _statusPill(_visit.status),
+                _statusPill(_visit.status, queueEntry?.entry),
                 CruPill(
                   text: _isHomeVisit ? 'Home visit' : 'In clinic',
                   icon: _isHomeVisit ? CruIcons.home : null,
@@ -420,15 +423,24 @@ class _DesktopSessionDetailsDialogState
   }
 
   /// Booked is neutral, done is green; cancelled and missed stay neutral
-  /// (red is only for allergies).
-  Widget _statusPill(VisitStatus status) {
+  /// (red is only for allergies). When the visit has a token in today's
+  /// queue the token decides (see [ApptsBuilder.statusFor]), so a patient who
+  /// is waiting, in consultation or finished never reads "Booked".
+  Widget _statusPill(VisitStatus status, QueueEntry? token) {
     final c = context.cru;
-    final (String text, Color bg, Color fg) = switch (status) {
-      VisitStatus.scheduled => ('Booked', c.inset, c.label2),
-      VisitStatus.completed => ('Done', c.greenTint, c.greenText),
-      VisitStatus.cancelled => ('Cancelled', c.inset, c.label2),
-      VisitStatus.missed => ('Missed', c.amberTint, c.amberText),
-    };
+    final (String text, Color bg, Color fg) = status == VisitStatus.cancelled
+        ? ('Cancelled', c.inset, c.label2)
+        : switch (ApptsBuilder.statusFor(_visit, token, DateTime.now())) {
+            ApptStatus.done => ('Done', c.greenTint, c.greenText),
+            ApptStatus.inConsultation => (
+              'In consultation',
+              c.accentTint,
+              c.accentText,
+            ),
+            ApptStatus.waiting => ('Waiting', c.amberTint, c.amberText),
+            ApptStatus.missed => ('Missed', c.amberTint, c.amberText),
+            ApptStatus.booked => ('Booked', c.inset, c.label2),
+          };
     return CruPill(text: text, background: bg, foreground: fg);
   }
 
@@ -568,7 +580,7 @@ class _DesktopSessionDetailsDialogState
             ],
           ),
         ),
-        if (entry == null && _visit.status != VisitStatus.cancelled) ...[
+        if (entry == null && _visit.status == VisitStatus.scheduled) ...[
           const SizedBox(width: CruSpace.s12),
           CruCapsuleButton(
             label: _checkingIntoQueue ? 'Checking in…' : 'Check in',

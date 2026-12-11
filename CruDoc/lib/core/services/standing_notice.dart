@@ -13,6 +13,9 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
+import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
+import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 import 'package:doctor_management_app/features/todos/data/todo.dart';
 import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
 
@@ -85,22 +88,56 @@ List<StandingEntry> planStandingNotice({
   required List<Todo> todos,
   required DateTime now,
   Duration span = const Duration(hours: 24),
+  List<QueueEntry> todaysQueue = const [],
 }) {
   bool mine(Visit v) =>
       role != StandingRole.doctor ||
       v.attendingDoctorUid == uid ||
       (v.attendingDoctorUid.isEmpty && isOwner);
+
+  // Today's tokens are the truth about who is still to be seen (the same
+  // rule as Up next): a visit whose token is finished or cancelled is not
+  // "left", whatever the visit says.
+  final tokenOf = {
+    for (final e in todaysQueue)
+      if (!e.isDeleted && (e.linkedVisitId ?? '').isNotEmpty)
+        e.linkedVisitId!: e,
+  };
+  VisitStatus? effective(Visit v) {
+    final t = tokenOf[v.id];
+    if (t == null) return v.status;
+    return switch (effectiveTokenStatus(t, v.status)) {
+      QueueStatus.completed => VisitStatus.completed,
+      QueueStatus.cancelled => null,
+      _ => v.status == VisitStatus.missed ? null : VisitStatus.scheduled,
+    };
+  }
+
   final booked =
-      visits
-          .where(
-            (v) =>
-                !v.isDeleted &&
+      [
+          for (final v in visits)
+            if (!v.isDeleted &&
                 (v.status == VisitStatus.scheduled ||
-                    v.status == VisitStatus.completed),
-          )
-          .where(mine)
-          .toList()
+                    v.status == VisitStatus.completed ||
+                    tokenOf[v.id] != null))
+              if (effective(v) case final s? when s != v.status)
+                v.copyWith(status: s)
+              else if (effective(v) != null)
+                v,
+        ].where((v) => v.status != VisitStatus.missed).where(mine).toList()
         ..sort((a, b) => a.scheduledStart.compareTo(b.scheduledStart));
+
+  // Here and unseen right now: the token being served, and patients who
+  // came and wait (the dashboard's waiting), by visit.
+  final visitStatuses = {for (final v in visits) v.id: v.status};
+  final waitingHere = {
+    for (final e in callOrder(todaysQueue, now, visitStatuses: visitStatuses))
+      ?e.linkedVisitId,
+  };
+  final servingHere = {
+    for (final e in todaysQueue)
+      if (!e.isDeleted && e.isActiveServing) ?e.linkedVisitId,
+  };
   final open = todos.where((t) => !t.done && t.assignedTo == uid).toList();
 
   final out = <StandingEntry>[];
@@ -115,7 +152,17 @@ List<StandingEntry> planStandingNotice({
   );
   final end = now.add(span);
   while (t.isBefore(end)) {
-    final e = _entryAt(role, booked, open, t);
+    // Who is here now only describes the present; later steps go by the
+    // booked times.
+    final present = !t.isAfter(now);
+    final e = _entryAt(
+      role,
+      booked,
+      open,
+      t,
+      servingHere: present ? servingHere : const {},
+      waitingHere: present ? waitingHere : const {},
+    );
     if (out.isEmpty || !out.last.sameText(e)) out.add(e);
     t = t.add(_step);
   }
@@ -126,8 +173,10 @@ StandingEntry _entryAt(
   StandingRole role,
   List<Visit> booked,
   List<Todo> open,
-  DateTime t,
-) {
+  DateTime t, {
+  Set<String> servingHere = const {},
+  Set<String> waitingHere = const {},
+}) {
   DateTime endOf(Visit v) =>
       v.scheduledStart.add(Duration(minutes: v.durationMinutes));
   bool sameDay(DateTime a, DateTime b) =>
@@ -135,8 +184,32 @@ StandingEntry _entryAt(
 
   bool waiting(Visit v) => v.status == VisitStatus.scheduled;
   final today = booked.where((v) => sameDay(v.scheduledStart, t)).toList();
-  final left = today.where((v) => waiting(v) && endOf(v).isAfter(t)).toList();
-  final now = left.where((v) => !v.scheduledStart.isAfter(t)).toList();
+  // Someone with the doctor stays "now" past their slot; someone waiting
+  // past theirs is still to be seen, and is counted apart.
+  final left = today
+      .where(
+        (v) =>
+            waiting(v) &&
+            (endOf(v).isAfter(t) ||
+                servingHere.contains(v.id) ||
+                waitingHere.contains(v.id)),
+      )
+      .toList();
+  final late = left
+      .where(
+        (v) =>
+            waitingHere.contains(v.id) &&
+            !servingHere.contains(v.id) &&
+            !endOf(v).isAfter(t),
+      )
+      .toList();
+  final now = left
+      .where(
+        (v) =>
+            !late.contains(v) &&
+            (servingHere.contains(v.id) || !v.scheduledStart.isAfter(t)),
+      )
+      .toList();
   final next = left.where((v) => v.scheduledStart.isAfter(t)).toList();
   final dueToday = open
       .where((x) => x.dueAt != null && !x.dueAt!.isAfter(_endOfDay(t)))
@@ -154,6 +227,17 @@ StandingEntry _entryAt(
   if (left.isNotEmpty) {
     switch (role) {
       case StandingRole.doctor:
+        if (now.isEmpty && late.isNotEmpty) {
+          return StandingEntry(
+            t,
+            '${patients(late.length)} waiting now',
+            join([
+              if (next.isNotEmpty)
+                'Next booked at ${_hm(next.first.scheduledStart)}',
+              tasks(),
+            ]),
+          );
+        }
         if (now.isNotEmpty) {
           final v = now.first;
           return StandingEntry(
@@ -179,7 +263,7 @@ StandingEntry _entryAt(
         return StandingEntry(
           t,
           next.isEmpty
-              ? 'Last patient in until ${_hm(endOf(now.last))}'
+              ? 'Last patient in until ${_hm(endOf((now.isNotEmpty ? now : late).last))}'
               : 'Next arrival at ${_hm(next.first.scheduledStart)}',
           join([
             if (soon > 0) '$soon in the next hour',
@@ -202,7 +286,7 @@ StandingEntry _entryAt(
         return StandingEntry(
           t,
           next.isEmpty
-              ? 'Last patient in until ${_hm(endOf(now.last))}'
+              ? 'Last patient in until ${_hm(endOf((now.isNotEmpty ? now : late).last))}'
               : 'Next patient at ${_hm(next.first.scheduledStart)}',
           '${left.length} left today',
         );
@@ -294,6 +378,7 @@ class _StandingNoticeWatcherState extends ConsumerState<StandingNoticeWatcher>
     ref.listenManual(clinicAccessProvider, (a, b) => _soon());
     ref.listenManual(todaysVisitsProvider, (a, b) => _soon());
     ref.listenManual(upcomingVisitsProvider, (a, b) => _soon());
+    ref.listenManual(todaysQueueProvider, (a, b) => _soon());
     ref.listenManual(myTodosProvider, (a, b) => _soon(), fireImmediately: true);
   }
 
@@ -339,6 +424,7 @@ class _StandingNoticeWatcherState extends ConsumerState<StandingNoticeWatcher>
         visits: byId.values.toList(),
         todos: ref.read(myTodosProvider).value ?? const [],
         now: DateTime.now(),
+        todaysQueue: ref.read(todaysQueueProvider).value ?? const [],
       );
       final json = jsonEncode([for (final e in plan) e.toJson()]);
       if (json == _sent) return;

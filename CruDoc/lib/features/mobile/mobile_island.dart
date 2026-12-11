@@ -100,13 +100,8 @@ typedef IslandContext = ({int tab, IslandQueue queue, IslandPatient? patient});
 
 IslandQueue _queueSlice(DashboardData d) {
   final items = d.schedule ?? const <ScheduleItem>[];
-  ScheduleItem? serving;
-  for (final s in items) {
-    if (s.status == ScheduleStatus.inConsultation) {
-      serving = s;
-      break;
-    }
-  }
+  // The dashboard's own pick of who is being served.
+  final serving = d.serving;
   final g = d.glance;
   final up = d.upNext;
   final nb = d.nextBooking;
@@ -1179,8 +1174,7 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
             ref.read(mobileTabSwitcherProvider)?.call(MobileTab.schedule);
             return;
           }
-          final called = await ref.read(queueRepositoryProvider).callNext();
-          await ref.read(queueRepositoryProvider).startConsultation(called.id);
+          await ref.read(queueRepositoryProvider).callAndStart();
         }),
       );
     } else if (serving != null) {

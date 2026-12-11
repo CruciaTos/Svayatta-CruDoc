@@ -15,6 +15,92 @@ import 'package:doctor_management_app/features/patients/data/providers/patient_p
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
+/// The copy button's icon, shared by every note.
+const noteCopyIcon = CruIconData(
+  'M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15',
+  rects: [(9, 9, 11, 11, 2)],
+);
+
+/// Adds [text] under what the patient note already says, the way typing it
+/// there would: a dentist's note lives in their oral medicine history, any
+/// other note on the patient with its bold/italic/underline in a record
+/// beside it. What is already written, and its styles, stay as they are.
+/// Returns a function that puts the note back as it was, or null when there
+/// was nothing to add or the note already has it.
+Future<Future<void> Function()?> appendToPatientNote(
+  ProviderContainer container, {
+  required Patient patient,
+  required bool dental,
+  required String text,
+}) async {
+  final add = text.trim();
+  if (add.isEmpty) return null;
+  final kind = dental ? RecKind.omHistory : RecKind.noteStyle;
+  final records = await container.read(
+    patientRecordsProvider((patientId: patient.id, kind: kind)).future,
+  );
+  final existing = records.isEmpty ? null : records.first;
+  final repo = container.read(patientRepositoryProvider);
+  final current = dental
+      ? omNoteText(existing)
+      : (await repo.getPatient(patient.id))?.notes ?? patient.notes;
+  if (current.contains(add)) return null;
+  final next = current.trim().isEmpty ? add : '${current.trimRight()}\n\n$add';
+
+  DentalRecord? record;
+  if (dental) {
+    final saved = existing?.data['notesRuns'];
+    record = omNoteRecord(patient.id, existing, next, [
+      if (saved is List)
+        for (final r in saved)
+          if (r is List)
+            [
+              for (final v in r)
+                if (v is int) v,
+            ],
+    ]);
+  } else {
+    await repo.updateDoctorsNote(patient.id, next);
+    // The styles belong to the text they were made on, which only grew.
+    if (existing != null) {
+      record = existing.copyWith(
+        data: {'text': next, 'runs': existing.data['runs'] ?? const []},
+        recordedAt: DateTime.now(),
+      );
+    }
+  }
+  if (record != null) {
+    await container
+        .read(dentalRecordsRepoProvider)
+        .save(container.read(dentalDoctorIdProvider), record);
+    container.invalidate(
+      patientRecordsProvider((patientId: patient.id, kind: kind)),
+    );
+    container.invalidate(clinicRecordsProvider(kind));
+  }
+
+  final dentalRecords = container.read(dentalRecordsRepoProvider);
+  final doctor = container.read(dentalDoctorIdProvider);
+  final newRecord = record;
+  // Everything read now, so it still works after the screen is gone.
+  return () async {
+    if (!dental) await repo.updateDoctorsNote(patient.id, current);
+    if (existing != null) {
+      await dentalRecords.save(doctor, existing);
+    } else if (dental && newRecord != null) {
+      // The note had no record: an empty one takes its place.
+      await dentalRecords.save(
+        doctor,
+        omNoteRecord(patient.id, newRecord, '', const []),
+      );
+    }
+    container.invalidate(
+      patientRecordsProvider((patientId: patient.id, kind: kind)),
+    );
+    container.invalidate(clinicRecordsProvider(kind));
+  };
+}
+
 /// A line above the note: condition, allergies and the like.
 typedef NoteFact = ({String label, String value, VoidCallback? onTap});
 
@@ -55,11 +141,6 @@ class PatientNoteTab extends ConsumerStatefulWidget {
 
 class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _copyIcon = CruIconData(
-    'M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15',
-    rects: [(9, 9, 11, 11, 2)],
-  );
-
   late final AnimationController _pull = AnimationController(
     vsync: this,
     value: widget.startOpen ? 1 : 0,
@@ -364,14 +445,14 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                         ),
                       ),
                       CruIconButton(
-                        icon: _copyIcon,
+                        icon: noteCopyIcon,
                         semanticLabel: 'Copy note',
                         tooltip: 'Copy',
                         onPressed: _copy,
                       ),
                       if (widget.canEdit && ctrl != null) ...[
                         const SizedBox(width: CruSpace.s8),
-                        _NoteMenu(
+                        NoteMenu(
                           label: 'Headings',
                           icon: CruIcons.queue,
                           items: () => [
@@ -389,7 +470,7 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                           ],
                         ),
                         const SizedBox(width: CruSpace.s8),
-                        _NoteMenu(
+                        NoteMenu(
                           label: 'Format',
                           text: 'Aa',
                           items: () => [
@@ -577,8 +658,9 @@ class _Fact extends StatelessWidget {
 }
 
 /// A capsule button with a drop-down list.
-class _NoteMenu extends StatelessWidget {
-  const _NoteMenu({
+class NoteMenu extends StatelessWidget {
+  const NoteMenu({
+    super.key,
     required this.label,
     required this.items,
     this.icon,

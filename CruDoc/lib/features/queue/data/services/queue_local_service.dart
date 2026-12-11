@@ -213,7 +213,39 @@ class QueueLocalService {
   /// Ensures that a pre-booked clinic visit has a corresponding queue entry.
   /// If an active token already exists for [visitId], it returns that entry.
   /// Otherwise, it atomically assigns the next token for that date and inserts it.
+  ///
+  /// Idempotent under concurrency: calls for the same [visitId] that overlap
+  /// (a provider rebuilding while the first check-in is still writing) share
+  /// one in-flight operation, so a visit never gets two tokens — or has its
+  /// token and status reset by a second insert under the same id.
   Future<QueueEntry> ensureVisitInQueue({
+    required String visitId,
+    required String patientId,
+    required DateTime scheduledStart,
+    String? reason,
+    QueuePriority priority = QueuePriority.normal,
+    QueueStatus status = QueueStatus.waiting,
+    String? groupId,
+  }) {
+    final running = _ensuring[visitId];
+    if (running != null) return running;
+    final work = _ensureVisitInQueue(
+      visitId: visitId,
+      patientId: patientId,
+      scheduledStart: scheduledStart,
+      reason: reason,
+      priority: priority,
+      status: status,
+      groupId: groupId,
+    );
+    _ensuring[visitId] = work;
+    return work.whenComplete(() => _ensuring.remove(visitId));
+  }
+
+  /// Visits being checked into the queue right now, by visit id.
+  final Map<String, Future<QueueEntry>> _ensuring = {};
+
+  Future<QueueEntry> _ensureVisitInQueue({
     required String visitId,
     required String patientId,
     required DateTime scheduledStart,

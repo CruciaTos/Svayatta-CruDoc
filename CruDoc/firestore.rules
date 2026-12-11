@@ -672,6 +672,27 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // WhatsApp follow-up booking. Requests are created by the scheduleFollowUp
+    // callable and moved along by the server; threads are keyed by the
+    // patient's phone number and stay closed to clients.
+    // The clinic may read its own requests (the bell lists the ones that
+    // need it) and mark one handled; nothing else is writable.
+    match /followup_requests/{visitId} {
+      allow read: if isAuthenticated()
+        && request.auth.token.get('role', '') != 'superAdmin'
+        && isClinicMember(resource.data.doctorId, request.auth.uid);
+      allow update: if isAuthenticated()
+        && request.auth.token.get('role', '') != 'superAdmin'
+        && isClinicMember(resource.data.doctorId, request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['clinicHandledAt', 'updatedAt']);
+      allow create, delete: if false;
+    }
+
+    match /followup_threads/{phone} {
+      allow read, write: if false;
+    }
+
     // ============================================================
     // WHATSAPP - PER-CLINIC CREDENTIALS AND ROUTING
     // ============================================================

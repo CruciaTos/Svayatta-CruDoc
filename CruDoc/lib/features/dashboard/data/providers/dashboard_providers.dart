@@ -10,9 +10,14 @@ import 'package:doctor_management_app/features/revenue/data/providers/revenue_pr
 
 /// Ticks every 30 s so waiting times, the greeting and Auto appearance
 /// stay current without new data arriving.
+///
+/// Errors on the tick stream are swallowed so a hiccup never stops the clock.
 final dashboardClockProvider = StreamProvider<DateTime>((ref) async* {
   yield DateTime.now();
-  yield* Stream.periodic(const Duration(seconds: 30), (_) => DateTime.now());
+  yield* Stream.periodic(
+    const Duration(seconds: 30),
+    (_) => DateTime.now(),
+  ).handleError((Object _) {});
 });
 
 /// The dashboard's notion of "now". Tests override this.

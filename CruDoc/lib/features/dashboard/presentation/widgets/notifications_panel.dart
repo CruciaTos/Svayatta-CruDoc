@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/appointments/data/followup_clinic_requests.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_network.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_share_flows.dart'
     show drName;
@@ -216,10 +217,13 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
               ),
           ],
         ),
-      if (feed.attention.isNotEmpty || storage != null)
+      if (feed.attention.isNotEmpty ||
+          feed.followUps.isNotEmpty ||
+          storage != null)
         _Section(
           title: 'Needs attention',
           rows: [
+            for (final f in feed.followUps) _followUpRow(f),
             for (final a in feed.attention)
               _Row(
                 leading: CruIconTile(
@@ -373,6 +377,55 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
           : tab != null
           ? () => _go(tab)
           : null,
+    );
+  }
+
+  /// A follow-up the clinic has to chase: the patient, why, and one-tap
+  /// Call, WhatsApp and Done under it.
+  Widget _followUpRow(FollowUpAttention f) {
+    final p = f.patient;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Row(
+          leading: CruMonogram(name: p.fullName, size: CruSize.iconTile),
+          title: p.fullName,
+          subtitle: f.request.line,
+          onTap: () => _openPatient(p),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            CruSpace.s12 + CruSize.iconTile + CruSpace.s16,
+            0,
+            CruSpace.s12,
+            CruSpace.s8,
+          ),
+          child: Wrap(
+            spacing: CruSpace.s8,
+            runSpacing: CruSpace.s8,
+            children: [
+              CruCapsuleButton(
+                label: 'Call',
+                icon: CruIcons.phone,
+                semanticLabel: 'Call ${p.fullName}',
+                onPressed: () => PatientActions.call(context, p),
+              ),
+              CruCapsuleButton(
+                label: 'WhatsApp',
+                icon: CruIcons.whatsapp,
+                semanticLabel: 'WhatsApp ${p.fullName}',
+                onPressed: () => PatientActions.whatsApp(context, p),
+              ),
+              CruCapsuleButton(
+                label: 'Done',
+                icon: CruIcons.check,
+                semanticLabel: 'Mark ${p.fullName} follow-up as handled',
+                onPressed: () => markFollowUpHandled(f.request.id),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

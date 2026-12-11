@@ -794,6 +794,92 @@ async function findConflictingAppointment(
 }
 
 /**
+ * Books one appointment for an existing patient, refusing if the doctor's
+ * calendar already has a blocking visit overlapping it.
+ *
+ * Used by the WhatsApp follow-up flow, where two patients can pick the same
+ * slot a second apart. The conflict check and the write share one Firestore
+ * transaction (a transaction re-runs if a competing write lands between the
+ * read and the commit), which createAppointment's check-then-add does not.
+ * That handler is left as it is.
+ *
+ * Writes the same document shape as createAppointment, which carries every
+ * field Visit.fromMap reads (lib/features/appointments/data/model/
+ * visits_model.dart). Like it, this writes to `appointments` only.
+ *
+ * `id` makes the booking idempotent: when a document with that id already
+ * exists its id is returned and nothing is written, so a retried webhook
+ * cannot double-book. Returns null on a conflict.
+ */
+export async function bookFollowUpAppointment(params: {
+  clinicId: string;
+  attendingDoctorUid: string;
+  patientId: string;
+  start: Date;
+  durationMinutes?: number;
+  reason?: string;
+  source: "whatsapp_followup";
+  id?: string;
+}): Promise<string | null> {
+  const db = getDb();
+  const duration = params.durationMinutes && params.durationMinutes > 0 ?
+    params.durationMinutes :
+    DEFAULT_SLOT_MINUTES;
+  const startMillis = params.start.getTime();
+  const endMillis = startMillis + duration * 60_000;
+  const end = new Date(endMillis);
+  const ref = params.id ?
+    db.collection("appointments").doc(params.id) :
+    db.collection("appointments").doc();
+
+  return db.runTransaction(async (tx) => {
+    if (params.id) {
+      const existing = await tx.get(ref);
+      if (existing.exists) return ref.id;
+    }
+
+    const snapshot = await tx.get(busyQuery(params.clinicId, params.start, end));
+    const busy = busyIntervalsFrom(
+      snapshot.docs, params.clinicId, params.attendingDoctorUid,
+    );
+    if (busy.some((b) => b.start < endMillis && startMillis < b.end)) {
+      return null;
+    }
+
+    const now = admin.firestore.Timestamp.now();
+    tx.set(ref, {
+      doctorId: params.clinicId,
+      attendingDoctorUid: params.attendingDoctorUid,
+      createdByUid: "",
+      patientId: params.patientId,
+      scheduledStart: admin.firestore.Timestamp.fromDate(params.start),
+      durationMinutes: duration,
+      address: "",
+      latitude: null,
+      longitude: null,
+      mapsLink: null,
+      visitType: "clinic",
+      status: "scheduled",
+      isPaid: false,
+      amountCharged: null,
+      isDeleted: false,
+      invoiceId: null,
+      packageId: null,
+      groupId: null,
+      treatmentType: params.reason || null,
+      therapistNotes: null,
+      therapistNotesAt: null,
+      reminderStatus: null,
+      calendarEventId: null,
+      source: params.source,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return ref.id;
+  });
+}
+
+/**
  * Looks up a patient by phone number for this doctor. If not found,
  * creates a minimal patient record.
  *

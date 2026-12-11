@@ -247,6 +247,9 @@ class NestedFakeDb {
   batch() {
     return new Batch(this);
   }
+  async getAll(...refs) {
+    return Promise.all(refs.map((r) => r.get()));
+  }
   async runTransaction(fn) {
     const tx = new Transaction(this);
     const result = await fn(tx);

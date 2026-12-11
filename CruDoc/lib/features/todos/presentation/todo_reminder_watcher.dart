@@ -9,7 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/push_notifications.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/dashboard/presentation/widgets/notifications_panel.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
+import 'package:doctor_management_app/features/mobile/mobile_notifications.dart';
 import 'package:doctor_management_app/features/todos/data/todo.dart';
 import 'package:doctor_management_app/features/todos/data/todo_format.dart';
 import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
@@ -41,7 +43,9 @@ class _TodoReminderWatcherState extends ConsumerState<TodoReminderWatcher>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    PushNotifications.instance.setRoute('todo', _open);
+    PushNotifications.instance
+      ..setRoute('todo', _open)
+      ..setRoute('followup', _openFollowUp);
     ref.listenManual(myTodosProvider, (_, next) {
       final list = next.value;
       if (list != null) _sync(list);
@@ -51,7 +55,9 @@ class _TodoReminderWatcherState extends ConsumerState<TodoReminderWatcher>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    PushNotifications.instance.clearRoute('todo', _open);
+    PushNotifications.instance
+      ..clearRoute('todo', _open)
+      ..clearRoute('followup', _openFollowUp);
     super.dispose();
   }
 
@@ -66,6 +72,17 @@ class _TodoReminderWatcherState extends ConsumerState<TodoReminderWatcher>
     if (shell != null && shell(DesktopTab.todos)) return;
     // The phone's Tasks tab leads with what's due.
     ref.read(mobileTabSwitcherProvider)?.call(MobileTab.tasks);
+  }
+
+  /// A follow-up that needs the clinic: its row (with Call, WhatsApp and
+  /// Done) is in Notifications.
+  void _openFollowUp(Map<String, dynamic> data) {
+    if (!mounted) return;
+    if (_phone) {
+      openMobileNotifications(context);
+    } else {
+      showNotificationsPanel(context);
+    }
   }
 
   /// One sync at a time; a newer list waits and replaces any older one.

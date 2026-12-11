@@ -4,6 +4,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_models
 import 'package:doctor_management_app/features/inventory/data/models/medicine_model.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 
 /// Turns repository data into the dashboard's view models.
@@ -27,6 +28,7 @@ DashboardData buildDashboard({
   GlanceData? glance;
   UpNextData? upNext;
   DateTime? nextBooking;
+  ScheduleItem? serving;
 
   if (queue != null && visits != null && patients != null) {
     final byId = {for (final p in patients) p.id: p};
@@ -40,6 +42,7 @@ DashboardData buildDashboard({
     schedule = result.items;
     upNext = result.upNext;
     nextBooking = result.nextBooking;
+    serving = result.serving;
 
     final seen = schedule.where((i) => i.status == ScheduleStatus.done).length;
     final open = schedule.where((i) => i.status.isOpen).length;
@@ -98,6 +101,7 @@ DashboardData buildDashboard({
     collected: collected,
     upNext: upNext,
     nextBooking: nextBooking,
+    serving: serving,
     schedule: schedule,
     collections: collections,
     attention: attention,
@@ -105,10 +109,11 @@ DashboardData buildDashboard({
 }
 
 class _ScheduleResult {
-  _ScheduleResult(this.items, this.upNext, this.nextBooking);
+  _ScheduleResult(this.items, this.upNext, this.nextBooking, this.serving);
   final List<ScheduleItem> items;
   final UpNextData? upNext;
   final DateTime? nextBooking;
+  final ScheduleItem? serving;
 }
 
 _ScheduleResult _buildSchedule({
@@ -166,13 +171,14 @@ _ScheduleResult _buildSchedule({
   // and checkedInAt = its appointment time, before the patient arrives.
   // There's no arrival timestamp, so it only counts as waiting once that
   // time has passed, and the wait is measured from the appointment time.
-  bool arrived(QueueEntry e) => !e.isPrebooked || !e.checkedInAt.isAfter(now);
+  bool arrived(QueueEntry e) => hasArrived(e, now);
 
   for (final e in todaysEntries) {
     final visit = e.linkedVisitId == null ? null : visitsById[e.linkedVisitId];
     final patient = e.patientId == null ? null : patientsById[e.patientId];
     final name = _displayName(patient, e.walkInName);
-    final status = switch (e.status) {
+    // The token, unless its visit was already finished, cancelled or missed.
+    final status = switch (effectiveTokenStatus(e, visit?.status)) {
       QueueStatus.inConsultation => ScheduleStatus.inConsultation,
       QueueStatus.called => ScheduleStatus.called,
       QueueStatus.completed => ScheduleStatus.done,
@@ -232,10 +238,14 @@ _ScheduleResult _buildSchedule({
     );
   }
 
+  // List.sort is not stable past a few dozen items, so equal rows (same time,
+  // same token) are kept in arrival order by their position.
+  final position = {for (var i = 0; i < items.length; i++) items[i]: i};
   items.sort((a, b) {
     final t = a.time.compareTo(b.time);
     if (t != 0) return t;
-    return (a.tokenNumber ?? 0).compareTo(b.tokenNumber ?? 0);
+    final n = (a.tokenNumber ?? 0).compareTo(b.tokenNumber ?? 0);
+    return n != 0 ? n : position[a]!.compareTo(position[b]!);
   });
   _groupSchedule(items, groupOf);
 
@@ -255,22 +265,25 @@ _ScheduleResult _buildSchedule({
     return _joinNames(names);
   }
 
-  // Up next: earliest waiting token in exactly the order
-  // QueueRepository.callNext uses (urgent first, then token number), so
-  // "Start consultation" calls the patient shown.
-  int rank(QueueEntry e) => e.priority == QueuePriority.urgent ? 0 : 1;
-  int callOrder(QueueEntry a, QueueEntry b) {
-    final r = rank(a).compareTo(rank(b));
-    if (r != 0) return r;
-    final t = a.tokenNumber.compareTo(b.tokenNumber);
-    return t != 0 ? t : a.checkedInAt.compareTo(b.checkedInAt);
-  }
-
-  final rawWaiting =
-      todaysEntries.where((e) => e.status == QueueStatus.waiting).toList()
-        ..sort(callOrder);
-  final waiting = rawWaiting.where(arrived).toList();
-  final serving = todaysEntries.where((e) => e.isActiveServing).firstOrNull;
+  // Up next: the first of the one shared call order (`callOrder`), the very
+  // list QueueRepository.callNext takes its token from, so "Start
+  // consultation" calls the patient shown.
+  final waiting = callOrder(
+    todaysEntries,
+    now,
+    visitStatuses: {for (final v in activeVisits) v.id: v.status},
+  );
+  // Should two be active at once (physio runs them side by side), name one
+  // deterministically, whatever order the rows arrive in: the consultation
+  // in progress over a mere call, then the first in call order.
+  final servers = todaysEntries.where((e) => e.isActiveServing).toList()
+    ..sort((a, b) {
+      final s = (a.status == QueueStatus.inConsultation ? 0 : 1).compareTo(
+        b.status == QueueStatus.inConsultation ? 0 : 1,
+      );
+      return s != 0 ? s : compareCallOrder(a, b);
+    });
+  final serving = servers.firstOrNull;
 
   UpNextData? upNext;
   if (waiting.isNotEmpty) {
@@ -286,8 +299,10 @@ _ScheduleResult _buildSchedule({
       details: _details(patient, now),
       reason: _clean(e.reason) ?? _clean(visit?.treatmentType),
       patient: patient,
-      isNextInCallOrder: rawWaiting.first.id == e.id,
+      isNextInCallOrder: waiting.first.id == e.id,
       servingName: serving == null ? null : tokenName(serving),
+      servingEntryId: serving?.id,
+      servingCalledOnly: serving?.status == QueueStatus.called,
       isHomeVisit: visit?.visitType == VisitType.home,
       homeAddress: visit?.visitType == VisitType.home
           ? _clean(visit!.address)
@@ -301,7 +316,10 @@ _ScheduleResult _buildSchedule({
       .map((i) => i.time)
       .firstOrNull;
 
-  return _ScheduleResult(items, upNext, nextBooking);
+  final servingItem = serving == null
+      ? null
+      : items.where((i) => i.queueEntryId == serving.id).firstOrNull;
+  return _ScheduleResult(items, upNext, nextBooking, servingItem);
 }
 
 Iterable<AttentionItem> _buildAttention(

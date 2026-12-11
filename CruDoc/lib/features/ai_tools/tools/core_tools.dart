@@ -6,6 +6,7 @@ import 'package:doctor_management_app/features/appointments/data/providers/visit
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_billing_provider.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
@@ -248,11 +249,14 @@ List<AiTool> coreTools() => [
         'completed': n(VisitStatus.completed),
         'cancelled': n(VisitStatus.cancelled),
         'missed': n(VisitStatus.missed),
-        'waitingInQueue': queue
-            .where((e) => e.status == QueueStatus.waiting)
-            .length,
+        // Same count as the dashboard's waiting: here, callable, not deleted.
+        'waitingInQueue': callOrder(
+          queue,
+          now,
+          visitStatuses: {for (final v in visits) v.id: v.status},
+        ).length,
         'inConsultation': queue
-            .where((e) => e.status == QueueStatus.inConsultation)
+            .where((e) => !e.isDeleted && e.status == QueueStatus.inConsultation)
             .length,
         if (upcoming.isNotEmpty)
           'nextAppointment': upcoming.first.scheduledStart.toIso8601String(),

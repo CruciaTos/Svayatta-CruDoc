@@ -1,5 +1,7 @@
 import {getConfig, WhatsAppConfig} from "./config";
-import {buildMessageComponents, TemplateSpec} from "./templates";
+import {
+  APPOINTMENT_REMINDER, buildMessageComponents, TemplateSpec,
+} from "./templates";
 
 /**
  * The Meta Cloud API client.
@@ -64,6 +66,23 @@ export interface SendResult {
 }
 
 /**
+ * The name a template is sent under.
+ *
+ * getConfig() always fills `templateName` (WHATSAPP_TEMPLATE_NAME, else
+ * "appointment_reminder_v1"), so on the shared-number path `config.templateName
+ * || spec.name` sent EVERY template, recalls and campaigns included, under the
+ * appointment reminder's name, which Meta rejects (132000, wrong parameter
+ * count). The env override exists for the reminder only, so it applies to that
+ * template alone; every other template goes out under its own registered name.
+ */
+function registeredNameFor(spec: TemplateSpec, config: WhatsAppConfig): string {
+  if (spec.key === APPOINTMENT_REMINDER.key) {
+    return config.templateName || spec.name;
+  }
+  return spec.name;
+}
+
+/**
  * Sends one template message.
  *
  * @throws MetaSendError when Meta refuses or stays unreachable.
@@ -99,7 +118,7 @@ export async function sendTemplateMessage(params: {
     to: params.to,
     type: "template",
     template: {
-      name: config.templateName || params.spec.name,
+      name: registeredNameFor(params.spec, config),
       language: {code: params.spec.language},
       components,
     },
@@ -194,6 +213,114 @@ export async function sendSessionText(params: {
       to: params.to,
       type: "text",
       text: {preview_url: false, body: params.text},
+    }),
+  });
+
+  const data = (await response.json()) as MetaResponse;
+  if (response.ok && data.messages?.length) {
+    return {messageId: data.messages[0].id};
+  }
+
+  const code = data.error?.code ?? response.status;
+  throw new MetaSendError(
+    data.error?.message || `HTTP ${response.status} from the WhatsApp API`,
+    code,
+    isPermanent(code, response.status),
+  );
+}
+
+/** Meta's limits for an interactive list message. */
+export const LIST_LIMITS = {
+  body: 1024,
+  button: 20,
+  sectionTitle: 24,
+  rowTitle: 24,
+  rowDescription: 72,
+  rows: 10,
+} as const;
+
+export interface ListRow {
+  id: string;
+  title: string;
+  description?: string;
+}
+
+/**
+ * Sends an interactive list ("Choose a time" and a tap-to-pick menu).
+ *
+ * Session-only, like sendSessionText: it is only legal inside the 24 hours a
+ * patient's own message opens. Meta rejects an over-long field with an opaque
+ * 400, so the limits are enforced here with a clear error instead.
+ */
+export async function sendSessionInteractiveList(params: {
+  to: string;
+  body: string;
+  buttonLabel: string;
+  sectionTitle: string;
+  rows: ListRow[];
+  config?: WhatsAppConfig;
+}): Promise<SendResult> {
+  const config = params.config ?? getConfig();
+
+  if (!params.rows.length || params.rows.length > LIST_LIMITS.rows) {
+    throw new Error(`A list needs 1-${LIST_LIMITS.rows} rows.`);
+  }
+  if (params.body.length > LIST_LIMITS.body) {
+    throw new Error(`List body is over ${LIST_LIMITS.body} characters.`);
+  }
+  if (params.buttonLabel.length > LIST_LIMITS.button) {
+    throw new Error(`List button is over ${LIST_LIMITS.button} characters.`);
+  }
+  if (params.sectionTitle.length > LIST_LIMITS.sectionTitle) {
+    throw new Error(
+      `List section title is over ${LIST_LIMITS.sectionTitle} characters.`,
+    );
+  }
+  for (const row of params.rows) {
+    if (row.title.length > LIST_LIMITS.rowTitle) {
+      throw new Error(`List row title is over ${LIST_LIMITS.rowTitle} characters.`);
+    }
+    if ((row.description || "").length > LIST_LIMITS.rowDescription) {
+      throw new Error(
+        `List row description is over ${LIST_LIMITS.rowDescription} characters.`,
+      );
+    }
+  }
+
+  if (config.mode === "dry_run") {
+    throw new MetaSendError("dry_run mode: nothing was sent", 0, true);
+  }
+
+  const url =
+    `https://graph.facebook.com/${config.graphVersion}` +
+    `/${config.phoneNumberId}/messages`;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${config.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: params.to,
+      type: "interactive",
+      interactive: {
+        type: "list",
+        body: {text: params.body},
+        action: {
+          button: params.buttonLabel,
+          sections: [{
+            title: params.sectionTitle,
+            rows: params.rows.map((r) => ({
+              id: r.id,
+              title: r.title,
+              ...(r.description ? {description: r.description} : {}),
+            })),
+          }],
+        },
+      },
     }),
   });
 

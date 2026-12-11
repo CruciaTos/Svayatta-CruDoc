@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
@@ -6,9 +7,11 @@ import 'package:uuid/uuid.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/core/services/firestore_sync_service.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
 import 'package:doctor_management_app/features/appointments/data/services/visits_local_service.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 import 'package:doctor_management_app/features/queue/data/services/queue_local_service.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -28,15 +31,24 @@ class QueueRepository {
     FirestoreSyncService? syncService,
     PatientRepository? patientRepository,
     VisitLocalService? visitLocalService,
+    VisitRepository? visitRepository,
   }) : _localService = localService ?? QueueLocalService(),
        _syncService = syncService ?? FirestoreSyncService.instance,
        _patientRepository = patientRepository ?? PatientRepository(),
-       _visitLocalService = visitLocalService ?? VisitLocalService();
+       _visitLocalService = visitLocalService ?? VisitLocalService(),
+       _visitRepositoryOverride = visitRepository;
 
   final QueueLocalService _localService;
   final FirestoreSyncService _syncService;
   final PatientRepository _patientRepository;
   final VisitLocalService _visitLocalService;
+  final VisitRepository? _visitRepositoryOverride;
+  VisitRepository? _visitRepositoryLazy;
+
+  /// Built on first use, so a queue that never completes a booked visit
+  /// never builds the billing repositories.
+  VisitRepository get _visitRepository =>
+      _visitRepositoryOverride ?? (_visitRepositoryLazy ??= VisitRepository());
 
   static final StreamController<QueueEntry> _consultationStarts =
       StreamController<QueueEntry>.broadcast();
@@ -146,15 +158,29 @@ class QueueRepository {
     return created;
   }
 
-  /// Calls the next waiting token: the earliest [QueuePriority.urgent]
-  /// token if any are waiting, otherwise the lowest [QueueEntry.tokenNumber].
+  /// Calls the next waiting token — the first of [callOrder], the same one
+  /// the Up next card shows: urgent first, then the lowest
+  /// [QueueEntry.tokenNumber], and only tokens that have arrived.
   /// Marks it [QueueStatus.called] and stamps [QueueEntry.calledAt].
   ///
   /// Throws [QueueAlreadyServingException] if another token is already
   /// [QueueStatus.called] or [QueueStatus.inConsultation] — resolve
-  /// that one first via [complete], [skip], or [cancel]. Throws
-  /// [QueueEmptyException] if nobody is waiting.
+  /// that one first via [complete], [skip], [cancel] or [releaseCalled].
+  /// Throws [QueueEmptyException] if nobody is waiting.
   Future<QueueEntry> callNext({bool allowConcurrent = false}) async {
+    final next = await _nextToCall(allowConcurrent: allowConcurrent);
+    final calledAt = DateTime.now();
+    await _updateStatus(
+      next,
+      QueueStatus.called,
+      extra: {'calledAt': calledAt},
+    );
+    unawaited(_syncService.triggerPostWriteSync());
+    return next.copyWith(status: QueueStatus.called, calledAt: calledAt);
+  }
+
+  /// The token [callNext] would call, after the one-at-a-time check.
+  Future<QueueEntry> _nextToCall({required bool allowConcurrent}) async {
     final today = await _localService.getTodaysQueue();
 
     // One patient at a time, unless the practice runs sessions in
@@ -166,35 +192,102 @@ class QueueRepository {
 
     // Pre-booked tokens join the queue at their slot time; until then (or
     // until marked arrived) the patient isn't here and can't be called.
-    final now = DateTime.now();
-    final waiting =
-        today
-            .where(
-              (e) =>
-                  e.status == QueueStatus.waiting &&
-                  !e.checkedInAt.isAfter(now),
-            )
-            .toList()
-          ..sort((a, b) {
-            final rankA = a.priority == QueuePriority.urgent ? 0 : 1;
-            final rankB = b.priority == QueuePriority.urgent ? 0 : 1;
-            if (rankA != rankB) return rankA.compareTo(rankB);
-            return a.tokenNumber.compareTo(b.tokenNumber);
-          });
-
+    final waiting = callOrder(
+      today,
+      DateTime.now(),
+      visitStatuses: await _visitStatusesOf(today),
+    );
     if (waiting.isEmpty) {
       throw const QueueEmptyException();
     }
+    return waiting.first;
+  }
 
-    final next = waiting.first;
-    final calledAt = DateTime.now();
+  /// The status of each booked visit behind [entries], so a token whose visit
+  /// was finished, cancelled or missed is not called (the same input the Up
+  /// next card gives [callOrder]).
+  Future<Map<String, VisitStatus>> _visitStatusesOf(
+    Iterable<QueueEntry> entries,
+  ) async {
+    final out = <String, VisitStatus>{};
+    for (final e in entries) {
+      final id = e.linkedVisitId;
+      if (id == null || id.isEmpty || e.status != QueueStatus.waiting) continue;
+      try {
+        final v = await _visitLocalService.getVisit(id);
+        if (v != null) out[id] = v.status;
+      } catch (_) {
+        // No visit to read: the token alone decides.
+      }
+    }
+    return out;
+  }
+
+  /// Calls a waiting token and starts its consultation in one write, so a
+  /// failure can never leave it called-but-not-started (which would block
+  /// every later call). With no [entryId] it takes the next in call order,
+  /// like [callNext]; with one, exactly that token (the Up next card passes
+  /// the patient it shows).
+  ///
+  /// Throws [QueueAlreadyServingException], [QueueEmptyException] and
+  /// [QueueInvalidTransitionException] like [callNext] / [callEntry].
+  Future<QueueEntry> callAndStart({
+    String? entryId,
+    bool allowConcurrent = false,
+    bool announce = true,
+  }) async {
+    final QueueEntry entry;
+    if (entryId == null) {
+      entry = await _nextToCall(allowConcurrent: allowConcurrent);
+    } else {
+      entry = await _requireEntry(entryId);
+      if (entry.status != QueueStatus.waiting) {
+        throw QueueInvalidTransitionException(entry, QueueStatus.inConsultation);
+      }
+      if (!allowConcurrent) {
+        final today = await _localService.getTodaysQueue();
+        final active = today.where(
+          (e) => e.isActiveServing && e.id != entryId,
+        );
+        if (active.isNotEmpty) {
+          throw QueueAlreadyServingException(active.first);
+        }
+      }
+    }
+    final now = DateTime.now();
     await _updateStatus(
-      next,
-      QueueStatus.called,
-      extra: {'calledAt': calledAt},
+      entry,
+      QueueStatus.inConsultation,
+      extra: {
+        'calledAt': now,
+        'consultationStartedAt': now,
+        if (entry.checkedInAt.isAfter(now)) 'checkedInAt': now,
+      },
     );
     unawaited(_syncService.triggerPostWriteSync());
-    return next.copyWith(status: QueueStatus.called, calledAt: calledAt);
+    final started = entry.copyWith(
+      status: QueueStatus.inConsultation,
+      calledAt: now,
+      consultationStartedAt: now,
+    );
+    if (announce) _consultationStarts.add(started);
+    return started;
+  }
+
+  /// Puts a [QueueStatus.called] token back to [QueueStatus.waiting] —
+  /// called by mistake, or the consultation never started. It keeps its
+  /// token number and check-in time, so it returns to its place in line;
+  /// only [QueueEntry.calledAt] is cleared.
+  ///
+  /// Throws [QueueInvalidTransitionException] if [entryId] isn't
+  /// currently [QueueStatus.called].
+  Future<void> releaseCalled(String entryId) async {
+    final entry = await _requireEntry(entryId);
+    if (entry.status != QueueStatus.called) {
+      throw QueueInvalidTransitionException(entry, QueueStatus.waiting);
+    }
+    await _updateStatus(entry, QueueStatus.waiting, extra: {'calledAt': null});
+    unawaited(_syncService.triggerPostWriteSync());
   }
 
   /// Calls one particular waiting token, out of call order — the doctor
@@ -294,32 +387,49 @@ class QueueRepository {
   /// consult that doesn't need a separate [startConsultation] step.
   ///
   /// Throws [QueueInvalidTransitionException] if [entryId] is in any
-  /// other state.
+  /// other state. Finishing a token that is already completed (the Schedule
+  /// finished its visit first, or a second device did) changes nothing but
+  /// makes sure its visits are completed too, so it never fails or pays twice.
   Future<QueueEntry> complete(String entryId) async {
     final entry = await _requireEntry(entryId);
-    if (entry.status != QueueStatus.inConsultation &&
+    final already = entry.status == QueueStatus.completed;
+    if (!already &&
+        entry.status != QueueStatus.inConsultation &&
         entry.status != QueueStatus.called) {
       throw QueueInvalidTransitionException(entry, QueueStatus.completed);
     }
-    final completedAt = DateTime.now();
-    await _updateStatus(
+    final completedAt = already
+        ? (entry.completedAt ?? DateTime.now())
+        : DateTime.now();
+    // Who this finishes, read before the write: the mates still open (they
+    // follow the token). A mate who was skipped or cancelled was not seen,
+    // so their visit is neither completed nor paid.
+    final finishing = [
       entry,
-      QueueStatus.completed,
-      extra: {'completedAt': completedAt},
-    );
+      for (final m in await _groupMates(entry))
+        if (already ? m.status == QueueStatus.completed : !_isClosed(m.status))
+          m,
+    ];
+    if (!already) {
+      await _updateStatus(
+        entry,
+        QueueStatus.completed,
+        extra: {'completedAt': completedAt},
+      );
+    }
 
     // Pre-booked appointments (everyone on a shared token): mark each
     // patient's own visit completed.
-    for (final e in [entry, ...await _groupMates(entry)]) {
+    // Through VisitRepository.updateStatus, so finishing here stamps
+    // payment and revenue exactly like completing from the Schedule. A
+    // failure never blocks the queue write above, but it is recorded.
+    for (final e in finishing) {
       final visitId = e.linkedVisitId;
       if (visitId == null || visitId.isEmpty) continue;
       try {
-        await _visitLocalService.updateVisit(visitId, {
-          'status': VisitStatus.completed.value,
-          'updatedAt': completedAt,
-        });
-      } catch (_) {
-        // Best-effort sync to visit record
+        await _visitRepository.updateStatus(visitId, VisitStatus.completed);
+      } catch (error, stack) {
+        _logVisitFailure('complete', visitId, error, stack);
       }
     }
 
@@ -367,9 +477,22 @@ class QueueRepository {
   /// Cancels a token entirely — the patient left, or it was checked in
   /// by mistake. Distinct from [skip]: a cancelled token is done for
   /// the day and [requeue] won't bring it back.
+  ///
+  /// Throws [QueueInvalidTransitionException] for a completed token: that
+  /// visit happened and was paid, so it cannot be turned into a cancelled
+  /// one. Cancelling an already cancelled token does nothing.
   Future<void> cancel(String entryId) async {
     final entry = await _requireEntry(entryId);
-    for (final e in [entry, ...await _groupMates(entry)]) {
+    if (entry.status == QueueStatus.completed) {
+      throw QueueInvalidTransitionException(entry, QueueStatus.cancelled);
+    }
+    if (entry.status == QueueStatus.cancelled) return;
+    // Mates already finished, skipped or cancelled keep their own visit.
+    for (final e in [
+      entry,
+      for (final m in await _groupMates(entry))
+        if (!_isClosed(m.status)) m,
+    ]) {
       final visitId = e.linkedVisitId;
       if (visitId == null || visitId.isEmpty) continue;
       try {
@@ -377,8 +500,8 @@ class QueueRepository {
           'status': VisitStatus.cancelled.value,
           'updatedAt': DateTime.now(),
         });
-      } catch (_) {
-        // Best-effort sync
+      } catch (error, stack) {
+        _logVisitFailure('cancel', visitId, error, stack);
       }
     }
     await _updateStatus(entry, QueueStatus.cancelled);
@@ -397,11 +520,7 @@ class QueueRepository {
       scheduledStart: visit.scheduledStart,
       reason: visit.treatmentType ?? visit.therapistNotes,
       priority: priority,
-      status: visit.status == VisitStatus.completed
-          ? QueueStatus.completed
-          : (visit.status == VisitStatus.cancelled
-                ? QueueStatus.cancelled
-                : QueueStatus.waiting),
+      status: tokenStatusForVisit(visit.status),
       groupId: visit.groupId,
     );
     unawaited(_syncService.triggerPostWriteSync());
@@ -442,9 +561,10 @@ class QueueRepository {
     return entry;
   }
 
-  /// Moves [entry], and everyone sharing its token who is at the same
-  /// stage, to [status]: patients seen together are called, seen and
-  /// finished together.
+  /// Moves [entry], and everyone sharing its token, to [status]: patients
+  /// seen together are called, seen and finished together. Calling and
+  /// starting move only mates at the same stage as [entry]; finishing,
+  /// cancelling or skipping take every mate not already finished.
   Future<void> _updateStatus(
     QueueEntry entry,
     QueueStatus status, {
@@ -456,12 +576,24 @@ class QueueRepository {
       ...extra,
     };
     await _localService.updateEntry(entry.id, data);
+    final closing =
+        status == QueueStatus.completed ||
+        status == QueueStatus.cancelled ||
+        status == QueueStatus.skipped;
     for (final mate in await _groupMates(entry)) {
-      if (mate.status == entry.status) {
+      final follows = closing
+          ? !_isClosed(mate.status)
+          : mate.status == entry.status;
+      if (follows) {
         await _localService.updateEntry(mate.id, data);
       }
     }
   }
+
+  static bool _isClosed(QueueStatus s) =>
+      s == QueueStatus.completed ||
+      s == QueueStatus.cancelled ||
+      s == QueueStatus.skipped;
 
   /// Everyone else on [entry]'s shared token that day.
   Future<List<QueueEntry>> _groupMates(QueueEntry entry) async {
@@ -571,9 +703,28 @@ class QueueRepository {
           'groupId': null,
           'updatedAt': DateTime.now(),
         });
-      } catch (_) {}
+      } catch (error, stack) {
+        _logVisitFailure('leaveToken', visitId, error, stack);
+      }
     }
     unawaited(_syncService.triggerPostWriteSync());
+  }
+
+  /// The linked visit could not follow the queue token. Not fatal for the
+  /// queue write, but never silent either.
+  void _logVisitFailure(
+    String action,
+    String visitId,
+    Object error,
+    StackTrace stack,
+  ) {
+    developer.log(
+      'Queue $action: could not update linked visit $visitId',
+      name: 'queue',
+      level: 900,
+      error: error,
+      stackTrace: stack,
+    );
   }
 
   /// A walk-in token gets a patient record; the token keeps its number.

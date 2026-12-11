@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/appointments/data/followup_clinic_requests.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/presentation/session_details_sheet.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -89,6 +90,7 @@ class _MobileNotificationsScreenState
     final empty =
         feed.items.isEmpty &&
         feed.attention.isEmpty &&
+        feed.followUps.isEmpty &&
         feed.birthdays.isEmpty &&
         storage == null &&
         tickets.isEmpty &&
@@ -153,10 +155,13 @@ class _MobileNotificationsScreenState
               ),
           ],
         ),
-      if (feed.attention.isNotEmpty || storage != null)
+      if (feed.attention.isNotEmpty ||
+          feed.followUps.isNotEmpty ||
+          storage != null)
         MobileRowGroup(
           title: 'Needs attention',
           children: [
+            for (final f in feed.followUps) _followUpRow(f),
             for (final a in feed.attention)
               MobileRow(
                 leading: MobileIconTile(
@@ -305,6 +310,64 @@ class _MobileNotificationsScreenState
           ? () =>
                 openMobileDestination(context, tab, backLabel: 'Notifications')
           : null,
+    );
+  }
+
+  static const double _followAvatar = 38;
+
+  /// A follow-up the clinic has to chase: the patient, why, and one-tap
+  /// Call, WhatsApp and Done under it.
+  Widget _followUpRow(FollowUpAttention f) {
+    final p = f.patient;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MobileRow(
+          leading: MobileAvatar(
+            name: p.fullName,
+            size: _followAvatar,
+            patientId: p.id,
+          ),
+          title: p.fullName,
+          titleStyle: _sentence,
+          subtitle: f.request.line,
+          subtitleMaxLines: null,
+          chevron: true,
+          onTap: () => openMobilePatient(context, p),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            CruSpace.s16 + _followAvatar + CruSpace.s12,
+            0,
+            CruSpace.s16,
+            CruSpace.s12,
+          ),
+          child: Wrap(
+            spacing: CruSpace.s8,
+            runSpacing: CruSpace.s8,
+            children: [
+              CruCapsuleButton(
+                label: 'Call',
+                icon: CruIcons.phone,
+                semanticLabel: 'Call ${p.fullName}',
+                onPressed: () => PatientActions.call(context, p),
+              ),
+              CruCapsuleButton(
+                label: 'WhatsApp',
+                icon: CruIcons.whatsapp,
+                semanticLabel: 'WhatsApp ${p.fullName}',
+                onPressed: () => PatientActions.whatsApp(context, p),
+              ),
+              CruCapsuleButton(
+                label: 'Done',
+                icon: CruIcons.check,
+                semanticLabel: 'Mark ${p.fullName} follow-up as handled',
+                onPressed: () => markFollowUpHandled(f.request.id),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

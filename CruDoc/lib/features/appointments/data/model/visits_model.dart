@@ -184,6 +184,9 @@ class Visit {
   final String? groupId;
   final String? treatmentType;
   final String? therapistNotes;
+
+  /// When [therapistNotes] last changed; not the visit's own date.
+  final DateTime? therapistNotesAt;
   final String? reminderStatus;
   final String? calendarEventId;
   final String attendingDoctorUid;
@@ -214,6 +217,7 @@ class Visit {
     this.groupId,
     this.treatmentType,
     this.therapistNotes,
+    this.therapistNotesAt,
     this.reminderStatus,
     this.calendarEventId,
     this.attendingDoctorUid = '',
@@ -266,6 +270,9 @@ class Visit {
       groupId: map['groupId'] as String?,
       treatmentType: map['treatmentType'] as String?,
       therapistNotes: map['therapistNotes'] as String?,
+      therapistNotesAt: map['therapistNotesAt'] == null
+          ? null
+          : _timestampToDate(map['therapistNotesAt']),
       reminderStatus: map['reminderStatus'] as String?,
       calendarEventId: map['calendarEventId'] as String?,
       attendingDoctorUid: map['attendingDoctorUid'] as String? ?? '',
@@ -297,6 +304,9 @@ class Visit {
       'groupId': groupId,
       'treatmentType': treatmentType,
       'therapistNotes': therapistNotes,
+      'therapistNotesAt': therapistNotesAt == null
+          ? null
+          : Timestamp.fromDate(therapistNotesAt!),
       'reminderStatus': reminderStatus,
       'calendarEventId': calendarEventId,
       'attendingDoctorUid': attendingDoctorUid,
@@ -327,6 +337,7 @@ class Visit {
     bool clearGroupId = false,
     String? treatmentType,
     String? therapistNotes,
+    DateTime? therapistNotesAt,
     String? reminderStatus,
     String? calendarEventId,
     String? attendingDoctorUid,
@@ -354,6 +365,7 @@ class Visit {
       groupId: clearGroupId ? null : (groupId ?? this.groupId),
       treatmentType: treatmentType ?? this.treatmentType,
       therapistNotes: therapistNotes ?? this.therapistNotes,
+      therapistNotesAt: therapistNotesAt ?? this.therapistNotesAt,
       reminderStatus: reminderStatus ?? this.reminderStatus,
       calendarEventId: calendarEventId ?? this.calendarEventId,
       attendingDoctorUid: attendingDoctorUid ?? this.attendingDoctorUid,

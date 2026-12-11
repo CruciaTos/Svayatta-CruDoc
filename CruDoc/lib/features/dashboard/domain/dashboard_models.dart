@@ -119,6 +119,8 @@ class UpNextData {
     this.reason,
     this.patient,
     this.servingName,
+    this.servingEntryId,
+    this.servingCalledOnly = false,
     this.isHomeVisit = false,
     this.homeAddress,
     this.bookedFor,
@@ -138,9 +140,8 @@ class UpNextData {
   /// "23 y · Female · Returning · Last visit 14 Aug, seasonal allergy".
   final String details;
 
-  /// True when `QueueRepository.callNext` would call this token. The
-  /// repository can only call the next token in its own order, so the
-  /// dashboard can start this consultation directly only when this is it.
+  /// True when `QueueRepository.callNext` would call this token: this card
+  /// and the repository take the same first entry of `callOrder`.
   final bool isNextInCallOrder;
   final int? tokenNumber;
   final String? reason;
@@ -148,6 +149,14 @@ class UpNextData {
 
   /// Someone already being served, if any.
   final String? servingName;
+
+  /// The queue token of [servingName], so the card can offer to finish it or
+  /// put it back.
+  final String? servingEntryId;
+
+  /// The one being served was called but the consultation never started, so
+  /// it can be put back in line.
+  final bool servingCalledOnly;
 }
 
 class CollectionDay {
@@ -197,6 +206,7 @@ class DashboardData {
     this.collected,
     this.upNext,
     this.nextBooking,
+    this.serving,
     this.schedule,
     this.collections,
     this.attention,
@@ -209,6 +219,10 @@ class DashboardData {
 
   /// The next booked visit that hasn't checked in (for "No one waiting").
   final DateTime? nextBooking;
+
+  /// Who is being served now: the consultation in progress, else the first
+  /// one called (the same pick as [UpNextData.servingName]).
+  final ScheduleItem? serving;
   final List<ScheduleItem>? schedule;
   final CollectionsData? collections;
   final List<AttentionItem>? attention;

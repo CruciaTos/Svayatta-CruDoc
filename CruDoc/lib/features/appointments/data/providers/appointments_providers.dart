@@ -40,33 +40,24 @@ final apptItemsProvider = Provider<AsyncValue<List<ApptItem>>>((ref) {
   final p = patients.value ?? (patients.hasError ? const [] : null);
   if (v == null || p == null) return const AsyncValue.loading();
 
-  final filteredVisits = doctorFilter == null
-      ? v
-      : v.where((visit) {
-          final docUid = visit.attendingDoctorUid;
-          final isOwner = doctorFilter == tenantId;
-          return isOwner
-              ? (docUid == tenantId || docUid.isEmpty)
-              : (docUid == doctorFilter);
-        }).toList();
-
-  final qList = queue.value ?? const [];
-  final filteredQueue = doctorFilter == null
-      ? qList
-      : qList.where((q) {
-          final docUid = q.attendingDoctorUid;
-          final isOwner = doctorFilter == tenantId;
-          return isOwner
-              ? (docUid == tenantId || docUid.isEmpty)
-              : (docUid == doctorFilter);
-        }).toList();
+  // The doctor filter only hides rows. Status and who is next are worked out
+  // from every visit and the whole queue, so filtering never changes them.
+  bool visible(Visit visit) {
+    if (doctorFilter == null) return true;
+    final docUid = visit.attendingDoctorUid;
+    final isOwner = doctorFilter == tenantId;
+    return isOwner
+        ? (docUid == tenantId || docUid.isEmpty)
+        : (docUid == doctorFilter);
+  }
 
   return AsyncValue.data(
     ApptsBuilder.items(
-      visits: filteredVisits,
+      visits: v,
       patients: p,
-      todaysQueue: filteredQueue,
+      todaysQueue: queue.value ?? const [],
       now: now,
+      visible: visible,
     ),
   );
 });

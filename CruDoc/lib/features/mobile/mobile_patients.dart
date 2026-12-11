@@ -537,187 +537,195 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
       access: ref.watch(clinicAccessProvider).value,
     ).any((t) => t.tab == DesktopTab.recalls);
 
-    return NotificationListener<ScrollNotification>(
-      onNotification: (n) => view == null ? false : _onScroll(n, view),
-      child: CustomScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        slivers: [
-          SliverToBoxAdapter(
-            child: MobileHeader(
-              title: 'Patients',
-              subtitle: view == null
-                  ? null
-                  : PatientFormat.headerLine(view.total, view.newThisMonth),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (recalls) ...[
-                    MobileCircleButton(
-                      icon: RecIcons.recall,
-                      filled: false,
-                      semanticLabel: 'Recalls',
-                      onPressed: () => openMobileDestination(
-                        context,
-                        DesktopTab.recalls,
-                        backLabel: 'Patients',
+    return Column(
+      children: [
+        MobileHeader(
+          title: 'Patients',
+          subtitle: view == null
+              ? null
+              : PatientFormat.headerLine(view.total, view.newThisMonth),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (recalls) ...[
+                MobileCircleButton(
+                  icon: RecIcons.recall,
+                  filled: false,
+                  semanticLabel: 'Recalls',
+                  onPressed: () => openMobileDestination(
+                    context,
+                    DesktopTab.recalls,
+                    backLabel: 'Patients',
+                  ),
+                ),
+                const SizedBox(width: CruSpace.s8),
+              ],
+              TutorialAnchor(
+                target: TutorialTarget.mobileAddPatient,
+                shape: TutorialShape.circle,
+                child: MobileCircleButton(
+                  icon: CruIcons.userPlus,
+                  semanticLabel: 'Add patient',
+                  onPressed: () => DashboardActions.addPatient(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            MobileMetrics.gutter,
+            CruSpace.s16,
+            MobileMetrics.gutter,
+            CruSpace.s12,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: MobileSearchField(
+                  controller: _search,
+                  hint: 'Name or phone number',
+                  onChanged: (q) => ref
+                      .read(patientsListControllerProvider.notifier)
+                      .setQuery(q),
+                  trailing: MobileSearchTool(
+                    icon: CruIcons.settings,
+                    semanticLabel: 'Filter patients',
+                    active: state.filter != PatientFilter.all,
+                    onTap: () => _openFilterSheet(state, view),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) => view == null ? false : _onScroll(n, view),
+            child: CustomScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                if (view?.balanceStrip case final b?)
+                  _strip(
+                    context,
+                    '${PatientFormat.rupees(b.total)} outstanding · '
+                    '${b.patients} ${b.patients == 1 ? 'patient' : 'patients'}',
+                  ),
+                if (view?.followUpStrip case final f?)
+                  _strip(
+                    context,
+                    '${f.patients} ${f.patients == 1 ? 'patient' : 'patients'} · '
+                    'longest overdue ${PatientFormat.days(f.longestDays)}',
+                  ),
+                ...switch (async) {
+                  AsyncData(:final value) when value.total == 0 => [
+                    SliverToBoxAdapter(
+                      child: MobileEmpty(
+                        icon: CruIcons.patients,
+                        title: 'No patients yet',
+                        body: 'Add your first patient to start their record.',
+                        action: 'Add patient',
+                        onAction: () => DashboardActions.addPatient(context),
                       ),
                     ),
-                    const SizedBox(width: CruSpace.s8),
                   ],
-                  TutorialAnchor(
-                    target: TutorialTarget.mobileAddPatient,
-                    shape: TutorialShape.circle,
-                    child: MobileCircleButton(
-                      icon: CruIcons.userPlus,
-                      semanticLabel: 'Add patient',
-                      onPressed: () => DashboardActions.addPatient(context),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                MobileMetrics.gutter,
-                CruSpace.s16,
-                MobileMetrics.gutter,
-                CruSpace.s12,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: MobileSearchField(
-                      controller: _search,
-                      hint: 'Name or phone number',
-                      onChanged: (q) => ref
-                          .read(patientsListControllerProvider.notifier)
-                          .setQuery(q),
-                      trailing: MobileSearchTool(
-                        icon: CruIcons.settings,
-                        semanticLabel: 'Filter patients',
-                        active: state.filter != PatientFilter.all,
-                        onTap: () => _openFilterSheet(state, view),
+                  AsyncData(:final value) when value.rows.isEmpty => [
+                    SliverToBoxAdapter(
+                      child: MobileEmpty(
+                        icon: CruIcons.search,
+                        title: 'No matches',
+                        body: state.query.isEmpty
+                            ? 'No one fits this filter right now.'
+                            : 'No patient matches "${state.query}".',
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          if (view?.balanceStrip case final b?)
-            _strip(
-              context,
-              '${PatientFormat.rupees(b.total)} outstanding · '
-              '${b.patients} ${b.patients == 1 ? 'patient' : 'patients'}',
-            ),
-          if (view?.followUpStrip case final f?)
-            _strip(
-              context,
-              '${f.patients} ${f.patients == 1 ? 'patient' : 'patients'} · '
-              'longest overdue ${PatientFormat.days(f.longestDays)}',
-            ),
-          ...switch (async) {
-            AsyncData(:final value) when value.total == 0 => [
-              SliverToBoxAdapter(
-                child: MobileEmpty(
-                  icon: CruIcons.patients,
-                  title: 'No patients yet',
-                  body: 'Add your first patient to start their record.',
-                  action: 'Add patient',
-                  onAction: () => DashboardActions.addPatient(context),
-                ),
-              ),
-            ],
-            AsyncData(:final value) when value.rows.isEmpty => [
-              SliverToBoxAdapter(
-                child: MobileEmpty(
-                  icon: CruIcons.search,
-                  title: 'No matches',
-                  body: state.query.isEmpty
-                      ? 'No one fits this filter right now.'
-                      : 'No patient matches "${state.query}".',
-                ),
-              ),
-            ],
-            AsyncData(:final value) => [
-              const SliverToBoxAdapter(child: SizedBox(height: CruSpace.s16)),
-              for (final (i, g) in value.groups.indexed) ...[
-                if (i > 0)
-                  const SliverToBoxAdapter(
-                    child: SizedBox(height: CruSpace.s12),
-                  ),
-                SliverToBoxAdapter(
-                  child: MobileRowGroup(
-                    title: g.title,
-                    children: [
-                      for (final s in g.rows)
-                        MobileSwipeRow(
-                          key: ValueKey(s.id),
-                          action: _rightSwipe(
-                            s,
-                            toothChart: canChart,
-                            physio: canPhysioSwipe,
-                          ),
-                          leftAction: _bookSwipe(s, canBook: canBook),
-                          // Only the outer fifths swipe the row; the middle
-                          // 60% changes tabs as usual.
-                          edgeFraction: 0.2,
-                          child: _PatientRow(
-                            summary: s,
-                            now: now,
-                            onTap: () => openMobilePatient(context, s.patient),
-                            onLongPress: () => _actionsSheet(s),
+                  ],
+                  AsyncData(:final value) => [
+                    const SliverToBoxAdapter(
+                      child: SizedBox(height: CruSpace.s16),
+                    ),
+                    for (final (i, g) in value.groups.indexed) ...[
+                      if (i > 0)
+                        const SliverToBoxAdapter(
+                          child: SizedBox(height: CruSpace.s12),
+                        ),
+                      SliverToBoxAdapter(
+                        child: MobileRowGroup(
+                          title: g.title,
+                          children: [
+                            for (final s in g.rows)
+                              MobileSwipeRow(
+                                key: ValueKey(s.id),
+                                action: _rightSwipe(
+                                  s,
+                                  toothChart: canChart,
+                                  physio: canPhysioSwipe,
+                                ),
+                                leftAction: _bookSwipe(s, canBook: canBook),
+                                // Only the outer fifths swipe the row; the middle
+                                // 60% changes tabs as usual.
+                                edgeFraction: 0.2,
+                                child: _PatientRow(
+                                  summary: s,
+                                  now: now,
+                                  onTap: () =>
+                                      openMobilePatient(context, s.patient),
+                                  onLongPress: () => _actionsSheet(s),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (value.visible.length < value.rows.length)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(CruSpace.s16),
+                          child: Center(
+                            child: Text(
+                              'Showing ${value.visible.length} of ${value.rows.length}',
+                              style: MobileType.caption.tint(
+                                // On the Day cobalt field, light; else as before.
+                                !context.cru.isEvening &&
+                                        kMobileDayLook == MobileDayLook.cobalt
+                                    ? Colors.white.withValues(alpha: 0.7)
+                                    : context.cru.label3,
+                              ),
+                            ),
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
+                  AsyncError(:final error) => [
+                    SliverToBoxAdapter(
+                      child: MobileEmpty(
+                        icon: CruIcons.warning,
+                        title: 'Could not load patients',
+                        body: '$error',
+                      ),
+                    ),
+                  ],
+                  _ => [
+                    const SliverToBoxAdapter(
+                      child: SizedBox(height: CruSpace.s16),
+                    ),
+                    const SliverToBoxAdapter(
+                      child: MobileRowGroup(
+                        children: [
+                          MobileLoading('Loading patients…', height: 160),
+                        ],
+                      ),
+                    ),
+                  ],
+                },
+                SliverToBoxAdapter(
+                  child: SizedBox(height: MobileMetrics.bottom(context)),
                 ),
               ],
-              if (value.visible.length < value.rows.length)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(CruSpace.s16),
-                    child: Center(
-                      child: Text(
-                        'Showing ${value.visible.length} of ${value.rows.length}',
-                        style: MobileType.caption.tint(
-                          // On the Day cobalt field, light; else as before.
-                          !context.cru.isEvening &&
-                                  kMobileDayLook == MobileDayLook.cobalt
-                              ? Colors.white.withValues(alpha: 0.7)
-                              : context.cru.label3,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-            AsyncError(:final error) => [
-              SliverToBoxAdapter(
-                child: MobileEmpty(
-                  icon: CruIcons.warning,
-                  title: 'Could not load patients',
-                  body: '$error',
-                ),
-              ),
-            ],
-            _ => [
-              const SliverToBoxAdapter(child: SizedBox(height: CruSpace.s16)),
-              const SliverToBoxAdapter(
-                child: MobileRowGroup(
-                  children: [MobileLoading('Loading patients…', height: 160)],
-                ),
-              ),
-            ],
-          },
-          SliverToBoxAdapter(
-            child: SizedBox(height: MobileMetrics.bottom(context)),
+            ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

@@ -94,36 +94,26 @@ abstract final class MobileMetrics {
   static double bottom(BuildContext context) => blurHeight(context);
 }
 
-/// Soft gradient blur under the floating nav: page content scrolling
-/// beneath it blurs and fades toward the canvas colour. Never takes taps.
-/// Place it in the Stack just before the nav's Positioned.
+/// Glass under the floating nav: page content passing beneath it is
+/// frosted, not washed out. The blur builds up over the strip above the
+/// nav from stacked backdrop blurs (a mask over one blur doesn't blur in
+/// Flutter), and is full from the nav's top edge down, so it wraps the
+/// whole pill. No colour veil. Never takes taps. Place it in the Stack
+/// just before the nav's Positioned.
 class MobileNavBlur extends StatelessWidget {
   const MobileNavBlur({super.key, this.visible = true});
 
   /// False fades the blur away (the nav is sliding off).
   final bool visible;
 
+  /// Layers in the build-up; each adds a little blur, so they compound
+  /// into a smooth ramp (about sigma 20 under the nav).
+  static const _layers = 3;
+  static const _sigma = 11.5;
+
   @override
   Widget build(BuildContext context) {
-    final canvas = MobileCanvas.bottom(context.cru.isEvening);
     final height = MobileMetrics.blurHeight(context);
-    // The fade is only the strip above the nav: from the nav's top edge
-    // down, the blur is full, so it wraps the whole pill, not just its foot.
-    final edge = CruSpace.s32 / height;
-    final veil = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: [0, edge, 1],
-          colors: [
-            canvas.withValues(alpha: 0),
-            canvas.withValues(alpha: 0.45),
-            canvas.withValues(alpha: 0.7),
-          ],
-        ),
-      ),
-    );
     return Positioned(
       left: 0,
       right: 0,
@@ -134,35 +124,32 @@ class MobileNavBlur extends StatelessWidget {
           opacity: visible ? 1 : 0,
           duration: CruMotion.of(context, CruMotion.standard),
           curve: Curves.easeOutCubic,
-          child: RepaintBoundary(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (!LowEndMode.enabled.value)
-                  ClipRect(
-                    child: ShaderMask(
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (r) => LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: [0, edge * 0.55, edge, 1],
-                        colors: const [
-                          Color(0x00000000),
-                          Color(0xA0000000),
-                          Color(0xFF000000),
-                          Color(0xFF000000),
-                        ],
-                      ).createShader(r),
-                      child: BackdropFilter(
-                        filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
+          child: LowEndMode.enabled.value
+              ? const SizedBox.expand()
+              : RepaintBoundary(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (var i = 0; i < _layers; i++)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          top: CruSpace.s32 * i / (_layers - 1),
+                          child: ClipRect(
+                            child: BackdropFilter(
+                              filter: ui.ImageFilter.blur(
+                                sigmaX: _sigma,
+                                sigmaY: _sigma,
+                                tileMode: TileMode.mirror,
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                veil,
-              ],
-            ),
-          ),
+                ),
         ),
       ),
     );

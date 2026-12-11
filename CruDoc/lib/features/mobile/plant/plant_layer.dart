@@ -8,6 +8,7 @@ import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/mobile/plant/ambient_clock.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_paint.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
 import 'package:doctor_management_app/shared/widgets/still_layer.dart';
@@ -92,7 +93,6 @@ class _MoneyPlantArtState extends State<MoneyPlantArt>
     final random = math.Random();
     final pieces = <_Piece>[];
     for (var i = 0; i < shape.vines.length; i++) {
-      if (before.regrown[i] == after.regrown[i]) continue;
       final vine = shape.vines[i];
       final was = before.grownAt(i, widget.now) * vine.length;
       final left = after.grownAt(i, widget.now) * vine.length;
@@ -311,8 +311,9 @@ class _FishPainter extends CustomPainter {
       scene.atBowl(
         canvas,
         // Held still, it is caught side on.
-        () => paintGoldfish(
+        () => paintFish(
           canvas,
+          FishLook.of(scene.plant!.seed),
           moving ? seconds.value + 1.4 : 1.4,
           unwell: unwell,
         ),

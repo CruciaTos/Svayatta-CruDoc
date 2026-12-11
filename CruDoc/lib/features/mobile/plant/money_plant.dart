@@ -25,8 +25,21 @@ const int plantStartStage = 40;
 /// in a row (a week at the usual pace).
 const int fishNeglectStages = 28;
 
-/// A vine longer than this can be cut.
-const double _worthTrimming = 95;
+/// A trim never takes the plant back past this stage.
+const int _trimFloor = 24;
+
+/// How many stages of growth one snip takes off, 1 to 7: nearly always 4
+/// or fewer.
+int trimDepth(math.Random random) {
+  const chances = [22, 25, 22, 19, 6, 4, 2]; // out of 100, for 1 to 7
+  var roll = random.nextInt(100);
+  var stages = 1;
+  while (roll >= chances[stages - 1]) {
+    roll -= chances[stages - 1];
+    stages++;
+  }
+  return stages;
+}
 
 /// How the plant is doing, in words.
 enum PlantCondition {
@@ -42,8 +55,7 @@ enum PlantCondition {
   final String label;
 }
 
-/// One person's money plant: what it is, when it was planted, and where
-/// each trimmed vine is growing back from.
+/// One person's money plant: what it is and how far along it has grown.
 @immutable
 class MoneyPlant {
   const MoneyPlant({
@@ -100,8 +112,8 @@ class MoneyPlant {
   /// A goldfish lives in the bowl. Once lost it never comes back.
   final bool fish;
 
-  /// For each vine that has been trimmed, the time it now counts its
-  /// growth from.
+  /// Vines that count their growth from a time of their own: ones cut back
+  /// by an earlier version of the trim.
   final Map<int, DateTime> regrown;
 
   /// When the present spell of being overgrown began, remembered across a
@@ -109,13 +121,14 @@ class MoneyPlant {
   final DateTime? overgrownSince;
 
   MoneyPlant _with({
+    DateTime? born,
     bool? fish,
     Map<int, DateTime>? regrown,
     DateTime? Function()? overgrownSince,
   }) => MoneyPlant(
     seed: seed,
     variety: variety,
-    born: born,
+    born: born ?? this.born,
     fish: fish ?? this.fish,
     regrown: regrown ?? this.regrown,
     overgrownSince: overgrownSince == null
@@ -133,13 +146,15 @@ class MoneyPlant {
   DateTime _startOf(int vine) =>
       regrown[vine] ?? born.add(plantStage * vinePlans[vine].from);
 
+  /// How many stages of its growth [vine] has had.
+  int _stagesOf(int vine, DateTime now) =>
+      (now.difference(_startOf(vine)).inMilliseconds ~/
+              plantStage.inMilliseconds)
+          .clamp(0, vinePlans[vine].over);
+
   /// How much of its full length [vine] has, 0 to 1.
-  double grownAt(int vine, DateTime now) {
-    final stages =
-        now.difference(_startOf(vine)).inMilliseconds ~/
-        plantStage.inMilliseconds;
-    return (stages / vinePlans[vine].over).clamp(0.0, 1.0);
-  }
+  double grownAt(int vine, DateTime now) =>
+      _stagesOf(vine, now) / vinePlans[vine].over;
 
   /// When the earliest of the vines that are overgrown now became so.
   DateTime? _firstOvergrown(DateTime now) {
@@ -200,36 +215,36 @@ class MoneyPlant {
     return _with(fish: false);
   }
 
-  /// Three of the long vines, cut back to a third: the overgrowth first,
-  /// then the longest. Null when none is long enough. Neglect is judged
-  /// first, so a late trim does not save the goldfish.
-  MoneyPlant? trimmedAt(DateTime now) {
-    final shape = PlantGeometry.reference(seed);
-    double length(int i) => grownAt(i, now) * shape.vines[i].length;
-    final long =
-        [
-          for (var i = 0; i < vinePlans.length; i++)
-            if (length(i) > _worthTrimming) i,
-        ]..sort((a, b) {
-          if (vinePlans[a].far != vinePlans[b].far) {
-            return vinePlans[a].far ? -1 : 1;
-          }
-          return length(b).compareTo(length(a));
-        });
-    if (long.isEmpty) return null;
-
+  /// The plant as it was [stages] stages of growth ago, growing on from
+  /// there. Null when it is too small to cut. Neglect is judged first, so a
+  /// late trim does not save the goldfish.
+  MoneyPlant? trimmedAt(DateTime now, int stages) {
     final before = checkedAt(now);
-    final cut = before._with(
-      regrown: {
-        ...regrown,
-        for (final i in long.take(3))
-          i: now.subtract(
-            plantStage * (grownAt(i, now) / 3 * vinePlans[i].over),
-          ),
-      },
+    // A plant past its last stage has looked the same ever since, so count
+    // it as no older than that.
+    final oldest = now.subtract(plantStage * plantLastStage);
+    final aged = before._with(born: born.isBefore(oldest) ? oldest : born);
+    // When it last grew: just now, unless every vine has been full a while.
+    var grew = aged.born;
+    for (var i = 0; i < vinePlans.length; i++) {
+      final had = aged._stagesOf(i, now);
+      if (had == 0) continue;
+      final at = aged._startOf(i).add(plantStage * had);
+      if (at.isAfter(grew)) grew = at;
+    }
+    final age =
+        grew.difference(aged.born).inMilliseconds ~/ plantStage.inMilliseconds;
+    final cut = math.min(stages, age - _trimFloor);
+    if (cut <= 0) return null;
+
+    // Moving every start later by this much turns the clock back.
+    final back = now.difference(grew) + plantStage * cut;
+    final trimmed = aged._with(
+      born: aged.born.add(back),
+      regrown: {for (final e in regrown.entries) e.key: e.value.add(back)},
     );
-    final stillOvergrown = cut._firstOvergrown(now) != null;
-    return cut._with(
+    final stillOvergrown = trimmed._firstOvergrown(now) != null;
+    return trimmed._with(
       overgrownSince: () =>
           stillOvergrown ? before.overgrownSinceAt(now) : null,
     );
@@ -244,6 +259,7 @@ final moneyPlantProvider =
 /// Keeps the plant on this phone.
 class MoneyPlantController extends AsyncNotifier<MoneyPlant> {
   static const _key = 'money_plant_v1';
+  final _random = math.Random();
 
   @override
   Future<MoneyPlant> build() async {
@@ -286,10 +302,10 @@ class MoneyPlantController extends AsyncNotifier<MoneyPlant> {
     _save(checked);
   }
 
-  /// Cuts back the long vines. False when there was nothing to cut.
+  /// Snips a little off. False when the plant is too small to cut.
   bool trim(DateTime now) {
     check(now);
-    final next = state.value?.trimmedAt(now);
+    final next = state.value?.trimmedAt(now, trimDepth(_random));
     if (next == null) return false;
     state = AsyncData(next);
     _save(next);

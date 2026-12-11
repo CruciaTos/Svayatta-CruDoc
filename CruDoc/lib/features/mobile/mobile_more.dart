@@ -32,6 +32,7 @@ import 'package:doctor_management_app/features/mobile/plant/cat_cup.dart';
 import 'package:doctor_management_app/features/mobile/plant/gold_shine.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/features/settings/presentation/documents/templates_tab.dart';
@@ -868,16 +869,18 @@ class _PlantGroup extends ConsumerWidget {
           fact('Growth', plant.conditionAt(now).label),
           fact('Bowl', PlantBed.of(plant.seed).label),
           fact('Cup', '${CatCup.of(plant.seed).name} cat'),
-          if (plant.fish) const _GoldfishRow(),
+          if (plant.fish) _FishRow(FishLook.of(plant.seed)),
         ],
       ),
     );
   }
 }
 
-/// The rare one, in gold.
-class _GoldfishRow extends StatelessWidget {
-  const _GoldfishRow();
+/// Few people get a fish, so it is written in gold.
+class _FishRow extends StatelessWidget {
+  const _FishRow(this.look);
+
+  final FishLook look;
 
   @override
   Widget build(BuildContext context) {
@@ -891,8 +894,8 @@ class _GoldfishRow extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Goldfish', style: style),
-            Text('In the bowl', style: style),
+            Text('Fish', style: style),
+            Text(look.label, style: style),
           ],
         ),
       ),

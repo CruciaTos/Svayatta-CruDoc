@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_varieties.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
 
@@ -397,9 +398,14 @@ void paintStem(
   canvas.drawPath(path, paint);
 }
 
-/// The goldfish, [seconds] into its slow round of the bowl. An [unwell]
-/// one is pale, hardly moves, and keeps low by the pebbles.
-void paintGoldfish(Canvas canvas, double seconds, {required bool unwell}) {
+/// The fish, [seconds] into its slow round of the bowl. An [unwell] one is
+/// pale, hardly moves, and keeps low by the pebbles.
+void paintFish(
+  Canvas canvas,
+  FishLook look,
+  double seconds, {
+  required bool unwell,
+}) {
   final round = 2 * math.pi * seconds / (unwell ? 34 : 17);
   // A little left of the middle, away from the cup.
   final x = -3 + math.sin(round) * (unwell ? 6 : 13);
@@ -409,96 +415,12 @@ void paintGoldfish(Canvas canvas, double seconds, {required bool unwell}) {
   // Foreshortens as it turns round at each end.
   var facing = (math.cos(round) * 3).clamp(-1.0, 1.0);
   if (facing.abs() < 0.2) facing = facing < 0 ? -0.2 : 0.2;
-  final flick = math.sin(seconds * (unwell ? 2 : 4.5)) * (unwell ? 0.08 : 0.2);
-  Color skin(Color c) => unwell
-      ? Color.lerp(c, const Color(0xFFD9CDC2), 0.58)!.withValues(alpha: c.a)
-      : c;
-  final fin = _fill(skin(const Color(0xE6FF9330)));
 
   canvas.save();
   canvas.clipPath(_water);
   canvas.translate(x, y);
   canvas.scale(facing * 1.1, 1.1);
   if (unwell) canvas.rotate(0.16);
-
-  // A long split tail that trails and sways; it droops when unwell.
-  canvas.save();
-  canvas.translate(-5.5, 0);
-  canvas.rotate(flick);
-  final spread = unwell ? 4.0 : 7.0;
-  canvas.drawPath(
-    Path()
-      ..moveTo(1, -1.4)
-      ..cubicTo(-3, -2, -5, -spread, -10.5, -spread)
-      ..cubicTo(-8, -spread * 0.5, -6.5, -1.5, -5.5, 0)
-      ..cubicTo(-6.5, 1.5, -8, spread * 0.5, -10, spread + 0.8)
-      ..cubicTo(-5, spread, -3, 2, 1, 1.4)
-      ..close(),
-    fin,
-  );
-  final ray = _line(skin(const Color(0x99FFD08A)), 0.6);
-  canvas.drawLine(const Offset(-1, -0.8), Offset(-7.5, -spread * 0.7), ray);
-  canvas.drawLine(const Offset(-1, 0.8), Offset(-7.5, spread * 0.7), ray);
-  canvas.restore();
-
-  // The fin on its back, and the one underneath.
-  canvas.drawPath(
-    Path()
-      ..moveTo(-3.5, -4)
-      ..quadraticBezierTo(-2.5, unwell ? -7 : -10, 4.5, -4.5)
-      ..close(),
-    fin,
-  );
-  canvas.drawPath(
-    Path()
-      ..moveTo(-1, 4)
-      ..quadraticBezierTo(-3, 8.5, -5.5, 7.5)
-      ..quadraticBezierTo(-3.5, 5, -4, 3)
-      ..close(),
-    fin,
-  );
-
-  // A plump body, paler underneath.
-  final body = Path()
-    ..moveTo(9.5, 0.3)
-    ..cubicTo(8.5, -4.5, 3, -6.2, -1, -5)
-    ..cubicTo(-4, -4, -5.5, -1.8, -7, -1.2)
-    ..lineTo(-7, 1.2)
-    ..cubicTo(-5.5, 1.8, -4, 4.4, -0.5, 5.4)
-    ..cubicTo(4, 6.4, 8.5, 4, 9.5, 0.3)
-    ..close();
-  canvas.drawPath(body, _fill(skin(const Color(0xFFF2681A))));
-  canvas.save();
-  canvas.clipPath(body);
-  canvas.drawOval(
-    const Rect.fromLTRB(-4, 0.8, 10, 8),
-    _fill(skin(const Color(0xFFFFBE5C))),
-  );
-  canvas.drawOval(
-    const Rect.fromLTRB(-2, -4.4, 4, -2.6),
-    _fill(skin(const Color(0x99FFC27A))),
-  );
-  canvas.restore();
-  // The gill, and the little fin beside it.
-  canvas.drawArc(
-    const Rect.fromLTRB(0.5, -3.5, 4.5, 3.5),
-    -math.pi * 0.4,
-    math.pi * 0.8,
-    false,
-    _line(skin(const Color(0x80B8440A)), 0.7),
-  );
-  canvas.drawPath(
-    Path()
-      ..moveTo(2.5, 1.5)
-      ..quadraticBezierTo(0, 2.5 + flick * 4, -1.5, 5)
-      ..quadraticBezierTo(2, 4.5, 2.5, 1.5),
-    fin,
-  );
-  canvas.drawCircle(const Offset(6, -1.4), 1.7, _fill(const Color(0xFFFFF3DC)));
-  canvas.drawCircle(
-    const Offset(6.3, -1.4),
-    1.05,
-    _fill(const Color(0xFF2A1B12)),
-  );
+  paintFishShape(canvas, look, seconds: seconds, unwell: unwell);
   canvas.restore();
 }

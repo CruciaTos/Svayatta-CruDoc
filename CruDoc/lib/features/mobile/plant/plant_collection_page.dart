@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_varieties.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Everything a bowl plant can come with, and how likely each one is. The
@@ -101,10 +102,14 @@ class PlantCollectionPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CruSpace.s16),
-          _Section(title: 'Plants', columns: 2, tiles: plants),
-          _Section(title: 'Fish', columns: 3, tiles: fish),
-          _Section(title: 'Cups', columns: 3, tiles: cups),
-          _Section(title: 'Bowl beds', columns: 3, tiles: beds),
+          _Section(
+            title: 'Plants',
+            tiles: plants,
+            artHeight: (w) => w / plantReferenceCard.aspectRatio,
+          ),
+          _Section(title: 'Fish', tiles: fish),
+          _Section(title: 'Cups', tiles: cups),
+          _Section(title: 'Bowl beds', tiles: beds),
           const SizedBox(height: CruSpace.s8),
         ],
       ),
@@ -112,51 +117,81 @@ class PlantCollectionPage extends StatelessWidget {
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({
-    required this.title,
-    required this.columns,
-    required this.tiles,
-  });
+/// One kind of thing: a single variant big in the middle, the rest a
+/// sideways swipe away. Opens on the user's own.
+class _Section extends StatefulWidget {
+  const _Section({required this.title, required this.tiles, this.artHeight});
 
   final String title;
-  final int columns;
   final List<_Tile> tiles;
+
+  /// The art's height for a given art width; fixed when null.
+  final double Function(double width)? artHeight;
+
+  @override
+  State<_Section> createState() => _SectionState();
+}
+
+class _SectionState extends State<_Section> {
+  static const _fraction = 0.84;
+  // Name, detail and the "Yours" pill, kept the same on every page so the
+  // row doesn't jump while swiping.
+  static const _textHeight = 76.0;
+
+  late final int _start = math.max(0, widget.tiles.indexWhere((t) => t.mine));
+  late final PageController _pages = PageController(
+    viewportFraction: _fraction,
+    initialPage: _start,
+  );
+  late int _page = _start;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final rows = <Widget>[];
-    for (var i = 0; i < tiles.length; i += columns) {
-      rows.add(
-        Padding(
-          padding: const EdgeInsets.only(top: CruSpace.s12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var j = 0; j < columns; j++) ...[
-                if (j > 0) const SizedBox(width: CruSpace.s8),
-                Expanded(
-                  child: i + j < tiles.length ? tiles[i + j] : const SizedBox(),
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-    }
+    final c = context.cru;
     return Padding(
       padding: const EdgeInsets.only(bottom: CruSpace.s16),
       child: MobileRowGroup(
-        title: title,
+        title: widget.title,
         indent: CruSpace.s16,
-        header: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            CruSpace.s12,
-            0,
-            CruSpace.s12,
-            CruSpace.s12,
-          ),
-          child: Column(children: rows),
+        header: LayoutBuilder(
+          builder: (context, box) {
+            final artWidth =
+                box.maxWidth * _fraction - CruSpace.s8 * 2 - CruSpace.s16;
+            final art = widget.artHeight?.call(artWidth) ?? 140.0;
+            return Column(
+              children: [
+                SizedBox(
+                  height: art + CruSpace.s16 + CruSpace.s8 + _textHeight,
+                  child: PageView.builder(
+                    controller: _pages,
+                    itemCount: widget.tiles.length,
+                    onPageChanged: (i) => setState(() => _page = i),
+                    itemBuilder: (context, i) => Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CruSpace.s4,
+                      ),
+                      child: widget.tiles[i].sized(art),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: CruSpace.s12),
+                  child: Text(
+                    '${_page + 1} of ${widget.tiles.length}',
+                    style: MobileType.caption
+                        .copyWith(fontFeatures: CruType.tabular)
+                        .tint(c.label3),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
         children: const [],
       ),
@@ -171,8 +206,20 @@ class _Tile extends StatelessWidget {
     required this.detail,
     required this.mine,
     this.gold = false,
+    this.artHeight = 140,
   });
 
+  /// The same tile with its art [height] tall.
+  _Tile sized(double height) => _Tile(
+    art: art,
+    name: name,
+    detail: detail,
+    mine: mine,
+    gold: gold,
+    artHeight: height,
+  );
+
+  final double artHeight;
   final Widget art;
   final String name;
   final String detail;
@@ -182,12 +229,12 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final nameStyle = MobileType.caption.copyWith(fontWeight: FontWeight.w600);
+    final nameStyle = MobileType.row.copyWith(fontWeight: FontWeight.w600);
     final name = Text(
       this.name,
       style: nameStyle.tint(c.label),
       textAlign: TextAlign.center,
-      maxLines: 2,
+      maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
     return Column(
@@ -199,9 +246,13 @@ class _Tile extends StatelessWidget {
             borderRadius: BorderRadius.circular(CruRadius.control),
           ),
           padding: const EdgeInsets.all(CruSpace.s8),
-          child: art,
+          child: SizedBox(
+            height: artHeight,
+            width: double.infinity,
+            child: Center(child: art),
+          ),
         ),
-        const SizedBox(height: CruSpace.s6),
+        const SizedBox(height: CruSpace.s8),
         gold ? GoldShine(child: name) : name,
         const SizedBox(height: CruSpace.s2),
         Text(
@@ -247,9 +298,7 @@ class _Art extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: SizedBox(
-      height: 56,
-      width: double.infinity,
+    child: SizedBox.expand(
       child: CustomPaint(painter: _ArtPainter(frame, draw, backdrop)),
     ),
   );

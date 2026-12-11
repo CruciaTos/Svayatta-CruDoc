@@ -242,6 +242,21 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
     _setOpen(v.abs() > 300 ? v < 0 : _pull.value > 0.5);
   }
 
+  /// Open, a pull down anywhere on the note closes it once the text is
+  /// scrolled to the top: the scroll's overscroll moves the sheet instead.
+  bool _onScroll(ScrollNotification n, double travel) {
+    if (!_open || widget.startOpen || travel <= 0) return false;
+    if (n is OverscrollNotification &&
+        n.dragDetails != null &&
+        n.overscroll < 0) {
+      _pull.value += n.overscroll / travel;
+    } else if (n is ScrollEndNotification && _pull.value < 1) {
+      final v = n.dragDetails?.primaryVelocity ?? 0;
+      _setOpen(v > 300 ? false : _pull.value > 0.5);
+    }
+    return false;
+  }
+
   void _insert(String Function(String before) build) {
     final ctrl = _ctrl;
     if (ctrl == null) return;
@@ -413,8 +428,12 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
 
           final content = SingleChildScrollView(
             controller: _scroll,
+            // Always takes the drag, so a short note can still be pulled
+            // down to close.
             physics: _open
-                ? const ClampingScrollPhysics()
+                ? const AlwaysScrollableScrollPhysics(
+                    parent: ClampingScrollPhysics(),
+                  )
                 : const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(
               CruSpace.s24,
@@ -479,7 +498,10 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                         child: AbsorbPointer(
                           // Fact rows stay tappable when open.
                           absorbing: !_open,
-                          child: content,
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: (n) => _onScroll(n, travel),
+                            child: content,
+                          ),
                         ),
                       ),
                     ),

@@ -106,12 +106,21 @@ class MobileNavBlur extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canvas = MobileCanvas.bottom(context.cru.isEvening);
+    final height = MobileMetrics.blurHeight(context);
+    // The fade is only the strip above the nav: from the nav's top edge
+    // down, the blur is full, so it wraps the whole pill, not just its foot.
+    final edge = CruSpace.s32 / height;
     final veil = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [canvas.withValues(alpha: 0), canvas.withValues(alpha: 0.6)],
+          stops: [0, edge, 1],
+          colors: [
+            canvas.withValues(alpha: 0),
+            canvas.withValues(alpha: 0.45),
+            canvas.withValues(alpha: 0.7),
+          ],
         ),
       ),
     );
@@ -119,7 +128,7 @@ class MobileNavBlur extends StatelessWidget {
       left: 0,
       right: 0,
       bottom: 0,
-      height: MobileMetrics.blurHeight(context),
+      height: height,
       child: IgnorePointer(
         child: AnimatedOpacity(
           opacity: visible ? 1 : 0,
@@ -133,13 +142,19 @@ class MobileNavBlur extends StatelessWidget {
                   ClipRect(
                     child: ShaderMask(
                       blendMode: BlendMode.dstIn,
-                      shaderCallback: (r) => const LinearGradient(
+                      shaderCallback: (r) => LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [Color(0x00000000), Color(0xFF000000)],
+                        stops: [0, edge * 0.55, edge, 1],
+                        colors: const [
+                          Color(0x00000000),
+                          Color(0xA0000000),
+                          Color(0xFF000000),
+                          Color(0xFF000000),
+                        ],
                       ).createShader(r),
                       child: BackdropFilter(
-                        filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                         child: const SizedBox.expand(),
                       ),
                     ),

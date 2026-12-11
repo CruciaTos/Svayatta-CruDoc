@@ -311,6 +311,8 @@ class HeroStatCard extends StatelessWidget {
           ? MainAxisAlignment.start
           : MainAxisAlignment.spaceBetween,
       children: [
+        // Over a picture, the label sits on the stats' first line.
+        if (big) const SizedBox(height: CruSpace.s16),
         Text(
           label.toUpperCase(),
           style: (big ? CruType.subhead : CruType.micro).w600
@@ -356,14 +358,21 @@ class HeroStatCard extends StatelessWidget {
     final c = context.cru;
     final quiet = _solid ? c.label : c.label2;
     final faint = _solid ? c.label : c.label3;
+    // With a picture, the rows sit one top margin down, and the label
+    // drops to the same line (see _hero).
+    final pictured = scene != null;
     return Column(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      mainAxisAlignment: pictured
+          ? MainAxisAlignment.start
+          : MainAxisAlignment.spaceEvenly,
       children: [
         for (final s in stats)
           _tap(
             s,
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: CruSpace.s4),
+              padding: pictured
+                  ? const EdgeInsets.only(top: CruSpace.s16)
+                  : const EdgeInsets.symmetric(vertical: CruSpace.s4),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,

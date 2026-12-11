@@ -697,7 +697,7 @@ class _MobileSettingsList extends ConsumerWidget {
     ];
     return ListView(
       padding: EdgeInsets.only(
-        bottom: MobileMetrics.navBottom(context) + CruSpace.s24,
+        bottom: MobileMetrics.bottom(context),
       ),
       children: [
         const MobileHeader(pushed: true, title: 'Settings'),

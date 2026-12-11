@@ -17,6 +17,7 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/curo/data/curo_client.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_chat_panel.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_controller.dart';
+import 'package:doctor_management_app/features/curo/presentation/curo_hint_typer.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_launcher.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -195,7 +196,7 @@ void main() {
   });
 
   group('Chat panel', () {
-    testWidgets('a suggestion asks Curo, and the booking card confirms', (t) async {
+    testWidgets('a typed question asks Curo, and the booking card confirms', (t) async {
       final s = _Server()
         ..replies.addAll([
           http.Response(jsonEncode(_reply('Prepared it.', actions: [_booking])), 200),
@@ -213,9 +214,10 @@ void main() {
           home: Scaffold(body: CuroChatPanel(onClose: () {})),
         ),
       ));
-      await t.tap(find.text(curoSuggestions.first));
+      await t.enterText(find.byType(TextField), 'Who is booked today?');
+      await t.tap(find.bySemanticsLabel('Send'));
       await t.pumpAndSettle();
-      expect(s.body(0)['message'], curoSuggestions.first);
+      expect(s.body(0)['message'], 'Who is booked today?');
       expect(find.text('Prepared it.'), findsOneWidget);
       expect(find.text(_booking['summary']!), findsOneWidget);
       await t.tap(find.text('Confirm'));
@@ -256,6 +258,64 @@ void main() {
       await t.tap(find.bySemanticsLabel(RegExp('^Close Curo(?! AI)')));
       await t.pumpAndSettle();
       expect(find.byType(CuroChatPanel), findsNothing);
+    });
+
+    for (final dark in [false, true]) {
+      testWidgets('the chat bar grows into the chat and back (${dark ? 'evening' : 'day'})', (t) async {
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await t.pumpWidget(ProviderScope(
+          overrides: [
+            curoClientProvider.overrideWithValue(_client(_Server())),
+            curoConsentProvider.overrideWithValue(() async => true),
+            clinicAccessProvider.overrideWith((ref) => Stream.value(_access())),
+          ],
+          child: MaterialApp(
+            theme: dark ? CruTheme.evening() : CruTheme.day(),
+            home: Scaffold(
+              body: ListView(
+                padding: const EdgeInsets.all(16),
+                children: const [CuroChatBar()],
+              ),
+            ),
+          ),
+        ));
+        await t.pumpAndSettle();
+        expect(find.text(curoHintQuestions.first), findsOneWidget);
+        final bar = t.getRect(find.byType(CuroChatBar));
+        expect(bar.height, 56);
+        await t.tap(find.bySemanticsLabel(RegExp('^Ask Curo AI')));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 120));
+        final mid = t.getRect(find.byType(CuroChatPanel));
+        expect(mid.height, greaterThan(56));
+        await t.pumpAndSettle();
+        expect(t.getRect(find.byType(CuroChatPanel)).width, 390);
+        expect(find.text('Your CruDoc assistant'), findsOneWidget);
+        // The composer shows the bar's hint (the bar itself is hidden).
+        expect(find.text(curoHintQuestions.first), findsNWidgets(2));
+        await t.tap(find.bySemanticsLabel(RegExp('^Close Curo(?! AI)')));
+        await t.pumpAndSettle();
+        expect(find.byType(CuroChatPanel), findsNothing);
+        expect(find.text(curoHintQuestions.first), findsOneWidget);
+      });
+    }
+
+    testWidgets('the hint is typed over the old one, left to right', (t) async {
+      final typer = CuroHintTyper(
+        questions: const ['Short one', 'A much longer second question'],
+        canRun: () => true,
+        instant: () => false,
+        every: const Duration(seconds: 20),
+        perCharacter: const Duration(milliseconds: 35),
+      )..start();
+      await t.pump(const Duration(seconds: 20));
+      await t.pump(const Duration(milliseconds: 35 * 3));
+      expect(typer.text.value, 'A mrt one');
+      await t.pump(const Duration(seconds: 2));
+      expect(typer.text.value, 'A much longer second question');
+      typer.dispose();
     });
 
     test('is placed on the home page and dashboard only', () {

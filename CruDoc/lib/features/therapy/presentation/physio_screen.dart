@@ -638,6 +638,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
       page = Stack(
         children: [
           page,
+          const MobileNavBlur(),
           Positioned(
             left: MobileMetrics.gutter,
             right: MobileMetrics.gutter,

@@ -1040,6 +1040,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
       page = Stack(
         children: [
           page,
+          const MobileNavBlur(),
           Positioned(
             left: MobileMetrics.gutter,
             right: MobileMetrics.gutter,

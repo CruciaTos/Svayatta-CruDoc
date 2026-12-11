@@ -280,6 +280,7 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                           ),
                         ),
                       ),
+                      MobileNavBlur(visible: !revenueOpen),
                       Positioned(
                         left: MobileMetrics.gutter,
                         right: MobileMetrics.gutter,

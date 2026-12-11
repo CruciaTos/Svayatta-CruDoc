@@ -1060,6 +1060,9 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               // Floats where the app's nav bar sits on the main screens.
               if (showBottomBar &&
                   !(showNote && _noteOpenFor == p.id && tab == _Tab.overview))
+                const MobileNavBlur(),
+              if (showBottomBar &&
+                  !(showNote && _noteOpenFor == p.id && tab == _Tab.overview))
                 Positioned(
                   left: MobileMetrics.gutter,
                   right: MobileMetrics.gutter,

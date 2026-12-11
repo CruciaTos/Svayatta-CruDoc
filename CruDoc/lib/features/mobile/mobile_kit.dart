@@ -1,5 +1,7 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:doctor_management_app/core/services/low_end_mode.dart';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
@@ -83,11 +85,73 @@ abstract final class MobileMetrics {
       math.max(MediaQuery.paddingOf(context).bottom, CruSpace.s10) +
       CruSpace.s6;
 
-  /// Scroll padding so the last row clears the floating nav. Only what the
-  /// nav itself needs plus a small breath: more than this reads as a dead
-  /// band under the content once you scroll to the end.
-  static double bottom(BuildContext context) =>
-      navHeight + navBottom(context) + CruSpace.s8;
+  /// Height of the blur zone under the floating nav.
+  static double blurHeight(BuildContext context) =>
+      navHeight + navBottom(context) + CruSpace.s32;
+
+  /// Scroll padding so the last row clears the whole blur zone under the
+  /// floating nav and is never covered by it at the end of a scroll.
+  static double bottom(BuildContext context) => blurHeight(context);
+}
+
+/// Soft gradient blur under the floating nav: page content scrolling
+/// beneath it blurs and fades toward the canvas colour. Never takes taps.
+/// Place it in the Stack just before the nav's Positioned.
+class MobileNavBlur extends StatelessWidget {
+  const MobileNavBlur({super.key, this.visible = true});
+
+  /// False fades the blur away (the nav is sliding off).
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context) {
+    final canvas = MobileCanvas.bottom(context.cru.isEvening);
+    final veil = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [canvas.withValues(alpha: 0), canvas.withValues(alpha: 0.6)],
+        ),
+      ),
+    );
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: MobileMetrics.blurHeight(context),
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: CruMotion.of(context, CruMotion.standard),
+          curve: Curves.easeOutCubic,
+          child: RepaintBoundary(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (!LowEndMode.enabled.value)
+                  ClipRect(
+                    child: ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (r) => const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x00000000), Color(0xFF000000)],
+                      ).createShader(r),
+                      child: BackdropFilter(
+                        filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ),
+                veil,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The phone's type scale: Geist, kept light like the reference. Titles

@@ -76,7 +76,7 @@ class _MobileInvoicesScreenState extends State<MobileInvoicesScreen> {
 
         return ListView(
           padding: EdgeInsets.only(
-            bottom: MobileMetrics.navBottom(context) + CruSpace.s24,
+            bottom: MobileMetrics.bottom(context),
           ),
           children: [
             MobileHeader(

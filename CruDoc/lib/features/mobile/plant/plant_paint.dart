@@ -85,28 +85,52 @@ List<Offset> _wavy(Offset from, Offset bend, Offset end, double phase) {
             bend * (2 * t * (1 - t)) +
             end * (t * t);
         // Two waves of different lengths, so no two bends look alike.
+        // Kept gentle: a tight zig-zag reads as a crack in the glass.
         final wave =
-            math.sin(t * length * 0.55 + phase) * 1.3 +
-            math.sin(t * length * 1.15 + phase * 2.7) * 0.55;
+            math.sin(t * length * 0.3 + phase) * 0.9 +
+            math.sin(t * length * 0.7 + phase * 2.7) * 0.25;
         return along + side * (wave * math.min(1, t * 3));
       }(),
   ];
 }
 
-void _strand(Canvas canvas, List<Offset> points, Paint paint) {
-  final path = Path()..moveTo(points.first.dx, points.first.dy);
-  for (final p in points.skip(1)) {
-    path.lineTo(p.dx, p.dy);
+/// A root: smooth through [points], [from] wide at the start thinning to
+/// [to] at the tip, like a real root and unlike a crack's even line.
+void _strand(
+  Canvas canvas,
+  List<Offset> points,
+  Paint paint, {
+  required double from,
+  required double to,
+}) {
+  final n = points.length - 1;
+  for (var i = 0; i < n; i++) {
+    // Each piece runs mid-point to mid-point, curved through the point
+    // between, so there are no corners.
+    final a = i == 0 ? points[0] : (points[i - 1] + points[i]) / 2;
+    final b = (points[i] + points[i + 1]) / 2;
+    final c = i == 0 ? (points[0] + points[1]) / 2 : points[i];
+    final end = i == n - 1 ? points[n] : b;
+    paint.strokeWidth = from + (to - from) * (i / n);
+    canvas.drawPath(
+      Path()
+        ..moveTo(a.dx, a.dy)
+        ..quadraticBezierTo(c.dx, c.dy, end.dx, end.dy),
+      paint,
+    );
   }
-  canvas.drawPath(path, paint);
 }
 
 /// The roots grow out as the plant settles in, and sprout finer ones off
 /// their sides.
 void _paintRoots(Canvas canvas, int stage) {
   final reach = 0.45 + 0.55 * math.min(1, stage / 30);
-  final main = _line(Colors.white, 0.7);
-  final fine = _line(Colors.white, 0.4);
+  // Cream, a little see-through and soft, as roots look under water;
+  // crisp white hairlines look like the glass has cracked.
+  Paint root() => _line(const Color(0xB8F3E7CC), 1)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.35);
+  final main = root();
+  final fine = root()..color = const Color(0x8CF3E7CC);
   for (var i = 0; i < _roots.length; i++) {
     if (stage < 6 && i.isOdd) continue;
     final (_, y0, x1, y1, x2, y2) = _roots[i];
@@ -117,7 +141,7 @@ void _paintRoots(Canvas canvas, int stage) {
       Offset.lerp(from, Offset(x2, y2), reach)!,
       i * 1.7,
     );
-    _strand(canvas, root, main);
+    _strand(canvas, root, main, from: 1.5, to: 0.5);
     // Side roots, turn and turn about, shorter toward the tip.
     final count = stage < 14 ? 1 : 2;
     for (var k = 0; k < count; k++) {
@@ -125,10 +149,11 @@ void _paintRoots(Canvas canvas, int stage) {
       final start = root[at];
       final heading = (root[at + 1] - root[at - 1]).direction;
       final turn = (i + k).isEven ? 1.0 : -1.0;
-      final out = heading + turn * (0.75 + 0.12 * ((i * 3 + k) % 4));
+      // A narrow fork that droops with the water, not a sharp branch.
+      final out = heading + turn * (0.4 + 0.08 * ((i * 3 + k) % 4));
       final length = (8 - k * 2) * reach;
       final end =
-          start + Offset.fromDirection(out, length) + Offset(0, length * 0.3);
+          start + Offset.fromDirection(out, length) + Offset(0, length * 0.5);
       _strand(
         canvas,
         _wavy(
@@ -138,6 +163,8 @@ void _paintRoots(Canvas canvas, int stage) {
           i + k * 2.1,
         ),
         fine,
+        from: 0.7,
+        to: 0.3,
       );
     }
   }

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
+import 'package:doctor_management_app/features/advisor/presentation/suggestions_box.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/hero_stat_card.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
@@ -77,6 +80,10 @@ class MobileHomeScreen extends ConsumerWidget {
             child: _NowCard(data: data),
           ),
         ),
+        if (ref.watch(adviceProvider.select((a) => a.isNotEmpty))) ...[
+          const SizedBox(height: CruSpace.s16),
+          const SuggestionsBox(),
+        ],
         if (data.attention?.isNotEmpty ?? false) ...[
           const SizedBox(height: CruSpace.s16),
           _Attention(items: data.attention!),
@@ -878,7 +885,12 @@ class _HomeHeader extends StatelessWidget {
                   semanticLabel: 'Notifications',
                   onPressed: () => openMobileNotifications(context),
                 ),
-                if (ref.watch(activityUnreadProvider))
+                if (ref.watch(activityUnreadProvider) ||
+                    ref.watch(
+                      adviceProvider.select(
+                        (a) => a.any((x) => x.urgency == AdviceUrgency.now),
+                      ),
+                    ))
                   const Positioned(
                     top: 9,
                     right: 9,

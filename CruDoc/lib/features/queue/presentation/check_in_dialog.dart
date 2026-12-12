@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
+import 'package:doctor_management_app/features/advisor/presentation/urgent_admit.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
@@ -16,17 +19,30 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// Modal dialog for checking a patient into today's walk-in queue.
 /// Fully themed to Calm Clinical tokens (Day & Evening modes).
 class CheckInDialog extends ConsumerStatefulWidget {
-  const CheckInDialog({super.key, this.walkIn = false});
+  const CheckInDialog({super.key, this.walkIn = false, this.urgent = false});
 
   /// Opens on the walk-in form (someone without a record yet).
   final bool walkIn;
 
-  static Future<QueueEntry?> show(BuildContext context, {bool walkIn = false}) {
-    return showDialog<QueueEntry>(
+  /// Opens with Urgent picked: the patient is next in line.
+  final bool urgent;
+
+  static Future<QueueEntry?> show(
+    BuildContext context, {
+    bool walkIn = false,
+    bool urgent = false,
+  }) async {
+    final root = Navigator.of(context, rootNavigator: true).context;
+    final created = await showDialog<QueueEntry>(
       context: context,
       barrierDismissible: true,
-      builder: (context) => CheckInDialog(walkIn: walkIn),
+      builder: (context) => CheckInDialog(walkIn: walkIn, urgent: urgent),
     );
+    if (created?.priority == QueuePriority.urgent && root.mounted) {
+      // Not awaited: the caller's part ends with the check-in.
+      unawaited(admitUrgent(root, created!));
+    }
+    return created;
   }
 
   @override
@@ -40,7 +56,9 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
   final TextEditingController _walkInNameController = TextEditingController();
   final TextEditingController _walkInPhoneController = TextEditingController();
   final TextEditingController _reasonController = TextEditingController();
-  QueuePriority _priority = QueuePriority.normal;
+  late QueuePriority _priority = widget.urgent
+      ? QueuePriority.urgent
+      : QueuePriority.normal;
   final _form = GlobalKey<FormState>();
   bool _isLoading = false;
   String? _errorMessage;
@@ -514,6 +532,7 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
                           Expanded(
                             child: _PriorityOptionCard(
                               title: 'Urgent',
+                              hint: 'Next in line',
                               icon: CruIcons.warning,
                               isSelected: _priority == QueuePriority.urgent,
                               isUrgent: true,
@@ -668,6 +687,7 @@ class _TypeToggleItem extends StatelessWidget {
 
 class _PriorityOptionCard extends StatelessWidget {
   final String title;
+  final String? hint;
   final CruIconData icon;
   final bool isSelected;
   final bool isUrgent;
@@ -675,6 +695,7 @@ class _PriorityOptionCard extends StatelessWidget {
 
   const _PriorityOptionCard({
     required this.title,
+    this.hint,
     required this.icon,
     required this.isSelected,
     required this.isUrgent,
@@ -716,11 +737,19 @@ class _PriorityOptionCard extends StatelessWidget {
             CruIcon(icon, size: 18, color: isSelected ? primaryText : c.label3),
             const SizedBox(width: CruSpace.s10),
             Expanded(
-              child: Text(
-                title,
-                style: CruType.body.w600.tint(
-                  isSelected ? primaryText : c.label,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: CruType.body.w600.tint(
+                      isSelected ? primaryText : c.label,
+                    ),
+                  ),
+                  if (hint != null)
+                    Text(hint!, style: CruType.caption.tint(c.label2)),
+                ],
               ),
             ),
           ],

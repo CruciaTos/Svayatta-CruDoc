@@ -3,6 +3,7 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
+import 'package:doctor_management_app/features/advisor/presentation/booking_warning.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
@@ -300,6 +301,14 @@ class _RescheduleVisitDialogState extends ConsumerState<RescheduleVisitDialog>
             const SizedBox(height: CruSpace.s8),
             ApptInlineError(_error!),
           ],
+          if (!_saving && _start != item.start)
+            BookingWarning(
+              doctorUid: item.visit.attendingDoctorUid,
+              start: _start,
+              minutes: item.durationMinutes,
+              excludeVisitId: item.id,
+              onUseStart: _useSlot,
+            ),
         ],
       ),
     );

@@ -52,6 +52,7 @@ import 'package:doctor_management_app/features/settings/presentation/delete_acco
 import 'package:doctor_management_app/features/settings/presentation/documents/documents_settings_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/ai_assistance_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/note_headings_section.dart';
+import 'package:doctor_management_app/features/advisor/presentation/hours_editor.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 
@@ -61,6 +62,9 @@ enum SettingsSection {
   profile('Profile', CruIcons.user),
   plan('Plan & billing', CruIcons.wallet),
   clinic('Clinic & documents', CruIcons.pen),
+
+  /// When the clinic sees patients.
+  workingHours('Working hours', CruIcons.clock),
 
   /// Everyone: their own invites; the clinic's team for those who manage it.
   team('Team & invites', CruIcons.patients),
@@ -163,6 +167,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
       SettingsSection.profile => _ProfileSection(user: user, profile: profile),
       SettingsSection.plan => const _PlanSection(),
       SettingsSection.clinic => const DocumentsSettingsSection(),
+      SettingsSection.workingHours => const WorkingHoursSettingsSection(),
       SettingsSection.team => const TeamAndInvitesSection(),
       SettingsSection.myFeatures => const MyFeaturesSection(),
       SettingsSection.accounts => _AccountsDevicesSection(user: user),

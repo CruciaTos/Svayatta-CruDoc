@@ -14,6 +14,8 @@ import 'package:doctor_management_app/features/appointments/data/model/visits_mo
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/features/advisor/presentation/away_sheet.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart';
@@ -87,6 +89,7 @@ class ScheduleHeaderFrame extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ScheduleDoctorFilter(),
+              _AwayButton(),
               _MonthYearButton(),
               _ScribeButton(),
             ],
@@ -96,6 +99,28 @@ class ScheduleHeaderFrame extends StatelessWidget {
           child: SizedBox(width: kSchedulePrimaryWidth, child: primary),
         ),
       ],
+    );
+  }
+}
+
+/// A doctor leaving early, coming late or on leave. Saving it changes the
+/// working hours, so it needs the settings permission.
+class _AwayButton extends ConsumerWidget {
+  const _AwayButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(clinicCanProvider(ClinicPermission.settings))) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(right: CruSpace.s10),
+      child: CruCapsuleButton(
+        label: 'Away',
+        kind: CruCapsuleKind.surface,
+        height: CruSize.control,
+        onPressed: () => showAwaySheet(context),
+      ),
     );
   }
 }

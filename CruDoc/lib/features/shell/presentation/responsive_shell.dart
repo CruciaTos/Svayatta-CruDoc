@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:doctor_management_app/features/advisor/presentation/advice_island_watcher.dart';
 import 'package:doctor_management_app/core/services/standing_notice.dart';
 import 'package:doctor_management_app/features/update/presentation/update_launcher.dart';
 import 'package:doctor_management_app/features/todos/presentation/todo_reminder_watcher.dart';
@@ -71,8 +72,11 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
         child: TodoReminderWatcher(
           // The one quiet "today at the clinic" card (Android).
           child: StandingNoticeWatcher(
-            // New GitHub releases are offered on Windows and Android.
-            child: UpdateLauncher(child: _content(context)),
+            // Urgent suggestions are announced in the island.
+            child: AdviceIslandWatcher(
+              // New GitHub releases are offered on Windows and Android.
+              child: UpdateLauncher(child: _content(context)),
+            ),
           ),
         ),
       ),

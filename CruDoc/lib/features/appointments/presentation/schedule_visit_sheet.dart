@@ -9,6 +9,7 @@ import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
+import 'package:doctor_management_app/features/advisor/presentation/booking_warning.dart';
 import 'package:doctor_management_app/core/widgets/places_autocomplete_field.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
@@ -543,6 +544,22 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
               ),
             ],
             if (_errorText != null) CruFieldError(_errorText!),
+            if (!_isSaving)
+              BookingWarning(
+                doctorUid: _attendingDoctorUid,
+                start: DateTime(
+                  _selectedDate.year,
+                  _selectedDate.month,
+                  _selectedDate.day,
+                  _selectedTime.hour,
+                  _selectedTime.minute,
+                ),
+                minutes: _durationMinutes,
+                onUseStart: (at) => setState(() {
+                  _selectedDate = DateUtils.dateOnly(at);
+                  _selectedTime = TimeOfDay.fromDateTime(at);
+                }),
+              ),
             const SizedBox(height: CruSpace.s20),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,

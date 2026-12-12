@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
+import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
 import 'package:doctor_management_app/features/appointments/data/followup_clinic_requests.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/presentation/session_details_sheet.dart';
@@ -85,6 +88,7 @@ class _MobileNotificationsScreenState
     final storage = ref.watch(storageNearlyFullProvider).value;
     final tickets = ref.watch(resolvedTicketsProvider).value ?? const [];
     final incoming = ref.watch(incomingOffersProvider).value ?? const [];
+    final advice = ref.watch(adviceProvider);
     final last = feed.lastPatient;
     final groups = activityGroups(feed.items, now);
     final empty =
@@ -95,6 +99,7 @@ class _MobileNotificationsScreenState
         storage == null &&
         tickets.isEmpty &&
         incoming.isEmpty &&
+        advice.isEmpty &&
         last == null;
 
     // One card per section, laid out with a gap between them.
@@ -111,6 +116,28 @@ class _MobileNotificationsScreenState
           body:
               'New patients, files, payments, bookings and replies '
               'show up here.',
+        ),
+      if (advice.isNotEmpty)
+        MobileRowGroup(
+          title: 'Suggestions',
+          children: [
+            for (final a in advice)
+              MobileRow(
+                leading: MobileIconTile(
+                  icon: CruIcons.clock,
+                  tone: a.urgency == AdviceUrgency.now
+                      ? MobileTone.amber
+                      : MobileTone.blue,
+                ),
+                title: a.title,
+                titleStyle: _sentence,
+                titleMaxLines: null,
+                subtitle: a.reason,
+                subtitleMaxLines: null,
+                chevron: true,
+                onTap: () => showAdviceSheet(context, a),
+              ),
+          ],
         ),
       if (last != null)
         MobileRowGroup(

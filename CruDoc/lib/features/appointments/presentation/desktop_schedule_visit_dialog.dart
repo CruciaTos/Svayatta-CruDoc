@@ -5,6 +5,8 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/presentation/booking_warning.dart';
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/google_places_service.dart';
@@ -107,6 +109,9 @@ class _DesktopScheduleVisitDialogState
   late DateTime _date;
   TimeOfDay _time = const TimeOfDay(hour: 10, minute: 0);
   int _duration = 30;
+
+  /// Once set by hand (or voice), the saved visit length leaves it alone.
+  bool _durationChosen = false;
   VisitType _type = VisitType.clinic;
   String? _attendingDoctorUid;
   bool _sendWhatsApp = true;
@@ -154,6 +159,19 @@ class _DesktopScheduleVisitDialogState
       _date = DateTime(start.year, start.month, start.day);
       _time = TimeOfDay.fromDateTime(start);
     }
+    _reason.addListener(_suggestDuration);
+    ref.listenManual(savedHoursProvider, (_, _) => _suggestDuration());
+  }
+
+  /// The length the clinic accepted for the treatment typed.
+  void _suggestDuration() {
+    if (_durationChosen) return;
+    final saved = ref.read(savedHoursProvider).value;
+    final minutes = saved?.lengths[_reason.text.trim().toLowerCase()] ?? 30;
+    final nearest = _durations.reduce(
+      (a, b) => (a - minutes).abs() <= (b - minutes).abs() ? a : b,
+    );
+    if (nearest != _duration) setState(() => _duration = nearest);
   }
 
   @override
@@ -315,6 +333,7 @@ class _DesktopScheduleVisitDialogState
       }
       if (f.addToQueue != null) _addToQueue = f.addToQueue!;
       if (f.durationMinutes != null) {
+        _durationChosen = true;
         _duration = _durations.reduce(
           (a, b) =>
               (a - f.durationMinutes!).abs() <= (b - f.durationMinutes!).abs()
@@ -596,6 +615,14 @@ class _DesktopScheduleVisitDialogState
       busy: _saving,
       dirty: _dirty,
       notice: _notice,
+      banner: _saving
+          ? null
+          : BookingWarning(
+              doctorUid: _attendingDoctorUid,
+              start: start,
+              minutes: _duration,
+              onUseStart: _useSlot,
+            ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -649,6 +676,7 @@ class _DesktopScheduleVisitDialogState
                     selected: _duration,
                     onChanged: (v) => setState(() {
                       _duration = v;
+                      _durationChosen = true;
                       _timeEdited();
                     }),
                   ),

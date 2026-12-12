@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
+import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
 import 'package:doctor_management_app/features/appointments/data/followup_clinic_requests.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_network.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_share_flows.dart'
@@ -30,7 +33,13 @@ class NotificationsBellButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final unread = ref.watch(activityUnreadProvider);
+    final unread =
+        ref.watch(activityUnreadProvider) ||
+        ref.watch(
+          adviceProvider.select(
+            (a) => a.any((x) => x.urgency == AdviceUrgency.now),
+          ),
+        );
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -127,6 +136,7 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
     final requests = ref.watch(incomingReferrerRequestsProvider);
     final tickets = ref.watch(resolvedTicketsProvider).value ?? const [];
     final incoming = ref.watch(incomingOffersProvider).value ?? const [];
+    final advice = ref.watch(adviceProvider);
     final last = feed.lastPatient;
     final groups = activityGroups(feed.items, now);
     final empty =
@@ -137,6 +147,7 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
         requests.isEmpty &&
         tickets.isEmpty &&
         incoming.isEmpty &&
+        advice.isEmpty &&
         last == null;
 
     final sections = <Widget>[
@@ -162,6 +173,24 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
                   : activityAgo(feed.lastPatientAt!, now),
               onTap: () => _openPatient(last),
             ),
+          ],
+        ),
+      if (advice.isNotEmpty)
+        _Section(
+          title: 'Suggestions',
+          rows: [
+            for (final a in advice)
+              _Row(
+                leading: CruIconTile(
+                  icon: CruIcons.clock,
+                  tone: a.urgency == AdviceUrgency.now
+                      ? CruTileTone.amber
+                      : CruTileTone.accent,
+                ),
+                title: a.title,
+                subtitle: a.reason,
+                onTap: () => showAdviceSheet(context, a),
+              ),
           ],
         ),
       if (requests.isNotEmpty)

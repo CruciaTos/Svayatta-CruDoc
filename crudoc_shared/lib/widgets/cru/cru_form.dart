@@ -50,6 +50,7 @@ class CruFormDialog extends StatelessWidget {
     this.busy = false,
     this.dirty = false,
     this.notice,
+    this.banner,
     this.footerHint,
     this.width = CruSize.formDialog,
   });
@@ -72,6 +73,9 @@ class CruFormDialog extends StatelessWidget {
 
   /// A save failure, shown above the footer.
   final String? notice;
+
+  /// Advice about what is being saved, kept in view above the footer.
+  final Widget? banner;
 
   /// Quiet text at the left of the footer.
   final String? footerHint;
@@ -151,6 +155,11 @@ class CruFormDialog extends StatelessWidget {
                   ),
                 ),
                 if (notice != null) CruFormNotice(notice!),
+                if (banner != null)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: side),
+                    child: banner,
+                  ),
                 const CruSeparator(),
                 Padding(
                   padding: EdgeInsets.symmetric(

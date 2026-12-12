@@ -333,9 +333,14 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
     }
   }
 
-  Future<void> _openCheckIn() async {
-    final created = await CheckInDialog.show(context);
-    if (created != null) {
+  Future<void> _openCheckIn({bool urgent = false}) async {
+    final created = await CheckInDialog.show(
+      context,
+      walkIn: urgent,
+      urgent: urgent,
+    );
+    // An urgent admission says its own piece.
+    if (created != null && created.priority != QueuePriority.urgent) {
       _showFeedback('Token #${created.tokenNumber} issued successfully!');
     }
   }
@@ -595,6 +600,12 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
                 icon: CruIcons.userPlus,
                 onPressed: _openCheckIn,
               );
+              final urgent = CruButton(
+                label: 'Urgent',
+                kind: CruButtonKind.secondary,
+                icon: CruIcons.warning,
+                onPressed: () => _openCheckIn(urgent: true),
+              );
               // Rows holding the search are its height (the search box
               // every list shares).
               if (constraints.maxWidth >= kScheduleHeaderOneRow) {
@@ -606,6 +617,8 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
                       const SizedBox(width: CruSpace.s12),
                       ...search,
                       const SizedBox(width: CruSpace.s12),
+                      urgent,
+                      const SizedBox(width: CruSpace.s8),
                       checkIn,
                     ],
                   ),
@@ -629,6 +642,8 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
                       children: [
                         ...search,
                         const SizedBox(width: CruSpace.s12),
+                        urgent,
+                        const SizedBox(width: CruSpace.s8),
                         checkIn,
                       ],
                     ),

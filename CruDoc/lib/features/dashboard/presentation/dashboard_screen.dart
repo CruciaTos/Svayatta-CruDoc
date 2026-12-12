@@ -2,6 +2,8 @@ import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/presentation/suggestions_box.dart';
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_cards.dart';
@@ -142,6 +144,8 @@ class DashboardScreenState extends ConsumerState<DashboardScreen> {
     final seesRevenue = ref.watch(clinicCanProvider(ClinicPermission.revenue));
     final right = <Widget>[
       upNext,
+      if (ref.watch(adviceProvider.select((a) => a.isNotEmpty)))
+        const SuggestionsBox(),
       ..._rightColumnTop(context, data),
       if (seesRevenue)
         data.collections == null

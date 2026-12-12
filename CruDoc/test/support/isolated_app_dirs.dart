@@ -18,6 +18,7 @@ void useIsolatedAppDirs() {
   late PathProviderPlatform previous;
 
   setUpAll(() async {
+    LocalDatabaseService.debugUseFfi = true;
     root = await Directory.systemTemp.createTemp('crudoc_test_');
     previous = PathProviderPlatform.instance;
     PathProviderPlatform.instance = _TempPathProvider(root.path);

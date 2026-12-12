@@ -61,6 +61,13 @@ class LocalDatabaseService extends ChangeNotifier {
   /// on every doctor switch.
   static bool _windowsFfiInitialized = false;
 
+  /// Tests set this: `flutter test` has no SQLCipher plugin, so off Windows
+  /// (the Linux CI runner) they open the same FFI database Windows does.
+  @visibleForTesting
+  static bool debugUseFfi = false;
+
+  static bool get _useFfi => debugUseFfi || Platform.isWindows;
+
   Future<sqflite_common.Database> get database async {
     if (kIsWeb) {
       throw UnsupportedError(
@@ -117,7 +124,7 @@ class LocalDatabaseService extends ChangeNotifier {
     }
 
     final fileName = _databaseFileNameForDoctor(doctorId);
-    final db = Platform.isWindows
+    final db = _useFfi
         ? await _openWindowsDatabaseWithRecovery(fileName)
         : await _openSqlCipherDatabaseWithRecovery(fileName);
 
@@ -139,7 +146,7 @@ class LocalDatabaseService extends ChangeNotifier {
   /// already import (via `sqflite_sqlcipher`'s re-export of it).
   Future<LocalDatabase> get localDatabase async {
     final db = await database;
-    return Platform.isWindows ? WindowsDatabase(db) : SqlCipherDatabase(db);
+    return _useFfi ? WindowsDatabase(db) : SqlCipherDatabase(db);
   }
 
   /// Whose cache a database file holds. An owner (or a doctor working
@@ -162,7 +169,7 @@ class LocalDatabaseService extends ChangeNotifier {
     if (kIsWeb) return;
     if (_databaseDoctorId == scope) await close();
     final fileName = _databaseFileNameForDoctor(scope);
-    if (Platform.isWindows) {
+    if (_useFfi) {
       final path = await _windowsDatabasePath(fileName);
       await sqflite_ffi.databaseFactoryFfi.deleteDatabase(path);
     } else {
@@ -175,7 +182,7 @@ class LocalDatabaseService extends ChangeNotifier {
   /// for Settings → Storage. Null on the web.
   Future<Directory?> recordsDirectory() async {
     if (kIsWeb) return null;
-    if (Platform.isWindows) {
+    if (_useFfi) {
       return Directory(p.dirname(await _windowsDatabasePath('_')));
     }
     return Directory(await sqlcipher.getDatabasesPath());

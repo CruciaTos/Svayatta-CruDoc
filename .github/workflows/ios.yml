@@ -115,7 +115,9 @@ jobs:
 
   simulator:
     name: Launch on iOS Simulator
-    runs-on: macos-latest
+    # Intel, not macos-latest: the ML Kit text-recognition pods have no arm64
+    # simulator build, so linking fails on Apple-chip runners.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: CruDoc
@@ -165,6 +167,19 @@ jobs:
       - name: Build for simulator
         run: flutter build ios --simulator --debug
 
+      # A zipped simulator .app can be uploaded to a browser simulator
+      # such as Appetize to click through the app.
+      - name: Package the simulator app
+        run: |
+          cd build/ios/iphonesimulator
+          ditto -c -k --sequesterRsrc --keepParent Runner.app Runner-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Runner-simulator-app
+          path: CruDoc/build/ios/iphonesimulator/Runner-simulator.zip
+          retention-days: 7
+
       - name: Boot a simulator
         id: sim
         run: |
@@ -179,7 +194,7 @@ jobs:
           UDID='${{ steps.sim.outputs.udid }}'
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch --console-pty "$UDID" com.crudoc.app 2>&1 | tee launch.log &
-          sleep 45
+          sleep 90
 
       - name: Screenshot what it looks like
         run: |

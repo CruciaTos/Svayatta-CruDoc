@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,7 +54,15 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     with SingleTickerProviderStateMixin {
   /// Week pages around the current week; page [_anchor] is this week.
   static const _anchor = 520;
-  late PageController _weeks = PageController(initialPage: _anchor);
+  // keepPage off: the strip is rebuilt after the month folds and must open
+  // on the folded week, not a remembered page.
+  late PageController _weeks = PageController(
+    initialPage: _anchor,
+    keepPage: false,
+  );
+
+  /// A sideways drag on the blue card outside the strip, moving the weeks.
+  Drag? _weekDrag;
   int _page = _anchor;
   bool _isMonthExpanded = false;
   late DateTime _monthDate;
@@ -280,8 +289,13 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
       _isMonthExpanded = false;
       _anchorRow = row;
       _page = page;
-      _weeks = PageController(initialPage: page);
+      _weeks = PageController(initialPage: page, keepPage: false);
     });
+  }
+
+  void _weekDragStart(DragStartDetails details) {
+    if (!_weeks.hasClients) return;
+    _weekDrag = _weeks.position.drag(details, () => _weekDrag = null);
   }
 
   Future<void> _book(DateTime day) async {
@@ -359,132 +373,149 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
         LayoutBuilder(
           builder: (context, box) => Padding(
             padding: EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
-            child: _Glass(
-              child: Column(
-                children: [
-                  _WeekdayInitials(
-                    today: _isMonthExpanded
-                        ? (now.year == _monthDate.year &&
-                                  now.month == _monthDate.month
-                              ? now
-                              : null)
-                        : (_pageOf(now) == _page ? now : null),
-                  ),
-                  const SizedBox(height: CruSpace.s4),
-                  AnimatedBuilder(
-                    animation: _expand,
-                    builder: (context, _) {
-                      if (_expand.isDismissed && !_isMonthExpanded) {
-                        return SizedBox(
-                          height: _DayCell.rowHeight,
-                          child: PageView.builder(
-                            controller: _weeks,
-                            onPageChanged: (p) => setState(() => _page = p),
-                            itemBuilder: (context, page) => _WeekStrip(
-                              start: _weekStart(page),
-                              selected: day,
-                              today: now,
-                              onSelect: _select,
+            // In week mode a sideways drag anywhere on the card changes
+            // the week (the strip takes its own), never the tab.
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: _isMonthExpanded ? null : _weekDragStart,
+              onHorizontalDragUpdate: _isMonthExpanded
+                  ? null
+                  : (d) => _weekDrag?.update(d),
+              onHorizontalDragEnd: _isMonthExpanded
+                  ? null
+                  : (d) => _weekDrag?.end(d),
+              onHorizontalDragCancel: _isMonthExpanded
+                  ? null
+                  : () => _weekDrag?.cancel(),
+              child: _Glass(
+                child: Column(
+                  children: [
+                    _WeekdayInitials(
+                      today: _isMonthExpanded
+                          ? (now.year == _monthDate.year &&
+                                    now.month == _monthDate.month
+                                ? now
+                                : null)
+                          : (_pageOf(now) == _page ? now : null),
+                    ),
+                    const SizedBox(height: CruSpace.s4),
+                    AnimatedBuilder(
+                      animation: _expand,
+                      builder: (context, _) {
+                        // By value, not status: folding with animateTo(0)
+                        // ends "completed", never "dismissed".
+                        if (_expand.value == 0 && !_isMonthExpanded) {
+                          return SizedBox(
+                            height: _DayCell.rowHeight,
+                            child: PageView.builder(
+                              controller: _weeks,
+                              onPageChanged: (p) => setState(() => _page = p),
+                              itemBuilder: (context, page) => _WeekStrip(
+                                start: _weekStart(page),
+                                selected: day,
+                                today: now,
+                                onSelect: _select,
+                              ),
                             ),
-                          ),
-                        );
-                      }
-                      final months = _months;
-                      if (_expand.isCompleted &&
-                          _isMonthExpanded &&
-                          months != null) {
-                        return _MonthPager(
-                          controller: months,
+                          );
+                        }
+                        final months = _months;
+                        if (_expand.isCompleted &&
+                            _isMonthExpanded &&
+                            months != null) {
+                          return _MonthPager(
+                            controller: months,
+                            month: _monthDate,
+                            selected: day,
+                            today: now,
+                            onSelect: _pickFromMonth,
+                            onPageChanged: (p) =>
+                                setState(() => _monthDate = _pageMonth(p)),
+                            onStep: _stepMonth,
+                            onToday: _goToday,
+                          );
+                        }
+                        // Opening or closing: one month, its week row
+                        // sliding.
+                        return _MonthGrid(
                           month: _monthDate,
+                          anchorRow: _anchorRow,
+                          t: _expand.value,
                           selected: day,
                           today: now,
                           onSelect: _pickFromMonth,
-                          onPageChanged: (p) =>
-                              setState(() => _monthDate = _pageMonth(p)),
-                          onStep: _stepMonth,
                           onToday: _goToday,
+                          onMonthChange: (newMonth) {
+                            setState(() => _monthDate = newMonth);
+                          },
                         );
-                      }
-                      // Opening or closing: one month, its week row sliding.
-                      return _MonthGrid(
-                        month: _monthDate,
-                        anchorRow: _anchorRow,
-                        t: _expand.value,
-                        selected: day,
-                        today: now,
-                        onSelect: _pickFromMonth,
-                        onToday: _goToday,
-                        onMonthChange: (newMonth) {
-                          setState(() => _monthDate = newMonth);
-                        },
-                      );
-                    },
-                  ),
-                ],
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
         const SizedBox(height: CruSpace.s16),
         Expanded(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              MobileMetrics.gutter,
-              0,
-              MobileMetrics.gutter,
-              MobileMetrics.bottom(context),
-            ),
-            child: MobileCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _dayHeader(
-                    c,
-                    day,
-                    now,
-                    isToday,
-                    items.value ?? const <ApptItem>[],
-                    walkIns,
-                  ),
-                  const CruSeparator(),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      physics: const ClampingScrollPhysics(),
-                      padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                      child: switch (items) {
-                        AsyncData(:final value)
-                            when value.isEmpty && walkIns.isEmpty =>
-                          // Without the appointments module there is nothing
-                          // to book.
-                          MobileEmpty(
-                            icon: CruIcons.calendar,
-                            title: apptsOn
-                                ? 'Nothing booked'
-                                : 'No walk-ins yet',
-                            body: apptsOn
-                                ? 'Book a visit or check in a walk-in.'
-                                : 'Walk-ins you check in today show up here.',
-                            action: apptsOn ? 'Book a visit' : null,
-                            onAction: apptsOn ? () => _book(day) : null,
-                          ),
-                        AsyncData(:final value) => Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: _timeline(value, walkIns, isToday, now),
-                        ),
-                        AsyncError(:final error) => MobileEmpty(
-                          icon: CruIcons.warning,
-                          title: 'Could not load the schedule',
-                          body: '$error',
-                        ),
-                        _ => const MobileLoading(
-                          'Loading the day…',
-                          height: 160,
-                        ),
-                      },
-                    ),
-                  ),
-                ],
+          // Edge to edge and down to the bottom of the screen, behind the
+          // nav: only the top corners are rounded.
+          child: Material(
+            color: c.surface,
+            clipBehavior: Clip.antiAlias,
+            shape: const RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(MobileCard.radius),
               ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _dayHeader(
+                  c,
+                  day,
+                  now,
+                  isToday,
+                  items.value ?? const <ApptItem>[],
+                  walkIns,
+                ),
+                const CruSeparator(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    // Clears the floating nav, which the card runs behind.
+                    padding: EdgeInsets.only(
+                      bottom: MobileMetrics.bottom(context),
+                    ),
+                    child: switch (items) {
+                      AsyncData(:final value)
+                          when value.isEmpty && walkIns.isEmpty =>
+                        // Without the appointments module there is nothing
+                        // to book.
+                        MobileEmpty(
+                          icon: CruIcons.calendar,
+                          title: apptsOn ? 'Nothing booked' : 'No walk-ins yet',
+                          body: apptsOn
+                              ? 'Book a visit or check in a walk-in.'
+                              : 'Walk-ins you check in today show up here.',
+                          action: apptsOn ? 'Book a visit' : null,
+                          onAction: apptsOn ? () => _book(day) : null,
+                        ),
+                      AsyncData(:final value) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _timeline(value, walkIns, isToday, now),
+                      ),
+                      AsyncError(:final error) => MobileEmpty(
+                        icon: CruIcons.warning,
+                        title: 'Could not load the schedule',
+                        body: '$error',
+                      ),
+                      _ => const MobileLoading('Loading the day…', height: 160),
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1243,7 +1274,7 @@ class _DayCell extends ConsumerWidget {
     final isSel = ApptsBuilder.sameDay(day, selected);
     final isToday = ApptsBuilder.sameDay(day, today);
     final count = ref.watch(apptDayItemsProvider(day)).value?.length ?? 0;
-        return CruPressable(
+    return CruPressable(
       onTap: () => onSelect(day),
       semanticLabel: DateFormat('EEEE d MMMM').format(day),
       scaleOnPress: false,
@@ -1261,7 +1292,7 @@ class _DayCell extends ConsumerWidget {
                 shape: BoxShape.circle,
                 color: isSel
                     ? selFill
-                    : (isToday ? accent.withValues(alpha: 0.2) : null),
+                    : accent.withValues(alpha: isToday ? 0.28 : 0.1),
               ),
               child: Text(
                 '${day.day}',
@@ -1429,9 +1460,7 @@ class _WalkInRow extends ConsumerWidget {
           icon: CruIcons.play,
           tone: MobileTone.blue,
           onCommit: () => _run(context, () async {
-            await ref
-                .read(queueRepositoryProvider)
-                .callAndStart(entryId: id);
+            await ref.read(queueRepositoryProvider).callAndStart(entryId: id);
           }, 'Started with $first.'),
         );
       case ScheduleStatus.inConsultation || ScheduleStatus.called:

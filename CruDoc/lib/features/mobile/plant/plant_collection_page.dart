@@ -13,6 +13,17 @@ import 'package:doctor_management_app/features/mobile/plant/plant_varieties.dart
 import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
+/// A chance in percent, short: whole numbers plain, else two decimals (two
+/// significant ones below 1, so it never reads "0%").
+String _percent(double p) {
+  final decimals = p >= 1 ? 2 : 1 - (math.log(p) / math.ln10).floor();
+  var text = p.toStringAsFixed(decimals);
+  if (text.contains('.')) {
+    text = text.replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+  return '$text%';
+}
+
 /// Everything a bowl plant can come with, and how likely each one is. The
 /// user's own plant, fish, cup and bed are marked "Yours".
 class PlantCollectionPage extends StatelessWidget {
@@ -44,8 +55,7 @@ class PlantCollectionPage extends StatelessWidget {
             ),
           ),
           name: v.label,
-          detail:
-              '${v.rarity.label} · ${v.weight.toStringAsFixed(v.weight % 1 == 0 ? 0 : 1)}%',
+          detail: _percent(v.weight.toDouble()),
         ),
     ];
     final fish = [
@@ -59,8 +69,9 @@ class PlantCollectionPage extends StatelessWidget {
                 paintFishShape(canvas, look, seconds: 1, unwell: false),
           ),
           name: look.label,
-          detail:
-              '1 in ${(2000 * FishLook.countOf(look.kind) / look.kind.weight).round()}',
+          detail: _percent(
+            100 * look.kind.weight / (2000 * FishLook.countOf(look.kind)),
+          ),
         ),
     ];
     final cups = [
@@ -72,7 +83,7 @@ class PlantCollectionPage extends StatelessWidget {
             draw: (canvas) => paintCatCup(canvas, cup),
           ),
           name: '${cup.name} cat',
-          detail: '1 in ${CatCup.all.length}',
+          detail: _percent(100 / CatCup.all.length),
         ),
     ];
     final beds = [
@@ -85,23 +96,31 @@ class PlantCollectionPage extends StatelessWidget {
             draw: (canvas) => paintBed(canvas, bed),
           ),
           name: bed.label,
-          detail: '1 in ${PlantBed.values.length}',
+          detail: _percent(100 / PlantBed.values.length),
         ),
     ];
 
     return SingleChildScrollView(
-      padding: CruSpace.mainPaddingPhone,
+      padding: EdgeInsets.fromLTRB(
+        CruSpace.s8,
+        CruSpace.s8,
+        CruSpace.s8,
+        MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Every kind',
-              style: CruType.largeTitle.copyWith(fontSize: 28).tint(c.label),
+          Padding(
+            padding: const EdgeInsets.only(left: CruSpace.s8),
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Every kind',
+                style: CruType.largeTitle.copyWith(fontSize: 28).tint(c.label),
+              ),
             ),
           ),
-          const SizedBox(height: CruSpace.s16),
+          const SizedBox(height: CruSpace.s8),
           _Section(
             title: 'Plants',
             tiles: plants,
@@ -110,7 +129,6 @@ class PlantCollectionPage extends StatelessWidget {
           _Section(title: 'Fish', tiles: fish),
           _Section(title: 'Cups', tiles: cups),
           _Section(title: 'Bowl beds', tiles: beds),
-          const SizedBox(height: CruSpace.s8),
         ],
       ),
     );
@@ -133,17 +151,13 @@ class _Section extends StatefulWidget {
 }
 
 class _SectionState extends State<_Section> {
-  static const _fraction = 0.84;
-  // Name, detail and the "Yours" pill, kept the same on every page so the
-  // row doesn't jump while swiping.
-  static const _textHeight = 76.0;
+  static const _fraction = 0.88;
 
   late final int _start = math.max(0, widget.tiles.indexWhere((t) => t.mine));
   late final PageController _pages = PageController(
     viewportFraction: _fraction,
     initialPage: _start,
   );
-  late int _page = _start;
 
   @override
   void dispose() {
@@ -154,24 +168,39 @@ class _SectionState extends State<_Section> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    // Name, detail and the "Yours" pill, kept the same on every page so the
+    // row doesn't jump while swiping.
+    final scaler = MediaQuery.textScalerOf(context);
+    double line(TextStyle s) => scaler.scale(s.fontSize!) * s.height!;
+    final textHeight =
+        line(MobileType.row) +
+        line(MobileType.caption) * 2 +
+        CruSpace.s2 + // between name and detail
+        CruSpace.s4 + // above the pill
+        CruSpace.s4 + // inside the pill
+        CruSpace.s2; // rounding room
     return Padding(
-      padding: const EdgeInsets.only(bottom: CruSpace.s16),
-      child: MobileRowGroup(
-        title: widget.title,
-        indent: CruSpace.s16,
-        header: LayoutBuilder(
-          builder: (context, box) {
-            final artWidth =
-                box.maxWidth * _fraction - CruSpace.s8 * 2 - CruSpace.s16;
-            final art = widget.artHeight?.call(artWidth) ?? 140.0;
-            return Column(
-              children: [
-                SizedBox(
-                  height: art + CruSpace.s16 + CruSpace.s8 + _textHeight,
+      padding: const EdgeInsets.only(bottom: CruSpace.s8),
+      child: MobileCard(
+        padding: const EdgeInsets.all(CruSpace.s8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(widget.title, style: MobileType.groupLabel.tint(c.label)),
+            const SizedBox(height: CruSpace.s8),
+            LayoutBuilder(
+              builder: (context, box) {
+                // The page less the tile's side gap and the art's padding.
+                final artWidth =
+                    box.maxWidth * _fraction -
+                    CruSpace.s4 * 2 -
+                    CruSpace.s8 * 2;
+                final art = widget.artHeight?.call(artWidth) ?? 140.0;
+                return SizedBox(
+                  height: art + CruSpace.s8 * 2 + CruSpace.s8 + textHeight,
                   child: PageView.builder(
                     controller: _pages,
                     itemCount: widget.tiles.length,
-                    onPageChanged: (i) => setState(() => _page = i),
                     itemBuilder: (context, i) => Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: CruSpace.s4,
@@ -179,21 +208,11 @@ class _SectionState extends State<_Section> {
                       child: widget.tiles[i].sized(art),
                     ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: CruSpace.s12),
-                  child: Text(
-                    '${_page + 1} of ${widget.tiles.length}',
-                    style: MobileType.caption
-                        .copyWith(fontFeatures: CruType.tabular)
-                        .tint(c.label3),
-                  ),
-                ),
-              ],
-            );
-          },
+                );
+              },
+            ),
+          ],
         ),
-        children: const [],
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -156,11 +158,17 @@ class MobileRevenueScreen extends ConsumerWidget {
     // The screens of the bottom bar side by side: a drag from anywhere but
     // the period card slides to the next screen. The card is its own
     // sideways pager for the periods.
+    // The bottom clearance is part of each page, so the empty space under a
+    // short screen swipes too.
+    final clearance = MobileMetrics.bottom(context);
     final pages = SwipePages<RevenueSection>(
       values: RevenueSection.values,
       value: section,
       onChanged: (s) => ref.read(revenueSectionProvider.notifier).state = s,
-      builder: (context, s) => _SectionPage(section: s, cardKey: cardKey),
+      builder: (context, s) => Padding(
+        padding: EdgeInsets.only(bottom: clearance),
+        child: _SectionPage(section: s, cardKey: cardKey),
+      ),
     );
     final kids = <Widget>[
       if (onBack != null) _backRow(context),
@@ -193,13 +201,32 @@ class MobileRevenueScreen extends ConsumerWidget {
       const SizedBox(height: CruSpace.s12),
       pages,
     ];
+    final waved = mobileWaveChildren(kids, origin: kids.indexOf(pages));
     return Stack(
       fit: StackFit.expand,
       children: [
-        ListView(
+        CustomScrollView(
           controller: scrollController,
-          padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
-          children: mobileWaveChildren(kids, origin: kids.indexOf(pages)),
+          slivers: [
+            for (final kid in waved.take(waved.length - 1))
+              SliverToBoxAdapter(child: kid),
+            // The sections fill what is left of the screen (and no more),
+            // so a sideways drag works below short content.
+            SliverLayoutBuilder(
+              builder: (context, sliver) => SliverToBoxAdapter(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: math.max(
+                      0,
+                      sliver.viewportMainAxisExtent -
+                          sliver.precedingScrollExtent,
+                    ),
+                  ),
+                  child: waved.last,
+                ),
+              ),
+            ),
+          ],
         ),
         const MobileNavBlur(),
         // Revenue's own bar takes the main nav's place while it is open.

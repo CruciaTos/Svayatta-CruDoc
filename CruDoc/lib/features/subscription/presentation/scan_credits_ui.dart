@@ -126,7 +126,6 @@ class PageCreditsCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
     final balance = ref.watch(scanCreditsProvider).value;
-    if (balance == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
       child: MobileCard(
@@ -153,11 +152,15 @@ class PageCreditsCard extends ConsumerWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: CruSpace.s12),
-                Text(
-                  '$balance',
-                  style: MobileType.metric.tabular.tint(c.label),
-                ),
+                // Unknown (still loading, or unreadable): no number, but
+                // buying stays available.
+                if (balance != null) ...[
+                  const SizedBox(width: CruSpace.s12),
+                  Text(
+                    '$balance',
+                    style: MobileType.metric.tabular.tint(c.label),
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: CruSpace.s12),

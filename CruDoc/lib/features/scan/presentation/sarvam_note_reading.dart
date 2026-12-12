@@ -1,3 +1,5 @@
+import 'package:doctor_management_app/features/scan/presentation/powered_by_sarvam.dart';
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -50,12 +52,20 @@ Future<bool> _askSarvam(BuildContext context, int pages) async =>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Read with Sarvam AI?'),
-        content: Text(
-          'The phone\'s own reading stays as it is. Sarvam reads the '
-          'picture again for better accuracy: ${sarvamCostLabel(pages)}. A '
-          'note in Hindi, Marathi or another Indian language is also '
-          'translated into English, for a little more. The picture is sent '
-          'to Sarvam AI, a paid service.',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'The phone\'s own reading stays as it is. Sarvam reads the '
+              'picture again for better accuracy: ${sarvamCostLabel(pages)}. A '
+              'note in Hindi, Marathi or another Indian language is also '
+              'translated into English, for a little more. The picture is '
+              'sent to Sarvam AI, a paid service.',
+            ),
+            const SizedBox(height: CruSpace.s12),
+            const PoweredBySarvam(),
+          ],
         ),
         actions: [
           TextButton(

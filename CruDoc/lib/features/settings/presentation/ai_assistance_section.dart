@@ -6,6 +6,7 @@ import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/ai/ai_panels.dart';
+import 'package:doctor_management_app/features/scan/presentation/powered_by_sarvam.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -56,10 +57,7 @@ class AiAssistanceSection extends ConsumerWidget {
                 title: 'Ambient consultation scribe',
               ),
               const CruSeparator(),
-              _FeatureRow(
-                icon: CruIcons.pen,
-                title: 'Digital Rx pre-filling',
-              ),
+              _FeatureRow(icon: CruIcons.pen, title: 'Digital Rx pre-filling'),
               const CruSeparator(),
               _FeatureRow(
                 icon: CruIcons.sparkle,
@@ -112,10 +110,7 @@ class AiAssistanceSection extends ConsumerWidget {
         gap,
 
         // Imaging & Radiology AI Switches
-        _Card(
-          title: 'Imaging & Diagnostic AI',
-          child: const RadAiSwitches(),
-        ),
+        _Card(title: 'Imaging & Diagnostic AI', child: const RadAiSwitches()),
         gap,
 
         // Privacy & HIPAA Compliance
@@ -134,6 +129,19 @@ class AiAssistanceSection extends ConsumerWidget {
                 title: 'Identifiers stripped on this device',
               ),
             ],
+          ),
+        ),
+        gap,
+
+        // Sarvam AI reads scanned photos and handwritten notes.
+        const _Card(
+          title: 'Reading photos and notes',
+          description:
+              'A photo you choose to read with Sarvam AI is sent to it, '
+              'and you check what comes back before saving.',
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: PoweredBySarvam(link: true),
           ),
         ),
       ],

@@ -153,17 +153,14 @@ class MobileRevenueScreen extends ConsumerWidget {
     void setPeriod(RevenuePeriod p) =>
         ref.read(revenueViewControllerProvider.notifier).setPeriod(p);
 
-    // Each period's card, dues and transactions side by side: drag
-    // sideways to the next period.
-    final pages = SwipePages<RevenuePeriod>(
-      values: RevenuePeriod.values,
-      value: view.period,
-      onChanged: setPeriod,
-      builder: (context, period) => _PeriodPage(
-        period: period,
-        // On the selected period's card only, so More glides to it.
-        cardKey: period == view.period ? cardKey : null,
-      ),
+    // The screens of the bottom bar side by side: a drag from anywhere but
+    // the period card slides to the next screen. The card is its own
+    // sideways pager for the periods.
+    final pages = SwipePages<RevenueSection>(
+      values: RevenueSection.values,
+      value: section,
+      onChanged: (s) => ref.read(revenueSectionProvider.notifier).state = s,
+      builder: (context, s) => _SectionPage(section: s, cardKey: cardKey),
     );
     final kids = <Widget>[
       if (onBack != null) _backRow(context),
@@ -233,12 +230,98 @@ class MobileRevenueScreen extends ConsumerWidget {
   }
 }
 
-/// One period's page: its card, who still owes, and its transactions.
-class _PeriodPage extends ConsumerWidget {
-  const _PeriodPage({required this.period, required this.cardKey});
+/// One screen of Revenue. On Overview the period card sits on top as its
+/// own sideways pager; everything else (and every other screen) does not
+/// swipe by period: it follows the period and cross-fades when it changes.
+class _SectionPage extends ConsumerWidget {
+  const _SectionPage({required this.section, required this.cardKey});
+
+  final RevenueSection section;
+  final GlobalKey? cardKey;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final period = ref.watch(
+      revenueViewControllerProvider.select((v) => v.period),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (section == RevenueSection.overview) _HeroPager(cardKey: cardKey),
+        AnimatedSwitcher(
+          duration: CruMotion.of(context, CruMotion.standard),
+          switchInCurve: CruMotion.curve,
+          switchOutCurve: CruMotion.curve,
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.topCenter,
+            children: [...previous, ?current],
+          ),
+          child: _SectionBody(
+            key: ValueKey(period),
+            section: section,
+            period: period,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The period cards in a row: the only thing that swipes by period.
+class _HeroPager extends ConsumerWidget {
+  const _HeroPager({required this.cardKey});
+
+  final GlobalKey? cardKey;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final period = ref.watch(
+      revenueViewControllerProvider.select((v) => v.period),
+    );
+    return SwipePages<RevenuePeriod>(
+      values: RevenuePeriod.values,
+      value: period,
+      onChanged: (p) =>
+          ref.read(revenueViewControllerProvider.notifier).setPeriod(p),
+      builder: (context, p) =>
+          // On the selected period's card only, so More glides to it.
+          _HeroCard(period: p, cardKey: p == period ? cardKey : null),
+    );
+  }
+}
+
+class _HeroCard extends ConsumerWidget {
+  const _HeroCard({required this.period, required this.cardKey});
 
   final RevenuePeriod period;
   final GlobalKey? cardKey;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final o = ref.watch(_periodOverviewProvider(period));
+    return MobileWaveCard(
+      key: cardKey,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
+        child: SizedBox(
+          height: kMobileRevenueCardHeight,
+          child: o == null
+              ? const MobileCard(
+                  child: MobileLoading('Loading revenue…', height: 200),
+                )
+              : _Hero(o: o, period: period),
+        ),
+      ),
+    );
+  }
+}
+
+/// What a screen holds under the period card, for one period.
+class _SectionBody extends ConsumerWidget {
+  const _SectionBody({super.key, required this.section, required this.period});
+
+  final RevenueSection section;
+  final RevenuePeriod period;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -247,29 +330,11 @@ class _PeriodPage extends ConsumerWidget {
     final txnQuery = ref.watch(revenueTxnQueryProvider);
     final shown = o == null ? const <TxnRow>[] : txnQuery.apply(o.transactions);
     final narrowed = o != null && o.periodTransactionCount > 0;
-    final section = ref.watch(revenueSectionProvider);
     final overview = section == RevenueSection.overview;
     final dues = section == RevenueSection.dues;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (overview)
-          MobileWaveCard(
-            key: cardKey,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: MobileMetrics.gutter,
-              ),
-              child: SizedBox(
-                height: kMobileRevenueCardHeight,
-                child: o == null
-                    ? const MobileCard(
-                        child: MobileLoading('Loading revenue…', height: 200),
-                      )
-                    : _Hero(o: o, period: period),
-              ),
-            ),
-          ),
         MobileWaveBelow(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

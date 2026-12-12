@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/features/scan/presentation/powered_by_sarvam.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -468,6 +469,7 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
           'The photo is sent to Sarvam AI, a paid service (about ₹1 a page). '
               'Check what comes back before saving.',
           'Send',
+          footer: const PoweredBySarvam(),
         );
         if (!yes) return;
         await SarvamConsent.set(true);
@@ -612,12 +614,27 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
     _suggest.changed(shot);
   }
 
-  Future<bool> _confirm(String title, String body, String yes) async {
+  Future<bool> _confirm(
+    String title,
+    String body,
+    String yes, {
+    Widget? footer,
+  }) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title),
-        content: Text(body),
+        content: footer == null
+            ? Text(body)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(body),
+                  const SizedBox(height: CruSpace.s12),
+                  footer,
+                ],
+              ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -1038,7 +1055,6 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
   }
 
   Widget _topBar(BuildContext context) {
-    final c = context.cru;
     return SizedBox(
       height: 56,
       child: Row(
@@ -1066,18 +1082,25 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
             builder: (context, _) => Container(
               height: 36,
               padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
-              decoration: ShapeDecoration(
-                color: c.aiTint,
-                shape: const StadiumBorder(),
+              decoration: const ShapeDecoration(
+                color: Colors.white,
+                shape: StadiumBorder(),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CruIcon(CruIcons.sparkle, size: 16, color: c.ai),
-                  const SizedBox(width: CruSpace.s6),
-                  Text('Use for', style: MobileType.subhead.tint(c.ai)),
+                  Text(
+                    'Use for',
+                    style: MobileType.subhead
+                        .tint(MobileBlue.neon)
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
                   const SizedBox(width: CruSpace.s2),
-                  CruIcon(CruIcons.chevronDown, size: 14, color: c.ai),
+                  const CruIcon(
+                    CruIcons.chevronDown,
+                    size: 14,
+                    color: MobileBlue.neon,
+                  ),
                 ],
               ),
             ),
@@ -2092,13 +2115,12 @@ class _NoteActions extends StatelessWidget {
           ),
           const SizedBox(width: CruSpace.s4),
           _NoteAction(
-            icon: CruIcons.sparkle,
+            logo: 'assets/images/sarvam/sarvam_black.png',
             label: assist.sarvamRead
                 ? 'Already read with Sarvam'
                 : 'Read with Sarvam',
-            fill: assist.sarvamRead ? c.inset : c.aiTint,
-            border: assist.sarvamRead ? null : c.ai.withValues(alpha: 0.3),
-            ink: assist.sarvamRead ? spent : c.ai,
+            fill: Colors.white,
+            ink: Colors.black,
             busy: assist.sarvamBusy,
             onTap: sarvam ? onSarvam : null,
           ),
@@ -2111,26 +2133,27 @@ class _NoteActions extends StatelessWidget {
 /// One round button in a note's corner.
 class _NoteAction extends StatelessWidget {
   const _NoteAction({
-    required this.icon,
+    this.icon,
+    this.logo,
     required this.label,
     required this.fill,
     required this.ink,
     required this.busy,
     required this.onTap,
-    this.border,
   });
 
-  final CruIconData icon;
+  final CruIconData? icon;
+
+  /// An image asset shown in place of [icon] (the Sarvam logo).
+  final String? logo;
   final String label;
   final Color fill;
   final Color ink;
-  final Color? border;
   final bool busy;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final edge = border;
     final button = CruPressable(
       onTap: onTap,
       semanticLabel: busy ? '$label, reading' : label,
@@ -2146,9 +2169,7 @@ class _NoteAction extends StatelessWidget {
             alignment: Alignment.center,
             decoration: ShapeDecoration(
               color: fill,
-              shape: CircleBorder(
-                side: edge == null ? BorderSide.none : BorderSide(color: edge),
-              ),
+              shape: const CircleBorder(),
             ),
             child: busy
                 ? SizedBox.square(
@@ -2158,7 +2179,18 @@ class _NoteAction extends StatelessWidget {
                       color: CruColors.day.ai,
                     ),
                   )
-                : CruIcon(icon, size: 18, color: ink),
+                : logo != null
+                ? Opacity(
+                    opacity: onTap == null ? 0.4 : 1,
+                    child: Image.asset(
+                      logo!,
+                      width: 20,
+                      height: 20,
+                      fit: BoxFit.contain,
+                      semanticLabel: 'Sarvam AI',
+                    ),
+                  )
+                : CruIcon(icon!, size: 18, color: ink),
           ),
         ),
       ),
@@ -2353,6 +2385,16 @@ class _NoteEditor extends StatelessWidget {
                       .copyWith(fontFeatures: CruType.tabular),
                 ),
               ),
+              // What Sarvam wrote carries its credit.
+              if (shot.longNote) ...[
+                const SizedBox(width: CruSpace.s12),
+                const Flexible(
+                  child: PoweredBySarvam(
+                    label: 'Read by Sarvam AI',
+                    color: Colors.black54,
+                  ),
+                ),
+              ],
               const Spacer(),
               CruPressable(
                 onTap: onDone,

@@ -241,6 +241,27 @@ describe('credits', () => {
     assert.equal(used(), 3);
     await refuses(handleScanExtract(request({requestId: 'a/b'}), sarvam().deps), 'invalid-argument');
   });
+
+  it('charges again when the same requestId carries a different image', async () => {
+    const other = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9, 9]).toString('base64');
+    await handleScanExtract(request({requestId: 'scan-1'}), sarvam().deps);
+    await handleScanExtract(request({requestId: 'scan-1', imageBase64: other}), sarvam().deps);
+    assert.equal(used(), 2);
+    // Each image is its own retry group.
+    await handleScanExtract(request({requestId: 'scan-1'}), sarvam().deps);
+    await handleScanExtract(request({requestId: 'scan-1', imageBase64: other}), sarvam().deps);
+    assert.equal(used(), 2);
+  });
+
+  it('charges the fourth identical retry, and every call without a requestId', async () => {
+    for (let i = 0; i < 4; i++) await handleScanExtract(request({requestId: 'scan-1'}), sarvam().deps);
+    assert.equal(used(), 1);
+    await handleScanExtract(request({requestId: 'scan-1'}), sarvam().deps);
+    assert.equal(used(), 2);
+    await handleScanExtract(request(), sarvam().deps);
+    await handleScanExtract(request(), sarvam().deps);
+    assert.equal(used(), 4);
+  });
 });
 
 describe('a job that dies', () => {

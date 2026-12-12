@@ -287,6 +287,11 @@ class _Entry {
 
   /// The Sarvam call in flight.
   Object? sarvamRequest;
+
+  /// The server's retry id for this photo's Sarvam read. Kept after a
+  /// failure so a retry is not charged twice; dropped on success or when
+  /// the photo is replaced.
+  String? sarvamRequestId;
   bool fresh = false;
 
   /// The latest matching asked for.
@@ -304,6 +309,7 @@ class _Entry {
     sarvamNote = null;
     sarvamMatch = null;
     sarvamRequest = null;
+    sarvamRequestId = null;
     fresh = false;
   }
 
@@ -664,12 +670,18 @@ class ScanSuggestionController extends ChangeNotifier {
     try {
       final picture = await photo.finished();
       if (!current()) return;
-      final read = await _sarvam().read(picture.jpeg, clinicId: clinicId);
+      final id = entry.sarvamRequestId ??= newSarvamRequestId();
+      final read = await _sarvam().read(
+        picture.jpeg,
+        clinicId: clinicId,
+        requestId: id,
+      );
       if (!current()) return;
       final note = _noteFor(read);
       entry
         ..sarvam = read
         ..sarvamNote = note
+        ..sarvamRequestId = null
         ..fresh = note != null;
       unawaited(_match([entry]));
     } on AiConsentRequired {

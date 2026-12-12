@@ -175,32 +175,99 @@ export interface CreditCharge {
 }
 
 /**
+ * sha256 over the exact bytes of every image a request sends to Sarvam, in
+ * order. Each page is length-prefixed and the page count comes first, so
+ * ("ab","c") and ("a","bc") differ, as do one page and the same page twice.
+ * [label] (the reading's kind) keeps a page reading and a session-note
+ * reading of the same photo apart. Always computed server-side from the
+ * decoded bytes, never taken from the client.
+ */
+export function digestImages(pages: Buffer[], label = ""): string {
+  const h = createHash("sha256");
+  h.update(`${label}\u0000${pages.length}\u0000`);
+  for (const page of pages) {
+    h.update(`${page.length}\u0000`);
+    h.update(page);
+  }
+  return h.digest("hex");
+}
+
+/** Free repeats of one charged request (same requestId and image). */
+export const MAX_FREE_RETRIES = 3;
+/** A runaway guard: blocks of (MAX_FREE_RETRIES + 1) identical requests. */
+const MAX_RETRY_BLOCKS = 25;
+
+const useLedgerId = (clinicId: string, requestId: string, imageDigest: string, block: number) =>
+  `use_${createHash("sha256")
+    .update(`${clinicId}\u0000${requestId}\u0000${imageDigest}\u0000${block}`)
+    .digest("hex").slice(0, 40)}`;
+
+/**
  * Takes one credit for one page read, with its ledger row, or refuses with
  * `resource-exhausted` / details {code: "no-credits"}.
  *
- * With a [requestId] (the app's id for one scan, reused when it retries) the
- * row id comes from the clinic and the id, so a retry of a request that was
- * charged and not refunded is not charged again. Without one, every call is a
- * new charge.
+ * With a [requestId] (the app's id for one scan, reused when it retries) and
+ * the [imageDigest] of what is being read (see [digestImages]), the use row's
+ * id is sha256(clinicId, requestId, imageDigest, block). The same request
+ * with the same image is the same use, so a retry of one that was charged and
+ * not refunded is free, at most MAX_FREE_RETRIES (3) times: the row counts
+ * them in `retries`. The next repeat is a new use in the next block
+ * (block 0, 1, 2, ...; one block per 3 + 1 identical requests), charged like
+ * any other. A different image under the same requestId has a different
+ * digest, so it is a new use and is charged. A use that was refunded is
+ * charged again in its own block (the row is written afresh, retries 0).
+ *
+ * Without a [requestId] every call is a new charge.
  */
 export async function reserveScanCredit(
   clinicId: string,
   feature: string,
   requestId?: string,
+  imageDigest?: string,
 ): Promise<CreditCharge> {
-  const ledgerId = requestId ?
-    `use_${createHash("sha256").update(`${clinicId}\u0000${requestId}`).digest("hex").slice(0, 40)}` :
-    newLedgerId();
-  const useRef = ledgerRef(ledgerId);
+  if (requestId && !imageDigest) {
+    throw new Error("reserveScanCredit: a requestId needs the image digest");
+  }
+  if (!requestId) {
+    const ledgerId = newLedgerId();
+    return admin.firestore().runTransaction(async (tx) => {
+      const credits = await tx.get(creditsRef(clinicId));
+      const before = creditsOf(credits.data());
+      if (before.balance < 1) {
+        throw new HttpsError("resource-exhausted", NO_CREDITS_MESSAGE, {code: "no-credits"});
+      }
+      writeCredit(tx, clinicId, before, {balance: -1, used: 1}, ledgerId, {
+        reason: "use", feature, refunded: false,
+      });
+      return {ledgerId, charged: true};
+    });
+  }
   return admin.firestore().runTransaction(async (tx) => {
-    const [credits, use] = await Promise.all([tx.get(creditsRef(clinicId)), tx.get(useRef)]);
-    if (use.exists && use.data()?.refunded !== true) return {ledgerId, charged: false};
+    const credits = await tx.get(creditsRef(clinicId));
+    // The first block with room: unused, refunded, or with free retries left.
+    // A block that is charged and has used all its free retries is full.
+    let ledgerId = "";
+    let use: admin.firestore.DocumentSnapshot | undefined;
+    for (let block = 0; block < MAX_RETRY_BLOCKS; block++) {
+      ledgerId = useLedgerId(clinicId, requestId, imageDigest!, block);
+      use = await tx.get(ledgerRef(ledgerId));
+      const row = use.data();
+      if (!use.exists || row?.refunded === true) break;
+      if (whole(row?.retries) < MAX_FREE_RETRIES) {
+        tx.update(ledgerRef(ledgerId), {retries: whole(row?.retries) + 1});
+        return {ledgerId, charged: false};
+      }
+      use = undefined;
+    }
+    if (!use) {
+      throw new HttpsError("resource-exhausted", "Too many repeats of the same scan.");
+    }
     const before = creditsOf(credits.data());
     if (before.balance < 1) {
       throw new HttpsError("resource-exhausted", NO_CREDITS_MESSAGE, {code: "no-credits"});
     }
     writeCredit(tx, clinicId, before, {balance: -1, used: 1}, ledgerId, {
-      reason: "use", feature, refunded: false, ...(requestId ? {requestId} : {}),
+      reason: "use", feature, refunded: false, retries: 0, requestId,
     });
     return {ledgerId, charged: true};
   });

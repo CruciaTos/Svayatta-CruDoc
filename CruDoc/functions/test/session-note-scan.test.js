@@ -205,6 +205,24 @@ describe('session note scan', () => {
     assert.deepEqual(ledger().map((l) => l.reason).sort(), ['refund', 'use']);
   });
 
+  it('a repeat of the same requestId and photo is free; another photo or no requestId is charged; 4th repeat is charged', async () => {
+    const other = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9, 9]).toString('base64');
+    await handleScanExtract(request({requestId: 'n1'}), sarvam().deps);
+    await handleScanExtract(request({requestId: 'n1'}), sarvam().deps);
+    assert.equal(balance(), 49);
+    await handleScanExtract(request({requestId: 'n1', imageBase64: other}), sarvam().deps);
+    assert.equal(balance(), 48);
+    await handleScanExtract(request(), sarvam().deps);
+    await handleScanExtract(request(), sarvam().deps);
+    assert.equal(balance(), 46);
+    // Already repeated once; two more are free, the third repeat after that is charged.
+    await handleScanExtract(request({requestId: 'n1'}), sarvam().deps);
+    await handleScanExtract(request({requestId: 'n1'}), sarvam().deps);
+    assert.equal(balance(), 46);
+    await handleScanExtract(request({requestId: 'n1'}), sarvam().deps);
+    assert.equal(balance(), 45);
+  });
+
   it('keeps the credit when only the explanation failed', async () => {
     await handleScanExtract(request(), sarvam({failWriteUp: true}).deps);
     assert.equal(balance(), 49);

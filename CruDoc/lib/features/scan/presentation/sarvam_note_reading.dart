@@ -20,13 +20,14 @@ Future<SessionNoteScan?> readPicturesWithSarvam(
   BuildContext context,
   List<PatientFile> pictures, {
   SarvamSessionNoteReader? reader,
+  String? requestId,
 }) async {
   if (!await AiConsent.granted) throw const AiConsentRequired();
   if (!context.mounted) return null;
   final credits = await readScanCredits(context);
   if (!context.mounted) return null;
   if (credits < pictures.length) {
-    await showNoScanCredits(context);
+    await showNoScanCredits(context, needed: pictures.length, have: credits);
     return null;
   }
   // Every time, with what it will use: the phone's own reading is always
@@ -41,7 +42,11 @@ Future<SessionNoteScan?> readPicturesWithSarvam(
     for (final f in pictures)
       await (await FilesRepository.instance.localCopy(f)).readAsBytes(),
   ];
-  return (reader ?? SarvamSessionNoteReader()).read(bytes, clinicId: clinic);
+  return (reader ?? SarvamSessionNoteReader()).read(
+    bytes,
+    clinicId: clinic,
+    requestId: requestId,
+  );
 }
 
 Future<bool> _askSarvam(BuildContext context, int pages, int credits) async =>

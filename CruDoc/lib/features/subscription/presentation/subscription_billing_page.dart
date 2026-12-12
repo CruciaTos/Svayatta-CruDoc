@@ -375,6 +375,10 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
     final amount = (data['amount'] as num?)?.toDouble() ?? 0;
     final method = (data['paymentMethod'] as String?) ?? '—';
     final count = (data['activatedModules'] as List?)?.length ?? 0;
+    final pages = (data['pages'] as num?)?.toInt() ?? 0;
+    final what = data['kind'] == 'scan_pages'
+        ? '$pages page ${pages == 1 ? 'credit' : 'credits'}'
+        : '$count modules';
 
     return MobileRow(
       leading: const MobileIconTile(
@@ -384,7 +388,7 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
       title: when != null
           ? DateFormat('dd MMM yyyy, h:mm a').format(when)
           : 'Payment',
-      subtitle: '$method · $count modules',
+      subtitle: '$method · $what',
       trailing: Text(
         _inr.format(amount),
         style: MobileType.callout.w600.tabular.tint(c.label),

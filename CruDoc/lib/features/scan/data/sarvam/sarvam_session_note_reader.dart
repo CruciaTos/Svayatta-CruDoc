@@ -236,6 +236,7 @@ class SarvamSessionNoteReader {
   Future<SessionNoteScan> read(
     List<Uint8List> pages, {
     required String clinicId,
+    String? requestId,
   }) async {
     if (!await AiConsent.granted) throw const AiConsentRequired();
     if (!await SarvamConsent.granted) {
@@ -244,7 +245,7 @@ class SarvamSessionNoteReader {
       );
     }
     final read = <SessionNoteScan>[];
-    for (final jpeg in pages) {
+    for (final (index, jpeg) in pages.indexed) {
       if (jpeg.length > _maxBytes) {
         throw const SarvamScanException(
           'This page is too large to send to Sarvam.',
@@ -256,6 +257,7 @@ class SarvamSessionNoteReader {
           'clinicId': clinicId,
           'imageBase64': base64Encode(jpeg),
           'kind': 'session_note',
+          'requestId': ?(requestId == null ? null : '$requestId-$index'),
         });
       } on CallableException catch (e) {
         if (SarvamScanReader.isNoCredits(e)) {

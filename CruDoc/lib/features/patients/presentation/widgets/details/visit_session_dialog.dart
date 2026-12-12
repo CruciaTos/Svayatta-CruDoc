@@ -354,6 +354,10 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
   /// Sarvam reads this visit's pictures more accurately than the phone
   /// did. Everything it read goes into the session note; its English
   /// write-up goes under the text already on the patient note.
+  /// Retry id of the Sarvam read in progress; kept after a failure so a
+  /// retry is not charged twice, dropped once a read succeeds.
+  String? _sarvamRequestId;
+
   Future<void> _readWithSarvam(List<PatientFile> pictures) async {
     if (_reading) return;
     await _saveNote();
@@ -363,8 +367,14 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
       if (!mounted) return;
       final creditsBefore = await readScanCredits(context);
       if (!mounted) return;
-      final read = await readPicturesWithSarvam(context, pictures);
+      final id = _sarvamRequestId ??= newSarvamRequestId();
+      final read = await readPicturesWithSarvam(
+        context,
+        pictures,
+        requestId: id,
+      );
       if (read == null || !mounted) return;
+      _sarvamRequestId = null;
       final container = ProviderScope.containerOf(context, listen: false);
       await sayIfCreditsLow(
         context,

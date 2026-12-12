@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
@@ -43,6 +44,11 @@ abstract final class SarvamConsent {
   }
 }
 
+/// A fresh id for one user-started Sarvam read. The server charges once per
+/// id and image, so the same id is sent again when that read is retried
+/// after a network failure, and a new one for every new tap.
+String newSarvamRequestId() => const Uuid().v4();
+
 class SarvamScanReader {
   SarvamScanReader({
     Future<dynamic> Function(String name, Map<String, dynamic> data)? call,
@@ -57,7 +63,11 @@ class SarvamScanReader {
   ///
   /// Throws [AiConsentRequired] when AI is off, [SarvamScanException]
   /// otherwise.
-  Future<OcrPage> read(Uint8List jpeg, {required String clinicId}) async {
+  Future<OcrPage> read(
+    Uint8List jpeg, {
+    required String clinicId,
+    String? requestId,
+  }) async {
     if (!await AiConsent.granted) throw const AiConsentRequired();
     if (!await SarvamConsent.granted) {
       throw const SarvamScanException(
@@ -74,6 +84,7 @@ class SarvamScanReader {
       raw = await _call('scanExtract', {
         'clinicId': clinicId,
         'imageBase64': base64Encode(jpeg),
+        'requestId': ?requestId,
       });
     } on CallableException catch (e) {
       if (isNoCredits(e)) throw const SarvamNoCreditsException();

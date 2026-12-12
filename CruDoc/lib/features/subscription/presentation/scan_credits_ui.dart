@@ -84,14 +84,21 @@ Future<void> buyScanCredits(BuildContext context) async {
 
 /// Shown instead of sending when there are no credits. [buyScanCredits]
 /// opens from its button.
-Future<void> showNoScanCredits(BuildContext context) async {
+Future<void> showNoScanCredits(
+  BuildContext context, {
+  int? needed,
+  int? have,
+}) async {
   final canBuy = storePurchasesAllowed;
+  final partial = needed != null && have != null && have > 0;
   final buy = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('No page credits left'),
+      title: Text(partial ? 'Not enough credits' : 'No page credits left'),
       content: Text(
-        canBuy
+        partial
+            ? 'You need $needed credits, you have $have.'
+            : canBuy
             ? 'Buy pages to read photos and notes with Sarvam AI.'
             : 'Buy credits on Android or the web for now.',
       ),

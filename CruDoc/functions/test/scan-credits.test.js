@@ -9,7 +9,7 @@ const {describe, it, beforeEach} = require('node:test');
 const {NestedFakeDb, installNestedFake} = require('./fake-firestore-nested');
 
 const {
-  priceScanPages, SCAN_PAGE_PACKS_INR, getScanCredits, reserveScanCredit, refundScanCredit,
+  priceScanPages, SCAN_PAGE_PACKS_INR, getScanCredits, reserveScanCredit, refundScanCredit, digestImages,
 } = require('../lib/scan-credits');
 const {grantScanCredits} = require('../lib/super-admin');
 
@@ -55,6 +55,81 @@ describe('use and refund', () => {
   it('never goes below zero', async () => {
     await assert.rejects(reserveScanCredit('c1', 'x'), (e) => e.details?.code === 'no-credits');
     assert.equal(db.peek('scan_credits/c1'), undefined);
+  });
+});
+
+describe('use idempotency (requestId bound to the image)', () => {
+  const A = digestImages([Buffer.from('page-a')], 'scan_extract');
+  const B = digestImages([Buffer.from('page-b')], 'scan_extract');
+  const uses = () => db.all('scan_credit_ledger').filter((r) => r.reason === 'use');
+  beforeEach(() => db.seed('scan_credits/c1', {balance: 20, purchased: 20, used: 0}));
+
+  it('digests exact bytes, page order and page count', () => {
+    const a = Buffer.from('a'); const b = Buffer.from('b');
+    assert.notEqual(digestImages([a]), digestImages([b]));
+    assert.notEqual(digestImages([a, b]), digestImages([b, a]));
+    assert.notEqual(digestImages([a]), digestImages([a, a]));
+    assert.notEqual(digestImages([Buffer.from('ab'), Buffer.from('c')]),
+      digestImages([Buffer.from('a'), Buffer.from('bc')]));
+    assert.notEqual(digestImages([a], 'page'), digestImages([a], 'session_note'));
+    assert.equal(digestImages([a], 'x'), digestImages([Buffer.from('a')], 'x'));
+  });
+
+  it('same requestId and image twice is one credit', async () => {
+    const one = await reserveScanCredit('c1', 'scan_extract', 'r1', A);
+    const two = await reserveScanCredit('c1', 'scan_extract', 'r1', A);
+    assert.equal(one.charged, true);
+    assert.equal(two.charged, false);
+    assert.equal(two.ledgerId, one.ledgerId);
+    assert.equal((await getScanCredits('c1')).balance, 19);
+    assert.equal(db.peek(`scan_credit_ledger/${one.ledgerId}`).retries, 1);
+  });
+
+  it('same requestId with a different image is charged again', async () => {
+    const one = await reserveScanCredit('c1', 'scan_extract', 'r1', A);
+    const two = await reserveScanCredit('c1', 'scan_extract', 'r1', B);
+    assert.equal(two.charged, true);
+    assert.notEqual(two.ledgerId, one.ledgerId);
+    assert.equal((await getScanCredits('c1')).balance, 18);
+  });
+
+  it('the fourth identical retry is charged, as a new use', async () => {
+    const first = await reserveScanCredit('c1', 'scan_extract', 'r1', A);
+    for (let i = 0; i < 3; i++) assert.equal((await reserveScanCredit('c1', 'scan_extract', 'r1', A)).charged, false);
+    assert.equal((await getScanCredits('c1')).balance, 19);
+    const fourth = await reserveScanCredit('c1', 'scan_extract', 'r1', A);
+    assert.equal(fourth.charged, true);
+    assert.notEqual(fourth.ledgerId, first.ledgerId);
+    assert.equal((await getScanCredits('c1')).balance, 18);
+    // The next block gives three more free repeats, then charges again.
+    for (let i = 0; i < 3; i++) assert.equal((await reserveScanCredit('c1', 'scan_extract', 'r1', A)).charged, false);
+    assert.equal((await reserveScanCredit('c1', 'scan_extract', 'r1', A)).charged, true);
+    assert.equal((await getScanCredits('c1')).balance, 17);
+    assert.equal(uses().length, 3);
+  });
+
+  it('no requestId is always a fresh charge', async () => {
+    await reserveScanCredit('c1', 'scan_extract');
+    await reserveScanCredit('c1', 'scan_extract');
+    assert.equal((await getScanCredits('c1')).balance, 18);
+  });
+
+  it('a refunded use is charged again by its retry, and refunds once', async () => {
+    const one = await reserveScanCredit('c1', 'scan_extract', 'r1', A);
+    await refundScanCredit('c1', one, 'scan_extract');
+    await refundScanCredit('c1', one, 'scan_extract');
+    assert.equal((await getScanCredits('c1')).balance, 20);
+    const again = await reserveScanCredit('c1', 'scan_extract', 'r1', A);
+    assert.equal(again.charged, true);
+    assert.equal(again.ledgerId, one.ledgerId);
+    assert.equal(db.peek(`scan_credit_ledger/${one.ledgerId}`).retries, 0);
+    assert.equal((await getScanCredits('c1')).balance, 19);
+  });
+
+  it('refuses a requestId without a digest, and never goes below zero', async () => {
+    await assert.rejects(reserveScanCredit('c1', 'x', 'r1'));
+    db.seed('scan_credits/c2', {balance: 0, purchased: 0, used: 0});
+    await assert.rejects(reserveScanCredit('c2', 'x', 'r1', A), (e) => e.details?.code === 'no-credits');
   });
 });
 

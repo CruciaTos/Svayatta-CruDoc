@@ -3,7 +3,7 @@ import {defineSecret} from "firebase-functions/params";
 import {createHash, randomUUID} from "crypto";
 import {loadCaller, requirePerm} from "./clinic";
 import {recordApiUsage} from "./api-usage";
-import {CreditCharge, refundScanCredit, reserveScanCredit} from "./scan-credits";
+import {CreditCharge, digestImages, refundScanCredit, reserveScanCredit} from "./scan-credits";
 
 /**
  * `scanExtract`: an opt-in, paid reading of ONE scanned page with Sarvam
@@ -684,7 +684,10 @@ export async function handleScanExtract(
   }
 
   // Optional: the app's id for this scan, kept when it retries, so a retry
-  // of a page already paid for isn't charged twice.
+  // of a page already paid for isn't charged twice (at most 3 free repeats).
+  // The charge is bound to the image: its digest, computed here from the
+  // decoded bytes, is part of the key, so another image under the same id is
+  // a new charge. The kind is part of the digest.
   const requestId = typeof data.requestId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(data.requestId) ?
     data.requestId : undefined;
   if (data.requestId !== undefined && !requestId) throw fail("invalid-argument", "requestId is invalid.");
@@ -693,7 +696,8 @@ export async function handleScanExtract(
   // before Sarvam is called (no credit, no call) and given back if the page
   // couldn't be read.
   const feature = data.kind === "session_note" ? "session_note_scan" : "scan_extract";
-  const charge: CreditCharge = await reserveScanCredit(clinicId, feature, requestId);
+  const charge: CreditCharge = await reserveScanCredit(
+    clinicId, feature, requestId, requestId ? digestImages([image], feature) : undefined);
   try {
     if (data.kind !== "session_note") {
       return await extractJob(deps, key, clinicId, pagePhoto(image), EXTRACT_SCHEMA, "", "scan_extract", cleanResult);

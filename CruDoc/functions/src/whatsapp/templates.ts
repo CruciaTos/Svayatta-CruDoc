@@ -170,11 +170,44 @@ export const CLINIC_CAMPAIGN: TemplateSpec = {
   },
 };
 
+/**
+ * The low Sarvam page credits notice, sent to the clinic OWNER (not a patient)
+ * from src/scan-credits-nudge.ts when the balance falls below 10, below 5 and
+ * to 0.
+ *
+ * REGISTER THIS IN WHATSAPP MANAGER BEFORE IT CAN SEND:
+ *   Name      scan_credits_low_v1
+ *   Category  UTILITY
+ *   Language  en
+ *   Body      Your CruDoc Sarvam page credits are low: you have {{1}} left.
+ *             {{2}} Reply STOP to stop these notices.
+ *   Samples   {{1}} = 5 credits    {{2}} = Buy more in Subscription & Billing.
+ *
+ * {{1}} is "N credits" ("1 credit", "no credits" at zero); {{2}} is the buy
+ * hint. The body names no patient or treatment. Reply STOP reaches the usual
+ * whatsapp_optouts list, which the nudge honours.
+ */
+export const SCAN_CREDITS_LOW: TemplateSpec = {
+  key: "scan_credits_low",
+  name: "scan_credits_low_v1",
+  category: "UTILITY",
+  language: "en",
+  paramOrder: ["creditsLeft", "buyHint"],
+  body:
+    "Your CruDoc Sarvam page credits are low: you have {{1}} left. {{2}} " +
+    "Reply STOP to stop these notices.",
+  example: {
+    creditsLeft: "5 credits",
+    buyHint: "Buy more in Subscription & Billing.",
+  },
+};
+
 export const TEMPLATES: Record<string, TemplateSpec> = {
   [APPOINTMENT_REMINDER.key]: APPOINTMENT_REMINDER,
   [RECALL_REMINDER.key]: RECALL_REMINDER,
   [FOLLOWUP_SLOT_REQUEST.key]: FOLLOWUP_SLOT_REQUEST,
   [CLINIC_CAMPAIGN.key]: CLINIC_CAMPAIGN,
+  [SCAN_CREDITS_LOW.key]: SCAN_CREDITS_LOW,
 };
 
 export const TEMPLATE_KEYS = Object.keys(TEMPLATES);

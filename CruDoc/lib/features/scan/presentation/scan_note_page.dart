@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
@@ -52,6 +53,10 @@ class _ScanNotePageState extends ConsumerState<ScanNotePage> {
   String? _error;
   bool _saving = false;
   bool _showWritten = false;
+
+  /// The text from "Just extract text" was sorted by the AI (false: it went
+  /// in as the doctor left it).
+  bool _sorted = false;
 
   /// The patient's recent visits, newest first.
   List<Visit> _visits = const [];
@@ -123,17 +128,7 @@ class _ScanNotePageState extends ConsumerState<ScanNotePage> {
     });
     final given = widget.text?.trim() ?? '';
     if (given.isNotEmpty) {
-      final words = given.split(RegExp(r'\s+'));
-      _title.text = words.take(8).join(' ');
-      _notes.text = given;
-      setState(
-        () => _note = ScannedNote(
-          title: _title.text,
-          notes: given,
-          transcript: '',
-          unclear: '',
-        ),
-      );
+      await _sortText(given);
       return;
     }
     try {
@@ -148,6 +143,42 @@ class _ScanNotePageState extends ConsumerState<ScanNotePage> {
     } on ScanReadException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
+  }
+
+  /// Text from "Just extract text": sorted under the note headings by the
+  /// same Gemini reader the photos use (no Sarvam credit). The doctor's text
+  /// is never lost: if sorting fails for any reason it goes in as it is.
+  Future<void> _sortText(String given) async {
+    try {
+      final note = await _reader.readNoteText(given);
+      if (!mounted) return;
+      _title.text = note.title;
+      _notes.text = note.notes;
+      setState(() {
+        _note = note;
+        _sorted = true;
+      });
+      return;
+    } on AiConsentRequired {
+      // AI is off: the text goes in as it is, without a word about it.
+    } catch (e) {
+      debugPrint('[ScanNote] text not sorted: $e');
+      if (mounted) {
+        mobileSay(context, "Couldn't sort it, kept your text as is");
+      }
+    }
+    if (!mounted) return;
+    _title.text = given.split(RegExp(r'\s+')).take(8).join(' ');
+    _notes.text = given;
+    setState(() {
+      _note = ScannedNote(
+        title: _title.text,
+        notes: given,
+        transcript: '',
+        unclear: '',
+      );
+      _sorted = false;
+    });
   }
 
   String _visitLabel(Visit? v) {
@@ -251,6 +282,7 @@ class _ScanNotePageState extends ConsumerState<ScanNotePage> {
   Widget build(BuildContext context) {
     final note = _note;
     final error = _error;
+    final hasText = (widget.text?.trim() ?? '').isNotEmpty;
     return ScanScaffold(
       title: 'Session note',
       subtitle: widget.patient.fullName,
@@ -267,15 +299,17 @@ class _ScanNotePageState extends ConsumerState<ScanNotePage> {
         else if (note == null)
           ScanReading(
             page: widget.pages.first,
-            label: 'Reading the handwriting…',
+            label: hasText ? 'Sorting your text…' : 'Reading the handwriting…',
           )
         else ...[
-          ScanAiNote(
-            text:
-                'Written up by AI from the handwriting. Check it before '
-                'saving.',
-            unclear: note.unclear,
-          ),
+          if (!hasText || _sorted)
+            ScanAiNote(
+              text: hasText
+                  ? 'Sorted by AI from your text. Check it before saving.'
+                  : 'Written up by AI from the handwriting. Check it before '
+                        'saving.',
+              unclear: note.unclear,
+            ),
           MobileRowGroup(
             indent: CruSpace.s16,
             children: [

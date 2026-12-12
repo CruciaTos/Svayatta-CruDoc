@@ -10,6 +10,7 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -22,6 +23,7 @@ import 'package:doctor_management_app/features/scan/data/docscan/scan_worker.dar
 import 'package:doctor_management_app/features/scan/data/scan_read_queue.dart';
 import 'package:doctor_management_app/features/scan/presentation/corner_editor.dart';
 import 'package:doctor_management_app/features/scan/presentation/outline_motion.dart';
+import 'package:doctor_management_app/features/scan/presentation/scan_crop_page.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 
@@ -145,6 +147,13 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
   final List<CapturedPage> _pages = [];
   ScanCameraReads? _reads;
   bool _auto = true;
+
+  /// Page framing: finding the page, outlining it and cutting to it. Off is
+  /// Photo mode: the shutter keeps the whole frame as seen. The choice is
+  /// remembered across app starts.
+  bool _framer = true;
+  static const _framerKey = 'scan.pageFraming.v1';
+  late final Future<void> _framerReady = _restoreFramer();
   late int _mode = widget.initialMode.clamp(
     0,
     widget.modes.isEmpty ? 0 : widget.modes.length - 1,
@@ -241,6 +250,13 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
     _open();
   }
 
+  Future<void> _restoreFramer() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _framer = prefs.getBool(_framerKey) ?? true;
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -277,6 +293,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
     if (_opening || _camera != null || _done) return;
     _opening = true;
     try {
+      await _framerReady;
       final cameras = await availableCameras();
       if (cameras.isEmpty) return _leave(const CameraScanResult.fallback());
       final back = cameras.firstWhere(
@@ -298,7 +315,9 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
       await _try(
         () => ctrl.setFlashMode(_torch ? FlashMode.torch : FlashMode.off),
       );
-      _worker ??= await ScanWorker.start(autoCapture: _auto);
+      _worker ??= await ScanWorker.start(
+        autoCapture: _auto && _framer,
+      );
       _updatesSub ??= _worker!.updates.listen(_onUpdate);
       _sensorRotation = back.sensorOrientation;
       _steadied = false;
@@ -363,7 +382,8 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
       _steadied = true;
       unawaited(steadyCamera(camera));
     }
-    if (_editor != null) return;
+    // Photo mode: the frames are not looked at, so no page is searched for.
+    if (!_framer || _editor != null) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     // While hand-set corners are being followed, take every frame there is
     // time for.
@@ -418,6 +438,10 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
 
   void _onUpdate(WorkerUpdate u) {
     if (!mounted) return;
+    if (!_framer) {
+      // Photo mode: an answer to a frame sent before the switch is ignored.
+      return;
+    }
     if (_editor != null) {
       // The picture is held; only a page already on its way still counts.
       if (u.page != null) _addPage(u.page!);
@@ -508,6 +532,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
   double _scale(Size picture) => _rect(picture).width / picture.width;
 
   bool get _canTouch =>
+      _framer &&
       !_done &&
       !_finishing &&
       !_importing &&
@@ -945,7 +970,73 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
 
   // ---- Actions -----------------------------------------------------------
 
+  /// Photo mode: the camera's whole picture, as it is, with nothing cut away.
+  Future<void> _takePhoto() async {
+    final ctrl = _camera;
+    if (ctrl == null || _manualPending) return;
+    MobileHaptics.commit();
+    setState(() => _manualPending = true);
+    CapturedPage? page;
+    Uint8List? original;
+    final turns = _turns;
+    try {
+      final shot = await ctrl.takePicture();
+      final bytes = await shot.readAsBytes();
+      original = bytes;
+      unawaited(_try(() => File(shot.path).delete().then((_) {})));
+      // The shutter is locked upright; turn it the way the phone is held, as
+      // a scanned page is.
+      page = await compute(PageRender.plainPhoto, (bytes, turns));
+    } catch (e) {
+      debugPrint('[Scanner] photo failed: $e');
+    }
+    if (!mounted || _done) return;
+    if (page == null) {
+      setState(() => _manualPending = false);
+      return;
+    }
+    // The shutter stays busy while the crop page is open.
+    final kept = await _cropStep(page, original!, turns);
+    if (!mounted || _done) return;
+    if (kept == null) {
+      setState(() => _manualPending = false);
+      return;
+    }
+    _addPage(kept);
+  }
+
+  /// Photo mode only: the crop page for a photo just taken or imported. The
+  /// cut is made from [original] (the photo before it was shrunk), turned
+  /// [turns] quarter turns like [page]. Null when the photo is thrown away
+  /// (X or back); [page] itself when skipped. [onSkipAll] is called when Skip
+  /// all was pressed.
+  Future<CapturedPage?> _cropStep(
+    CapturedPage page,
+    Uint8List original,
+    int turns, {
+    int position = 0,
+    int total = 1,
+    void Function()? onSkipAll,
+  }) async {
+    final result = await ScanCropPage.open(
+      context,
+      display: page.jpeg,
+      width: page.width,
+      height: page.height,
+      original: original,
+      turns: turns,
+      skippable: true,
+      position: position,
+      total: total,
+      closeLabel: 'Discard photo',
+    );
+    if (result == null) return null;
+    if (result.skipAll) onSkipAll?.call();
+    return result.page ?? page;
+  }
+
   void _shutter() {
+    if (!_framer) return unawaited(_takePhoto());
     final worker = _worker;
     if (worker == null || _manualPending || _camera == null) return;
     MobileHaptics.commit();
@@ -957,9 +1048,35 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
   }
 
   void _toggleAuto() {
+    if (!_framer) return; // automatic capture needs the page found
     MobileHaptics.select();
     setState(() => _auto = !_auto);
     _worker?.setAutoCapture(_auto);
+  }
+
+  /// Page framing on or off. Off stops all page work; on goes back to what
+  /// it was, including the Auto or Manual pick.
+  Future<void> _toggleFramer() async {
+    if (_manualPending) return;
+    MobileHaptics.select();
+    final on = !_framer;
+    setState(() {
+      _framer = on;
+      if (!on) {
+        _update = null;
+        _flags = null;
+        _pageFound = false;
+        _motion.jump(null);
+      }
+    });
+    final worker = _worker;
+    if (on) worker?.reset(); // frames from before are stale
+    worker?.releaseCorners();
+    worker?.setAutoCapture(on && _auto);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_framerKey, on);
+    } catch (_) {}
   }
 
   Future<void> _toggleTorch() async {
@@ -982,16 +1099,36 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
         allowMultiple: true,
         withData: true,
       );
-      for (final f in result?.files ?? const <PlatformFile>[]) {
+      final files = result?.files ?? const <PlatformFile>[];
+      // Photo mode: each photo is cropped (or skipped) before it is kept.
+      final total = math.min(files.length, widget.maxPages - _pages.length);
+      var shown = 0;
+      var skipAll = false;
+      for (final f in files) {
         if (_pages.length >= widget.maxPages) break;
         final bytes =
             f.bytes ??
             (f.path == null ? null : await File(f.path!).readAsBytes());
         if (bytes == null) continue;
-        final page = await processStillPhoto(bytes);
-        if (page != null && mounted) {
-          _reads?.taken(page.jpeg);
-          setState(() => _pages.add(page));
+        // Photo mode keeps a gallery picture whole, like a camera one.
+        var page = _framer
+            ? await processStillPhoto(bytes)
+            : await compute(PageRender.plainPhoto, (bytes, 0));
+        if (page != null && mounted && !_framer && !skipAll) {
+          page = await _cropStep(
+            page,
+            bytes,
+            0,
+            position: math.min(shown, total - 1),
+            total: total,
+            onSkipAll: () => skipAll = true,
+          );
+        }
+        shown++;
+        final kept = page;
+        if (kept != null && mounted) {
+          _reads?.taken(kept.jpeg);
+          setState(() => _pages.add(kept));
         }
       }
     } catch (e) {
@@ -1071,6 +1208,11 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
     if (_finishing) return 'Finishing the page…';
     if (_camera == null) return 'Opening the camera…';
     if (_manualPending) return 'Capturing…';
+    if (!_framer) {
+      return _pages.isEmpty
+          ? 'Tap the shutter to take a photo'
+          : 'Photo ${_pages.length} saved — tap the shutter for another';
+    }
     if (_pageFound) return 'Page found';
     final pressed = _pressedCorner;
     if (_held != null
@@ -1265,7 +1407,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
   /// page's corners. Keeps its height so nothing around it moves.
   Widget _cornerRow() {
     Widget? child;
-    if (_editor == null && _camera != null && !_loadingPage) {
+    if (_framer && _editor == null && _camera != null && !_loadingPage) {
       if (_flags != null && _update?.phase != ScanPhase.saved) {
         child = _Capsule(
           label: 'Reset corners',
@@ -1362,8 +1504,8 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
                 listenable: _moved,
                 builder: (context, _) => CustomPaint(
                   painter: _OutlinePainter(
-                    quad: _editor == null ? _outline : null,
-                    flags: _flags,
+                    quad: _editor == null && _framer ? _outline : null,
+                    flags: _framer ? _flags : null,
                     held: _finger == null ? null : _held ?? _pressedCorner,
                     sensed: c.green,
                     color: color,
@@ -1405,25 +1547,45 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
             ),
           ),
           const SizedBox(width: CruSpace.s8),
+          _RoundButton(
+            semanticLabel: _framer
+                ? 'Page framing on. Tap to turn off.'
+                : 'Page framing off. Tap to turn on.',
+            onTap: _manualPending ? null : _toggleFramer,
+            selected: _framer,
+            child: Icon(
+              Icons.crop_free_rounded,
+              color: _framer ? Colors.black : Colors.white,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: CruSpace.s8),
+          // Kept in place, dimmed, in Photo mode: automatic capture needs
+          // the page to be found.
           CruPressable(
-            onTap: _toggleAuto,
-            semanticLabel: _auto
+            onTap: _framer ? _toggleAuto : null,
+            semanticLabel: !_framer
+                ? 'Automatic capture needs page framing.'
+                : _auto
                 ? 'Automatic capture on. Tap for manual.'
                 : 'Manual capture. Tap for automatic.',
-            builder: (context, _) => Container(
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: _auto
-                    ? Colors.white
-                    : Colors.black.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(CruRadius.full),
-              ),
-              child: Text(
-                _auto ? 'Auto' : 'Manual',
-                style: MobileType.subhead.tint(
-                  _auto ? Colors.black : Colors.white,
+            builder: (context, _) => Opacity(
+              opacity: _framer ? 1 : 0.4,
+              child: Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _auto && _framer
+                      ? Colors.white
+                      : Colors.black.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(CruRadius.full),
+                ),
+                child: Text(
+                  _auto ? 'Auto' : 'Manual',
+                  style: MobileType.subhead.tint(
+                    _auto && _framer ? Colors.black : Colors.white,
+                  ),
                 ),
               ),
             ),

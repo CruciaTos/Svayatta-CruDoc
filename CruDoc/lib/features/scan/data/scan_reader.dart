@@ -196,7 +196,21 @@ class ScanReader {
     propertyOrdering: const ['transcript', 'notes', 'title', 'unclear'],
   );
 
-  static const _noteSystem = '''
+  // Pieces shared by the photo prompt and the text prompt, so both write the
+  // same layout under the same headings.
+  static const _noteHeadings =
+      'Presenting complaint, History, Examination, Vitals, Assessment, '
+      'Investigations, Treatment given, Medicines, Advice, Follow-up';
+  static const _noteLayout =
+      'Plain text, no markdown (no #, no **). Each heading on its own line, '
+      'its content below, a blank line between sections, "- " for list items '
+      '(findings, medicines, advice).';
+  static const _keepNumbers =
+      'Keep every number exactly (BP, pulse, doses, dates, scores). Keep '
+      'left/right as written.';
+
+  static const _noteSystem =
+      '''
 You read a clinician's handwritten session notes from photographs of the
 pages (in page order) and write them up for the patient's record. The
 clinician practises in India.
@@ -213,18 +227,13 @@ clinician practises in India.
    - Turn fragments into short sentences or bullet points; fix spelling and
      grammar; keep the clinician's meaning exactly.
    - Hindi, Marathi or other Indian-language words: write them in English.
-   - Plain text, no markdown (no #, no **). Each heading on its own line,
-     its content below, a blank line between sections, "- " for list items
-     (findings, medicines, advice). Use only headings the pages have content
-     for, in this order: Presenting complaint, History, Examination,
-     Vitals, Assessment, Investigations, Treatment given, Medicines,
-     Advice, Follow-up.
+   - $_noteLayout Use only headings the pages have content for, in this
+     order: $_noteHeadings.
    - Medicines: one per line — name, strength, dose, frequency, duration,
      only as written.
    - A drawing or marked body chart: one line saying what it shows.
 3. Never add anything that is not written: no symptom, finding, diagnosis,
-   medicine, dose or advice of your own. Keep every number exactly (BP,
-   pulse, doses, dates, scores). Keep left/right as written.
+   medicine, dose or advice of your own. $_keepNumbers
 4. A medicine name or dose you are not sure of: write your best reading in
    notes and name it in unclear. Never swap in a different medicine.
 5. Relative dates ("review after 1 week") are resolved against the session
@@ -261,6 +270,82 @@ clinician practises in India.
             ? "These pages don't look like session notes."
             : note.unclear,
       );
+    }
+    return note;
+  }
+
+  // ─────────────── Session notes from text already read ───────────────
+
+  /// What the model gets when a note starts from text (the pages were
+  /// already read by "Just extract text"). Same sections and layout as the
+  /// photo prompt, but it only sorts: nothing is read, expanded or added.
+  static const _noteTextSystem =
+      '''
+You tidy a clinician's session note that has already been typed or read
+from handwriting, for the patient's record. The clinician practises in
+India. You only sort and label what the text says. You do not interpret it.
+
+1. notes: the same content, rearranged under headings. $_noteLayout Use only
+   headings the text has content for, in this order: $_noteHeadings.
+2. Anything you cannot place under one of those headings goes under a last
+   heading, "Other notes", copied as written. Never drop a word, a line or a
+   number: every part of the text must appear in notes.
+3. Copy wording exactly as written: drug names, doses, tooth numbers,
+   dates, shorthand and abbreviations stay as they are. Do not expand,
+   translate, correct or paraphrase. You may only fix line breaks and
+   obvious punctuation so the sections read cleanly.
+4. Never add anything that is not in the text: no symptom, finding,
+   diagnosis, medicine, dose, date or advice of your own, and no guess at
+   what something means. $_keepNumbers Leave a section out when the text has
+   nothing for it.
+5. title: what the session was about, under 8 words, using only words from
+   the text.
+6. unclear: anything ambiguous that you were not sure how to place. Empty if
+   nothing.
+7. If the text is not a clinical note, put all of it under "Other notes".
+8. Respond ONLY with a JSON object matching the schema.
+''';
+
+  static final Schema _noteTextSchema = Schema.object(
+    properties: {
+      'notes': Schema.string(
+        description:
+            'The session notes sorted under short headings, each on its own '
+            'line, content under them, a blank line between sections.',
+      ),
+      'title': Schema.string(
+        description: 'What the session was about, in under 8 words.',
+      ),
+      'unclear': Schema.string(
+        description:
+            'Anything ambiguous that was hard to place. Empty if nothing.',
+      ),
+    },
+    propertyOrdering: const ['notes', 'title', 'unclear'],
+  );
+
+  /// Sorts note text already read and edited under the session-note
+  /// headings. Costs no Sarvam credit: Gemini only, text in, no image.
+  /// The result's [ScannedNote.transcript] is [text] untouched.
+  ///
+  /// Throws [AiConsentRequired] when AI is off and [ScanReadException] when
+  /// the reply is empty or does not keep every number of [text] (and add
+  /// none): the caller then keeps the doctor's text as it is.
+  Future<ScannedNote> readNoteText(String text) async {
+    final json = await _read(
+      system: _noteTextSystem,
+      prompt: 'Sort this session note under the headings:\n\n$text',
+      schema: _noteTextSchema,
+      feature: 'document_text',
+    );
+    final note = ScannedNote(
+      title: _str(json['title']),
+      notes: _str(json['notes']),
+      transcript: text,
+      unclear: _str(json['unclear']),
+    );
+    if (note.notes.isEmpty || !numbersKept(text, [note.notes, note.title])) {
+      throw const ScanReadException("Couldn't sort the text.");
     }
     return note;
   }
@@ -526,6 +611,10 @@ be printed or handwritten.
       pages: pages,
       schema: _recordSchema,
     );
+    return _recordFrom(json);
+  }
+
+  static ScannedRecord _recordFrom(Map<String, dynamic> json) {
     final kind = _str(json['kind']);
     return ScannedRecord(
       kind: recordKinds.contains(kind) ? kind : 'Other',
@@ -548,13 +637,118 @@ be printed or handwritten.
     );
   }
 
+  /// What the model gets when a record starts from text (the pages were
+  /// already read by "Just extract text"). Same fields as the photo prompt;
+  /// it only sorts and labels.
+  static const _recordTextSystem = '''
+You file a medical document for a patient's record in an Indian clinic. The
+document has already been read from the paper (a lab report, prescription,
+imaging report, discharge summary, referral letter, certificate or
+similar) and the text may have been corrected by the clinician. You only
+sort and label what the text says. You do not interpret it.
+
+1. kind: what the document is. title: a short name a doctor would recognise
+   in a file list (type plus issuer, e.g. "Lipid profile, Dr Lal PathLabs"),
+   using only words from the text. date: the report or issue date as
+   YYYY-MM-DD, empty if the text has none. source: who issued it, empty if
+   the text does not say.
+2. summary: the text sorted under short headings. Plain text, no markdown.
+   Each heading on its own line, content below, a blank line between
+   sections, "- " for list items. Anything you cannot place goes under a
+   last heading, "Other", copied as written. Never drop a word, a line or a
+   number: every part of the text must appear in summary or findings.
+3. findings: every measured result with its value, unit, reference range
+   and flag (high / low only when the text marks it H/L or the value is
+   outside the range printed beside it, otherwise empty). Lab reports only;
+   empty for other kinds. Values copied exactly as written.
+4. Copy wording exactly as written: drug names, doses, tooth numbers,
+   dates, shorthand and abbreviations stay as they are. Do not expand,
+   translate, correct or paraphrase.
+5. Never add an interpretation, diagnosis, advice, medicine, number or date
+   the text does not state. Leave a field empty when the text has nothing
+   for it.
+6. unclear: anything ambiguous that you were not sure how to place. Empty if
+   nothing.
+7. Respond ONLY with a JSON object matching the schema.
+''';
+
+  /// Sorts record text already read and edited into the same fields the
+  /// photo read gives. Costs no Sarvam credit: Gemini only, text in, no
+  /// image.
+  ///
+  /// Throws [AiConsentRequired] when AI is off and [ScanReadException] when
+  /// the reply is empty or does not keep every number of [text] (and add
+  /// none): the caller then keeps the doctor's text as it is.
+  Future<ScannedRecord> readRecordText(String text) async {
+    final json = await _read(
+      system: _recordTextSystem,
+      prompt: 'File this document text:\n\n$text',
+      schema: _recordSchema,
+      feature: 'document_text',
+    );
+    final record = _recordFrom(json);
+    final outputs = [
+      record.title,
+      record.source,
+      record.summary,
+      for (final f in record.findings) ...[f.name, f.value, f.unit, f.range],
+    ];
+    if ((record.summary.isEmpty && record.findings.isEmpty) ||
+        !numbersKept(text, outputs, date: record.date)) {
+      throw const ScanReadException("Couldn't sort the text.");
+    }
+    return record;
+  }
+
+  /// True when [outputs] hold the numbers of [input] and no others. A
+  /// sorting pass moves words around but never changes a dose, a tooth
+  /// number or a value; this catches a reply that did. [date] is the
+  /// separate date field of a record, whose parts may stand in for a date
+  /// written out in the text.
+  @visibleForTesting
+  static bool numbersKept(
+    String input,
+    List<String> outputs, {
+    DateTime? date,
+  }) {
+    final want = _numbers(input);
+    final got = _numbers(outputs.join('\n'));
+    if (date != null) {
+      got.addAll([
+        '${date.year}',
+        '${date.year % 100}',
+        '${date.month}',
+        '${date.day}',
+      ]);
+    }
+    return want.every(got.contains) &&
+        got.every((n) => want.contains(n) || _datePart(n, date));
+  }
+
+  static bool _datePart(String n, DateTime? date) =>
+      date != null &&
+      {
+        '${date.year}',
+        '${date.year % 100}',
+        '${date.month}',
+        '${date.day}',
+      }.contains(n);
+
+  static Set<String> _numbers(String s) => {
+    for (final m in RegExp(r'\d+(?:\.\d+)?').allMatches(s))
+      m.group(0)!.contains('.')
+          ? m.group(0)!
+          : '${int.tryParse(m.group(0)!) ?? m.group(0)}',
+  };
+
   // ───────────────────────── Plumbing ─────────────────────────
 
   Future<Map<String, dynamic>> _read({
     required String system,
     required String prompt,
-    required List<ScannedPage> pages,
+    List<ScannedPage> pages = const [],
     required Schema schema,
+    String feature = 'document_scan',
   }) async {
     if (!await AiConsent.granted) throw const AiConsentRequired();
     final images = [for (final p in pages) p.jpeg];
@@ -566,7 +760,7 @@ be printed or handwritten.
         schema: schema,
         maxOutputTokens: 16384,
         timeout: _timeout,
-        feature: 'document_scan',
+        feature: feature,
       );
     } on FormatException {
       // A truncated or chatty reply: once more, firmly.
@@ -578,7 +772,7 @@ be printed or handwritten.
           schema: schema,
           maxOutputTokens: 16384,
           timeout: _timeout,
-          feature: 'document_scan',
+          feature: feature,
         );
       } catch (e) {
         throw _explain(e);

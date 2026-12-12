@@ -27,6 +27,7 @@ import 'package:doctor_management_app/features/scan/data/sarvam/sarvam_scan_read
 import 'package:doctor_management_app/features/scan/data/scan_capture.dart';
 import 'package:doctor_management_app/features/scan/data/scan_read_queue.dart';
 import 'package:doctor_management_app/features/scan/data/suggest/patient_matcher.dart';
+import 'package:doctor_management_app/features/scan/presentation/scan_crop_page.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_extract_page.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_suggestion_controller.dart';
@@ -612,6 +613,54 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
         ..kept = null;
     });
     _suggest.changed(shot);
+  }
+
+  bool _cropping = false;
+
+  /// Cuts the photo in view down to a rectangle. The cut picture takes the
+  /// photo's place, like a retake: whatever was read from the old one (this
+  /// device's reading, Sarvam's, the suggestions) is forgotten, and the
+  /// next reading and the saved file are of the cut picture only. Turns and
+  /// mirroring are written into it first, so it looks as it did.
+  Future<void> _crop(_Shot shot) async {
+    if (_busy || _cropping) return;
+    _cropping = true;
+    FocusScope.of(context).unfocus();
+    try {
+      final ScannedPage seen;
+      try {
+        seen = await shot.finished();
+      } catch (e) {
+        debugPrint('[ScanReview] crop could not open: ${e.runtimeType}');
+        if (mounted) mobileSay(context, "Couldn't open this photo to crop.");
+        return;
+      }
+      if (!mounted || _busy || !_shots.contains(shot)) return;
+      final result = await ScanCropPage.open(
+        context,
+        display: seen.jpeg,
+        width: seen.width,
+        height: seen.height,
+      );
+      final cut = result?.page;
+      // Backed out, nothing taken away, or the photo was saved meanwhile.
+      if (cut == null || !mounted || _busy || !_shots.contains(shot)) return;
+      setState(() {
+        shot
+          ..page = ScannedPage(
+            jpeg: cut.jpeg,
+            thumb: cut.thumb,
+            width: cut.width,
+            height: cut.height,
+          )
+          ..turns = 0
+          ..mirrored = false
+          ..kept = null;
+      });
+      _suggest.changed(shot);
+    } finally {
+      _cropping = false;
+    }
   }
 
   void _rotate(_Shot shot) {
@@ -1215,6 +1264,7 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
               ),
             ),
           ),
+          tool(Icons.crop_rounded, 'Crop photo', () => _crop(shot)),
           tool(Icons.photo_camera_outlined, 'Retake', () => _retake(shot)),
           tool(
             Icons.rotate_90_degrees_ccw_outlined,

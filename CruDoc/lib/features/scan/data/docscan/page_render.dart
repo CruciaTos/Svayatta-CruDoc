@@ -229,6 +229,15 @@ abstract final class PageRender {
     return render(src, quad).withSource(PageSource(photo: bytes, quad: quad));
   }
 
+  /// A plain photo for Photo mode: no page search, no crop, no straightening.
+  /// The whole picture, upright, turned [turns] quarter turns clockwise the
+  /// way the phone was held, and capped like every kept page.
+  static CapturedPage? plainPhoto((Uint8List, int) job) {
+    final src = decodePhoto(job.$1);
+    if (src == null) return null;
+    return render(src, null, quarterTurns: job.$2);
+  }
+
   /// An imported photo, upright. Capped at 3000 px: plenty for detection
   /// and the kept page, and keeps the warp quick.
   static RgbSource? decodePhoto(Uint8List bytes) {

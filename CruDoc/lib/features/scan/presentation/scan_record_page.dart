@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
 import 'package:doctor_management_app/features/files/presentation/files_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -48,6 +49,10 @@ class _ScanRecordPageState extends State<ScanRecordPage> {
   DateTime? _date;
   bool _saving = false;
 
+  /// The text from "Just extract text" was sorted by the AI (false: it went
+  /// in as the doctor left it).
+  bool _sorted = false;
+
   @override
   void initState() {
     super.initState();
@@ -69,22 +74,7 @@ class _ScanRecordPageState extends State<ScanRecordPage> {
     });
     final given = widget.text?.trim() ?? '';
     if (given.isNotEmpty) {
-      _title.text = '';
-      _source.text = '';
-      _summary.text = given;
-      setState(() {
-        _record = ScannedRecord(
-          kind: 'Other',
-          title: '',
-          date: null,
-          source: '',
-          summary: given,
-          findings: const [],
-          unclear: '',
-        );
-        _kind = 'Other';
-        _date = null;
-      });
+      await _sortText(given);
       return;
     }
     try {
@@ -101,6 +91,52 @@ class _ScanRecordPageState extends State<ScanRecordPage> {
     } on ScanReadException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
+  }
+
+  /// Text from "Just extract text": sorted into kind, title, source, date,
+  /// results and write-up by the same Gemini reader the photos use (no
+  /// Sarvam credit). The doctor's text is never lost: if sorting fails for
+  /// any reason it goes in as the summary, as it is.
+  Future<void> _sortText(String given) async {
+    try {
+      final record = await _reader.readRecordText(given);
+      if (!mounted) return;
+      _title.text = record.title.isEmpty ? record.kind : record.title;
+      _source.text = record.source;
+      _summary.text = record.summary;
+      setState(() {
+        _record = record;
+        _kind = record.kind;
+        _date = record.date;
+        _sorted = true;
+      });
+      return;
+    } on AiConsentRequired {
+      // AI is off: the text goes in as it is, without a word about it.
+    } catch (e) {
+      debugPrint('[ScanRecord] text not sorted: $e');
+      if (mounted) {
+        mobileSay(context, "Couldn't sort it, kept your text as is");
+      }
+    }
+    if (!mounted) return;
+    _title.text = '';
+    _source.text = '';
+    _summary.text = given;
+    setState(() {
+      _record = ScannedRecord(
+        kind: 'Other',
+        title: '',
+        date: null,
+        source: '',
+        summary: given,
+        findings: const [],
+        unclear: '',
+      );
+      _kind = 'Other';
+      _date = null;
+      _sorted = false;
+    });
   }
 
   Future<void> _pickKind() => showMobileActionSheet(
@@ -183,6 +219,7 @@ class _ScanRecordPageState extends State<ScanRecordPage> {
     final record = _record;
     final error = _error;
     final c = context.cru;
+    final hasText = (widget.text?.trim() ?? '').isNotEmpty;
     return ScanScaffold(
       title: 'Patient record',
       subtitle: widget.patient.fullName,
@@ -197,14 +234,20 @@ class _ScanRecordPageState extends State<ScanRecordPage> {
         if (error != null)
           ScanProblem(message: error, onRetry: _read)
         else if (record == null)
-          ScanReading(page: widget.pages.first, label: 'Reading the document…')
+          ScanReading(
+            page: widget.pages.first,
+            label: hasText ? 'Sorting your text…' : 'Reading the document…',
+          )
         else ...[
-          ScanAiNote(
-            text:
-                'Digitised by AI. Check it before saving — the scanned pages '
-                'are saved with it.',
-            unclear: record.unclear,
-          ),
+          if (!hasText || _sorted)
+            ScanAiNote(
+              text: hasText
+                  ? 'Sorted by AI from your text. Check it before saving — '
+                        'the scanned pages are saved with it.'
+                  : 'Digitised by AI. Check it before saving — the scanned '
+                        'pages are saved with it.',
+              unclear: record.unclear,
+            ),
           MobileRowGroup(
             indent: CruSpace.s16,
             children: [

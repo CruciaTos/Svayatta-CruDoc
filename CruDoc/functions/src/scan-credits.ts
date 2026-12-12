@@ -16,6 +16,10 @@ import {FieldValue} from "firebase-admin/firestore";
  *
  * The clinic id is the clinic owner's uid, as everywhere else.
  *
+ * `nudgeLevel` (10 | 5 | 0 | null) is the lowest low-balance notice already
+ * sent to the clinic (see scan-credits-nudge.ts); a top-up to 10 or more
+ * resets it to null. It is not money and has no ledger row.
+ *
  * `balance` is what is left. `purchased` counts pages bought, and `used` pages
  * spent net of refunds; a Super Admin grant moves `balance` only. Every
  * change to `balance` happens in a transaction that writes its ledger row too,
@@ -62,6 +66,21 @@ export function priceScanPages(pages: unknown): number {
   return SCAN_PAGE_PACKS_INR[pages] ?? pages * SCAN_PAGE_RATE_INR;
 }
 
+/** Balances a low-credit notice is sent below, highest first. */
+export const LOW_CREDIT_LINES = [10, 5, 0] as const;
+export type NudgeLevel = 10 | 5 | 0;
+
+/**
+ * The notice a balance has earned: 10 when under 10, 5 when under 5, 0 when
+ * empty, null from 10 up.
+ */
+export function nudgeLevelFor(balance: number): NudgeLevel | null {
+  if (balance <= 0) return 0;
+  if (balance < 5) return 5;
+  if (balance < 10) return 10;
+  return null;
+}
+
 const creditsRef = (clinicId: string) =>
   admin.firestore().collection(SCAN_CREDITS).doc(clinicId);
 const ledgerRef = (id: string) =>
@@ -96,7 +115,7 @@ function writeCredit(
   tx: admin.firestore.Transaction,
   clinicId: string,
   before: ScanCredits,
-  change: {balance: number; purchased?: number; used?: number},
+  change: {balance: number; purchased?: number; used?: number; topUp?: boolean},
   ledgerId: string,
   row: {reason: ScanCreditReason} & Record<string, unknown>,
 ): number {
@@ -107,6 +126,9 @@ function writeCredit(
     purchased: before.purchased + (change.purchased ?? 0),
     used: Math.max(0, before.used + (change.used ?? 0)),
     updatedAt: FieldValue.serverTimestamp(),
+    // A top-up that lifts the balance back to the first line starts the
+    // notices afresh. A refund never resets: only buying or a grant does.
+    ...(change.topUp && balance >= LOW_CREDIT_LINES[0] ? {nudgeLevel: null} : {}),
   }, {merge: true});
   tx.set(ledgerRef(ledgerId), {
     clinicId,
@@ -155,7 +177,7 @@ export function creditPurchase(
   if (!Number.isSafeInteger(pages) || pages <= 0) {
     throw new Error(`order ${orderId} has no pages to credit`);
   }
-  writeCredit(tx, clinicId, read.before, {balance: pages, purchased: pages},
+  writeCredit(tx, clinicId, read.before, {balance: pages, purchased: pages, topUp: true},
     purchaseLedgerId(orderId), {reason: "purchase", orderId});
   return true;
 }
@@ -326,9 +348,56 @@ export async function grantScanCredits(
       throw new HttpsError("failed-precondition",
         `This clinic has ${before.balance} pages; that would take it below zero.`);
     }
-    const balance = writeCredit(tx, clinicId, before, {balance: pages}, ledgerId, {
+    const balance = writeCredit(tx, clinicId, before, {balance: pages, topUp: pages > 0}, ledgerId, {
       reason: "grant", note, grantedBy: by,
     });
     return {balance, ledgerId, applied: true};
   });
+}
+
+// ---------------------------------------------------------------------------
+// Low-balance notice bookkeeping
+// ---------------------------------------------------------------------------
+
+/**
+ * Claims the notice the clinic's balance has just earned, once. In a
+ * transaction: it reads the balance and the stored `nudgeLevel`, and only
+ * when the earned level is LOWER than the stored one (10 > 5 > 0; none
+ * counts as above 10) does it store the new level and return it, so two
+ * reads racing across a line cannot both send. Writes nothing otherwise.
+ * Never used by a refund.
+ */
+export async function claimLowCreditNudge(
+  clinicId: string,
+): Promise<{level: NudgeLevel; balance: number; previous: NudgeLevel | null} | null> {
+  return admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(creditsRef(clinicId));
+    const balance = creditsOf(snap.data()).balance;
+    const level = nudgeLevelFor(balance);
+    if (level === null) return null;
+    const raw = snap.data()?.nudgeLevel;
+    const previous: NudgeLevel | null = raw === 10 || raw === 5 || raw === 0 ? raw : null;
+    if (previous !== null && level >= previous) return null;
+    tx.set(creditsRef(clinicId), {nudgeLevel: level}, {merge: true});
+    return {level, balance, previous};
+  });
+}
+
+/**
+ * Puts the stored level back to [previous] after a notice that could not be
+ * sent, so the next read tries again. Only when it still holds [level] (a
+ * top-up or a lower notice in between is left alone). Never throws.
+ */
+export async function releaseLowCreditNudge(
+  clinicId: string, level: NudgeLevel, previous: NudgeLevel | null,
+): Promise<void> {
+  try {
+    await admin.firestore().runTransaction(async (tx) => {
+      const snap = await tx.get(creditsRef(clinicId));
+      if (snap.data()?.nudgeLevel !== level) return;
+      tx.set(creditsRef(clinicId), {nudgeLevel: previous}, {merge: true});
+    });
+  } catch (err) {
+    console.error(`[scanCredits] nudge level for ${clinicId} not released:`, (err as Error).message);
+  }
 }

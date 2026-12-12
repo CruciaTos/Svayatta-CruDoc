@@ -4,6 +4,7 @@ import {createHash, randomUUID} from "crypto";
 import {loadCaller, requirePerm} from "./clinic";
 import {recordApiUsage} from "./api-usage";
 import {CreditCharge, digestImages, refundScanCredit, reserveScanCredit} from "./scan-credits";
+import {NudgeDeps, nudgeLowCredits} from "./scan-credits-nudge";
 
 /**
  * `scanExtract`: an opt-in, paid reading of ONE scanned page with Sarvam
@@ -21,6 +22,8 @@ import {CreditCharge, digestImages, refundScanCredit, reserveScanCredit} from ".
  * not a name. Logs carry HTTP statuses only.
  */
 export const sarvamApiKeySecret = defineSecret("SARVAM_API_KEY");
+// The shared CruDoc WhatsApp number's token, for the low-credit notice only.
+const whatsappTokenSecret = defineSecret("WHATSAPP_ACCESS_TOKEN");
 
 const SARVAM_BASE_URL = "https://api.sarvam.ai/doc-ai/v1";
 
@@ -261,6 +264,8 @@ export interface ScanExtractDeps {
   apiKey: () => string;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
+  /** The low-credit WhatsApp notice's sender; the live one when absent. */
+  nudge?: NudgeDeps;
 }
 
 function sarvamApiKey(): string {
@@ -698,15 +703,20 @@ export async function handleScanExtract(
   const feature = data.kind === "session_note" ? "session_note_scan" : "scan_extract";
   const charge: CreditCharge = await reserveScanCredit(
     clinicId, feature, requestId, requestId ? digestImages([image], feature) : undefined);
+  let result: ScanExtractResult | SessionNoteScanResult;
   try {
-    if (data.kind !== "session_note") {
-      return await extractJob(deps, key, clinicId, pagePhoto(image), EXTRACT_SCHEMA, "", "scan_extract", cleanResult);
-    }
-    return await readSessionNote(deps, key, clinicId, image);
+    result = data.kind !== "session_note" ?
+      await extractJob(deps, key, clinicId, pagePhoto(image), EXTRACT_SCHEMA, "", "scan_extract", cleanResult) :
+      await readSessionNote(deps, key, clinicId, image);
   } catch (err) {
     await refundScanCredit(clinicId, charge, feature);
     throw err;
   }
+  // The page is read: tell the clinic when the credits it used ran low.
+  // Outside the try above so a notice can never refund a delivered read; it
+  // never throws.
+  if (charge.charged) await nudgeLowCredits(clinicId, deps.nudge);
+  return result;
 }
 
 /**
@@ -812,7 +822,7 @@ export const scanExtract = onCall(
   {
     region: "asia-south1",
     maxInstances: 10,
-    secrets: [sarvamApiKeySecret],
+    secrets: [sarvamApiKeySecret, whatsappTokenSecret],
     timeoutSeconds: 90,
     // Each call holds a page of up to 5 MB, a few times over.
     memory: "512MiB",

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/revenue_icons.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -146,6 +147,10 @@ class _TransactionInfoCard extends StatelessWidget {
     final dayStr = DateFormat('EEEE').format(entry.date);
     final hasPayer = entry.payer?.trim().isNotEmpty ?? false;
     final hasNote = entry.description.trim().isNotEmpty;
+    final tagLabel = isExpense
+        ? ExpenseCategory.fromValue(entry.category)?.label
+        : PaymentMode.fromValue(entry.paymentMode)?.label;
+    final procedure = entry.procedure?.trim() ?? '';
 
     return CruCard(
       semanticLabel: 'Details',
@@ -164,6 +169,22 @@ class _TransactionInfoCard extends StatelessWidget {
             value: hasPayer ? entry.payer! : 'Not specified',
             quiet: !hasPayer,
           ),
+          if (tagLabel != null) ...[
+            const CruSeparator(indent: _infoTextInset),
+            _InfoRow(
+              icon: CruIcons.rupee,
+              label: isExpense ? 'Spent on' : 'Paid by',
+              value: tagLabel,
+            ),
+          ],
+          if (procedure.isNotEmpty) ...[
+            const CruSeparator(indent: _infoTextInset),
+            _InfoRow(
+              icon: CruIcons.pen,
+              label: 'Treatment',
+              value: procedure,
+            ),
+          ],
           const CruSeparator(indent: _infoTextInset),
           _InfoRow(icon: CruIcons.calendar, label: 'Date', value: dateStr),
           const CruSeparator(indent: _infoTextInset),

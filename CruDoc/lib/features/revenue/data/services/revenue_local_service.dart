@@ -298,6 +298,9 @@ class RevenueLocalService {
       'type': entry.type.value,
       'kind': entry.kind.value,
       'payer': entry.payer,
+      'paymentMode': entry.paymentMode,
+      'category': entry.category,
+      'procedure': entry.procedure,
       'patientId': entry.patientId,
       'visitId': entry.visitId,
       'attendingDoctorUid': entry.attendingDoctorUid,
@@ -338,6 +341,9 @@ class RevenueLocalService {
           break;
         case 'description':
         case 'payer':
+        case 'paymentMode':
+        case 'category':
+        case 'procedure':
         case 'patientId':
         case 'visitId':
         case 'attendingDoctorUid':
@@ -369,6 +375,9 @@ class RevenueLocalService {
       type: RevenueType.fromValue(row['type'] as String?),
       kind: TransactionKind.fromValue(row['kind'] as String?),
       payer: row['payer'] as String?,
+      paymentMode: row['paymentMode'] as String?,
+      category: row['category'] as String?,
+      procedure: row['procedure'] as String?,
       patientId: row['patientId'] as String?,
       visitId: row['visitId'] as String?,
       attendingDoctorUid: row['attendingDoctorUid'] as String? ?? '',

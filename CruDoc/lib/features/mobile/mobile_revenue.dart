@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
+import 'package:doctor_management_app/features/mobile/mobile_nav_bar.dart';
 import 'package:doctor_management_app/features/mobile/mobile_wave.dart';
+import 'package:doctor_management_app/features/mobile/revenue/pending_collect.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
@@ -20,7 +23,22 @@ import 'package:doctor_management_app/shared/widgets/swipe_pages.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/mobile/mobile_invoices.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_insight_cards.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_breakdown_cards.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_breakdown.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_unbilled_card.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_export_sheet.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_txn_controls.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
+
+/// The screens inside Revenue, switched from its own bottom bar (like
+/// Charting's): the period's money and transactions, who owes, what the
+/// numbers say, and where the money comes from.
+enum RevenueSection { overview, dues, expenses, insights }
+
+final revenueSectionProvider = StateProvider<RevenueSection>(
+  (ref) => RevenueSection.overview,
+);
 
 /// Revenue: what came in for the period, who still owes, and every
 /// transaction. Recording money is one tap from the header.
@@ -66,6 +84,12 @@ class MobileRevenueScreen extends ConsumerWidget {
         icon: CruIcons.fileText,
         tone: MobileTone.indigo,
         onTap: () => showDesktopCreateInvoiceDialog(mobileRoot(context)),
+      ),
+      MobileSheetAction(
+        label: 'Export for your CA',
+        icon: CruIcons.fileText,
+        tone: MobileTone.slate,
+        onTap: () => showRevenueExportSheet(context),
       ),
     ],
   );
@@ -118,6 +142,14 @@ class MobileRevenueScreen extends ConsumerWidget {
     }
     final view = ref.watch(revenueViewControllerProvider);
     final o = ref.watch(revenueOverviewProvider);
+    final section = ref.watch(revenueSectionProvider);
+    // Revenue always opens on Overview, where More's card glides to.
+    ref.listen<bool>(mobileRevenueOpenProvider, (_, open) {
+      if (!open) {
+        ref.read(revenueSectionProvider.notifier).state =
+            RevenueSection.overview;
+      }
+    });
     void setPeriod(RevenuePeriod p) =>
         ref.read(revenueViewControllerProvider.notifier).setPeriod(p);
 
@@ -164,10 +196,39 @@ class MobileRevenueScreen extends ConsumerWidget {
       const SizedBox(height: CruSpace.s12),
       pages,
     ];
-    return ListView(
-      controller: scrollController,
-      padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
-      children: mobileWaveChildren(kids, origin: kids.indexOf(pages)),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ListView(
+          controller: scrollController,
+          padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
+          children: mobileWaveChildren(kids, origin: kids.indexOf(pages)),
+        ),
+        const MobileNavBlur(),
+        // Revenue's own bar takes the main nav's place while it is open.
+        Positioned(
+          left: MobileMetrics.gutter,
+          right: MobileMetrics.gutter,
+          bottom: MobileMetrics.navBottom(context),
+          child: MobileNavBar.selection(
+            showLabels: true,
+            items: const [
+              MobileNavItem('Overview', CruIcons.wallet),
+              MobileNavItem('Dues', CruIcons.clock),
+              MobileNavItem('Expenses', CruIcons.arrowUp),
+              MobileNavItem('Insights', CruIcons.dashboard),
+            ],
+            selected: section.index,
+            onSelect: (i) {
+              ref.read(revenueSectionProvider.notifier).state =
+                  RevenueSection.values[i];
+              if (scrollController?.hasClients ?? false) {
+                scrollController!.jumpTo(0);
+              }
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -181,38 +242,75 @@ class _PeriodPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.cru;
     final o = ref.watch(_periodOverviewProvider(period));
     final pending = ref.watch(revenuePendingProvider);
+    final txnQuery = ref.watch(revenueTxnQueryProvider);
+    final shown = o == null ? const <TxnRow>[] : txnQuery.apply(o.transactions);
+    final narrowed = o != null && o.periodTransactionCount > 0;
+    final section = ref.watch(revenueSectionProvider);
+    final overview = section == RevenueSection.overview;
+    final dues = section == RevenueSection.dues;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MobileWaveCard(
-          key: cardKey,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: MobileMetrics.gutter,
-            ),
-            child: SizedBox(
-              height: kMobileRevenueCardHeight,
-              child: o == null
-                  ? const MobileCard(
-                      child: MobileLoading('Loading revenue…', height: 200),
-                    )
-                  : _Hero(o: o, period: period),
+        if (overview)
+          MobileWaveCard(
+            key: cardKey,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: MobileMetrics.gutter,
+              ),
+              child: SizedBox(
+                height: kMobileRevenueCardHeight,
+                child: o == null
+                    ? const MobileCard(
+                        child: MobileLoading('Loading revenue…', height: 200),
+                      )
+                    : _Hero(o: o, period: period),
+              ),
             ),
           ),
-        ),
         MobileWaveBelow(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (pending != null && pending.isNotEmpty) ...[
+              if (section == RevenueSection.insights) ...[
+                if (o != null) RevenueInsightsSection(overview: o),
+                MobileRevenueBreakdown(period: period),
+              ],
+              if (section == RevenueSection.expenses) ...[
+                MobileRevenueBreakdown(
+                  period: period,
+                  expenses: true,
+                  onAddRecurring: (s) => _addRecurring(context, ref, s),
+                ),
+                _ExpensesList(period: period),
+              ],
+              if (dues) const MobileUnbilledSection(),
+              if (dues && (pending == null || pending.isEmpty))
+                const MobileEmpty(
+                  icon: CruIcons.check,
+                  title: 'Nothing to collect',
+                  body: 'No one owes you anything right now.',
+                ),
+              if (dues && pending != null && pending.isNotEmpty) ...[
                 const SizedBox(height: CruSpace.s16),
                 MobileRowGroup(
                   title:
                       'To collect · ${DashFormat.rupeesCompact(pending.fold(0.0, (s, g) => s + g.total))}',
-
+                  header: AgingHeader(groups: pending),
+                  action:
+                      overdueRemindable(pending).length >= 2 &&
+                          ref.watch(
+                            clinicCanProvider(ClinicPermission.messaging),
+                          )
+                      ? 'Remind all overdue'
+                      : null,
+                  onAction: () => showRemindAllSheet(
+                    context,
+                    groups: overdueRemindable(pending),
+                    clinic: ref.read(doctorIdentityProvider).clinicName,
+                  ),
                   children: [
                     for (final g in pending.take(5))
                       _PendingRow(
@@ -222,70 +320,184 @@ class _PeriodPage extends ConsumerWidget {
                   ],
                 ),
               ],
-              const SizedBox(height: CruSpace.s16),
-              if (o != null && o.transactions.isEmpty)
-                MobileEmpty(
-                  icon: CruIcons.wallet,
-                  title: 'No transactions',
-                  body: 'Nothing was recorded in this period.',
-                  action: 'Open invoices',
-                  actionIcon: null,
-                  onAction: () => openMobileInvoices(context),
-                )
-              else
-                MobileRowGroup(
-                  title: 'Transactions',
-                  action: 'Invoices',
-                  onAction: () => openMobileInvoices(context),
-                  children: o == null
-                      ? const [MobileLoading('Loading transactions…')]
-                      : [
-                          for (final t in o.transactions.take(40))
-                            MobileRow(
-                              leading: t.moneyOut
-                                  ? Container(
-                                      width: 38,
-                                      height: 38,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: c.redTint,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: CruIcon(
-                                        CruIcons.arrowUp,
-                                        size: 18,
-                                        strokeWidth: 1.8,
-                                        color: c.redText,
-                                      ),
-                                    )
-                                  : const MobileIconTile(
-                                      icon: CruIcons.arrowDown,
-                                      tone: MobileTone.green,
-                                    ),
-                              title: t.title,
-                              subtitle:
-                                  '${t.dayLabel} · ${t.time} ${t.meridiem}'
-                                  '${t.subtitle.isEmpty ? '' : ' · ${t.subtitle}'}',
-                              trailing: Text(
-                                t.amount,
-                                style: MobileType.callout.tabular.tint(
-                                  t.moneyOut
-                                      ? c.redText
-                                      : mobileTone(c, MobileTone.green).$2,
-                                ),
-                              ),
-                              onTap: () => pushMobile(
-                                context,
-                                TransactionDetailsPage(entry: t.entry),
-                              ),
-                            ),
-                        ],
-                ),
+              if (overview) ...[
+                const SizedBox(height: CruSpace.s16),
+                if (o != null && (narrowed || period == RevenuePeriod.today))
+                  RevenueTxnControls(period: period, hasTransactions: narrowed),
+                if (o != null && shown.isEmpty)
+                  MobileEmpty(
+                    icon: CruIcons.wallet,
+                    title: narrowed ? 'No matches' : 'No transactions',
+                    body: narrowed
+                        ? 'Nothing here fits the search or filters.'
+                        : 'Nothing was recorded in this period.',
+                    action: 'Open invoices',
+                    actionIcon: null,
+                    onAction: () => openMobileInvoices(context),
+                  )
+                else
+                  MobileRowGroup(
+                    title: 'Transactions',
+                    action: 'Invoices',
+                    onAction: () => openMobileInvoices(context),
+                    children: o == null
+                        ? const [MobileLoading('Loading transactions…')]
+                        : [
+                            for (final t in shown.take(txnQuery.limit))
+                              _txnRow(context, t),
+                            if (shown.length > txnQuery.limit)
+                              RevenueShowMore(total: shown.length),
+                          ],
+                  ),
+              ],
             ],
           ),
         ),
       ],
     );
+  }
+}
+
+/// One transaction as a list row (money in green, money out red).
+Widget _txnRow(BuildContext context, TxnRow t) {
+  final c = context.cru;
+  return MobileRow(
+    leading: t.moneyOut
+        ? Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: c.redTint, shape: BoxShape.circle),
+            child: CruIcon(
+              CruIcons.arrowUp,
+              size: 18,
+              strokeWidth: 1.8,
+              color: c.redText,
+            ),
+          )
+        : const MobileIconTile(
+            icon: CruIcons.arrowDown,
+            tone: MobileTone.green,
+          ),
+    title: t.title,
+    subtitle:
+        '${t.dayLabel} · ${t.time} ${t.meridiem}'
+        '${t.subtitle.isEmpty ? '' : ' · ${t.subtitle}'}',
+    trailing: Text(
+      t.amount,
+      style: MobileType.callout.tabular.tint(
+        t.moneyOut ? c.redText : mobileTone(c, MobileTone.green).$2,
+      ),
+    ),
+    onTap: () => pushMobile(context, TransactionDetailsPage(entry: t.entry)),
+  );
+}
+
+/// The period's money-out rows, whatever the Overview filter says.
+final _periodExpensesProvider = Provider.family<List<TxnRow>?, RevenuePeriod>((
+  ref,
+  period,
+) {
+  final async = ref.watch(recentRevenueEntriesProvider);
+  final entries = async.hasError ? const <RevenueEntry>[] : async.value;
+  if (entries == null) return null;
+  final w = RevenueBuilder.window(period, ref.watch(dashboardNowProvider));
+  return [
+    for (final e in RevenueBuilder.inSpan(entries, w.toDate))
+      if (e.kind == TransactionKind.expense) RevenueBuilder.row(e, w.today),
+  ];
+});
+
+/// Expenses tab: lab bills first (the big one for dentists), then the
+/// other expenses.
+class _ExpensesList extends ConsumerWidget {
+  const _ExpensesList({required this.period});
+
+  final RevenuePeriod period;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rows = ref.watch(_periodExpensesProvider(period));
+    if (rows == null) return const MobileLoading('Loading expenses…');
+    if (rows.isEmpty) {
+      return MobileEmpty(
+        icon: CruIcons.wallet,
+        title: 'No expenses',
+        body: 'Nothing was spent in this period.',
+        action: 'Record an expense',
+        actionIcon: null,
+        onAction: () => showDesktopAddTransactionDialog(
+          mobileRoot(context),
+          initialKind: TransactionKind.expense,
+        ),
+      );
+    }
+    final lab = [
+      for (final t in rows)
+        if (t.entry.category == 'lab') t,
+    ];
+    final rest = [
+      for (final t in rows)
+        if (t.entry.category != 'lab') t,
+    ];
+    String total(List<TxnRow> l) =>
+        DashFormat.rupeesCompact(l.fold(0.0, (s, t) => s + t.entry.amount));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (lab.isNotEmpty) ...[
+          const SizedBox(height: CruSpace.s16),
+          MobileRowGroup(
+            title: 'Lab bills · ${total(lab)}',
+            children: [for (final t in lab.take(40)) _txnRow(context, t)],
+          ),
+        ],
+        if (rest.isNotEmpty) ...[
+          const SizedBox(height: CruSpace.s16),
+          MobileRowGroup(
+            title: lab.isEmpty
+                ? 'Expenses · ${total(rest)}'
+                : 'Other expenses · ${total(rest)}',
+            children: [for (final t in rest.take(40)) _txnRow(context, t)],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One tap on a recurring-expense suggestion: records it again for today.
+Future<void> _addRecurring(
+  BuildContext context,
+  WidgetRef ref,
+  RecurringSuggestion s,
+) async {
+  final now = DateTime.now();
+  try {
+    await ref
+        .read(revenueRepositoryProvider)
+        .createRevenueEntry(
+          RevenueEntry(
+            id: '',
+            date: now,
+            description: s.description,
+            amount: s.amount,
+            type: RevenueType.miscellaneous,
+            kind: TransactionKind.expense,
+            category: s.category.value,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    if (context.mounted) {
+      mobileSay(
+        context,
+        '${s.category.label} ${DashFormat.rupeesCompact(s.amount)} added.',
+      );
+    }
+  } catch (e, st) {
+    debugPrint('recurring expense failed: $e\n$st');
+    if (context.mounted) mobileSay(context, "Couldn't add it. Try again.");
   }
 }
 
@@ -695,11 +907,21 @@ class _PendingRow extends StatelessWidget {
       leading: MobileAvatar(name: group.name, size: 32),
       title: group.name,
       subtitle: group.detail,
-      trailing: Text(
-        DashFormat.rupees(group.total),
-        style: MobileType.callout.tabular.tint(
-          group.overdue ? mobileTone(c, MobileTone.amber).$2 : c.label,
-        ),
+      trailing: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            DashFormat.rupees(group.total),
+            style: MobileType.callout.tabular.tint(
+              group.overdue ? mobileTone(c, MobileTone.amber).$2 : c.label,
+            ),
+          ),
+          if (group.canRemind) ...[
+            const SizedBox(height: CruSpace.s4),
+            RemindCapsule(group: group, clinic: clinic),
+          ],
+        ],
       ),
       onTap: () => _sheet(context),
       onLongPress: () => _sheet(context),

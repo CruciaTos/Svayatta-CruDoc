@@ -107,7 +107,9 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
     );
 
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): widget.onClose},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -135,17 +137,40 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
             ),
           ),
           reveal(const CruSeparator()),
-          if (morph == null)
-            Padding(padding: const EdgeInsets.all(CruSpace.s12), child: composer)
-          else
-            AnimatedBuilder(
-              animation: morph,
-              builder: (context, child) => Padding(
-                padding: EdgeInsets.all(CruSpace.s12 * morph.value),
-                child: child,
-              ),
-              child: composer,
-            ),
+          // Clear of the home indicator: the bar needs room below it. With the
+          // keyboard up the keyboard is the edge, so no extra inset there.
+          Builder(
+            builder: (context) {
+              final media = MediaQuery.of(context);
+              final home = (media.viewPadding.bottom - media.viewInsets.bottom)
+                  .clamp(0.0, double.infinity);
+              final bottom = CruSpace.s12 + CruSpace.s8 + home;
+              if (morph == null) {
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    CruSpace.s12,
+                    CruSpace.s12,
+                    CruSpace.s12,
+                    bottom,
+                  ),
+                  child: composer,
+                );
+              }
+              return AnimatedBuilder(
+                animation: morph,
+                builder: (context, child) => Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    CruSpace.s12 * morph.value,
+                    CruSpace.s12 * morph.value,
+                    CruSpace.s12 * morph.value,
+                    bottom * morph.value,
+                  ),
+                  child: child,
+                ),
+                child: composer,
+              );
+            },
+          ),
         ],
       ),
     );
@@ -280,10 +305,7 @@ class _Bubble extends ConsumerWidget {
             ? CrossAxisAlignment.end
             : CrossAxisAlignment.start,
         children: [
-          Semantics(
-            label: mine ? 'You said' : 'Curo said',
-            child: bubble,
-          ),
+          Semantics(label: mine ? 'You said' : 'Curo said', child: bubble),
           for (final a in message.actions)
             Padding(
               padding: const EdgeInsets.only(top: CruSpace.s8),
@@ -430,7 +452,9 @@ class _Composer extends StatelessWidget {
           Expanded(
             // Enter sends; Shift+Enter starts a new line.
             child: CallbackShortcuts(
-              bindings: {const SingleActivator(LogicalKeyboardKey.enter): onSend},
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.enter): onSend,
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
                 child: TextField(

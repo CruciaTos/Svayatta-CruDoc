@@ -38,6 +38,9 @@ class RevenueRepository {
     if (out['payer'] is String) {
       out['payer'] = FieldCipher.encrypt(out['payer'] as String);
     }
+    if (out['procedure'] is String) {
+      out['procedure'] = FieldCipher.encrypt(out['procedure'] as String);
+    }
     if (out['notes'] is String) {
       out['notes'] = FieldCipher.encrypt(out['notes'] as String);
     }
@@ -54,6 +57,9 @@ class RevenueRepository {
     }
     if (out['payer'] is String) {
       out['payer'] = FieldCipher.decrypt(out['payer'] as String);
+    }
+    if (out['procedure'] is String) {
+      out['procedure'] = FieldCipher.decrypt(out['procedure'] as String);
     }
     if (out['notes'] is String) {
       out['notes'] = FieldCipher.decrypt(out['notes'] as String);
@@ -93,6 +99,9 @@ class RevenueRepository {
       type: entry.type,
       kind: entry.kind,
       payer: entry.payer,
+      paymentMode: entry.paymentMode,
+      category: entry.category,
+      procedure: entry.procedure,
       patientId: entry.patientId,
       visitId: entry.visitId,
       attendingDoctorUid: attending,

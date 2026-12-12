@@ -1380,6 +1380,11 @@ class FirestoreSyncService {
           'payer': row['payer'] == null
               ? null
               : FieldCipher.encrypt(row['payer'] as String?),
+          'paymentMode': row['paymentMode'] as String?,
+          'category': row['category'] as String?,
+          'procedure': row['procedure'] == null
+              ? null
+              : FieldCipher.encrypt(row['procedure'] as String?),
           'patientId': row['patientId'] as String?,
           'visitId': row['visitId'] as String?,
           'isDeleted': row['isDeleted'] == 1,

@@ -433,18 +433,19 @@ class _NowCard extends ConsumerWidget {
                         Expanded(
                           child: _InkMini(
                             label: 'Open',
-                            onTap: () => _navigateDesktopTab(
-                              ref,
-                              DesktopTab.queue,
-                            ),
+                            onTap: () =>
+                                _navigateDesktopTab(ref, DesktopTab.queue),
                           ),
                         ),
                         const SizedBox(width: CruSpace.s8),
                         Expanded(
                           child: _InkMini(
                             label: 'Finish',
-                            onTap: () =>
-                                DashboardActions.finishServing(context, ref, up),
+                            onTap: () => DashboardActions.finishServing(
+                              context,
+                              ref,
+                              up,
+                            ),
                           ),
                         ),
                         if (up.servingCalledOnly) ...[
@@ -555,6 +556,7 @@ class _BookedCard extends ConsumerWidget {
     final home = item.kindLabel == 'Home visit';
     final soft = home ? _VisitInk.accent : onInk.label2;
     final late = item.time.isBefore(now);
+    final checkedIn = item.queueEntryId != null;
     final p = item.patient;
     final details = [?item.ageSex, ?item.reason].join(' · ');
     return _Glow(
@@ -610,20 +612,32 @@ class _BookedCard extends ConsumerWidget {
                   ],
                   const SizedBox(height: CruSpace.s12),
                   _InkPill(
-                    late
+                    checkedIn
+                        ? 'Checked in · due ${DashFormat.time(item.time)}'
+                        : late
                         ? 'Running late · was due ${DashFormat.time(item.time)}'
                         : 'At ${DashFormat.time(item.time)}',
-                    color: late ? onInk.amberText : onInk.label,
-                    icon: CruIcons.clock,
+                    color: checkedIn
+                        ? onInk.label
+                        : late
+                        ? onInk.amberText
+                        : onInk.label,
+                    icon: checkedIn ? CruIcons.check : CruIcons.clock,
                   ),
-                  const SizedBox(height: CruSpace.s16),
-                  _InkButton(
-                    label: home ? 'Start visit' : 'Check in ${item.firstName}',
-                    icon: home ? CruIcons.play : CruIcons.userCheck,
-                    onPressed: () => home
-                        ? _startVisit(context, ref)
-                        : _checkIn(context, ref),
-                  ),
+                  // Already checked in early (a token exists, but the booked
+                  // time hasn't come): nothing left to tap here.
+                  if (!checkedIn) ...[
+                    const SizedBox(height: CruSpace.s16),
+                    _InkButton(
+                      label: home
+                          ? 'Start visit'
+                          : 'Check in ${item.firstName}',
+                      icon: home ? CruIcons.play : CruIcons.userCheck,
+                      onPressed: () => home
+                          ? _startVisit(context, ref)
+                          : _checkIn(context, ref),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -966,7 +980,9 @@ class _GlanceRow extends ConsumerWidget {
             ),
         ],
         // One block per patient: seen, then waiting, then still to come.
-        bar: g == null || g.total == 0
+        // Nobody seen or waiting yet: every block would be grey "still to
+        // come", which reads as an empty box, so there is no bar.
+        bar: g == null || g.total == 0 || (g.seen == 0 && waiting == 0)
             ? null
             : [HeroBarPart(g.seen, c.green), HeroBarPart(waiting, c.amber)],
         barTotal: g?.total,

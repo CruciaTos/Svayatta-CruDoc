@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:doctor_management_app/core/errors/revenue_exceptions.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_builder.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/revenue_icons.dart';
 import 'package:doctor_management_app/features/revenue/repo/revenue_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -105,6 +106,17 @@ class _DesktopAddTransactionDialogState
   late final TextEditingController _descriptionController;
   late final TextEditingController _payerController;
   late final TextEditingController _notesController;
+  final TextEditingController _procedureController = TextEditingController();
+
+  // No mode is assumed; the tag stays empty unless one is chosen.
+  static const List<PaymentMode> _paymentModes = [
+    PaymentMode.cash,
+    PaymentMode.upi,
+    PaymentMode.card,
+    PaymentMode.insurance,
+  ];
+  PaymentMode? _paymentMode;
+  ExpenseCategory? _expenseCategory;
 
   DateTime _selectedDate = DateTime.now();
   String? _selectedCategory;
@@ -146,6 +158,7 @@ class _DesktopAddTransactionDialogState
     _descriptionController.dispose();
     _payerController.dispose();
     _notesController.dispose();
+    _procedureController.dispose();
     super.dispose();
   }
 
@@ -304,6 +317,7 @@ class _DesktopAddTransactionDialogState
           );
     final payer = _payerController.text.trim();
     final notes = _notesController.text.trim();
+    final procedure = _procedureController.text.trim();
     final now = DateTime.now();
 
     try {
@@ -339,6 +353,15 @@ class _DesktopAddTransactionDialogState
             type: RevenueType.miscellaneous,
             kind: kind,
             payer: payer.isEmpty ? null : payer,
+            paymentMode: kind == TransactionKind.income
+                ? _paymentMode?.value
+                : null,
+            category: kind == TransactionKind.expense
+                ? _expenseCategory?.value
+                : null,
+            procedure: kind == TransactionKind.income && procedure.isNotEmpty
+                ? procedure
+                : null,
             createdAt: now,
             updatedAt: now,
           ),
@@ -502,6 +525,63 @@ class _DesktopAddTransactionDialogState
                     ],
                   ),
                 ),
+                if (_formType == _TransactionFormType.income)
+                  CruFieldFrame(
+                    label: 'Paid by',
+                    optional: true,
+                    child: Wrap(
+                      spacing: CruSpace.s8,
+                      runSpacing: CruSpace.s8,
+                      children: [
+                        for (final mode in _paymentModes)
+                          IntrinsicWidth(
+                            child: _CategoryChip(
+                              label: mode.label,
+                              selected: _paymentMode == mode,
+                              onTap: () => setState(() {
+                                _paymentMode = _paymentMode == mode
+                                    ? null
+                                    : mode;
+                                _dirty = true;
+                              }),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (_formType == _TransactionFormType.expense)
+                  CruFieldFrame(
+                    label: 'Spent on',
+                    optional: true,
+                    child: Wrap(
+                      spacing: CruSpace.s8,
+                      runSpacing: CruSpace.s8,
+                      children: [
+                        for (final c in ExpenseCategory.values)
+                          IntrinsicWidth(
+                            child: _CategoryChip(
+                              label: c.label,
+                              selected: _expenseCategory == c,
+                              onTap: () => setState(() {
+                                _expenseCategory = _expenseCategory == c
+                                    ? null
+                                    : c;
+                                _dirty = true;
+                              }),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (_formType == _TransactionFormType.income)
+                  CruTextField(
+                    label: 'Treatment',
+                    optional: true,
+                    controller: _procedureController,
+                    hint: 'Root canal, scaling…',
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: _edited,
+                  ),
                 CruTextField(
                   label: 'Description',
                   optional: true,

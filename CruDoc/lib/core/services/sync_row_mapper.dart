@@ -232,6 +232,11 @@ Map<String, Object?> syncSqliteRowFor(
         'payer': data['payer'] == null
             ? null
             : decrypt(data['payer'] as String?),
+        'paymentMode': data['paymentMode'] as String?,
+        'category': data['category'] as String?,
+        'procedure': data['procedure'] == null
+            ? null
+            : decrypt(data['procedure'] as String?),
         'patientId': data['patientId'] as String?,
         'visitId': data['visitId'] as String?,
         'isDeleted': (data['isDeleted'] as bool? ?? false) ? 1 : 0,

@@ -79,6 +79,17 @@ class RevenueEntry {
   /// single identifiable payer (e.g. miscellaneous income).
   final String? payer;
 
+  /// How the money moved: a [PaymentMode.value] (cash, upi, card,
+  /// insurance, other). Null on older entries and when not recorded.
+  final String? paymentMode;
+
+  /// Expense category: an [ExpenseCategory.value]. Null for income and
+  /// for older entries.
+  final String? category;
+
+  /// Treatment name for income, free text. Null when not recorded.
+  final String? procedure;
+
   // ---- Future-proofing fields ----
   // Both nullable and unused today. They exist so a revenue entry can
   // be traced back to the patient and visit that generated it, once
@@ -117,6 +128,9 @@ class RevenueEntry {
     required this.createdAt,
     required this.updatedAt,
     this.payer,
+    this.paymentMode,
+    this.category,
+    this.procedure,
     this.patientId,
     this.visitId,
     this.attendingDoctorUid = '',
@@ -144,6 +158,9 @@ class RevenueEntry {
       type: RevenueType.fromValue(map['type'] as String?),
       kind: TransactionKind.fromValue(map['kind'] as String?),
       payer: map['payer'] as String?,
+      paymentMode: map['paymentMode'] as String?,
+      category: map['category'] as String?,
+      procedure: map['procedure'] as String?,
       patientId: map['patientId'] as String?,
       visitId: map['visitId'] as String?,
       attendingDoctorUid: map['attendingDoctorUid'] as String? ?? '',
@@ -165,6 +182,9 @@ class RevenueEntry {
       'type': type.value,
       'kind': kind.value,
       'payer': payer,
+      'paymentMode': paymentMode,
+      'category': category,
+      'procedure': procedure,
       'patientId': patientId,
       'visitId': visitId,
       'attendingDoctorUid': attendingDoctorUid,
@@ -181,6 +201,9 @@ class RevenueEntry {
     double? amount,
     RevenueType? type,
     String? payer,
+    String? paymentMode,
+    String? category,
+    String? procedure,
     String? patientId,
     String? visitId,
     String? attendingDoctorUid,
@@ -198,6 +221,9 @@ class RevenueEntry {
       amount: amount ?? this.amount,
       type: type ?? this.type,
       payer: payer ?? this.payer,
+      paymentMode: paymentMode ?? this.paymentMode,
+      category: category ?? this.category,
+      procedure: procedure ?? this.procedure,
       patientId: patientId ?? this.patientId,
       visitId: visitId ?? this.visitId,
       attendingDoctorUid: attendingDoctorUid ?? this.attendingDoctorUid,

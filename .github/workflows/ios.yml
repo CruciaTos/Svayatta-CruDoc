@@ -163,9 +163,26 @@ jobs:
 
       - run: flutter pub get
 
+      # Build only the Intel slice, so the app and the ML Kit pods match.
+      # CI-only: nothing changes in the committed Xcode project.
+      - name: Limit the simulator build to x86_64
+        run: echo 'EXCLUDED_ARCHS[sdk=iphonesimulator*] = i386 arm64' >> ios/Flutter/Debug.xcconfig
+
       # Simulator builds need no signing at all.
       - name: Build for simulator
         run: flutter build ios --simulator --debug
+
+      - name: Architecture details if the build failed
+        if: failure()
+        run: |
+          echo "--- architectures excluded by pods ---"
+          grep -h "EXCLUDED_ARCHS" ios/Pods/Pods.xcodeproj/project.pbxproj ios/Pods/Target\ Support\ Files/*/*.xcconfig 2>/dev/null | sort | uniq -c || true
+          echo "--- prebuilt framework slices ---"
+          for f in ios/Pods/MLKit*/Frameworks/*.framework; do
+            [ -d "$f" ] && lipo -info "$f/$(basename "$f" .framework)" || true
+          done
+          echo "--- products ---"
+          ls build/ios/Debug-iphonesimulator 2>/dev/null || true
 
       # A zipped simulator .app can be uploaded to a browser simulator
       # such as Appetize to click through the app.

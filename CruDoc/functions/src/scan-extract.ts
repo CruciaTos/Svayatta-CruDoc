@@ -1,15 +1,17 @@
 import {onCall, HttpsError, CallableRequest, FunctionsErrorCode} from "firebase-functions/v2/https";
 import {defineSecret} from "firebase-functions/params";
-import * as admin from "firebase-admin";
-import {FieldValue} from "firebase-admin/firestore";
 import {createHash, randomUUID} from "crypto";
 import {loadCaller, requirePerm} from "./clinic";
-import {requirePlanModule} from "./clinic-app-guard";
-import {istDay, recordApiUsage} from "./api-usage";
+import {recordApiUsage} from "./api-usage";
+import {CreditCharge, refundScanCredit, reserveScanCredit} from "./scan-credits";
 
 /**
  * `scanExtract`: an opt-in, paid reading of ONE scanned page with Sarvam
  * Document AI "Extract" (₹1 a page in basic mode). The key stays here.
+ * A page costs the clinic one prepaid credit (scan-credits.ts), however many
+ * Sarvam jobs it takes; the credit balance is the only limit on pages a day.
+ * The credit is taken before Sarvam is called and given back if the reading
+ * fails.
  * `kind: "page"` (the default) is the second reading of a scanned record;
  * `kind: "session_note"` reads a doctor's session note into vitals, symptoms,
  * findings and medicines plus an explanation, in English: Extract (two jobs,
@@ -22,16 +24,8 @@ export const sarvamApiKeySecret = defineSecret("SARVAM_API_KEY");
 
 const SARVAM_BASE_URL = "https://api.sarvam.ai/doc-ai/v1";
 
-/** Pages one clinic may send per day (India's date). */
-export const DAILY_PAGE_CAP = 100;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
-
-/**
- * Admin-only counters, `scan_extract_usage/{clinicId}_{yyyy-MM-dd}`. The rules
- * have no match for it, so clients can neither read nor reset it.
- */
-const USAGE_COLLECTION = "scan_extract_usage";
 
 export const POLL_INTERVAL_MS = 2000;
 /** Submit and polling together. The app gives up on the call at 70 s. */
@@ -290,7 +284,6 @@ const MSG = {
   notConfigured: "Sarvam reading isn't set up yet.",
   noCredits: "Sarvam reading is out of credits.",
   busy: "Sarvam is busy right now. Try again in a minute.",
-  dailyCap: `Today's limit of ${DAILY_PAGE_CAP} Sarvam pages is used up. Try again tomorrow.`,
   timeout: "Sarvam took too long to read this page. Try again.",
   badImage: "Sarvam couldn't read this picture. Scan the page again.",
   tooLarge: "This page is too large to send to Sarvam.",
@@ -334,47 +327,6 @@ export function decodeJpeg(input: unknown): Buffer {
     throw fail("invalid-argument", MSG.badImage);
   }
   return bytes;
-}
-
-/**
- * Paid AI: the plan check ai.ts makes, on the clinic being charged. That one
- * also passes a profile with no module list, which any new sign-up can have, so
- * here the list (only the server writes it) has to be there too.
- */
-async function requirePaidPlan(clinicId: string): Promise<void> {
-  await requirePlanModule(clinicId, "ai_assistant", "AI Scribe");
-  const profile = (await admin.firestore().collection("users").doc(clinicId).get()).data();
-  if (!Array.isArray(profile?.enabledModules)) {
-    throw fail("permission-denied", "AI Scribe isn't in your plan. Add it in Subscription & Billing.");
-  }
-}
-
-function usageRef(clinicId: string, day: string) {
-  return admin.firestore().collection(USAGE_COLLECTION).doc(`${clinicId}_${day}`);
-}
-
-/** Takes one of today's pages, or refuses when none are left. */
-async function reservePage(clinicId: string, day: string): Promise<void> {
-  const ref = usageRef(clinicId, day);
-  await admin.firestore().runTransaction(async (tx) => {
-    const count = Number((await tx.get(ref)).data()?.count ?? 0);
-    if (count >= DAILY_PAGE_CAP) throw fail("resource-exhausted", MSG.dailyCap);
-    tx.set(ref, {clinicId, date: day, count: count + 1, updatedAt: FieldValue.serverTimestamp()});
-  });
-}
-
-/** Gives back a page that was never accepted, or whose job died. Never hides the error that led here. */
-async function releasePage(clinicId: string, day: string): Promise<void> {
-  const ref = usageRef(clinicId, day);
-  try {
-    await admin.firestore().runTransaction(async (tx) => {
-      const count = Number((await tx.get(ref)).data()?.count ?? 0);
-      if (count <= 0) return;
-      tx.set(ref, {count: count - 1, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
-    });
-  } catch (_) {
-    console.warn("[scanExtract] a page count was not given back");
-  }
 }
 
 /** One HTTP exchange with a time limit; a request that never answers becomes our error. */
@@ -713,7 +665,9 @@ export async function handleScanExtract(
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "Authentication required to read a scanned page.");
   }
-  const data = (request.data ?? {}) as {clinicId?: unknown; imageBase64?: unknown; kind?: unknown};
+  const data = (request.data ?? {}) as {
+    clinicId?: unknown; imageBase64?: unknown; kind?: unknown; requestId?: unknown;
+  };
   const clinicId = typeof data.clinicId === "string" ? data.clinicId : "";
   if (clinicId.includes("/")) throw fail("invalid-argument", "clinicId is invalid.");
   if (data.kind !== undefined && data.kind !== "page" && data.kind !== "session_note") {
@@ -721,7 +675,6 @@ export async function handleScanExtract(
   }
   const caller = await loadCaller(request, clinicId);
   requirePerm(caller, "clinical.edit");
-  await requirePaidPlan(clinicId);
 
   const image = decodeJpeg(data.imageBase64);
   const key = deps.apiKey();
@@ -730,10 +683,26 @@ export async function handleScanExtract(
     throw fail("failed-precondition", MSG.notConfigured);
   }
 
-  if (data.kind !== "session_note") {
-    return extractJob(deps, key, clinicId, pagePhoto(image), EXTRACT_SCHEMA, "", "scan_extract", cleanResult);
+  // Optional: the app's id for this scan, kept when it retries, so a retry
+  // of a page already paid for isn't charged twice.
+  const requestId = typeof data.requestId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(data.requestId) ?
+    data.requestId : undefined;
+  if (data.requestId !== undefined && !requestId) throw fail("invalid-argument", "requestId is invalid.");
+
+  // One credit for the page, whether it takes one Sarvam job or three. Taken
+  // before Sarvam is called (no credit, no call) and given back if the page
+  // couldn't be read.
+  const feature = data.kind === "session_note" ? "session_note_scan" : "scan_extract";
+  const charge: CreditCharge = await reserveScanCredit(clinicId, feature, requestId);
+  try {
+    if (data.kind !== "session_note") {
+      return await extractJob(deps, key, clinicId, pagePhoto(image), EXTRACT_SCHEMA, "", "scan_extract", cleanResult);
+    }
+    return await readSessionNote(deps, key, clinicId, image);
+  } catch (err) {
+    await refundScanCredit(clinicId, charge, feature);
+    throw err;
   }
-  return readSessionNote(deps, key, clinicId, image);
 }
 
 /**
@@ -789,9 +758,8 @@ async function readSessionNote(
 }
 
 /**
- * One Extract job seen through: a page of today's allowance taken, the page
- * sent with [schema], waited for, and the result fetched and [clean]ed. The
- * page is given back when Sarvam never held a job of ours.
+ * One Extract job seen through: the page sent with [schema], waited for, and
+ * the result fetched and [clean]ed. The caller holds the page's credit.
  */
 async function extractJob<T>(
   deps: ScanExtractDeps,
@@ -804,24 +772,16 @@ async function extractJob<T>(
   clean: (raw: unknown) => T,
   finishBy?: number,
 ): Promise<T> {
-  const day = istDay(new Date(deps.now()));
-  await reservePage(clinicId, day);
-
   // The same page from the same clinic is the same job to Sarvam, so a retry
   // is not billed twice. [tag] keeps different schemas on one page apart
   // (empty for the original page reading, whose key is unchanged).
   const idempotencyKey = createHash("sha256").update(clinicId).update(tag).update(file.bytes).digest("hex");
   const deadline = Math.min(deps.now() + DEADLINE_MS, finishBy ?? Infinity);
 
-  // Whether Sarvam holds a job of ours that is running or finished. Only that
-  // counts against the day's pages.
-  let accepted = false;
   const run = async (jobKey: string) => {
     const jobId = await submit(deps, key, jobKey, file, schema, deadline);
     const jobUrl = `${SARVAM_BASE_URL}/job/${encodeURIComponent(jobId)}`;
-    accepted = true;
     const dead = await waitForJob(deps, key, jobUrl, deadline);
-    if (dead) accepted = false;
     return {jobUrl, dead};
   };
 
@@ -837,7 +797,6 @@ async function extractJob<T>(
     await recordApiUsage(clinicId, "sarvam", feature);
     return result;
   } catch (err) {
-    if (!accepted) await releasePage(clinicId, day);
     await recordApiUsage(clinicId, "sarvam", feature, {error: true});
     if (err instanceof HttpsError) throw err;
     console.error(`[scanExtract] unexpected ${(err as Error)?.name ?? "error"}`);

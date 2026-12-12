@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/subscription/data/doctor_subscription_service.dart';
 import 'package:doctor_management_app/features/subscription/presentation/apple_checkout_list.dart';
 import 'package:doctor_management_app/features/subscription/presentation/payment_checkout_sheet.dart';
+import 'package:doctor_management_app/features/subscription/presentation/scan_credits_ui.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Full-screen "Subscription & Billing" page a doctor can open any time —
@@ -177,6 +178,8 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
           ),
           const SizedBox(height: CruSpace.s16),
           _planCard(info),
+          const SizedBox(height: CruSpace.s12),
+          const PageCreditsCard(),
           const SizedBox(height: CruSpace.s20),
           const AppleCheckoutList(),
         ],
@@ -199,6 +202,8 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
               ),
               const SizedBox(height: CruSpace.s16),
               _planCard(info),
+              const SizedBox(height: CruSpace.s12),
+              const PageCreditsCard(),
               const SizedBox(height: CruSpace.s20),
               if (offers.isEmpty)
                 const MobileEmpty(

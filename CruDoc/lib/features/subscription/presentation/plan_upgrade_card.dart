@@ -65,9 +65,7 @@ class PlanUpgradeCard extends StatelessWidget {
                 child: Container(
                   height: 40,
                   alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s20,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
                   decoration: ShapeDecoration(
                     color: c.label,
                     shape: const StadiumBorder(),

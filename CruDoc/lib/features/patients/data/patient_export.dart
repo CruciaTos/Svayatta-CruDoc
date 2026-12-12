@@ -64,10 +64,13 @@ bool get _isPhone =>
 /// Hands a finished file to the person: the share sheet on a phone, a save
 /// dialog on a computer or the web. Returns false when they backed out.
 Future<bool> deliverFile(String fileName, Uint8List bytes) async {
-  final isCsv = fileName.toLowerCase().endsWith('.csv');
-  final mime = isCsv
-      ? 'text/csv'
-      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  final ext = fileName.split('.').last.toLowerCase();
+  final mime = switch (ext) {
+    'csv' => 'text/csv',
+    'txt' => 'text/plain',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    _ => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  };
   if (_isPhone) {
     final dir = await getTemporaryDirectory();
     final file = io.File('${dir.path}${io.Platform.pathSeparator}$fileName');
@@ -81,7 +84,7 @@ Future<bool> deliverFile(String fileName, Uint8List bytes) async {
     dialogTitle: 'Save file',
     fileName: fileName,
     type: FileType.custom,
-    allowedExtensions: [isCsv ? 'csv' : 'xlsx'],
+    allowedExtensions: [ext == 'jpeg' ? 'jpg' : ext],
     bytes: bytes,
   );
   if (path == null) return false;

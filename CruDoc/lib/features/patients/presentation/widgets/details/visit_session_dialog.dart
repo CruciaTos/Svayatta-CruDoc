@@ -36,6 +36,7 @@ import 'package:doctor_management_app/features/patients/presentation/widgets/det
 import 'package:doctor_management_app/features/scan/data/sarvam/sarvam_scan_reader.dart';
 import 'package:doctor_management_app/features/scribe/domain/session_note_sections.dart';
 import 'package:doctor_management_app/features/scan/presentation/sarvam_note_reading.dart';
+import 'package:doctor_management_app/features/subscription/presentation/scan_credits_ui.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
@@ -359,9 +360,18 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
     if (!mounted) return;
     setState(() => _reading = true);
     try {
+      if (!mounted) return;
+      final creditsBefore = await readScanCredits(context);
+      if (!mounted) return;
       final read = await readPicturesWithSarvam(context, pictures);
       if (read == null || !mounted) return;
       final container = ProviderScope.containerOf(context, listen: false);
+      await sayIfCreditsLow(
+        context,
+        after: pictures.length,
+        before: creditsBefore,
+      );
+      if (!mounted) return;
       final before = _note.text;
       final text = sarvamSessionNoteText(read);
       final current = _note.text.trimRight();
@@ -393,6 +403,8 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
       );
     } on AiConsentRequired catch (e) {
       if (mounted) _say(e.toString());
+    } on SarvamNoCreditsException {
+      if (mounted) await showNoScanCredits(context);
     } on SarvamScanException catch (e) {
       if (mounted) _say(e.message);
     } catch (_) {

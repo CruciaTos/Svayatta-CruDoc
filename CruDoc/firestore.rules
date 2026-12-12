@@ -1167,6 +1167,23 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
+    // Prepaid Sarvam page credits (functions/src/scan-credits.ts). The balance
+    // doc is keyed by the clinic id, so any active member of the clinic may
+    // read it. Only the functions write it: a purchase is credited by the
+    // payment webhook, a page's use and refund by scanExtract, a gift or
+    // correction by Super Admin's grantScanCredits.
+    match /scan_credits/{clinicId} {
+      allow read: if isSuperAdmin() || clinicAllows(clinicId, 'member');
+      allow write: if false;
+    }
+
+    // One row per change to a balance, with the balance after it. Query with
+    // where('clinicId', '==', clinicId).
+    match /scan_credit_ledger/{entryId} {
+      allow read: if isSuperAdmin() || clinicAllows(resource.data.clinicId, 'member');
+      allow write: if false;
+    }
+
     // ============================================================
     // PAYMENTS AND UPGRADE REQUESTS
     // ============================================================

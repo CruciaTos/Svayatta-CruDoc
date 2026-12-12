@@ -86,7 +86,8 @@ Future<void> startScanFlow(
 }
 
 /// What else the pages can become: the AI reads them into the chosen place.
-/// [leaving] is called just before that page opens.
+/// [leaving] is called just before that page opens. [onExtract]: offers
+/// "Just extract text" first, which only reads the photo in view.
 Future<void> showScanUses(
   BuildContext root, {
   required List<ScannedPage> pages,
@@ -95,6 +96,7 @@ Future<void> showScanUses(
   required bool inventory,
   required bool revenue,
   VoidCallback? leaving,
+  VoidCallback? onExtract,
 }) async {
   Future<Patient?> whose(String title) async =>
       patient ?? await showPatientPickerDialog(root, title: title);
@@ -111,6 +113,13 @@ Future<void> showScanUses(
     subtitle: '$count · cropped and straightened',
     leading: ScanStack(pages: pages),
     actions: [
+      if (onExtract != null)
+        MobileSheetAction(
+          label: 'Just extract text',
+          icon: CruIcons.fileText,
+          tone: MobileTone.violet,
+          onTap: onExtract,
+        ),
       if (clinical)
         MobileSheetAction(
           label: 'Session note',

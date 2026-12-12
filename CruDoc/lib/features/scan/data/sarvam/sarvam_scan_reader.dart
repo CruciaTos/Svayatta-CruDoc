@@ -22,6 +22,11 @@ class SarvamScanException implements Exception {
   String toString() => message;
 }
 
+/// The clinic has no page credits left. Callers offer "Buy pages".
+class SarvamNoCreditsException extends SarvamScanException {
+  const SarvamNoCreditsException() : super('No page credits left.');
+}
+
 /// Separate opt-in, because pages go to a second company and cost money.
 /// Stored per device; off until the doctor says yes.
 abstract final class SarvamConsent {
@@ -71,6 +76,7 @@ class SarvamScanReader {
         'imageBase64': base64Encode(jpeg),
       });
     } on CallableException catch (e) {
+      if (isNoCredits(e)) throw const SarvamNoCreditsException();
       throw SarvamScanException(messageFor(e));
     } catch (_) {
       throw const SarvamScanException("Couldn't reach CruDoc. Try again.");
@@ -125,6 +131,12 @@ class SarvamScanReader {
 
     return OcrPage(source: OcrSource.sarvam, lines: lines, fields: fields);
   }
+
+  /// The server's refusal for an empty balance: `resource-exhausted` with
+  /// details `{code: 'no-credits'}`.
+  static bool isNoCredits(CallableException e) =>
+      e.code == 'resource-exhausted' &&
+      (e.details is Map && (e.details as Map)['code'] == 'no-credits');
 
   /// The server's sentence where it explains a refusal; our own otherwise.
   static String messageFor(CallableException e) {

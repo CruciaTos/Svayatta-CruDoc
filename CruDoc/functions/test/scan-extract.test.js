@@ -12,18 +12,16 @@ const {
   handleScanExtract,
   decodeJpeg,
   cleanResult,
-  DAILY_PAGE_CAP,
   DEADLINE_MS,
   MAX_IMAGE_BYTES,
   EXTRACT_SCHEMA,
 } = require('../lib/scan-extract');
-const {istDay} = require('../lib/api-usage');
 
 const OWNER = 'doctor1';
+const START = 50;
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 const KEY = 'test-key-not-real';
 const NOW = Date.parse('2026-11-29T06:00:00Z');
-const DAY = istDay(new Date(NOW));
 
 const RESULT = {
   patient_name: '  Asha Patil ',
@@ -98,6 +96,7 @@ beforeEach(() => {
   db = new NestedFakeDb();
   installNestedFake(db);
   db.seed(`users/${OWNER}`, {enabledModules: ['patients', 'ai_assistant']});
+  db.seed(`scan_credits/${OWNER}`, {balance: START, purchased: START, used: 0});
   logs = [];
   for (const level of ['log', 'warn', 'error', 'info']) {
     originals[level] = console[level];
@@ -109,7 +108,10 @@ afterEach(() => {
   Object.assign(console, originals);
 });
 
-const used = () => db.peek(`scan_extract_usage/${OWNER}_${DAY}`)?.count ?? 0;
+const balance = () => db.peek(`scan_credits/${OWNER}`)?.balance;
+/** Credits spent net of refunds. */
+const used = () => START - balance();
+const ledger = () => db.all('scan_credit_ledger');
 const apiUsage = () => db.all(`users/${OWNER}/api_usage`)[0]?.sarvam;
 
 async function refuses(promise, code) {
@@ -146,29 +148,98 @@ describe('who may call', () => {
   });
 });
 
-describe('the plan', () => {
-  const cases = {
-    'no profile': null,
-    'a profile with no module list': {name: 'New sign-up'},
-    'a plan without AI': {enabledModules: ['patients']},
-    'an expired plan': {enabledModules: ['ai_assistant'], status: 'expired'},
-  };
-  for (const [what, profile] of Object.entries(cases)) {
-    it(`spends nothing for ${what}`, async () => {
+describe('credits', () => {
+  it('needs no plan module, only credits', async () => {
+    for (const profile of [null, {name: 'New sign-up'}, {enabledModules: ['patients']},
+      {enabledModules: ['ai_assistant'], status: 'expired'}]) {
       db.store.delete(`users/${OWNER}`);
       if (profile) db.seed(`users/${OWNER}`, profile);
-      const s = sarvam();
-      await refuses(handleScanExtract(request(), s.deps), 'permission-denied');
-      assert.equal(s.calls.length, 0);
-      assert.equal(used(), 0);
-    });
-  }
+      assert.equal((await handleScanExtract(request(), sarvam().deps)).patient_id, 'P-7');
+    }
+    assert.equal(used(), 4);
+  });
 
-  it("goes by the charged clinic's plan, not the member's own", async () => {
-    db.seed('users/assoc', {enabledModules: ['ai_assistant'], clinicId: OWNER});
-    db.seed(`users/${OWNER}`, {enabledModules: ['patients']});
-    db.seed(`clinics/${OWNER}/members/assoc`, {active: true, roleId: 'doctor', perms: ['clinical.edit']});
-    await refuses(handleScanExtract(request({}, 'assoc'), sarvam().deps), 'permission-denied');
+  it('refuses with no-credits, calling nobody, when the balance is empty or missing', async () => {
+    for (const seed of [{balance: 0, purchased: 5, used: 5}, null]) {
+      db.store.delete(`scan_credits/${OWNER}`);
+      if (seed) db.seed(`scan_credits/${OWNER}`, seed);
+      const s = sarvam();
+      await assert.rejects(handleScanExtract(request(), s.deps), (err) => {
+        assert.equal(err.code, 'resource-exhausted');
+        assert.equal(err.details.code, 'no-credits');
+        assert.equal(err.message, 'No Sarvam page credits left. Buy a pack in Subscription & Billing.');
+        return true;
+      });
+      assert.equal(s.calls.length, 0);
+    }
+    assert.equal(ledger().length, 0);
+  });
+
+  it('takes one credit and writes a use row', async () => {
+    await handleScanExtract(request(), sarvam().deps);
+    assert.deepEqual(db.peek(`scan_credits/${OWNER}`), {
+      balance: START - 1, purchased: START, used: 1, updatedAt: db.peek(`scan_credits/${OWNER}`).updatedAt,
+    });
+    const [row] = ledger();
+    assert.equal(row.clinicId, OWNER);
+    assert.equal(row.reason, 'use');
+    assert.equal(row.delta, -1);
+    assert.equal(row.balanceAfter, START - 1);
+    assert.equal(row.feature, 'scan_extract');
+  });
+
+  it('spends the last credit, then refuses the next page', async () => {
+    db.seed(`scan_credits/${OWNER}`, {balance: 1, purchased: 1, used: 0});
+    await handleScanExtract(request(), sarvam().deps);
+    assert.equal(balance(), 0);
+    const s = sarvam();
+    await refuses(handleScanExtract(request(), s.deps), 'resource-exhausted');
+    assert.equal(s.calls.length, 0);
+  });
+
+  it('has no daily limit: only the balance stops a clinic', async () => {
+    db.seed(`scan_credits/${OWNER}`, {balance: 150, purchased: 150, used: 0});
+    for (let i = 0; i < 120; i++) await handleScanExtract(request(), sarvam().deps);
+    assert.equal(balance(), 30);
+    assert.equal(db.peek(`scan_extract_usage/${OWNER}_2026-11-29`), undefined);
+  });
+
+  it('refunds exactly one credit with a refund row when the reading fails', async () => {
+    await refuses(handleScanExtract(request(), sarvam({submit: [reply(500, {})]}).deps), 'internal');
+    assert.equal(balance(), START);
+    const rows = ledger();
+    assert.deepEqual(rows.map((r) => r.reason).sort(), ['refund', 'use']);
+    assert.equal(rows.find((r) => r.reason === 'refund').delta, 1);
+    assert.equal(rows.find((r) => r.reason === 'use').refunded, true);
+    assert.equal(db.peek(`scan_credits/${OWNER}`).used, 0);
+  });
+
+  it('refunds when the page comes back shapeless', async () => {
+    await refuses(handleScanExtract(request(),
+      sarvam({results: [reply(200, {result: 'not an object'})]}).deps), 'internal');
+    assert.equal(balance(), START);
+  });
+
+  it('takes no credit for a bad picture or a missing key', async () => {
+    await refuses(handleScanExtract(request({imageBase64: 'AAAA'}), sarvam().deps), 'invalid-argument');
+    await refuses(handleScanExtract(request(), sarvam({apiKey: ''}).deps), 'failed-precondition');
+    assert.equal(balance(), START);
+    assert.equal(ledger().length, 0);
+  });
+
+  it('does not charge a retry that carries the same requestId, unless it was refunded', async () => {
+    await handleScanExtract(request({requestId: 'scan-1'}), sarvam().deps);
+    await handleScanExtract(request({requestId: 'scan-1'}), sarvam().deps);
+    assert.equal(used(), 1);
+    await handleScanExtract(request({requestId: 'scan-2'}), sarvam().deps);
+    assert.equal(used(), 2);
+    // A failed attempt is refunded, so its retry pays again.
+    await refuses(handleScanExtract(request({requestId: 'scan-3'}),
+      sarvam({submit: [reply(500, {})]}).deps), 'internal');
+    assert.equal(used(), 2);
+    await handleScanExtract(request({requestId: 'scan-3'}), sarvam().deps);
+    assert.equal(used(), 3);
+    await refuses(handleScanExtract(request({requestId: 'a/b'}), sarvam().deps), 'invalid-argument');
   });
 });
 
@@ -210,10 +281,10 @@ describe('a job that dies', () => {
     assert.equal(used(), 0);
   });
 
-  it('keeps the page counted if the second job is still running at the deadline', async () => {
+  it('refunds the page if the second job is still running at the deadline', async () => {
     const s = sarvam({submit: twoJobs(), status: [dead('failed'), dead('running')]});
     await refuses(handleScanExtract(request(), s.deps), 'deadline-exceeded');
-    assert.equal(used(), 1);
+    assert.equal(used(), 0);
   });
 
   it('is not sent again with no time left', async () => {
@@ -321,6 +392,7 @@ describe('a reading', () => {
 
   it('uses one idempotency key per clinic and picture', async () => {
     db.seed('users/doctor2', {enabledModules: ['ai_assistant']});
+    db.seed('scan_credits/doctor2', {balance: 5, purchased: 5, used: 0});
     const keyFor = async (data, uid) => {
       const s = sarvam();
       await handleScanExtract(request(data, uid), s.deps);
@@ -402,13 +474,13 @@ describe('failures', () => {
     assert.equal(used(), 0);
   });
 
-  it('gives up at the deadline and keeps the accepted page counted', async () => {
+  it('gives up at the deadline and refunds the page', async () => {
     const s = sarvam({status: [reply(200, {status: 'running'})]});
     await refuses(handleScanExtract(request(), s.deps), 'deadline-exceeded');
     assert.ok(s.elapsed() < DEADLINE_MS);
     assert.ok(s.elapsed() >= DEADLINE_MS - 4000);
     assert.ok(!s.calls.some((c) => c.url.endsWith('/results')));
-    assert.equal(used(), 1);
+    assert.equal(used(), 0);
     assert.equal(apiUsage().errors, 1);
   });
 
@@ -422,18 +494,5 @@ describe('failures', () => {
     for (const secret of ['Asha', 'Fever', 'fever', KEY, JPEG.toString('base64')]) {
       assert.ok(!written.includes(secret), `leaked: ${secret}`);
     }
-  });
-});
-
-describe('daily cap', () => {
-  it('stops at the cap without calling Sarvam', async () => {
-    db.seed(`scan_extract_usage/${OWNER}_${DAY}`, {clinicId: OWNER, date: DAY, count: DAILY_PAGE_CAP - 1});
-    await handleScanExtract(request(), sarvam().deps);
-    assert.equal(used(), DAILY_PAGE_CAP);
-
-    const s = sarvam();
-    await refuses(handleScanExtract(request(), s.deps), 'resource-exhausted');
-    assert.equal(s.calls.length, 0);
-    assert.equal(used(), DAILY_PAGE_CAP);
   });
 });

@@ -11,10 +11,13 @@ import 'package:http/http.dart' as http;
 /// code ('permission-denied', 'not-found', ... or 'unavailable' when the
 /// server couldn't be reached), as FirebaseFunctionsException has it.
 class CallableException implements Exception {
-  const CallableException(this.code, this.message);
+  const CallableException(this.code, this.message, [this.details]);
 
   final String code;
   final String message;
+
+  /// The server's `details` (HttpsError), when it sent any.
+  final Object? details;
 
   @override
   String toString() => '$code: $message';
@@ -67,7 +70,7 @@ class CallableClient {
             .call<dynamic>(data);
         return result.data;
       } on FirebaseFunctionsException catch (e) {
-        throw CallableException(e.code, e.message ?? '');
+        throw CallableException(e.code, e.message ?? '', e.details);
       }
     }
     return _callOverHttp(name, data, timeout: timeout);
@@ -119,6 +122,7 @@ class CallableClient {
       throw CallableException(
         s.toLowerCase().replaceAll('_', '-'),
         '${err['message'] ?? ''}',
+        err['details'],
       );
     }
     if (status >= 200 && status < 300 && json is Map) {

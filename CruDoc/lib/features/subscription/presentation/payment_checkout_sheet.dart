@@ -22,16 +22,21 @@ class PaymentCheckoutSheet extends StatefulWidget {
   /// and replaces this once the checkout opens.
   final double totalAmount;
 
+  /// Set to buy Sarvam page credits instead of modules.
+  final int? pages;
+
   const PaymentCheckoutSheet({
     super.key,
     required this.selectedModules,
     required this.totalAmount,
+    this.pages,
   });
 
   static Future<bool?> show(
     BuildContext context, {
     required List<String> selectedModules,
     required double totalAmount,
+    int? pages,
   }) {
     return showModalBottomSheet<bool>(
       context: context,
@@ -40,6 +45,7 @@ class PaymentCheckoutSheet extends StatefulWidget {
       builder: (_) => PaymentCheckoutSheet(
         selectedModules: selectedModules,
         totalAmount: totalAmount,
+        pages: pages,
       ),
     );
   }
@@ -66,12 +72,18 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
     decimalDigits: 0,
   );
 
-  double get _amountInr => _checkout != null
-      ? _checkout!.amountPaise / 100
-      : widget.totalAmount;
+  bool get _forPages => widget.pages != null;
+
+  /// What happens once the bank confirms.
+  String get _switchOn =>
+      _forPages ? 'Your credits are added' : 'Your features switch on';
+
+  double get _amountInr =>
+      _checkout != null ? _checkout!.amountPaise / 100 : widget.totalAmount;
 
   PlanPaymentStatus? get _status =>
-      _payment?.status ?? (_checkout != null ? PlanPaymentStatus.pending : null);
+      _payment?.status ??
+      (_checkout != null ? PlanPaymentStatus.pending : null);
 
   @override
   void dispose() {
@@ -85,9 +97,12 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
       _error = null;
     });
     try {
-      final checkout = await _subscriptionService.startPlanCheckout(
-        widget.selectedModules,
-      );
+      final pages = widget.pages;
+      final checkout = pages != null
+          ? await _subscriptionService.startPageCheckout(pages)
+          : await _subscriptionService.startPlanCheckout(
+              widget.selectedModules,
+            );
       if (!mounted) return;
       _watch?.cancel();
       _watch = _subscriptionService
@@ -113,7 +128,9 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
     if (!mounted) return;
     final wasPaid = _payment?.status == PlanPaymentStatus.paid;
     setState(() => _payment = payment);
-    if (payment.status == PlanPaymentStatus.paid && !wasPaid) {
+    if (payment.status == PlanPaymentStatus.paid &&
+        !wasPaid &&
+        widget.pages == null) {
       _subscriptionService.stampPaidMonth();
     }
   }
@@ -142,7 +159,9 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
       debugPrint('payment failed: $e');
       if (mounted) {
         _showError(
-          e is StateError ? e.message : "Couldn't complete the payment. Try again.",
+          e is StateError
+              ? e.message
+              : "Couldn't complete the payment. Try again.",
         );
       }
     } finally {
@@ -160,7 +179,9 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
       debugPrint('cancel checkout failed: $e');
       if (mounted) {
         _showError(
-          e is StateError ? e.message : "Couldn't cancel the payment. Try again.",
+          e is StateError
+              ? e.message
+              : "Couldn't cancel the payment. Try again.",
         );
       }
     } finally {
@@ -322,12 +343,28 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
           Row(
             children: [
               Expanded(
-                child: Text('Your order', style: CruType.callout.w600.tint(c.label)),
+                child: Text(
+                  'Your order',
+                  style: CruType.callout.w600.tint(c.label),
+                ),
               ),
-              CruPill(text: '30 days', background: c.track, foreground: c.label2),
+              if (widget.pages == null)
+                CruPill(
+                  text: '30 days',
+                  background: c.track,
+                  foreground: c.label2,
+                ),
             ],
           ),
           const SizedBox(height: CruSpace.s10),
+          if (widget.pages case final pages?)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: CruSpace.s2),
+              child: Text(
+                '$pages page credits',
+                style: CruType.text.tabular.tint(c.label),
+              ),
+            ),
           for (final key in widget.selectedModules)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: CruSpace.s2),
@@ -369,70 +406,72 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
   /// What is happening now, in a sentence or two. Amber while we wait on
   /// the bank or a manual check; everything else stays neutral.
   Widget _statusPanel(CruColors c, PlanPaymentStatus? status) {
-    final (CruIconData icon, bool waiting, String title, String body) =
-        switch (status) {
-          null => (
-            CruIcons.wallet,
-            false,
-            'How it works',
-            "We open CruDoc's secure payment page. Scan the QR code or pick "
-                'your UPI app there, and pay. Your features switch on by '
-                'themselves as soon as your bank confirms, usually within a '
-                'minute.',
-          ),
-          PlanPaymentStatus.starting ||
-          PlanPaymentStatus.pending when _checkout?.mock == true => (
-            CruIcons.wallet,
-            true,
-            'Test payment',
-            'Test mode: no money moves. Tap "Complete test payment" to act '
-                'as if your bank confirmed it. Your features switch on right '
-                'after.',
-          ),
-          PlanPaymentStatus.starting || PlanPaymentStatus.pending => (
-            CruIcons.clock,
-            true,
-            'Waiting for your payment',
-            [
-              if ((_checkout?.queuePosition ?? 0) > 0)
-                "Someone else is paying right now. You're number "
-                    '${_checkout!.queuePosition} in line on the payment page.',
-              'Finish paying on the payment page. This updates by itself once '
-                  'your bank confirms. You can close it; your features still '
-                  'switch on.',
-            ].join('\n\n'),
-          ),
-          PlanPaymentStatus.expired => (
-            CruIcons.clock,
-            false,
-            'The payment page timed out',
-            'Nothing was charged. If money did leave your account, it will be '
-                'matched and your features switched on; otherwise try again.',
-          ),
-          PlanPaymentStatus.failed => (
-            CruIcons.warning,
-            false,
-            "We couldn't confirm a payment",
-            'If money left your account, contact CruDoc support with your UPI '
-                "reference number and we'll sort it out.",
-          ),
-          PlanPaymentStatus.cancelled => (
-            CruIcons.close,
-            false,
-            'Payment cancelled',
-            'If you had already paid, your features will still switch on.',
-          ),
-          PlanPaymentStatus.review => (
-            CruIcons.search,
-            true,
-            "We're checking your payment",
-            'A payment arrived that we need to check by hand before switching '
-                'your features on. This usually takes under a working day. '
-                'Your reference: '
-                '${_checkout?.orderId ?? _payment?.orderId ?? ''}',
-          ),
-          PlanPaymentStatus.paid => (CruIcons.check, false, '', ''),
-        };
+    final (
+      CruIconData icon,
+      bool waiting,
+      String title,
+      String body,
+    ) = switch (status) {
+      null => (
+        CruIcons.wallet,
+        false,
+        'How it works',
+        "We open CruDoc's secure payment page. Scan the QR code or pick "
+            'your UPI app there, and pay. $_switchOn as soon as your bank '
+            'confirms, usually within a minute.',
+      ),
+      PlanPaymentStatus.starting ||
+      PlanPaymentStatus.pending when _checkout?.mock == true => (
+        CruIcons.wallet,
+        true,
+        'Test payment',
+        'Test mode: no money moves. Tap "Complete test payment" to act '
+            'as if your bank confirmed it. $_switchOn '
+            'right after.',
+      ),
+      PlanPaymentStatus.starting || PlanPaymentStatus.pending => (
+        CruIcons.clock,
+        true,
+        'Waiting for your payment',
+        [
+          if ((_checkout?.queuePosition ?? 0) > 0)
+            "Someone else is paying right now. You're number "
+                '${_checkout!.queuePosition} in line on the payment page.',
+          'Finish paying on the payment page. This updates by itself once '
+              'your bank confirms. You can close it; ${_forPages ? 'your credits are still added' : 'your features still switch on'}.',
+        ].join('\n\n'),
+      ),
+      PlanPaymentStatus.expired => (
+        CruIcons.clock,
+        false,
+        'The payment page timed out',
+        'Nothing was charged. If money did leave your account, it will be '
+            'matched and ${_forPages ? 'your credits added' : 'your features switched on'}; otherwise try again.',
+      ),
+      PlanPaymentStatus.failed => (
+        CruIcons.warning,
+        false,
+        "We couldn't confirm a payment",
+        'If money left your account, contact CruDoc support with your UPI '
+            "reference number and we'll sort it out.",
+      ),
+      PlanPaymentStatus.cancelled => (
+        CruIcons.close,
+        false,
+        'Payment cancelled',
+        'If you had already paid, ${_forPages ? 'your credits will still be added' : 'your features will still switch on'}.',
+      ),
+      PlanPaymentStatus.review => (
+        CruIcons.search,
+        true,
+        "We're checking your payment",
+        'A payment arrived that we need to check by hand before '
+            '${_forPages ? 'adding your credits' : 'switching your features on'}. This usually takes under a working day. '
+            'Your reference: '
+            '${_checkout?.orderId ?? _payment?.orderId ?? ''}',
+      ),
+      PlanPaymentStatus.paid => (CruIcons.check, false, '', ''),
+    };
 
     return Container(
       padding: const EdgeInsets.all(CruSpace.s14),
@@ -571,7 +610,9 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
           Text('Payment received', style: CruType.title2.tint(c.label)),
           const SizedBox(height: CruSpace.s6),
           Text(
-            _checkout?.mock == true
+            _forPages
+                ? 'Your bank confirmed the payment. ${widget.pages} page credits are added.'
+                : _checkout?.mock == true
                 ? 'Test payment complete. Your modules are on now.'
                 : 'Your bank confirmed the payment. Your modules are on now.',
             textAlign: TextAlign.center,
@@ -596,32 +637,34 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
                 const SizedBox(height: CruSpace.s6),
                 _receiptRow(c, 'UPI reference (UTR)', payment?.utr ?? '—'),
                 const SizedBox(height: CruSpace.s6),
-                _receiptRow(
-                  c,
-                  'Transaction ID',
-                  payment?.transactionId ?? '—',
-                ),
-                const SizedBox(height: CruSpace.s6),
-                _receiptRow(
-                  c,
-                  'Modules',
-                  '${widget.selectedModules.length}',
-                ),
-                const SizedBox(height: CruSpace.s6),
-                _receiptRow(
-                  c,
-                  'Valid until',
-                  payment?.validUntil != null
-                      ? DateFormat('d MMM yyyy').format(payment!.validUntil!)
-                      : '30 days',
-                  strong: true,
-                ),
+                _receiptRow(c, 'Transaction ID', payment?.transactionId ?? '—'),
+                if (_forPages) ...[
+                  const SizedBox(height: CruSpace.s6),
+                  _receiptRow(
+                    c,
+                    'Page credits',
+                    '${widget.pages}',
+                    strong: true,
+                  ),
+                ] else ...[
+                  const SizedBox(height: CruSpace.s6),
+                  _receiptRow(c, 'Modules', '${widget.selectedModules.length}'),
+                  const SizedBox(height: CruSpace.s6),
+                  _receiptRow(
+                    c,
+                    'Valid until',
+                    payment?.validUntil != null
+                        ? DateFormat('d MMM yyyy').format(payment!.validUntil!)
+                        : '30 days',
+                    strong: true,
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(height: CruSpace.s24),
           CruButton(
-            label: 'Start using them',
+            label: _forPages ? 'Done' : 'Start using them',
             expand: true,
             large: true,
             onPressed: () => Navigator.pop(context, true),

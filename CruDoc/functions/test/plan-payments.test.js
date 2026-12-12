@@ -488,6 +488,140 @@ test('mockPay never pays a real gateway order or a cancelled one', async () => {
   });
 });
 
+section('Sarvam page credits');
+
+const credits = () => db.peek(`scan_credits/${DR}`);
+
+/** startPages for [pages], plus the gateway's paymentId. */
+async function startedPages(pages = 25, data = {}) {
+  db.seed(`users/${DR}`, {name: 'Dr Pay', email: 'pay@clinic.test', status: 'expired', enabledModules: ['patients']});
+  const r = await call({action: 'startPages', pages, ...data});
+  return {...r, paymentId: order(r.orderId).paymentId};
+}
+
+test('startPages prices on the server, from the page count only', async () => {
+  const r = await startedPages(25, {amountPaise: 1, amount: 1, price: 1});
+  assert.strictEqual(r.amountPaise, 7000);
+  assert.strictEqual(r.pages, 25);
+  assert.deepStrictEqual(r.modules, []);
+  assert.ok(r.checkoutUrl.startsWith('https://pay.test/checkout/'));
+  const o = order(r.orderId);
+  assert.strictEqual(o.kind, 'scan_pages');
+  assert.strictEqual(o.pages, 25);
+  assert.strictEqual(o.clinicId, DR);
+  assert.strictEqual(o.status, 'pending');
+  const sent = gateway.calls.find((c) => c.method === 'POST' && c.url.endsWith('/payments')).body;
+  assert.strictEqual(sent.amount, '70.00');
+  assert.strictEqual(sent.metadata.kind, 'crudoc_scan_pages');
+});
+
+test('startPages refuses a bad page count before anything is created', async () => {
+  for (const pages of [9, 501, 0, -10, 12.5, '25', null, undefined, NaN, 1e12]) {
+    await rejects('invalid-argument', call({action: 'startPages', pages}));
+  }
+  assert.strictEqual(db.all(PLAN_PAYMENTS).length, 0);
+  await rejects('unauthenticated', planPayments.run({auth: null, data: {action: 'startPages', pages: 10}}));
+});
+
+test('a stranger cannot start page orders for someone else\'s clinic', async () => {
+  db.seed('clinics/boss', {name: 'C'});
+  db.seed('clinics/boss/members/nurse', {active: true, roleId: 'assistant', perms: []});
+  db.seed('clinics/boss/members/adm', {active: true, roleId: 'admin', perms: []});
+  await rejects('permission-denied', call({action: 'startPages', pages: 10, clinicId: 'boss'}, 'nobody'));
+  await rejects('permission-denied', call({action: 'startPages', pages: 10, clinicId: 'boss'}, 'nurse'));
+  const r = await call({action: 'startPages', pages: 10, clinicId: 'boss'}, 'adm');
+  assert.strictEqual(order(r.orderId).clinicId, 'boss');
+  assert.strictEqual(order(r.orderId).doctorId, 'adm');
+});
+
+test('a paid page order credits the pages once, leaves the plan alone, and writes a receipt', async () => {
+  const r = await startedPages(50);
+  assert.strictEqual(r.amountPaise, 12500);
+  const before = {...user()};
+  paid(r);
+  const res = await deliver(success(r));
+  assert.strictEqual(res.body.outcome, 'paid');
+
+  assert.strictEqual(credits().balance, 50);
+  assert.strictEqual(credits().purchased, 50);
+  assert.strictEqual(credits().used, 0);
+  const row = db.peek(`scan_credit_ledger/purchase_${r.orderId}`);
+  assert.strictEqual(row.reason, 'purchase');
+  assert.strictEqual(row.delta, 50);
+  assert.strictEqual(row.balanceAfter, 50);
+  assert.strictEqual(row.orderId, r.orderId);
+  assert.strictEqual(row.clinicId, DR);
+
+  const o = order(r.orderId);
+  assert.strictEqual(o.status, 'paid');
+  const receipt = db.peek(`payment_transactions/${o.transactionId}`);
+  assert.strictEqual(receipt.status, 'success');
+  assert.strictEqual(receipt.amount, 125);
+  assert.strictEqual(receipt.kind, 'scan_pages');
+  assert.strictEqual(receipt.pages, 50);
+  assert.strictEqual(receipt.transactionReference, '412345678901');
+  // The doctor's subscription is untouched.
+  assert.deepStrictEqual(user(), before);
+});
+
+test('a replayed webhook, or two at once, never credits twice', async () => {
+  const r = await startedPages(10);
+  paid(r);
+  await deliver(success(r));
+  const again = await deliver(success(r));
+  assert.strictEqual(again.body.outcome, 'already_paid');
+  assert.strictEqual(credits().balance, 10);
+  assert.strictEqual(db.all('payment_transactions').length, 1);
+  assert.strictEqual(db.all('scan_credit_ledger').length, 1);
+
+  // Even with the order not yet marked paid, the ledger row stops a second credit.
+  db.store.set(`${PLAN_PAYMENTS}/${r.orderId}`, {...order(r.orderId), status: 'pending'});
+  await deliver(success(r));
+  assert.strictEqual(credits().balance, 10);
+  assert.strictEqual(db.all('payment_transactions').length, 1);
+});
+
+test('page orders go through the same checks: wrong amount, unconfirmed or reused UTR give no credit', async () => {
+  const a = await startedPages(10);
+  await deliver(success(a, {amountPaise: 100}));
+  assert.strictEqual(order(a.orderId).status, 'review');
+  const b = await startedPages(10);
+  await deliver(success(b)); // gateway never paid it
+  assert.strictEqual(order(b.orderId).status, 'review');
+  assert.strictEqual(db.peek(`scan_credits/${DR}`), undefined);
+  const c = await startedPages(10);
+  paid(c);
+  await deliver(success(c));
+  const d = await startedPages(10);
+  paid(d);
+  await deliver(success(d)); // same UTR as c
+  assert.strictEqual(order(d.orderId).status, 'review');
+  assert.strictEqual(credits().balance, 10);
+});
+
+test('page credits add to what is left, on the clinic named by the order', async () => {
+  db.seed(`scan_credits/${DR}`, {balance: 3, purchased: 10, used: 7});
+  const r = await startedPages(10);
+  paid(r);
+  await deliver(success(r));
+  assert.deepStrictEqual(
+    [credits().balance, credits().purchased, credits().used], [13, 20, 7]);
+});
+
+test('test payments buy pages too, once', async () => {
+  await withMock(async () => {
+    db.seed(`users/${DR}`, {name: 'Dr Pay', status: 'expired'});
+    const r = await call({action: 'startPages', pages: 10});
+    assert.strictEqual(r.mock, true);
+    assert.strictEqual(r.amountPaise, 3000);
+    await call({action: 'mockPay', orderId: r.orderId});
+    await call({action: 'mockPay', orderId: r.orderId});
+    assert.strictEqual(credits().balance, 10);
+    assert.strictEqual(user().status, 'expired');
+    assert.strictEqual(db.all('payment_transactions').length, 1);
+  });
+});
+
 (async () => {
   for (const t of queue) await t();
   console.log(`\n${passed} passed`);

@@ -27,8 +27,10 @@ import 'package:doctor_management_app/features/scan/data/sarvam/sarvam_scan_read
 import 'package:doctor_management_app/features/scan/data/scan_capture.dart';
 import 'package:doctor_management_app/features/scan/data/scan_read_queue.dart';
 import 'package:doctor_management_app/features/scan/data/suggest/patient_matcher.dart';
+import 'package:doctor_management_app/features/scan/presentation/scan_extract_page.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_suggestion_controller.dart';
+import 'package:doctor_management_app/features/subscription/presentation/scan_credits_ui.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The two round buttons at the top right of an open note, and the room the
@@ -462,13 +464,21 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
     shot.asking = true;
     try {
       if (!await AiConsent.granted) throw const AiConsentRequired();
+      if (!mounted) return;
+      final credits = await readScanCredits(context);
+      if (!mounted) return;
+      if (credits < 1) {
+        await showNoScanCredits(context);
+        return;
+      }
       if (!await SarvamConsent.granted) {
         if (!mounted) return;
         final yes = await _confirm(
           'Read this photo with Sarvam AI?',
-          'The photo is sent to Sarvam AI, a paid service (about ₹1 a page). '
+          '1 page uses 1 credit. You have $credits '
+              '${creditsWord(credits)}. The photo is sent to Sarvam AI. '
               'Check what comes back before saving.',
-          'Send',
+          'Send · 1 credit',
           footer: const PoweredBySarvam(),
         );
         if (!yes) return;
@@ -485,8 +495,13 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
       final reading = _suggest.readWithSarvam(shot, clinicId: clinic);
       shot.asking = false;
       await reading;
+      if (mounted) {
+        await sayIfCreditsLow(context, after: 1, before: credits);
+      }
     } on AiConsentRequired catch (e) {
       if (mounted) mobileSay(context, e.toString());
+    } on SarvamNoCreditsException {
+      if (mounted) await showNoScanCredits(context);
     } on SarvamScanException catch (e) {
       if (mounted) mobileSay(context, e.message);
     } finally {
@@ -760,7 +775,50 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
     if (yes && mounted) Navigator.of(context).pop();
   }
 
-  Future<void> _useWithAi() async {
+  /// "Just extract text": reads the photo in view with Sarvam (consent and
+  /// credits as ever) unless it has been read, then opens the text on its
+  /// own page. Nothing is saved.
+  Future<void> _extractOnly() async {
+    if (_busy || _shots.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    final shot = _shots[math.min(_index, _shots.length - 1)];
+    if (!_suggest.of(shot).sarvamRead) await _readWithSarvam(shot);
+    if (!mounted || !_shots.contains(shot)) return;
+    final read = _suggest.of(shot);
+    if (!read.sarvamRead) return;
+    if (scanSuggestionPending(shot.note.text, read.note, shot.accepted)) {
+      _accept(shot);
+    }
+    if (shot.note.text.trim().isEmpty) {
+      mobileSay(context, 'No text found on this photo.');
+      return;
+    }
+    final page = await _finishedShot(shot);
+    if (page == null || !mounted) return;
+    shot.longNote = true;
+    await pushMobile<void>(
+      context,
+      ScanExtractPage(
+        page: page,
+        text: shot.note,
+        onUseForPatient: () {
+          if (mounted) _useWithAi(extract: false);
+        },
+      ),
+    );
+  }
+
+  Future<ScannedPage?> _finishedShot(_Shot shot) async {
+    try {
+      return await shot.finished();
+    } catch (e) {
+      debugPrint('[ScanReview] could not prepare a picture: $e');
+      if (mounted) mobileSay(context, "Couldn't prepare the photo. Try again.");
+      return null;
+    }
+  }
+
+  Future<void> _useWithAi({bool extract = true}) async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
     final navigator = Navigator.of(context);
@@ -775,6 +833,7 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
       inventory: widget.inventory,
       revenue: widget.revenue,
       leaving: navigator.pop,
+      onExtract: extract ? _extractOnly : null,
     );
   }
 

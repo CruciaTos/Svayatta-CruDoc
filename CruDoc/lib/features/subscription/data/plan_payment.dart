@@ -20,8 +20,11 @@ enum PlanPaymentStatus {
   /// unlocked or refused on its own.
   review;
 
-  static PlanPaymentStatus parse(Object? raw) => PlanPaymentStatus.values
-      .firstWhere((s) => s.name == raw, orElse: () => PlanPaymentStatus.pending);
+  static PlanPaymentStatus parse(Object? raw) =>
+      PlanPaymentStatus.values.firstWhere(
+        (s) => s.name == raw,
+        orElse: () => PlanPaymentStatus.pending,
+      );
 
   bool get isOpen => this == starting || this == pending;
 }
@@ -56,7 +59,9 @@ class PlanCheckout {
     return PlanCheckout(
       orderId: data['orderId'] as String,
       checkoutUrl: url is String && url.isNotEmpty ? Uri.parse(url) : null,
-      amountPaise: (data['amountPaise'] as num).toInt(),
+      amountPaise: data['amountPaise'] is num
+          ? (data['amountPaise'] as num).toInt()
+          : (((data['amount'] as num?) ?? 0) * 100).round(),
       modules: List<String>.from(data['modules'] as List? ?? const []),
       queuePosition: (data['queuePosition'] as num?)?.toInt(),
       mock: data['mock'] == true,

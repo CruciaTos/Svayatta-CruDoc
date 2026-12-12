@@ -182,6 +182,26 @@ class DoctorSubscriptionService {
     }
   }
 
+  /// Opens a UPI checkout for [pages] Sarvam page credits. Same checkout as
+  /// [startPlanCheckout]; the server prices it and adds the credits once the
+  /// bank confirms (the balance is watched by `scanCreditsProvider`).
+  Future<PlanCheckout> startPageCheckout(int pages) async {
+    if (_auth.currentUser == null) {
+      throw StateError('No doctor logged in');
+    }
+    try {
+      final result = await _functions.call('planPayments', {
+        'action': 'startPages',
+        'pages': pages,
+      });
+      return PlanCheckout.fromMap(Map<String, dynamic>.from(result as Map));
+    } on CallableException catch (e) {
+      throw StateError(
+        e.message.isNotEmpty ? e.message : 'Could not open the payment page.',
+      );
+    }
+  }
+
   /// Gives up on an open checkout and frees the gateway for the next person.
   /// If the money was already sent, the plan is still activated.
   Future<void> cancelPlanCheckout(String orderId) async {

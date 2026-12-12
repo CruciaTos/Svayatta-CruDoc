@@ -2,14 +2,20 @@ import {onCall, onRequest, HttpsError, CallableRequest} from "firebase-functions
 import {defineSecret} from "firebase-functions/params";
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
-import {FieldValue} from "firebase-admin/firestore";
+import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import {spend} from "./referrals";
 import {writePaidPlan} from "./subscription";
 import {rejectSuperAdmin} from "./clinic-app-guard";
+import {loadCaller} from "./clinic";
+import {decryptProfileField} from "./crypto/profileCipher";
+import {creditPurchase, priceScanPages, readPurchase} from "./scan-credits";
 
 /**
  * Paying for a CruDoc plan by UPI, through CruDoc's own YouPI PG gateway
  * (https://github.com/youpi-pg/YouPI-PG).
+ *
+ * (`startPages` buys prepaid Sarvam page credits the same way; see
+ * scan-credits.ts. It never touches the doctor's plan.)
  *
  *   app ──planPayments{start}──▶ here ──POST /api/v1/payments──▶ YouPI
  *   app opens the returned checkoutUrl; the doctor pays by UPI to CruDoc's VPA
@@ -214,13 +220,65 @@ function requireUid(request: CallableRequest): string {
   return uid;
 }
 
+/** What one checkout is for; everything else about opening one is the same. */
+interface OrderSpec {
+  /** Stored on plan_payments/{orderId}, besides the common fields. */
+  fields: Record<string, unknown>;
+  amountPaise: number;
+  /** Shown to the payer on the gateway's page. */
+  description: string;
+  /** The gateway-side tag for what was bought. */
+  tag: string;
+  /** Returned to the app, besides orderId, checkoutUrl, amountPaise and queuePosition. */
+  reply: Record<string, unknown>;
+}
+
 async function start(request: CallableRequest) {
   const uid = requireUid(request);
   const {modules, amountPaise} = priceModules(request.data?.modules);
   if (!modules.length) {
     throw new HttpsError("invalid-argument", "Choose at least one paid feature.");
   }
-  if (mockPaymentsEnabled()) return startMock(uid, modules, amountPaise);
+  return openOrder(request, uid, {
+    fields: {modules},
+    amountPaise,
+    description: `CruDoc plan, 30 days: ${modules.join(", ")}`,
+    tag: "crudoc_plan",
+    reply: {modules},
+  });
+}
+
+/**
+ * Buys [pages] Sarvam page credits for a clinic. The price is worked out here
+ * from the page count alone. A clinic's other admins may buy for it; anyone
+ * else buys for their own.
+ */
+async function startPages(request: CallableRequest) {
+  const uid = requireUid(request);
+  const pages = request.data?.pages;
+  const amountPaise = priceScanPages(pages) * 100;
+  const asked = request.data?.clinicId;
+  let clinicId = uid;
+  if (typeof asked === "string" && asked && asked !== uid) {
+    if (asked.includes("/")) throw new HttpsError("invalid-argument", "clinicId is invalid.");
+    const caller = await loadCaller(request, asked);
+    if (!caller.isAdmin) {
+      throw new HttpsError("permission-denied", "Only a clinic admin can buy pages for the clinic.");
+    }
+    clinicId = asked;
+  }
+  return openOrder(request, uid, {
+    fields: {kind: "scan_pages", pages, clinicId, modules: []},
+    amountPaise,
+    description: `CruDoc Sarvam pages: ${pages}`,
+    tag: "crudoc_scan_pages",
+    reply: {kind: "scan_pages", pages, modules: []},
+  });
+}
+
+async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec) {
+  const {amountPaise} = spec;
+  if (mockPaymentsEnabled()) return startMock(uid, spec);
   const cfg = gatewayConfig();
   await spend(uid, "planPaymentStarts", 1, STARTS_PER_HOUR, 3600_000,
     "That's a lot of payment attempts. Try again in an hour, or contact CruDoc support.");
@@ -230,7 +288,7 @@ async function start(request: CallableRequest) {
   const orderId = ref.id;
   await ref.set({
     doctorId: uid,
-    modules,
+    ...spec.fields,
     amountPaise,
     currency: "INR",
     gateway: "youpi",
@@ -259,8 +317,8 @@ async function start(request: CallableRequest) {
           email: String(token.email ?? ""),
           phoneNumber: String(token.phone_number ?? ""),
         },
-        description: `CruDoc plan, 30 days: ${modules.join(", ")}`,
-        metadata: {doctorId: uid, kind: "crudoc_plan"},
+        description: spec.description,
+        metadata: {doctorId: uid, kind: spec.tag},
       }),
       signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
     });
@@ -301,7 +359,7 @@ async function start(request: CallableRequest) {
     queuePosition,
     updatedAt: FieldValue.serverTimestamp(),
   });
-  return {orderId, checkoutUrl, amountPaise, modules, queuePosition};
+  return {orderId, checkoutUrl, amountPaise, ...spec.reply, queuePosition};
 }
 
 // ---------------------------------------------------------------------------
@@ -309,21 +367,24 @@ async function start(request: CallableRequest) {
 // ---------------------------------------------------------------------------
 
 /** A test order: no gateway, no payment page; the app shows a "pay" button. */
-async function startMock(uid: string, modules: string[], amountPaise: number) {
+async function startMock(uid: string, spec: OrderSpec) {
   await spend(uid, "planPaymentStarts", 1, STARTS_PER_HOUR, 3600_000,
     "That's a lot of payment attempts. Try again in an hour, or contact CruDoc support.");
   const ref = admin.firestore().collection(PLAN_PAYMENTS).doc();
   await ref.set({
     doctorId: uid,
-    modules,
-    amountPaise,
+    ...spec.fields,
+    amountPaise: spec.amountPaise,
     currency: "INR",
     gateway: "mock",
     status: "pending" as PlanPaymentStatus,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
-  return {orderId: ref.id, checkoutUrl: null, amountPaise, modules, queuePosition: null, mock: true};
+  return {
+    orderId: ref.id, checkoutUrl: null, amountPaise: spec.amountPaise, ...spec.reply,
+    queuePosition: null, mock: true,
+  };
 }
 
 /**
@@ -351,6 +412,8 @@ async function mockPay(request: CallableRequest) {
     if (!order || order.doctorId !== uid || order.gateway !== "mock") {
       throw new HttpsError("not-found", "Payment not found.");
     }
+    const pages = order.kind === "scan_pages" ?
+      await readPurchase(tx, String(order.clinicId || order.doctorId), orderId) : null;
     if (order.status === "paid") {
       return {orderId, status: "paid", transactionId: order.transactionId};
     }
@@ -359,6 +422,15 @@ async function mockPay(request: CallableRequest) {
     }
 
     const utr = `MOCK${Date.now()}`;
+    if (pages) {
+      const transactionId = settlePages(tx, ref.id, order, userSnap.data() || {}, pages, utr,
+        {gateway: "mock", orderId, utr, mock: true});
+      tx.update(ref, {
+        status: "paid", utr, transactionId,
+        paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+      });
+      return {orderId, status: "paid", transactionId};
+    }
     const {transactionId, validUntil} = writePaidPlan(tx, uid, userSnap.data() || {}, {
       modules: order.modules,
       amountInr: order.amountPaise / 100,
@@ -419,6 +491,8 @@ async function cancel(request: CallableRequest) {
 /**
  * `planPayments({action, ...})`:
  *   start   {modules}   -> {orderId, checkoutUrl, amountPaise, modules, queuePosition}
+ *   startPages {pages, clinicId?}
+ *           -> {orderId, checkoutUrl, amountPaise, modules: [], kind: "scan_pages", pages, queuePosition}
  *   cancel  {orderId}   -> {orderId, status}
  *   mockPay {orderId}   -> {orderId, status, transactionId}   (test payments only)
  * The outcome arrives on plan_payments/{orderId}, which the app watches.
@@ -428,6 +502,7 @@ export const planPayments = onCall({region: REGION, maxInstances: 10}, async (re
   rejectSuperAdmin(request);
   switch (String(request.data?.action ?? "")) {
   case "start": return start(request);
+  case "startPages": return startPages(request);
   case "cancel": return cancel(request);
   case "mockPay": return mockPay(request);
   default: throw new HttpsError("invalid-argument", "Unknown action.");
@@ -477,6 +552,52 @@ async function markReview(
 }
 
 /**
+ * Credits a paid page order, inside the settling transaction (after all its
+ * reads): the pages go onto the clinic's balance, once per order however many
+ * times this runs, and a receipt is written. Returns the receipt's id, or ""
+ * when the pages were already credited and no second receipt is written.
+ */
+function settlePages(
+  tx: admin.firestore.Transaction,
+  orderId: string,
+  order: admin.firestore.DocumentData,
+  user: admin.firestore.DocumentData,
+  read: Awaited<ReturnType<typeof readPurchase>>,
+  utr: string,
+  receipt: Record<string, unknown>,
+): string {
+  const pages = Number(order.pages);
+  const clinicId = String(order.clinicId || order.doctorId);
+  if (!creditPurchase(tx, clinicId, orderId, pages, read)) return "";
+
+  const uid = String(order.doctorId);
+  const now = Timestamp.now();
+  const transactionId =
+    `TXN_${Date.now()}_${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  tx.set(admin.firestore().collection("payment_transactions").doc(transactionId), {
+    transactionId,
+    doctorId: uid,
+    doctorEmail: String(user.email ?? ""),
+    doctorName: decryptProfileField(user.name, uid) ||
+      decryptProfileField(user.displayName, uid) || "Doctor",
+    amount: order.amountPaise / 100,
+    currency: "INR",
+    paymentMethod: "UPI",
+    transactionReference: utr,
+    kind: "scan_pages",
+    pages,
+    clinicId,
+    activatedModules: [],
+    addedModules: [],
+    renewedModules: [],
+    status: "success",
+    timestamp: now,
+    ...receipt,
+  });
+  return transactionId;
+}
+
+/**
  * A SUCCESS event. Unlocks the plan only when the signed event, the gateway
  * asked directly, and the order all agree, and the UTR has paid for nothing
  * else. A real payment is honoured even after the doctor cancelled or the
@@ -511,8 +632,10 @@ async function settle(
   const db = admin.firestore();
   const utrRef = db.collection(PLAN_PAYMENT_UTRS).doc(utr);
   return db.runTransaction(async (tx) => {
-    const [orderSnap, utrSnap, userSnap] = await Promise.all([
+    const [orderSnap, utrSnap, userSnap, pages] = await Promise.all([
       tx.get(ref), tx.get(utrRef), tx.get(db.collection("users").doc(order.doctorId)),
+      order.kind === "scan_pages" ?
+        readPurchase(tx, String(order.clinicId || order.doctorId), ref.id) : Promise.resolve(null),
     ]);
     const now = orderSnap.data() || {};
     if (now.status === "paid") return "already_paid";
@@ -528,6 +651,23 @@ async function settle(
 
     const verificationLevel =
       typeof confirmed.verificationLevel === "number" ? confirmed.verificationLevel : null;
+    if (pages) {
+      // Page credits: the pages go to the clinic's balance and a receipt is
+      // written. The doctor's plan and expiry are not touched.
+      const transactionId = settlePages(tx, ref.id, order, userSnap.data() || {}, pages, utr,
+        {gateway: "youpi", gatewayPaymentId: paymentId, orderId: ref.id, utr, verificationLevel});
+      tx.set(utrRef, {orderId: ref.id, doctorId: order.doctorId, at: FieldValue.serverTimestamp()});
+      tx.update(ref, {
+        status: "paid",
+        paymentId,
+        utr,
+        verificationLevel,
+        ...(transactionId ? {transactionId} : {}),
+        paidAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return "paid";
+    }
     const {transactionId, validUntil} = writePaidPlan(tx, order.doctorId, userSnap.data() || {}, {
       modules: order.modules,
       amountInr: order.amountPaise / 100,

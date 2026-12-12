@@ -16,12 +16,10 @@ const {
   sessionNoteText,
   INDIC,
 } = require('../lib/scan-extract');
-const {istDay} = require('../lib/api-usage');
 
 const OWNER = 'doctor1';
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 const NOW = Date.parse('2026-12-10T06:00:00Z');
-const DAY = istDay(new Date(NOW));
 
 const FACTS = {
   visit_date: '10/12/26',
@@ -142,6 +140,7 @@ beforeEach(() => {
   db = new NestedFakeDb();
   installNestedFake(db);
   db.seed(`users/${OWNER}`, {enabledModules: ['patients', 'ai_assistant']});
+  db.seed(`scan_credits/${OWNER}`, {balance: 50, purchased: 50, used: 0});
   for (const level of ['log', 'warn', 'error', 'info']) {
     originals[level] = console[level];
     console[level] = () => {};
@@ -152,7 +151,8 @@ afterEach(() => {
   Object.assign(console, originals);
 });
 
-const used = () => db.peek(`scan_extract_usage/${OWNER}_${DAY}`)?.count ?? 0;
+const balance = () => db.peek(`scan_credits/${OWNER}`).balance;
+const ledger = () => db.all('scan_credit_ledger');
 
 describe('session note scan', () => {
   it('reads the facts and the write-up as two Sarvam jobs', async () => {
@@ -162,9 +162,9 @@ describe('session note scan', () => {
     assert.deepEqual(s.submitted.map((j) => j.writeUp).sort(), [false, true]);
     // Each schema is its own job to Sarvam, so neither answers for the other.
     assert.notEqual(s.submitted[0].key, s.submitted[1].key);
-    // Two pages against the day's allowance; the stand-in database doesn't
-    // retry transactions that ran at the same moment, so it may count one.
-    assert.ok(used() >= 1);
+    // Two Sarvam jobs, but one page: one credit.
+    assert.equal(balance(), 49);
+    assert.deepEqual(ledger().map((l) => [l.reason, l.delta, l.feature]), [['use', -1, 'session_note_scan']]);
     assert.equal(r.kind, 'session_note');
     assert.equal(r.visit_date, '10/12/26');
     assert.deepEqual(r.vitals, [
@@ -196,11 +196,24 @@ describe('session note scan', () => {
     assert.equal(r.medicines[0], 'Tab PCM 650 1-0-1 x 3d');
   });
 
-  it('fails when the facts could not be read', async () => {
+  it('fails when the facts could not be read, and gives the credit back', async () => {
     await assert.rejects(
       handleScanExtract(request(), sarvam({failFacts: true}).deps),
       (err) => err.code === 'invalid-argument',
     );
+    assert.equal(balance(), 50);
+    assert.deepEqual(ledger().map((l) => l.reason).sort(), ['refund', 'use']);
+  });
+
+  it('keeps the credit when only the explanation failed', async () => {
+    await handleScanExtract(request(), sarvam({failWriteUp: true}).deps);
+    assert.equal(balance(), 49);
+  });
+
+  it('charges a third job (the text write-up) nothing more', async () => {
+    await handleScanExtract(request(),
+      sarvam({facts: MARATHI_FACTS, writeUp: {note: null, summary: null}}).deps);
+    assert.equal(balance(), 49);
   });
 
   it('refuses an unknown kind', async () => {

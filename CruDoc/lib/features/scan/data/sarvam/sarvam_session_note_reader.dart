@@ -258,6 +258,9 @@ class SarvamSessionNoteReader {
           'kind': 'session_note',
         });
       } on CallableException catch (e) {
+        if (SarvamScanReader.isNoCredits(e)) {
+          throw const SarvamNoCreditsException();
+        }
         throw SarvamScanException(SarvamScanReader.messageFor(e));
       } catch (_) {
         throw const SarvamScanException("Couldn't reach CruDoc. Try again.");

@@ -2,6 +2,7 @@ import * as functions from "firebase-functions/v1";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
+import {grantScanCredits as grantCredits, MAX_GRANT_PAGES} from "./scan-credits";
 
 function getDb() {
   if (!admin.apps.length) {
@@ -607,6 +608,58 @@ export const manageDoctorAccount = onCall(
       const errorMessage = error instanceof Error ? error.message : "Unknown error";
       throw new HttpsError("internal", errorMessage);
     }
+  });
+
+// ============================================================
+// Sarvam page credits: grant or correct a clinic's balance
+// ============================================================
+
+/**
+ * `grantScanCredits({clinicId, pages, note, requestId?})` adds prepaid Sarvam
+ * pages to a clinic (a gift, or a refund by hand), or with a negative
+ * [pages] takes some away (a correction). The balance never goes below zero.
+ * [requestId] makes a repeated call (a double tap) change nothing.
+ * Returns {balance, ledgerId, applied}.
+ */
+export const grantScanCredits = onCall(
+  {region: "asia-south1", maxInstances: 5},
+  async (request) => {
+    const caller = request.auth;
+    if (!caller || caller.token.role !== "superAdmin") {
+      throw new HttpsError("permission-denied", "Unauthorized");
+    }
+    const {clinicId, pages, note, requestId} = (request.data ?? {}) as {
+      clinicId?: unknown; pages?: unknown; note?: unknown; requestId?: unknown;
+    };
+    if (typeof clinicId !== "string" || !clinicId || clinicId.includes("/")) {
+      throw new HttpsError("invalid-argument", "clinicId is required.");
+    }
+    if (typeof pages !== "number" || !Number.isSafeInteger(pages) || pages === 0 ||
+        Math.abs(pages) > MAX_GRANT_PAGES) {
+      throw new HttpsError("invalid-argument",
+        `pages must be a whole number, not 0, up to ${MAX_GRANT_PAGES} either way.`);
+    }
+    if (note !== undefined && note !== null && typeof note !== "string") {
+      throw new HttpsError("invalid-argument", "note must be text.");
+    }
+    if (requestId !== undefined && (typeof requestId !== "string" ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(requestId))) {
+      throw new HttpsError("invalid-argument", "requestId is invalid.");
+    }
+    const noteText = (typeof note === "string" ? note : "").trim().slice(0, 300);
+
+    // A clinic is its owner's profile; a mistyped id must not mint a balance.
+    const profile = await db.collection("users").doc(clinicId).get();
+    if (!profile.exists) throw new HttpsError("not-found", "Clinic not found.");
+
+    const result = await grantCredits(
+      clinicId, pages, noteText, caller.token.email ?? caller.uid,
+      typeof requestId === "string" ? requestId : undefined);
+    if (result.applied) {
+      await logAudit(request, "grantedScanCredits", clinicId, undefined, undefined,
+        {pages, note: noteText || null, balanceAfter: result.balance});
+    }
+    return result;
   });
 
 // ============================================================

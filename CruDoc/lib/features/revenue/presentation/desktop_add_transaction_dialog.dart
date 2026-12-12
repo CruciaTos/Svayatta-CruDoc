@@ -78,15 +78,10 @@ class _DesktopAddTransactionDialogState
     'Other Revenue',
   ];
 
-  static const List<String> _expenseCategories = [
-    'Medical Supplies',
-    'Medication Restock',
-    'Clinic Rent',
-    'Utilities & Electric',
-    'Staff Salary',
-    'Equipment & Maintenance',
-    'Software / Tech',
-    'Other Expense',
+  // The real expense categories (the same ones Revenue's Expenses tab
+  // totals), so one row both names the entry and tags it.
+  static final List<String> _expenseCategories = [
+    for (final c in ExpenseCategory.values) c.label,
   ];
 
   static const List<String> _pendingCategories = [
@@ -116,7 +111,6 @@ class _DesktopAddTransactionDialogState
     PaymentMode.insurance,
   ];
   PaymentMode? _paymentMode;
-  ExpenseCategory? _expenseCategory;
 
   DateTime _selectedDate = DateTime.now();
   String? _selectedCategory;
@@ -357,7 +351,10 @@ class _DesktopAddTransactionDialogState
                 ? _paymentMode?.value
                 : null,
             category: kind == TransactionKind.expense
-                ? _expenseCategory?.value
+                ? ExpenseCategory.values
+                      .where((c) => c.label == _selectedCategory)
+                      .firstOrNull
+                      ?.value
                 : null,
             procedure: kind == TransactionKind.income && procedure.isNotEmpty
                 ? procedure
@@ -508,7 +505,9 @@ class _DesktopAddTransactionDialogState
               title: 'Details',
               children: [
                 CruFieldFrame(
-                  label: 'Category',
+                  label: _formType == _TransactionFormType.expense
+                      ? 'Spent on'
+                      : 'Category',
                   optional: true,
                   child: Wrap(
                     spacing: CruSpace.s8,
@@ -542,30 +541,6 @@ class _DesktopAddTransactionDialogState
                                 _paymentMode = _paymentMode == mode
                                     ? null
                                     : mode;
-                                _dirty = true;
-                              }),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                if (_formType == _TransactionFormType.expense)
-                  CruFieldFrame(
-                    label: 'Spent on',
-                    optional: true,
-                    child: Wrap(
-                      spacing: CruSpace.s8,
-                      runSpacing: CruSpace.s8,
-                      children: [
-                        for (final c in ExpenseCategory.values)
-                          IntrinsicWidth(
-                            child: _CategoryChip(
-                              label: c.label,
-                              selected: _expenseCategory == c,
-                              onTap: () => setState(() {
-                                _expenseCategory = _expenseCategory == c
-                                    ? null
-                                    : c;
                                 _dirty = true;
                               }),
                             ),

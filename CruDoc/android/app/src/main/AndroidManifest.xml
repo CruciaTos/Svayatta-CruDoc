@@ -88,6 +88,11 @@
             android:foregroundServiceType="dataSync" />
         <!-- Scheduled task reminders (flutter_local_notifications). -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <!-- Delivers the Done and Tomorrow buttons on a task reminder.
+             Without this the buttons draw but a press reaches nothing:
+             Android has nowhere to send it, so the notification does not
+             even dismiss. -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

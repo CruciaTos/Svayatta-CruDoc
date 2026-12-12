@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -12,6 +13,7 @@ import 'package:doctor_management_app/features/dashboard/presentation/dashboard_
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/todos/data/todo.dart';
 import 'package:doctor_management_app/features/todos/data/todo_format.dart';
+import 'package:doctor_management_app/features/todos/data/todo_actions.dart';
 import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
 
 /// Keeps this device's to-do reminders in step with the list: schedules
@@ -87,8 +89,10 @@ class _TodoReminderWatcherState extends ConsumerState<TodoReminderWatcher>
   }
 
   Future<void> _apply(List<Todo> list) async {
-    final uid = ref.read(clinicAccessProvider).value?.uid;
-    if (uid == null) return;
+    final access = ref.read(clinicAccessProvider).value;
+    final uid = access?.uid;
+    final clinicId = access?.clinicId;
+    if (uid == null || clinicId == null) return;
     final prefs = await SharedPreferences.getInstance();
     final push = PushNotifications.instance;
     final now = DateTime.now();
@@ -117,7 +121,21 @@ class _TodoReminderWatcherState extends ConsumerState<TodoReminderWatcher>
         title: t.title,
         body: '${from}Due ${todoWhen(t.dueAt!, at)}',
         when: at,
-        data: {'type': 'todo', 'id': t.id},
+        // The clinic rides along so a button pressed with the app shut
+        // knows which clinic's to-do to write to: the background isolate
+        // has no session to ask.
+        data: {'type': 'todo', 'id': t.id, 'clinicId': clinicId},
+        actions: [
+          for (final a in TodoAction.values)
+            AndroidNotificationAction(
+              a.id,
+              todoActionLabels[a]!,
+              // Answer it where it stands. Opening the app to tick a box
+              // is the thing these buttons exist to avoid.
+              showsUserInterface: false,
+              cancelNotification: true,
+            ),
+        ],
       );
     }
     for (final id in before.keys) {

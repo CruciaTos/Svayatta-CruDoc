@@ -5,11 +5,54 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import 'package:doctor_management_app/features/todos/data/todo_actions.dart';
+import 'package:doctor_management_app/firebase_options.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
+
+/// Answers a notification button pressed while the app is not running.
+///
+/// Android starts this in an isolate of its own, with no app, no
+/// providers and no ClinicSession, so it stands up the little it needs:
+/// Firebase, and the ids the notification carried. Marked as an entry
+/// point because nothing in the app calls it and tree shaking would
+/// otherwise remove it from the release build.
+///
+/// Never throws. A button that fails is a button that did nothing; it
+/// must not take the isolate down with it.
+@pragma('vm:entry-point')
+Future<void> notificationActionInBackground(NotificationResponse r) async {
+  final action = TodoAction.byId(r.actionId);
+  if (action == null) return;
+  try {
+    WidgetsFlutterBinding.ensureInitialized();
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
+    // Signed out since the notification was scheduled: the write would be
+    // refused anyway, and there is no one to attribute it to.
+    if (FirebaseAuth.instance.currentUser == null) return;
+    final data = PushNotifications.payloadData(r.payload);
+    final clinicId = data['clinicId'];
+    final todoId = data['id'];
+    if (clinicId is! String || todoId is! String) return;
+    await applyTodoAction(
+      clinicId: clinicId,
+      todoId: todoId,
+      action: action,
+    );
+  } catch (e) {
+    debugPrint('[PushNotifications] background action failed: $e');
+  }
+}
 
 /// Opens what a tapped notification is about. Gets the message data; its
 /// 'type' says what it is ('referral', 'file_offer'...).
@@ -102,8 +145,29 @@ class PushNotifications {
     route?.call(data);
   }
 
+  /// A tap on the notification, or on one of its buttons.
+  ///
+  /// A button does its work and leaves the app where it was: pressing
+  /// "Done" from the lock screen should tick the task off, not haul the
+  /// doctor into the app. Only a tap on the body opens anything.
+  void _onResponse(NotificationResponse r) {
+    final data = payloadData(r.payload);
+    final action = TodoAction.byId(r.actionId);
+    if (action == null) {
+      _open(data);
+      return;
+    }
+    final clinicId = data['clinicId'];
+    final todoId = data['id'];
+    if (clinicId is! String || todoId is! String) return;
+    unawaited(
+      applyTodoAction(clinicId: clinicId, todoId: todoId, action: action),
+    );
+  }
+
   /// A local notification's payload (its data as JSON) back as data.
-  static Map<String, dynamic> _payloadData(String? payload) {
+  /// Public so the background entry point above can read the same thing.
+  static Map<String, dynamic> payloadData(String? payload) {
     if (payload == null || payload.isEmpty) return const {};
     try {
       final data = jsonDecode(payload);
@@ -136,7 +200,13 @@ class PushNotifications {
             guid: '6f1d6c1e-5a43-4c8e-9b7e-2f6a1d3c9e41',
           ),
         ),
-        onDidReceiveNotificationResponse: (r) => _open(_payloadData(r.payload)),
+        // A button press and a tap on the notification body arrive the
+        // same way; only a press carries an actionId.
+        onDidReceiveNotificationResponse: _onResponse,
+        // The app is closed or in the background: Android runs this in
+        // an isolate of its own, so it has to be a top-level function.
+        onDidReceiveBackgroundNotificationResponse:
+            notificationActionInBackground,
       );
       final android = _plugin
           .resolvePlatformSpecificImplementation<
@@ -205,6 +275,7 @@ class PushNotifications {
     required String body,
     required DateTime when,
     Map<String, String> data = const {},
+    List<AndroidNotificationAction> actions = const [],
   }) async {
     if (!when.isAfter(DateTime.now())) return;
     if (!await _init()) return;
@@ -225,6 +296,7 @@ class PushNotifications {
             channelDescription: tasksChannel.description,
             importance: Importance.high,
             priority: Priority.high,
+            actions: actions,
           ),
           iOS: const DarwinNotificationDetails(),
           macOS: const DarwinNotificationDetails(),

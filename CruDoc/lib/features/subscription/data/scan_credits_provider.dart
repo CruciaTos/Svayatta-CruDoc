@@ -17,5 +17,5 @@ final scanCreditsProvider = StreamProvider<int>((ref) {
       .map((snap) => (snap.data()?['balance'] as num?)?.toInt() ?? 0);
 });
 
-/// Credits at or under this get a quiet "N credits left" after a read.
-const scanCreditsLow = 5;
+/// A balance below this gets "N credits left" in the island after a read.
+const scanCreditsLow = 10;

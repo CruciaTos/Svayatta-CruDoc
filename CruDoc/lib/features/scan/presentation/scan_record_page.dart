@@ -18,10 +18,19 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// is, names it, pulls out the results and writes it up. Saved to the
 /// patient's files as one PDF — the typed record, then the scanned pages.
 class ScanRecordPage extends StatefulWidget {
-  const ScanRecordPage({super.key, required this.pages, required this.patient});
+  const ScanRecordPage({
+    super.key,
+    required this.pages,
+    required this.patient,
+    this.text,
+  });
 
   final List<ScannedPage> pages;
   final Patient patient;
+
+  /// Text already read and edited (from "Just extract text"). When given,
+  /// it is the record's write-up and the pages are not read again.
+  final String? text;
 
   @override
   State<ScanRecordPage> createState() => _ScanRecordPageState();
@@ -58,6 +67,26 @@ class _ScanRecordPageState extends State<ScanRecordPage> {
       _error = null;
       _record = null;
     });
+    final given = widget.text?.trim() ?? '';
+    if (given.isNotEmpty) {
+      _title.text = '';
+      _source.text = '';
+      _summary.text = given;
+      setState(() {
+        _record = ScannedRecord(
+          kind: 'Other',
+          title: '',
+          date: null,
+          source: '',
+          summary: given,
+          findings: const [],
+          unclear: '',
+        );
+        _kind = 'Other';
+        _date = null;
+      });
+      return;
+    }
     try {
       final record = await _reader.readRecord(widget.pages);
       if (!mounted) return;

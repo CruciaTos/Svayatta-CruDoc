@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/subscription/data/scan_credits_provider.dart';
@@ -17,10 +18,15 @@ Future<int> readScanCredits(BuildContext context) {
   return container.read(scanCreditsProvider.future);
 }
 
-/// After a read that used [after] credits: a quiet "N credits left" when
-/// the balance is down to [scanCreditsLow] or fewer. The stream may not have
-/// caught up with the server yet, so [before] (the balance when sending) is
-/// used when given.
+/// The lowest warning level already shown this run (10, 5 or 0), so the
+/// island speaks once per threshold crossing and not on every read.
+int _creditsWarned = 1 << 30;
+
+/// After a read that used [after] credits: "N credits left" in the island
+/// when the balance is below [scanCreditsLow], once each time it crosses
+/// below 10, below 5 and to 0. Tapping Buy opens the credit packs. The
+/// stream may not have caught up with the server yet, so [before] (the
+/// balance when sending) is used when given.
 Future<void> sayIfCreditsLow(
   BuildContext context, {
   required int after,
@@ -28,8 +34,33 @@ Future<void> sayIfCreditsLow(
 }) async {
   final start = before ?? await readScanCredits(context);
   final left = start - after;
-  if (left > scanCreditsLow || left < 0 || !context.mounted) return;
-  mobileSay(context, '$left ${creditsWord(left)} left');
+  if (left < 0 || !context.mounted) return;
+  if (left >= scanCreditsLow) {
+    _creditsWarned = 1 << 30;
+    return;
+  }
+  final level = left == 0 ? 0 : (left < 5 ? 5 : scanCreditsLow);
+  if (level >= _creditsWarned) return;
+  _creditsWarned = level;
+  final root = mobileRoot(context);
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showIsland(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          left == 0 ? 'No credits left' : '$left ${creditsWord(left)} left',
+        ),
+        action: storePurchasesAllowed
+            ? SnackBarAction(
+                label: 'Buy',
+                onPressed: () {
+                  if (root.mounted) buyScanCredits(root);
+                },
+              )
+            : null,
+      ),
+    );
 }
 
 /// Asks for a page count, then opens the UPI checkout for it. Does nothing

@@ -87,7 +87,9 @@ Future<void> startScanFlow(
 
 /// What else the pages can become: the AI reads them into the chosen place.
 /// [leaving] is called just before that page opens. [onExtract]: offers
-/// "Just extract text" first, which only reads the photo in view.
+/// "Just extract text" first, which only reads the photo in view. [text]:
+/// text already read and edited for these pages; the session note and
+/// record pages start from it instead of reading the pages again.
 Future<void> showScanUses(
   BuildContext root, {
   required List<ScannedPage> pages,
@@ -97,6 +99,7 @@ Future<void> showScanUses(
   required bool revenue,
   VoidCallback? leaving,
   VoidCallback? onExtract,
+  String? text,
 }) async {
   Future<Patient?> whose(String title) async =>
       patient ?? await showPatientPickerDialog(root, title: title);
@@ -129,7 +132,7 @@ Future<void> showScanUses(
           onTap: () async {
             final p = await whose('Whose session notes are these?');
             if (p == null || !root.mounted) return;
-            open(ScanNotePage(pages: pages, patient: p));
+            open(ScanNotePage(pages: pages, patient: p, text: text));
           },
         ),
       if (clinical)
@@ -141,7 +144,7 @@ Future<void> showScanUses(
           onTap: () async {
             final p = await whose('Whose record is this?');
             if (p == null || !root.mounted) return;
-            open(ScanRecordPage(pages: pages, patient: p));
+            open(ScanRecordPage(pages: pages, patient: p, text: text));
           },
         ),
       if (inventory)

@@ -226,7 +226,10 @@ class _Capsule extends StatelessWidget {
       builder: (context, _) => Container(
         height: 40,
         padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
-        decoration: ShapeDecoration(color: c.inset, shape: const StadiumBorder()),
+        decoration: ShapeDecoration(
+          color: c.inset,
+          shape: const StadiumBorder(),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

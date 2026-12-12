@@ -59,7 +59,8 @@ import 'package:doctor_management_app/features/patients/presentation/widgets/det
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 
-export 'package:doctor_management_app/features/dental/presentation/desktop/charting_records.dart' show ChartingTab;
+export 'package:doctor_management_app/features/dental/presentation/desktop/charting_records.dart'
+    show ChartingTab;
 
 /// Opens [patient]'s Charting on [tab].
 Future<void> openCharting(
@@ -120,12 +121,12 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
   /// opens perio full screen. Surgery and Kids & ortho open Records.
   late ChartingTab _tab =
       widget.initialTab == ChartingTab.perio ||
-              widget.initialTab == ChartingTab.rootCanals
-          ? ChartingTab.teeth
-          : (widget.initialTab == ChartingTab.surgery ||
-                  widget.initialTab == ChartingTab.kids)
-              ? ChartingTab.records
-              : widget.initialTab;
+          widget.initialTab == ChartingTab.rootCanals
+      ? ChartingTab.teeth
+      : (widget.initialTab == ChartingTab.surgery ||
+            widget.initialTab == ChartingTab.kids)
+      ? ChartingTab.records
+      : widget.initialTab;
 
   /// Perio full screen, opened from the Clinical records Perio button:
   /// the button's box grows over everything under the title
@@ -387,17 +388,14 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
 
     final Widget topRow;
     if (phone) {
+      // Only a real allergy gets a pill; "no known allergies" is silence.
       final allergyPill = allergies != null && !allergies.none
           ? CruInfoPill(
               text: 'Allergic to ${allergies.text}',
               icon: CruIcons.warning,
               tone: CruInfoPillTone.allergy,
             )
-          : const CruInfoPill(
-              text: 'No known allergies',
-              icon: CruIcons.check,
-              tone: CruInfoPillTone.outlined,
-            );
+          : null;
 
       final phoneMenu = ChartPhoneMenu(
         items: [
@@ -421,7 +419,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
         allergic: allergies != null && !allergies.none,
         menu: phoneMenu,
         pills: [
-          allergyPill,
+          ?allergyPill,
           if (omHistory?.data['systemic'] is List &&
               (omHistory!.data['systemic'] as List).isNotEmpty)
             _Chip(
@@ -543,8 +541,8 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
     final shownTab = tabs.contains(_tab)
         ? _tab
         : (_tab == ChartingTab.surgery || _tab == ChartingTab.kids)
-            ? ChartingTab.records
-            : ChartingTab.teeth;
+        ? ChartingTab.records
+        : ChartingTab.teeth;
     final switcher = FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
@@ -1045,10 +1043,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
             left: MobileMetrics.gutter,
             right: MobileMetrics.gutter,
             bottom: MobileMetrics.navBottom(context),
-            child: _ChartingBottomBar(
-              selected: shownTab,
-              onSelect: _go,
-            ),
+            child: _ChartingBottomBar(selected: shownTab, onSelect: _go),
           ),
         ],
       );
@@ -1628,7 +1623,7 @@ class ChartPhoneHeader extends StatelessWidget {
             const SizedBox(width: CruSpace.s8),
             PatientAvatar(
               name: patient.fullName,
-              size: 40,
+              size: 48,
               allergic: allergic,
               detailsPending: patientDetailsPending(patient),
               patientId: patient.id,
@@ -1641,13 +1636,13 @@ class ChartPhoneHeader extends StatelessWidget {
                 children: [
                   Text(
                     patient.fullName,
-                    style: CruType.title2.tint(c.label),
+                    style: CruType.title.tint(c.label),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
                     PatientFormat.ageSexLong(patient),
-                    style: CruType.micro.tint(c.label2),
+                    style: CruType.caption.tint(c.label2),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1659,11 +1654,7 @@ class ChartPhoneHeader extends StatelessWidget {
         ),
         if (pills.isNotEmpty) ...[
           const SizedBox(height: CruSpace.s8),
-          Wrap(
-            spacing: CruSpace.s8,
-            runSpacing: CruSpace.s8,
-            children: pills,
-          ),
+          Wrap(spacing: CruSpace.s8, runSpacing: CruSpace.s8, children: pills),
         ],
       ],
     );
@@ -1729,10 +1720,7 @@ class ChartPhoneMenu extends StatelessWidget {
 }
 
 /// Bottom sheet to switch patients from a phone chart screen.
-Future<void> showChartSwitchPatientSheet(
-  BuildContext context,
-  Widget picker,
-) {
+Future<void> showChartSwitchPatientSheet(BuildContext context, Widget picker) {
   final c = context.cru;
   return showModalBottomSheet<void>(
     context: context,
@@ -1759,10 +1747,7 @@ Future<void> showChartSwitchPatientSheet(
         children: [
           Row(
             children: [
-              Text(
-                'Switch patient',
-                style: CruType.callout.w600.tint(c.label),
-              ),
+              Text('Switch patient', style: CruType.callout.w600.tint(c.label)),
               const Spacer(),
               CruIconButton(
                 icon: CruIcons.close,
@@ -1782,10 +1767,7 @@ Future<void> showChartSwitchPatientSheet(
 /// The phone's tab bar for Charting (Chart, Plan, Records, Wrap-up): the
 /// app's own floating nav bar, so Charting feels like the main screens.
 class _ChartingBottomBar extends StatelessWidget {
-  const _ChartingBottomBar({
-    required this.selected,
-    required this.onSelect,
-  });
+  const _ChartingBottomBar({required this.selected, required this.onSelect});
 
   final ChartingTab selected;
   final ValueChanged<ChartingTab> onSelect;
@@ -2016,7 +1998,12 @@ class _FollowUpRow extends StatelessWidget {
                   shape: BoxShape.circle,
                   color: c.inset,
                 ),
-                child: CruIcon(icon, size: 18, strokeWidth: 1.8, color: c.label),
+                child: CruIcon(
+                  icon,
+                  size: 18,
+                  strokeWidth: 1.8,
+                  color: c.label,
+                ),
               ),
               const SizedBox(width: CruSpace.s12),
               Expanded(

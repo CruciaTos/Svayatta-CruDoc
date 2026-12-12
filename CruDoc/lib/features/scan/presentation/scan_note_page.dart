@@ -25,10 +25,19 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// joins the patient's session history with the photographed pages kept
 /// beside it in their files.
 class ScanNotePage extends ConsumerStatefulWidget {
-  const ScanNotePage({super.key, required this.pages, required this.patient});
+  const ScanNotePage({
+    super.key,
+    required this.pages,
+    required this.patient,
+    this.text,
+  });
 
   final List<ScannedPage> pages;
   final Patient patient;
+
+  /// Text already read and edited (from "Just extract text"). When given,
+  /// the note starts from it and the pages are not read again.
+  final String? text;
 
   @override
   ConsumerState<ScanNotePage> createState() => _ScanNotePageState();
@@ -112,6 +121,21 @@ class _ScanNotePageState extends ConsumerState<ScanNotePage> {
       _error = null;
       _note = null;
     });
+    final given = widget.text?.trim() ?? '';
+    if (given.isNotEmpty) {
+      final words = given.split(RegExp(r'\s+'));
+      _title.text = words.take(8).join(' ');
+      _notes.text = given;
+      setState(
+        () => _note = ScannedNote(
+          title: _title.text,
+          notes: given,
+          transcript: '',
+          unclear: '',
+        ),
+      );
+      return;
+    }
     try {
       final note = await _reader.readSessionNote(
         widget.pages,

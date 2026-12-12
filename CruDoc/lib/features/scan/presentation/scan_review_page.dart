@@ -802,7 +802,13 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
         page: page,
         text: shot.note,
         onUseForPatient: () {
-          if (mounted) _useWithAi(extract: false);
+          // Only for a single photo: its text is the whole of the pages.
+          if (mounted) {
+            _useWithAi(
+              extract: false,
+              text: _shots.length == 1 ? shot.note.text : null,
+            );
+          }
         },
       ),
     );
@@ -818,7 +824,7 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
     }
   }
 
-  Future<void> _useWithAi({bool extract = true}) async {
+  Future<void> _useWithAi({bool extract = true, String? text}) async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
     final navigator = Navigator.of(context);
@@ -834,6 +840,7 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
       revenue: widget.revenue,
       leaving: navigator.pop,
       onExtract: extract ? _extractOnly : null,
+      text: text,
     );
   }
 

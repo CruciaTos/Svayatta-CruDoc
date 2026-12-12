@@ -109,6 +109,7 @@ dependencies:
   in_app_purchase: ^3.2.3
   app_links: ^6.4.0
   csv: ^8.0.0
+  workmanager: ^0.10.10
 dev_dependencies:
   flutter_test:
     sdk: flutter

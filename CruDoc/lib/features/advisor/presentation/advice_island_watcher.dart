@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doctor_management_app/core/services/push_notifications.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
@@ -28,15 +30,18 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
   Timer? _start;
   DateTime? _last;
   bool _busy = false;
+  String? _pendingAdviceId;
 
   @override
   void initState() {
     super.initState();
+    PushNotifications.instance.setRoute('advisor', _openFromNotification);
+    unawaited(PushNotifications.instance.ensureInitialized());
     // Let the app settle and the island appear first.
     _start = Timer(const Duration(seconds: 5), () {
       ref.listenManual(
         adviceProvider,
-        (_, next) => _announce(next),
+        (_, next) => _onAdvice(next),
         fireImmediately: true,
       );
     });
@@ -45,14 +50,61 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
   @override
   void dispose() {
     _start?.cancel();
+    PushNotifications.instance.clearRoute('advisor', _openFromNotification);
     super.dispose();
+  }
+
+  void _openFromNotification(Map<String, dynamic> data) {
+    final id = data['adviceId'];
+    if (id is! String || id.isEmpty || !mounted) return;
+    final current = ref.read(adviceProvider);
+    final match = current.where((a) => a.id == id).firstOrNull;
+    if (match != null) {
+      _pendingAdviceId = null;
+      showAdviceSheet(context, match);
+      return;
+    }
+    if (ref.read(advisorSnapshotProvider) != null) {
+      _pendingAdviceId = null;
+      if (current.isNotEmpty) showAllAdvice(context);
+      return;
+    }
+    _pendingAdviceId = id;
+  }
+
+  void _onAdvice(List<Advice> advice) {
+    final pending = _pendingAdviceId;
+    if (pending != null && mounted && ref.read(advisorSnapshotProvider) != null) {
+      _pendingAdviceId = null;
+      final match = advice.where((a) => a.id == pending).firstOrNull;
+      if (match != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) showAdviceSheet(context, match);
+        });
+      } else if (advice.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) showAllAdvice(context);
+        });
+      }
+    }
+    unawaited(
+      AdvisorNotificationScheduler.sync(
+        advice: advice,
+        now: DateTime.now(),
+      ),
+    );
+    unawaited(_announce(advice));
   }
 
   Future<void> _announce(List<Advice> advice) async {
     if (_busy || !AppNotices.hosted) return;
     final last = _last;
     if (last != null && DateTime.now().difference(last) < _gap) return;
-    final urgent = advice.where((a) => a.urgency == AdviceUrgency.now);
+    final urgent = advice.where(
+      (a) =>
+          a.urgency == AdviceUrgency.now &&
+          a.confidenceLevel == ConfidenceLevel.sure,
+    );
     if (urgent.isEmpty) return;
     _busy = true;
     try {

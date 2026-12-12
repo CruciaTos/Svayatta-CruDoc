@@ -290,18 +290,23 @@ class VisitLocalService {
     }
   }
 
+  Future<List<Visit>> getAllVisits() async {
+    final db = await _databaseService.localDatabase;
+    if (!db.isOpen) return const [];
+    final rows = await db.query(
+      'visits',
+      where: 'isActive = 1 AND isDeleted = 0',
+      orderBy: 'scheduledStart ASC',
+    );
+    return rows.map(_fromRow).toList();
+  }
+
   Future<void> _emitAllVisits() async {
     if (_allVisitsController.isClosed) return;
     try {
-      final db = await _databaseService.localDatabase;
-      if (!db.isOpen) return;
-      final rows = await db.query(
-        'visits',
-        where: 'isActive = 1 AND isDeleted = 0',
-        orderBy: 'scheduledStart ASC',
-      );
+      final list = await getAllVisits();
       if (!_allVisitsController.isClosed) {
-        _allVisitsController.add(rows.map(_fromRow).toList());
+        _allVisitsController.add(list);
       }
     } catch (_) {
       // Non-fatal if database is closed or transitioning

@@ -143,6 +143,18 @@ class InventoryLocalService {
     return _medicinesController.stream;
   }
 
+  /// Returns every active medicine for the current clinic.
+  Future<List<MedicineModel>> getAllMedicines() async {
+    final db = await _databaseService.localDatabase;
+    final rows = await db.query(
+      'medicines',
+      where: 'isActive = 1 AND doctorId = ?',
+      whereArgs: [_currentDoctorId()],
+      orderBy: 'name ASC',
+    );
+    return rows.map(_medicineFromRow).toList();
+  }
+
   /// Streams the most recent stock transactions across every medicine,
   /// newest first, capped at [kRecentTransactionsLimit]. Powers the
   /// dashboard's "Recent Activity" card — [getTransactionsForMedicine]
@@ -151,6 +163,21 @@ class InventoryLocalService {
   Stream<List<StockTransactionModel>> watchRecentTransactions() {
     Future<void>.microtask(_emitRecentTransactions);
     return _recentTransactionsController.stream;
+  }
+
+  /// Returns the most recent stock transactions for the current clinic.
+  Future<List<StockTransactionModel>> getRecentTransactions({
+    int limit = kRecentTransactionsLimit,
+  }) async {
+    final db = await _databaseService.localDatabase;
+    final rows = await db.query(
+      'stock_transactions',
+      where: 'isActive = 1 AND doctorId = ?',
+      whereArgs: [_currentDoctorId()],
+      orderBy: 'createdAt DESC',
+      limit: limit,
+    );
+    return rows.map(_transactionFromRow).toList();
   }
 
   // ---------------------------------------------------------------------

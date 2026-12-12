@@ -88,7 +88,7 @@ class _MobileNotificationsScreenState
     final storage = ref.watch(storageNearlyFullProvider).value;
     final tickets = ref.watch(resolvedTicketsProvider).value ?? const [];
     final incoming = ref.watch(incomingOffersProvider).value ?? const [];
-    final advice = ref.watch(adviceProvider);
+    final advice = ref.watch(likelyAdviceProvider);
     final last = feed.lastPatient;
     final groups = activityGroups(feed.items, now);
     final empty =

@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:doctor_management_app/features/messaging/data/providers/gmail_auth_providers.dart';
 import 'package:doctor_management_app/features/campaigns/data/repo/campaign_repository.dart';
@@ -45,3 +46,7 @@ final whatsAppConnectionProvider =
           .watch(whatsAppCampaignServiceProvider)
           .watchConnection(doctorId);
     });
+
+/// The Campaigns tab showing automatic reminders instead of the campaign
+/// list. Set from elsewhere to open Campaigns there.
+final campaignRemindersViewProvider = StateProvider<bool>((ref) => false);

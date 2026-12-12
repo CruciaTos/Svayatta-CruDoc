@@ -8,10 +8,12 @@ import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_roles.dart';
 import 'package:doctor_management_app/features/advisor/presentation/hours_editor.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
+import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
@@ -19,6 +21,7 @@ import 'package:doctor_management_app/features/mobile/mobile_schedule.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
+import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// One suggestion with its rows and their actions. A one-off suggestion isn't
@@ -66,13 +69,28 @@ Future<void> showAdvisorPanel(BuildContext context, Widget child) {
   );
 }
 
-class _AllBody extends ConsumerWidget {
+class _AllBody extends ConsumerStatefulWidget {
   const _AllBody();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AllBody> createState() => _AllBodyState();
+}
+
+class _AllBodyState extends ConsumerState<_AllBody> {
+  AdvisorRole? _roleFilter;
+
+  @override
+  Widget build(BuildContext context) {
     final c = context.cru;
     final all = ref.watch(adviceProvider);
+    final isOwner = ref.watch(advisorViewerProvider.select((v) => v.isOwner));
+    final filter = isOwner ? _roleFilter : null;
+    final shown = filter == null
+        ? all
+        : [
+            for (final a in all)
+              if (adviceMatchesRoles(a, {filter})) a,
+          ];
     return Padding(
       padding: const EdgeInsets.all(CruSpace.s20),
       child: Column(
@@ -80,19 +98,109 @@ class _AllBody extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Suggestions', style: CruType.title2.tint(c.label)),
+          if (isOwner) ...[
+            const SizedBox(height: CruSpace.s12),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _RoleFilterChip(
+                    label: 'All',
+                    selected: _roleFilter == null,
+                    onTap: () => setState(() => _roleFilter = null),
+                  ),
+                  for (final role in AdvisorRole.values) ...[
+                    const SizedBox(width: CruSpace.s8),
+                    _RoleFilterChip(
+                      label: role.label,
+                      selected: _roleFilter == role,
+                      onTap: () => setState(() => _roleFilter = role),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: CruSpace.s8),
-          if (all.isEmpty)
+          if (shown.isEmpty)
             Text('Nothing to suggest.', style: CruType.text.tint(c.label2)),
           Flexible(
             child: ListView.separated(
               shrinkWrap: true,
-              itemCount: all.length,
+              itemCount: shown.length,
               separatorBuilder: (_, _) => const CruSeparator(),
-              itemBuilder: (context, i) => AdviceLine(all[i]),
+              itemBuilder: (context, i) => AdviceLine(shown[i]),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RoleFilterChip extends StatelessWidget {
+  const _RoleFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: CruPressable(
+        onTap: onTap,
+        semanticLabel: label,
+        scaleOnPress: false,
+        builder: (context, hovered) => Container(
+          height: CruSize.chip,
+          padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
+          alignment: Alignment.center,
+          decoration: ShapeDecoration(
+            color: selected
+                ? c.label
+                : hovered
+                ? cruHoverShade(c.inset, c)
+                : c.inset,
+            shape: const StadiumBorder(),
+          ),
+          child: Text(
+            label,
+            style: (selected ? CruType.subhead.w600 : CruType.subhead.w500)
+                .tint(selected ? c.surface : c.label2),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small pill showing the suggestion's confidence band (no percentages).
+class ConfidenceChip extends StatelessWidget {
+  const ConfidenceChip(this.level, {super.key});
+
+  final ConfidenceLevel level;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final fg = switch (level) {
+      ConfidenceLevel.sure => c.label,
+      ConfidenceLevel.likely => c.label2,
+      ConfidenceLevel.earlyGuess => c.label3,
+    };
+    return CruPill(
+      text: level.label,
+      background: c.inset,
+      foreground: fg,
+      borderColor: level == ConfidenceLevel.sure ? c.cardBorder : null,
     );
   }
 }
@@ -112,7 +220,8 @@ class AdviceLine extends StatelessWidget {
     return CruPressable(
       onTap: () => showAdviceSheet(context, advice),
       scaleOnPress: false,
-      semanticLabel: '${advice.title}. ${advice.reason}',
+      semanticLabel:
+          '${advice.title}. ${advice.confidenceLevel.label}. ${advice.reason}',
       builder: (context, hovered) => Container(
         color: hovered ? c.hoverFill : c.hoverFill.withValues(alpha: 0),
         padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
@@ -122,7 +231,18 @@ class AdviceLine extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(advice.title, style: title.tabular.tint(c.label)),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          advice.title,
+                          style: title.tabular.tint(c.label),
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s8),
+                      ConfidenceChip(advice.confidenceLevel),
+                    ],
+                  ),
                   const SizedBox(height: CruSpace.s2),
                   Text(advice.reason, style: reason.tabular.tint(c.label2)),
                 ],
@@ -180,10 +300,17 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       _busy = true;
       _notice = null;
     });
+    final beforeDone = _done.length;
     final failed = <String>[];
     for (final i in _ticked.toList()..sort()) {
       final error = await _move(i);
       if (error != null) failed.add(error);
+      if (!mounted) return;
+    }
+    if (_done.length > beforeDone) {
+      await ref
+          .read(adviceConfidenceFeedbackProvider.notifier)
+          .recordActed(widget.advice.kind);
       if (!mounted) return;
     }
     setState(() {
@@ -226,6 +353,11 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       _notice = null;
     });
     final error = await _move(i);
+    if (error == null) {
+      await ref
+          .read(adviceConfidenceFeedbackProvider.notifier)
+          .recordActed(widget.advice.kind);
+    }
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -255,8 +387,11 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       setState(() => _notice = "Couldn't find this patient.");
       return;
     }
+    final feedback = ref.read(adviceConfidenceFeedbackProvider.notifier);
     switch (row.action) {
       case AdviceDo.move || AdviceDo.message:
+        await feedback.recordActed(widget.advice.kind);
+        if (!mounted) return;
         await PatientActions.whatsApp(context, patient!, message: row.message);
       case AdviceDo.book:
         final booked = await showScheduleVisitSheet(
@@ -265,8 +400,13 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
           visitRepository: ref.read(visitRepositoryProvider),
           initialDate: row.day,
         );
-        if (booked && mounted) setState(() => _done.add(i));
+        if (booked) {
+          await feedback.recordActed(widget.advice.kind);
+          if (mounted) setState(() => _done.add(i));
+        }
       case AdviceDo.openPatient:
+        await feedback.recordActed(widget.advice.kind);
+        if (!mounted) return;
         _leave((root, _) {
           desktop
               ? DashboardActions.openPatient(root, patient!)
@@ -275,6 +415,8 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       case AdviceDo.openDay:
         final day = row.day ?? row.moveTo;
         if (day == null) return;
+        await feedback.recordActed(widget.advice.kind);
+        if (!mounted) return;
         _leave((root, container) {
           Navigator.of(root).popUntil((r) => r.isFirst);
           if (desktop) {
@@ -297,6 +439,7 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
             ProviderScope.containerOf(context, listen: false),
             hours.copyWith(lengths: {...hours.lengths, treatment: minutes}),
           );
+          await feedback.recordActed(widget.advice.kind);
           if (mounted) setState(() => _done.add(i));
         } catch (e) {
           debugPrint('visit length not saved: $e');
@@ -305,7 +448,93 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
           }
         }
       case AdviceDo.openHours:
+        await feedback.recordActed(widget.advice.kind);
+        if (!mounted) return;
         await showHoursEditor(context);
+      case AdviceDo.openTab:
+        final target = row.target;
+        if (target == null) return;
+        await feedback.recordActed(widget.advice.kind);
+        if (!mounted) return;
+        _leave((root, container) {
+          Navigator.of(root).popUntil((r) => r.isFirst);
+          switch (target) {
+            case AdviceTarget.reminders:
+              container.read(campaignRemindersViewProvider.notifier).state =
+                  true;
+              _openDesktopOrMobileTab(root, container, desktop, DesktopTab.campaigns);
+            case AdviceTarget.storage:
+              container.read(settingsSectionProvider.notifier).state =
+                  SettingsSection.storage;
+              _openDesktopOrMobileTab(root, container, desktop, DesktopTab.settings);
+            case AdviceTarget.subscription:
+              container.read(settingsSectionProvider.notifier).state =
+                  SettingsSection.plan;
+              _openDesktopOrMobileTab(root, container, desktop, DesktopTab.settings);
+            case AdviceTarget.documents:
+              container.read(settingsSectionProvider.notifier).state =
+                  SettingsSection.clinic;
+              _openDesktopOrMobileTab(root, container, desktop, DesktopTab.settings);
+            case AdviceTarget.sterilization:
+              _openDesktopOrMobileTab(
+                root,
+                container,
+                desktop,
+                DesktopTab.sterilization,
+              );
+            case AdviceTarget.inventory:
+              _openDesktopOrMobileTab(
+                root,
+                container,
+                desktop,
+                DesktopTab.inventory,
+              );
+            case AdviceTarget.queue:
+              if (desktop) {
+                container
+                    .read(shellNavigatorProvider)
+                    ?.call(DesktopTab.queue);
+              } else {
+                container
+                    .read(mobileTabSwitcherProvider)
+                    ?.call(MobileTab.schedule);
+              }
+            case AdviceTarget.revenue:
+              if (desktop) {
+                container
+                    .read(shellNavigatorProvider)
+                    ?.call(DesktopTab.revenue);
+              } else {
+                container.read(mobileRevenueOpenProvider.notifier).state = true;
+                container
+                    .read(mobileTabSwitcherProvider)
+                    ?.call(MobileTab.more);
+              }
+            case AdviceTarget.todos:
+              if (desktop) {
+                container
+                    .read(shellNavigatorProvider)
+                    ?.call(DesktopTab.todos);
+              } else {
+                container
+                    .read(mobileTabSwitcherProvider)
+                    ?.call(MobileTab.tasks);
+              }
+          }
+        });
+    }
+  }
+
+  void _openDesktopOrMobileTab(
+    BuildContext root,
+    ProviderContainer container,
+    bool desktop,
+    int tab,
+  ) {
+    if (desktop) {
+      container.read(shellNavigatorProvider)?.call(tab);
+    } else {
+      openMobileDestination(root, tab, backLabel: 'Home');
     }
   }
 
@@ -346,6 +575,7 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       AdviceDo.setLength =>
         canSettings ? button('Use ${row.minutes ?? ''} min') : null,
       AdviceDo.openHours => button('Set hours'),
+      AdviceDo.openTab => button('Open'),
     };
   }
 
@@ -369,9 +599,17 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            widget.advice.title,
-            style: CruType.title2.tabular.tint(c.label),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.advice.title,
+                  style: CruType.title2.tabular.tint(c.label),
+                ),
+              ),
+              const SizedBox(width: CruSpace.s8),
+              ConfidenceChip(widget.advice.confidenceLevel),
+            ],
           ),
           const SizedBox(height: CruSpace.s4),
           Text(
@@ -455,6 +693,9 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
                     ref
                         .read(dismissedAdviceProvider.notifier)
                         .dismiss(widget.advice.id);
+                    ref
+                        .read(adviceConfidenceFeedbackProvider.notifier)
+                        .recordDismiss(widget.advice.kind);
                     Navigator.of(context).pop();
                   },
                 )

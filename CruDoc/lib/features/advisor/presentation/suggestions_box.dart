@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -17,8 +18,17 @@ class SuggestionsBox extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final all = ref.watch(adviceProvider);
     if (all.isEmpty) return const SizedBox.shrink();
-    final top = all.take(_shown);
-    final more = all.length > _shown;
+    final visible = [
+      for (final a in all)
+        if (a.confidenceLevel != ConfidenceLevel.earlyGuess) a,
+    ];
+    final isOwner = ref.watch(advisorViewerProvider.select((v) => v.isOwner));
+    final top = visible.take(_shown);
+    final hasEarlyGuesses = visible.length < all.length;
+    final more = visible.length > _shown || hasEarlyGuesses || isOwner;
+    final earlyCount = all.length - visible.length;
+    final earlyNote =
+        '$earlyCount early ${earlyCount == 1 ? 'guess' : 'guesses'} under See all.';
 
     if (!usesDesktopLayout(context)) {
       return MobileRowGroup(
@@ -27,11 +37,23 @@ class SuggestionsBox extends ConsumerWidget {
         onAction: more ? () => showAllAdvice(context) : null,
         indent: CruSpace.s16,
         children: [
-          for (final a in top)
+          if (visible.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
-              child: AdviceLine(a),
-            ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: CruSpace.s16,
+                vertical: CruSpace.s12,
+              ),
+              child: Text(
+                earlyNote,
+                style: MobileType.subhead.tabular.tint(context.cru.label2),
+              ),
+            )
+          else
+            for (final a in top)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
+                child: AdviceLine(a),
+              ),
         ],
       );
     }
@@ -66,10 +88,19 @@ class SuggestionsBox extends ConsumerWidget {
                 ),
             ],
           ),
-          for (final (i, a) in top.indexed) ...[
-            if (i > 0) const CruSeparator(),
-            AdviceLine(a),
-          ],
+          if (visible.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
+              child: Text(
+                earlyNote,
+                style: CruType.subhead.tabular.tint(c.label2),
+              ),
+            )
+          else
+            for (final (i, a) in top.indexed) ...[
+              if (i > 0) const CruSeparator(),
+              AdviceLine(a),
+            ],
         ],
       ),
     );

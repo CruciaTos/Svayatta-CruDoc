@@ -67,12 +67,21 @@ class PushNotifications {
     importance: Importance.high,
   );
 
+  /// Android channel for clinic advisor alerts and morning summaries.
+  static const advisorChannel = AndroidNotificationChannel(
+    'advisor',
+    'Clinic advisor',
+    description: 'Urgent clinic suggestions and morning summaries',
+    importance: Importance.high,
+  );
+
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   Future<bool>? _ready;
   StreamSubscription<String>? _tokenSub;
   final List<StreamSubscription<RemoteMessage>> _openSubs = [];
   String? _registeredUid;
+  Map<String, dynamic>? _pendingLaunchData;
 
   /// What a tapped notification (local or push) opens, by its data
   /// 'type'; [_fallbackRoute] for any type without a route of its own.
@@ -86,6 +95,14 @@ class PushNotifications {
       _fallbackRoute = open;
     } else {
       _routes[type] = open;
+    }
+    final pending = _pendingLaunchData;
+    if (pending != null) {
+      final pendingType = pending['type'];
+      if (type == null || (pendingType is String && pendingType == type)) {
+        _pendingLaunchData = null;
+        scheduleMicrotask(() => open(pending));
+      }
     }
   }
 
@@ -118,9 +135,14 @@ class PushNotifications {
 
   static bool get _hasPush => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
-  Future<bool> _init() => _ready ??= _doInit();
+  /// Initializes the local notification plugin (safe to call repeatedly).
+  Future<bool> ensureInitialized({bool requestPermissions = true}) =>
+      _init(requestPermissions: requestPermissions);
 
-  Future<bool> _doInit() async {
+  Future<bool> _init({bool requestPermissions = true}) =>
+      _ready ??= _doInit(requestPermissions: requestPermissions);
+
+  Future<bool> _doInit({bool requestPermissions = true}) async {
     if (kIsWeb || Platform.isLinux) return false;
     try {
       const darwin = DarwinInitializationSettings(
@@ -149,8 +171,25 @@ class PushNotifications {
       await android?.createNotificationChannel(filesChannel);
       await android?.createNotificationChannel(supportChannel);
       await android?.createNotificationChannel(tasksChannel);
+      await android?.createNotificationChannel(advisorChannel);
       tz_data.initializeTimeZones();
-      await android?.requestNotificationsPermission();
+      if (requestPermissions) {
+        await android?.requestNotificationsPermission();
+      }
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp == true) {
+        final data = _payloadData(launch?.notificationResponse?.payload);
+        if (data.isNotEmpty) {
+          final type = data['type'];
+          final route =
+              (type is String ? _routes[type] : null) ?? _fallbackRoute;
+          if (route != null) {
+            scheduleMicrotask(() => route(data));
+          } else {
+            _pendingLaunchData = data;
+          }
+        }
+      }
       return true;
     } catch (e) {
       debugPrint('[PushNotifications] init failed: $e');
@@ -160,7 +199,8 @@ class PushNotifications {
 
   /// Shows a notification now, on any platform the plugin supports. On a
   /// phone with the app open it shows in the island instead, after a
-  /// short buzz.
+  /// short buzz (unless [forceSystemNotification] is true, e.g. from a
+  /// background worker).
   /// [data] is what a push would carry ('type' and ids): tapping it opens
   /// the route for that type.
   Future<void> show({
@@ -168,8 +208,10 @@ class PushNotifications {
     required String title,
     required String body,
     Map<String, String> data = const {},
+    bool forceSystemNotification = false,
+    bool requestPermissions = true,
   }) async {
-    if (_toIsland) {
+    if (!forceSystemNotification && _toIsland) {
       AppNotices.show(
         AppNotice(
           text: body.isEmpty
@@ -183,11 +225,12 @@ class PushNotifications {
       );
       return;
     }
-    if (!await _init()) return;
+    if (!await _init(requestPermissions: requestPermissions)) return;
     final channel = switch (data['type']) {
       'file_offer' => filesChannel,
       'support_ticket' => supportChannel,
       'todo' => tasksChannel,
+      'advisor' => advisorChannel,
       _ => referralChannel,
     };
     try {
@@ -224,9 +267,14 @@ class PushNotifications {
     required String body,
     required DateTime when,
     Map<String, String> data = const {},
+    bool requestPermissions = true,
   }) async {
     if (!when.isAfter(DateTime.now())) return;
-    if (!await _init()) return;
+    if (!await _init(requestPermissions: requestPermissions)) return;
+    final channel = switch (data['type']) {
+      'advisor' => advisorChannel,
+      _ => tasksChannel,
+    };
     try {
       await _plugin.zonedSchedule(
         id: id,
@@ -239,9 +287,9 @@ class PushNotifications {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            tasksChannel.id,
-            tasksChannel.name,
-            channelDescription: tasksChannel.description,
+            channel.id,
+            channel.name,
+            channelDescription: channel.description,
             importance: Importance.high,
             priority: Priority.high,
           ),

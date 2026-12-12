@@ -33,9 +33,6 @@ class _DesktopCampaignsScreenState
   CampaignCategory? _category;
   CampaignStatus? _status;
 
-  /// Automatic reminders instead of the campaign list. Owner only.
-  bool _reminders = false;
-
   String get _doctorId => FirebaseAuth.instance.currentUser?.uid ?? 'anonymous';
 
   @override
@@ -62,7 +59,7 @@ class _DesktopCampaignsScreenState
   Widget build(BuildContext context) {
     final repo = ref.watch(campaignRepositoryProvider);
     final isOwner = ref.watch(clinicAccessProvider).value?.isOwner ?? true;
-    final showReminders = isOwner && _reminders;
+    final showReminders = isOwner && ref.watch(campaignRemindersViewProvider);
     return Padding(
       padding: desktopPagePadding(context),
       child: StreamBuilder<List<CampaignModel>>(
@@ -93,7 +90,11 @@ class _DesktopCampaignsScreenState
                         CruSegment(true, 'Reminders'),
                       ],
                       selected: showReminders,
-                      onChanged: (v) => setState(() => _reminders = v),
+                      onChanged: (v) =>
+                          ref
+                                  .read(campaignRemindersViewProvider.notifier)
+                                  .state =
+                              v,
                     ),
                   if (!showReminders)
                     CruButton(

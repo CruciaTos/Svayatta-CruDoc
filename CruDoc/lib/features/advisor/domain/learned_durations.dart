@@ -89,6 +89,13 @@ class LearnedDurations {
   /// Only treatments with at least [kMinSamples].
   final Map<String, TreatmentStat> byTreatment;
 
+  /// Whether a learned duration (10+ timed visits) is used for [visit].
+  bool usesLearned(Visit visit) {
+    final treatment = treatmentKey(visit.treatmentType);
+    return _byDoctor.containsKey((visit.attendingDoctorUid, treatment)) ||
+        byTreatment.containsKey(treatment);
+  }
+
   /// Expected length of [visit] in minutes.
   int minutesFor(Visit visit, WorkingHours hours) {
     final treatment = treatmentKey(visit.treatmentType);

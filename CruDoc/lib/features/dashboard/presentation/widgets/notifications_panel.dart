@@ -37,7 +37,11 @@ class NotificationsBellButton extends ConsumerWidget {
         ref.watch(activityUnreadProvider) ||
         ref.watch(
           adviceProvider.select(
-            (a) => a.any((x) => x.urgency == AdviceUrgency.now),
+            (a) => a.any(
+              (x) =>
+                  x.urgency == AdviceUrgency.now &&
+                  x.confidenceLevel == ConfidenceLevel.sure,
+            ),
           ),
         );
     return Stack(
@@ -136,7 +140,7 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
     final requests = ref.watch(incomingReferrerRequestsProvider);
     final tickets = ref.watch(resolvedTicketsProvider).value ?? const [];
     final incoming = ref.watch(incomingOffersProvider).value ?? const [];
-    final advice = ref.watch(adviceProvider);
+    final advice = ref.watch(likelyAdviceProvider);
     final last = feed.lastPatient;
     final groups = activityGroups(feed.items, now);
     final empty =

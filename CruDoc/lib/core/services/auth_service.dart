@@ -10,6 +10,7 @@ import 'package:doctor_management_app/core/services/demo_session_service.dart';
 import 'package:doctor_management_app/core/services/desktop_google_oauth.dart';
 import 'package:doctor_management_app/core/services/device_session_service.dart';
 import 'package:doctor_management_app/core/services/push_notifications.dart';
+import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
 
 /// Thin wrapper around [FirebaseAuth] that centralises every
 /// authentication flow the app supports (Google, Phone OTP).
@@ -198,6 +199,7 @@ class AuthService {
     await DeviceSessionService.instance.endCurrentSession();
     // Before signing out: deleting the token needs the signed-in account.
     await PushNotifications.instance.forgetThisDevice();
+    await cancelAdvisorBackgroundWork();
     if (!DesktopGoogleOAuth.usesBrowser) {
       try {
         await _googleSignIn.signOut();

@@ -101,3 +101,6 @@ Stock stays as it is: low and expiring items already show in Needs attention.
 - Urgent walk-in: never takes over a consultation; next in line. Others shift by 15 min; booked
   patients not yet here are moved automatically (with undo), those waiting are only told.
   No message goes without a tap.
+
+## Next
+Roles, confidence, notifications and more rules: see `antigravity_advisor_roles_notifications.md`.

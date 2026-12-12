@@ -205,6 +205,23 @@ class ClinicSession {
     }
   }
 
+  /// Reads the cached [ClinicAccess] for [uid] without touching Firestore.
+  /// Returns null when nothing has been cached yet.
+  Future<ClinicAccess?> loadCachedOnly(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedJsonStr = prefs.getString('clinic.access.$uid');
+      if (cachedJsonStr != null) {
+        final decoded = jsonDecode(cachedJsonStr) as Map<String, dynamic>;
+        final access = ClinicAccess.fromJson(decoded);
+        _access = access;
+        _member = null;
+        return access;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// 3. Firestore unreachable: use the cache; no cache → owner(uid).
   ClinicAccess _loadFromCache(
     SharedPreferences prefs,

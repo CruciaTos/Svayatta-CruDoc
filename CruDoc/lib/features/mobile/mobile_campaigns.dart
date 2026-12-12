@@ -36,16 +36,13 @@ class _MobileCampaignsPageState extends ConsumerState<MobileCampaignsPage> {
 
   CampaignStatus? _status;
 
-  /// Automatic reminders instead of the campaign list. Owner only.
-  bool _reminders = false;
-
   void _post() => MobilePostCampaignSheet.show(mobileRoot(context));
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     final isOwner = ref.watch(clinicAccessProvider).value?.isOwner ?? true;
-    final showReminders = isOwner && _reminders;
+    final showReminders = isOwner && ref.watch(campaignRemindersViewProvider);
     return StreamBuilder<List<CampaignModel>>(
       stream: _stream,
       builder: (context, snap) {
@@ -62,9 +59,7 @@ class _MobileCampaignsPageState extends ConsumerState<MobileCampaignsPage> {
         final statuses = {for (final x in all ?? const []) x.status};
 
         return ListView(
-          padding: EdgeInsets.only(
-            bottom: MobileMetrics.bottom(context),
-          ),
+          padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
           children: [
             MobileHeader(
               pushed: true,
@@ -88,7 +83,9 @@ class _MobileCampaignsPageState extends ConsumerState<MobileCampaignsPage> {
                   values: const [false, true],
                   label: (v) => v ? 'Reminders' : 'Campaigns',
                   selected: showReminders,
-                  onChanged: (v) => setState(() => _reminders = v),
+                  onChanged: (v) =>
+                      ref.read(campaignRemindersViewProvider.notifier).state =
+                          v,
                 ),
               ),
               const SizedBox(height: CruSpace.s16),

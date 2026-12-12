@@ -52,6 +52,9 @@ class WorkingHoursRepository {
     }
   }
 
+  /// The cached working hours on this device, or null if none saved yet.
+  Future<WorkingHours?> cachedOnce() => _cached(_tenant);
+
   /// The saved hours (null when none were ever saved): the device copy
   /// first, then the clinic's.
   Stream<WorkingHours?> watch() async* {

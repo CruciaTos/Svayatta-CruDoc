@@ -888,7 +888,11 @@ class _HomeHeader extends StatelessWidget {
                 if (ref.watch(activityUnreadProvider) ||
                     ref.watch(
                       adviceProvider.select(
-                        (a) => a.any((x) => x.urgency == AdviceUrgency.now),
+                        (a) => a.any(
+                          (x) =>
+                              x.urgency == AdviceUrgency.now &&
+                              x.confidenceLevel == ConfidenceLevel.sure,
+                        ),
                       ),
                     ))
                   const Positioned(

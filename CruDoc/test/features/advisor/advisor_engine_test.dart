@@ -90,6 +90,35 @@ void main() {
     expect(advice.rows.map((r) => r.action), everyElement(AdviceDo.message));
   });
 
+  test('long waits, a late finish and unclosed visits are told', () {
+    final late = at(0, 18, 30);
+    final snapshot = AdvisorSnapshot(
+      now: late,
+      hours: hours,
+      patients: const {'p-old': AdvisorPatient(name: 'Old', age: 78)},
+      visits: [
+        visit('a', at(0, 18, 30)),
+        visit('b', at(0, 18, 30)),
+        visit('gone', at(-2, 11)),
+      ],
+      queue: [
+        QueueEntry(
+          id: 'q',
+          patientId: 'p-old',
+          tokenNumber: 1,
+          queueDate: queueDateKeyFor(late),
+          status: QueueStatus.waiting,
+          checkedInAt: at(0, 18, 5),
+          createdAt: at(0, 18, 5),
+          updatedAt: at(0, 18, 5),
+        ),
+      ],
+    );
+    expect(card(snapshot, AdviceKind.longWait)!.title, 'Old has waited 25 min');
+    expect(card(snapshot, AdviceKind.pastClosing), isNotNull);
+    expect(card(snapshot, AdviceKind.unclosed)!.rows.single.visitId, 'gone');
+  });
+
   test('grouped visits move together', () {
     final advice = card(
       AdvisorSnapshot(
@@ -118,10 +147,7 @@ void main() {
       AdvisorSnapshot(
         now: at(0, 11),
         hours: hours,
-        visits: [
-          visit('a', at(0, 10), minutes: 90),
-          visit('b', at(0, 11)),
-        ],
+        visits: [visit('a', at(0, 10), minutes: 90), visit('b', at(0, 11))],
         queue: [
           token(
             'q',
@@ -302,5 +328,205 @@ void main() {
       AdviceKind.confirmHours,
       AdviceKind.followUpOverdue,
     ]);
+  });
+
+  const known = {
+    'p': AdvisorPatient(name: 'Asha', phone: '1'),
+    'q': AdvisorPatient(name: 'Ravi', phone: '2'),
+  };
+  AdvisorFact fact(
+    int day, {
+    String patient = 'p',
+    String label = '',
+    int? v,
+  }) =>
+      AdvisorFact(patientId: patient, label: label, date: at(day, 9), value: v);
+  Visit done(String id, int day, {String patient = 'p', String? treatment}) =>
+      visit(
+        id,
+        at(day, 11),
+        patient: patient,
+        status: VisitStatus.completed,
+        treatment: treatment,
+      );
+  List<String> who(Advice? a) => [for (final r in a!.rows) r.patientId!];
+
+  test('a first-time patient is invited back after 30 to 90 days', () {
+    final advice = card(
+      AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        patients: known,
+        visits: [
+          done('a', -45),
+          // Came twice.
+          done('b', -45, patient: 'q'),
+          done('c', -40, patient: 'q'),
+        ],
+      ),
+      AdviceKind.newNoReturn,
+    );
+    expect(who(advice), ['p']);
+    expect(advice!.rows.single.action, AdviceDo.message);
+  });
+
+  test('a quiet multi-sitting treatment is told once, unless finished', () {
+    AdvisorSnapshot snapshot({
+      List<AdvisorFact> finished = const [],
+      List<AdvisorFact> accepted = const [],
+    }) => AdvisorSnapshot(
+      now: now,
+      hours: hours,
+      patients: known,
+      visits: [done('a', -20, treatment: 'Root canal')],
+      finishedTreatments: finished,
+      acceptedTreatments: accepted,
+    );
+    final advice = card(snapshot(), AdviceKind.treatmentStopped);
+    expect(advice!.rows.single.action, AdviceDo.book);
+    expect(
+      card(
+        snapshot(finished: [fact(-20, label: 'root canal')]),
+        AdviceKind.treatmentStopped,
+      ),
+      isNull,
+    );
+    // Already on the agreed treatment card.
+    expect(
+      card(
+        snapshot(accepted: [fact(-30, label: 'Root canal')]),
+        AdviceKind.treatmentStopped,
+      ),
+      isNull,
+    );
+  });
+
+  test('pain that has not come down by 2 asks for a plan review', () {
+    List<AdvisorFact> scores(String patient, List<int> values) => [
+      for (final (i, v) in values.indexed)
+        fact(-20 + i, patient: patient, v: v),
+    ];
+    final advice = card(
+      AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        patients: known,
+        painScores: [
+          ...scores('p', [7, 6, 6, 6]),
+          ...scores('q', [7, 6, 5, 5]),
+        ],
+      ),
+      AdviceKind.painNotImproving,
+    );
+    expect(who(advice), ['p']);
+  });
+
+  test('a referral is chased only after 14 days', () {
+    final advice = card(
+      AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        patients: known,
+        awaitingReferrals: [
+          fact(-20),
+          fact(-14, patient: 'q'),
+        ],
+      ),
+      AdviceKind.referralSilent,
+    );
+    expect(who(advice), ['p']);
+    expect(advice!.rows.single.subtitle, '20 days ago');
+  });
+
+  test('a used-up package is offered again while it is recent', () {
+    final advice = card(
+      AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        patients: known,
+        usedUpPackages: [
+          fact(-10, label: 'Knee'),
+          fact(-31, patient: 'q'),
+        ],
+      ),
+      AdviceKind.packageUsedUp,
+    );
+    expect(who(advice), ['p']);
+    expect(advice!.rows.single.message, contains('Knee package'));
+  });
+
+  test('reminders off matters only with bookings tomorrow', () {
+    AdvisorSnapshot snapshot(int day) => AdvisorSnapshot(
+      now: now,
+      hours: hours,
+      visits: [visit('a', at(day, 11))],
+      remindersOff: true,
+    );
+    final advice = card(snapshot(1), AdviceKind.remindersOff);
+    expect(advice!.rows.single.target, AdviceTarget.reminders);
+    expect(card(snapshot(2), AdviceKind.remindersOff), isNull);
+  });
+
+  test('a slot missed often asks its next patients to confirm', () {
+    AdvisorSnapshot snapshot(int missed) => AdvisorSnapshot(
+      now: now,
+      hours: hours,
+      patients: known,
+      visits: [
+        // Eight earlier Mondays at 11.
+        for (var i = 1; i <= 8; i++)
+          visit(
+            'v$i',
+            at(-7 * i, 11),
+            status: i <= missed ? VisitStatus.missed : VisitStatus.completed,
+          ),
+        visit('next', at(0, 11), patient: 'p'),
+      ],
+    );
+    final advice = card(snapshot(3), AdviceKind.oftenMissedSlot);
+    expect(advice!.rows.single.visitId, 'next');
+    expect(advice.reason, '3 of 8 bookings around Monday 11 AM were missed.');
+    expect(card(snapshot(2), AdviceKind.oftenMissedSlot), isNull);
+  });
+
+  test('unsynced changes are told after 2 days', () {
+    AdvisorSnapshot snapshot(int day) => AdvisorSnapshot(
+      now: now,
+      hours: hours,
+      unsyncedCount: 3,
+      unsyncedSince: at(day, 8),
+    );
+    expect(card(snapshot(-3), AdviceKind.notSynced), isNotNull);
+    expect(card(snapshot(-2), AdviceKind.notSynced), isNull);
+  });
+
+  test('storage is told only above 90% of the limit', () {
+    AdvisorSnapshot snapshot(int used) => AdvisorSnapshot(
+      now: now,
+      hours: hours,
+      storageUsed: used,
+      storageLimit: 1000,
+    );
+    expect(card(snapshot(950), AdviceKind.storageFull), isNotNull);
+    expect(card(snapshot(900), AdviceKind.storageFull), isNull);
+  });
+
+  test('a follow-up handed back waits until a visit is booked', () {
+    AdvisorSnapshot snapshot(List<Visit> visits) => AdvisorSnapshot(
+      now: now,
+      hours: hours,
+      patients: known,
+      visits: visits,
+      followUpRequests: [fact(-1, label: "Didn't pick a time")],
+    );
+    final advice = card(snapshot(const []), AdviceKind.requestsWaiting);
+    expect(who(advice), ['p']);
+    expect(
+      card(
+        snapshot([visit('a', at(2, 11), patient: 'p')]),
+        AdviceKind.requestsWaiting,
+      ),
+      isNull,
+    );
   });
 }

@@ -23,6 +23,7 @@ import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dental/dental_features.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
+import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
 import 'package:doctor_management_app/core/services/account_server_check.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
 import 'package:doctor_management_app/core/services/cipher_heal.dart';
@@ -140,6 +141,10 @@ Future<void> main() async {
   StorageSyncQueue.instance.start();
 
   IncomingOpenIn.start();
+
+  if (!kIsWeb && Platform.isAndroid) {
+    unawaited(registerAdvisorBackgroundWork());
+  }
 
   // One prefs read and one channel call; a failure leaves Low-end mode off.
   try {

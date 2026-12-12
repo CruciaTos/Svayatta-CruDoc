@@ -245,18 +245,34 @@ class RevenueLocalService {
 
   // ---------------- internal: emit ----------------
 
+  Future<List<RevenueEntry>> getAllRevenueEntries() async {
+    final db = await _databaseService.localDatabase;
+    if (!db.isOpen) return const [];
+    final rows = await db.query(
+      'revenue_entries',
+      where: 'isActive = 1 AND isDeleted = 0',
+      orderBy: 'date DESC',
+    );
+    return rows.map(_revenueEntryFromRow).toList();
+  }
+
+  Future<List<PendingPayment>> getAllPendingPayments() async {
+    final db = await _databaseService.localDatabase;
+    if (!db.isOpen) return const [];
+    final rows = await db.query(
+      'pending_payments',
+      where: 'isActive = 1 AND isPaid = 0',
+      orderBy: 'date DESC',
+    );
+    return rows.map(_pendingPaymentFromRow).toList();
+  }
+
   Future<void> _emitRevenueEntries() async {
     if (_revenueEntriesController.isClosed) return;
     try {
-      final db = await _databaseService.localDatabase;
-      if (!db.isOpen) return;
-      final rows = await db.query(
-        'revenue_entries',
-        where: 'isActive = 1 AND isDeleted = 0',
-        orderBy: 'date DESC',
-      );
+      final list = await getAllRevenueEntries();
       if (!_revenueEntriesController.isClosed) {
-        _revenueEntriesController.add(rows.map(_revenueEntryFromRow).toList());
+        _revenueEntriesController.add(list);
       }
     } catch (_) {
       // Non-fatal if database is closed or transitioning
@@ -266,15 +282,9 @@ class RevenueLocalService {
   Future<void> _emitPendingPayments() async {
     if (_pendingPaymentsController.isClosed) return;
     try {
-      final db = await _databaseService.localDatabase;
-      if (!db.isOpen) return;
-      final rows = await db.query(
-        'pending_payments',
-        where: 'isActive = 1 AND isPaid = 0',
-        orderBy: 'date DESC',
-      );
+      final list = await getAllPendingPayments();
       if (!_pendingPaymentsController.isClosed) {
-        _pendingPaymentsController.add(rows.map(_pendingPaymentFromRow).toList());
+        _pendingPaymentsController.add(list);
       }
     } catch (_) {
       // Non-fatal if database is closed or transitioning

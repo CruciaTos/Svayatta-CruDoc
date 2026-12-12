@@ -17,9 +17,9 @@ import {renderEmail} from "./settings";
  * A recall is a `dental_records` row of kind "recall": the clinic (or its
  * recall rules, via "Add recall" in the app) set a patient to come back on a
  * date. This sweep messages the patient on that date, for recalls still in the
- * "pending" state. Recall *rules* only suggest recalls inside the app, from the
- * on-device procedure log (procedure_log_entries is not synced), so the server
- * acts on the recalls those rules produced rather than re-deriving them.
+ * "pending" state. Recall *rules* run inside the app against the procedure log,
+ * so the server acts on the recalls those rules produced rather than
+ * re-deriving them.
  *
  * Window: due today, or up to 14 days ago. Older ones are left for the clinic;
  * a recall months late reads as an error, not a reminder.

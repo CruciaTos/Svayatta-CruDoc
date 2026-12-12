@@ -3,6 +3,7 @@ import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter/foundation.dart';
 
 import 'package:doctor_management_app/core/services/field_cipher.dart';
+import 'package:doctor_management_app/features/dental/data/dental_sync.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 
 /// Turns downloaded Firestore documents into SQLite rows for
@@ -400,6 +401,12 @@ Map<String, Object?> syncSqliteRowFor(
         'lastSyncedAt': now,
         'remoteGone': 0,
       };
+    case 'dental_procedure_catalog':
+    case 'tooth_chart_entries':
+    case 'procedure_log_entries':
+    case 'treatment_plan_line_items':
+    case 'sterilization_log_entries':
+      return dentalSqliteRow(collection, id, data, doctorId, now);
     default:
       throw ArgumentError('Unsupported sync collection: $collection');
   }

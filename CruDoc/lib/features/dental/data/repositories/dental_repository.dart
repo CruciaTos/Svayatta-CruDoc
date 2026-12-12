@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:doctor_management_app/features/dental/records/recall_rule_sync.dart';
 import 'package:doctor_management_app/core/database/local_database.dart';
+import 'package:doctor_management_app/core/services/firestore_sync_service.dart';
 import 'package:doctor_management_app/core/services/local_database_service.dart';
 import 'package:doctor_management_app/features/dental/data/models/dental_procedure_catalog_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
@@ -23,7 +24,46 @@ class DentalRepository {
   }) : _localDbService = localDbService ?? LocalDatabaseService.instance,
        _firestore = firestore;
 
+  /// For code with no providers, such as background tasks.
+  static final DentalRepository instance = DentalRepository();
+
   FirebaseFirestore? get firestore => _firestore;
+
+  static final StreamController<void> _changes =
+      StreamController<void>.broadcast();
+  static Stream<void> get changes => _changes.stream;
+  static void notifyChanged() => _changes.add(null);
+
+  void _changed() {
+    notifyChanged();
+    // The sync service needs Firebase, which unit tests don't start.
+    try {
+      unawaited(FirestoreSyncService.instance.triggerPostWriteSync());
+    } catch (_) {}
+  }
+
+  /// Saves a row to be uploaded. A row that already exists keeps what sync
+  /// knows about it and gets a new updatedAt.
+  Future<void> _save(String table, Map<String, dynamic> row) async {
+    final db = await _localDbService.localDatabase;
+    final old = await db.query(
+      table,
+      columns: ['lastSyncedAt', 'remoteGone'],
+      where: 'id = ?',
+      whereArgs: [row['id']],
+      limit: 1,
+    );
+    await db.insert(table, {
+      ...row,
+      'syncStatus': 'pending',
+      if (old.isNotEmpty) ...{
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        'lastSyncedAt': old.first['lastSyncedAt'],
+        'remoteGone': old.first['remoteGone'],
+      },
+    }, conflictAlgorithm: LocalConflictAlgorithm.replace);
+    _changed();
+  }
 
   // ---------------------------------------------------------------------------
   // DENTAL PROCEDURE CATALOG
@@ -46,14 +86,8 @@ class DentalRepository {
     return rows.map((r) => DentalProcedureCatalogModel.fromMap(r)).toList();
   }
 
-  Future<void> saveCatalogItem(DentalProcedureCatalogModel item) async {
-    final db = await _localDbService.localDatabase;
-    await db.insert(
-      'dental_procedure_catalog',
-      item.toMap(),
-      conflictAlgorithm: LocalConflictAlgorithm.replace,
-    );
-  }
+  Future<void> saveCatalogItem(DentalProcedureCatalogModel item) =>
+      _save('dental_procedure_catalog', item.toMap());
 
   Future<void> archiveCatalogItem(String id) async {
     final db = await _localDbService.localDatabase;
@@ -67,6 +101,7 @@ class DentalRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    _changed();
   }
 
   Future<void> restoreCatalogItem(String id) async {
@@ -81,6 +116,25 @@ class DentalRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    _changed();
+  }
+
+  /// Brings back an archived or deleted procedure. False if there is none.
+  Future<bool> reviveCatalogItem(String id) async {
+    final db = await _localDbService.localDatabase;
+    final count = await db.update(
+      'dental_procedure_catalog',
+      {
+        'isActive': 1,
+        'isDeleted': 0,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        'syncStatus': 'pending',
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (count > 0) _changed();
+    return count > 0;
   }
 
   /// Soft-deletes catalog items (isDeleted, like procedure logs), so sync
@@ -96,6 +150,7 @@ class DentalRepository {
         whereArgs: [id],
       );
     }
+    _changed();
   }
 
   // ---------------------------------------------------------------------------
@@ -129,14 +184,8 @@ class DentalRepository {
     return rows.map((r) => ToothChartEntryModel.fromMap(r)).toList();
   }
 
-  Future<void> saveToothChartEntry(ToothChartEntryModel entry) async {
-    final db = await _localDbService.localDatabase;
-    await db.insert(
-      'tooth_chart_entries',
-      entry.toMap(),
-      conflictAlgorithm: LocalConflictAlgorithm.replace,
-    );
-  }
+  Future<void> saveToothChartEntry(ToothChartEntryModel entry) =>
+      _save('tooth_chart_entries', entry.toMap());
 
   /// Soft-deletes a chart row (undoing a change in its own visit).
   Future<void> deleteToothChartEntry(String id) async {
@@ -151,6 +200,7 @@ class DentalRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    _changed();
   }
 
   // ---------------------------------------------------------------------------
@@ -184,12 +234,7 @@ class DentalRepository {
   }
 
   Future<void> saveProcedureLog(DentalProcedureLogModel log) async {
-    final db = await _localDbService.localDatabase;
-    await db.insert(
-      'procedure_log_entries',
-      log.toMap(),
-      conflictAlgorithm: LocalConflictAlgorithm.replace,
-    );
+    await _save('procedure_log_entries', log.toMap());
     if (log.status == 'completed') {
       unawaited(RecallRuleSync.run(log.doctorId, patientId: log.patientId));
     }
@@ -207,6 +252,7 @@ class DentalRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    _changed();
   }
 
   // ---------------------------------------------------------------------------
@@ -251,14 +297,7 @@ class DentalRepository {
 
   Future<void> saveTreatmentPlanLineItem(
     TreatmentPlanLineItemModel item,
-  ) async {
-    final db = await _localDbService.localDatabase;
-    await db.insert(
-      'treatment_plan_line_items',
-      item.toMap(),
-      conflictAlgorithm: LocalConflictAlgorithm.replace,
-    );
-  }
+  ) => _save('treatment_plan_line_items', item.toMap());
 
   Future<void> updateTreatmentPlanLineItemStatus(
     String id,
@@ -275,6 +314,7 @@ class DentalRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    _changed();
   }
 
   Future<void> deleteTreatmentPlanLineItem(String id) async {
@@ -289,6 +329,7 @@ class DentalRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    _changed();
   }
 
   // ---------------------------------------------------------------------------
@@ -308,12 +349,6 @@ class DentalRepository {
     return rows.map((r) => SterilizationLogModel.fromMap(r)).toList();
   }
 
-  Future<void> saveSterilizationLog(SterilizationLogModel log) async {
-    final db = await _localDbService.localDatabase;
-    await db.insert(
-      'sterilization_log_entries',
-      log.toMap(),
-      conflictAlgorithm: LocalConflictAlgorithm.replace,
-    );
-  }
+  Future<void> saveSterilizationLog(SterilizationLogModel log) =>
+      _save('sterilization_log_entries', log.toMap());
 }

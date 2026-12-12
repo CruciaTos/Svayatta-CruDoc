@@ -16,6 +16,8 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/database/local_database.dart';
 import 'package:doctor_management_app/core/database/sqlcipher_local_database.dart';
 import 'package:doctor_management_app/core/database/windows_local_database.dart';
+import 'package:doctor_management_app/features/dental/data/dental_sync.dart';
+import 'package:doctor_management_app/features/dental/data/seed/dental_catalog_seed.dart';
 
 /// Singleton SQLite database service for CruDoc's local-first data layer.
 ///
@@ -310,6 +312,20 @@ class LocalDatabaseService extends ChangeNotifier {
         message.contains('open_failed');
   }
 
+  /// Whether this device already holds a SQLCipher passphrase (or uses
+  /// unencrypted Windows SQLite). Background tasks check this before opening
+  /// the database so they never invent a fresh passphrase if Keystore isn't
+  /// unlocked yet.
+  Future<bool> hasPassphraseStored() async {
+    if (kIsWeb || Platform.isWindows) return true;
+    try {
+      final existing = await _secureStorage.read(key: _dbPassphraseKey);
+      return existing != null && existing.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Encrypts the local SQLite file at rest with a random 256-bit passphrase
   /// unique to this device install. The passphrase itself lives only in
   /// OS-backed secure storage (Android Keystore / iOS Keychain) — it never
@@ -509,6 +525,17 @@ class LocalDatabaseService extends ChangeNotifier {
         columns: _generatedDocumentsColumns,
       );
 
+      const backfillKey = 'dentalSyncBackfillV1';
+      final done = await txn.query(
+        'app_meta',
+        where: 'key = ?',
+        whereArgs: [backfillKey],
+      );
+      if (done.isEmpty) {
+        await backfillDentalSync(txn);
+        await txn.insert('app_meta', {'key': backfillKey, 'value': '1'});
+      }
+
       await _createIndexes(txn);
 
       // Clean up any legacy placeholder stub patients that were created as unarchived
@@ -523,6 +550,57 @@ class LocalDatabaseService extends ChangeNotifier {
           AND isArchived = 0
       ''');
     });
+  }
+
+  /// Queues every dental row never uploaded, and gives default procedures
+  /// the shared id so two devices don't end up with two of each.
+  @visibleForTesting
+  static Future<void> backfillDentalSync(LocalDatabaseExecutor db) async {
+    for (final table in dentalSyncCollections) {
+      await db.update(
+        table,
+        {'syncStatus': 'pending'},
+        where: 'lastSyncedAt IS NULL',
+      );
+    }
+    final codes = {
+      for (final t in DentalCatalogSeed.defaultTemplates)
+        (t['code'] as String).toUpperCase(),
+    };
+    final rows = await db.query(
+      'dental_procedure_catalog',
+      columns: ['id', 'doctorId', 'code'],
+      where: 'lastSyncedAt IS NULL',
+      // The one in use gets the shared id.
+      orderBy: 'isDeleted ASC, isActive DESC, createdAt ASC',
+    );
+    final taken = <String>{};
+    for (final row in rows) {
+      final code = (row['code'] as String? ?? '').toUpperCase();
+      final doctorId = row['doctorId'] as String? ?? '';
+      if (doctorId.isEmpty || !codes.contains(code)) continue;
+      final newId = DentalCatalogSeed.seedId(doctorId, code);
+      if (!taken.add(newId)) continue;
+      final oldId = row['id']! as String;
+      if (oldId == newId) continue;
+      await db.update(
+        'dental_procedure_catalog',
+        {'id': newId},
+        where: 'id = ?',
+        whereArgs: [oldId],
+      );
+      for (final table in [
+        'procedure_log_entries',
+        'treatment_plan_line_items',
+      ]) {
+        await db.update(
+          table,
+          {'procedureCatalogId': newId},
+          where: 'procedureCatalogId = ?',
+          whereArgs: [oldId],
+        );
+      }
+    }
   }
 
   Future<void> _createPatientsTable(LocalDatabaseExecutor db) async {
@@ -1664,6 +1742,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'syncStatus': "syncStatus TEXT NOT NULL DEFAULT 'synced'",
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
+    'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
   };
 
   Future<void> _createToothChartEntriesTable(LocalDatabaseExecutor db) async {
@@ -1713,6 +1792,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'syncStatus': "syncStatus TEXT NOT NULL DEFAULT 'synced'",
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
+    'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
   };
 
   Future<void> _createProcedureLogEntriesTable(LocalDatabaseExecutor db) async {
@@ -1760,6 +1840,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'syncStatus': "syncStatus TEXT NOT NULL DEFAULT 'synced'",
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
+    'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
   };
 
   /// Oral & Maxillofacial Radiology records (studies, reports, referrers,
@@ -2006,6 +2087,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'syncStatus': "syncStatus TEXT NOT NULL DEFAULT 'synced'",
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
+    'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
   };
 
   Future<void> _createTreatmentPlanLineItemsTable(
@@ -2051,6 +2133,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'syncStatus': "syncStatus TEXT NOT NULL DEFAULT 'synced'",
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
+    'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
   };
 
   static const Map<String, String> _pendingUploadsColumns = {

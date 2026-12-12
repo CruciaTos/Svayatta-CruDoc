@@ -1,10 +1,10 @@
-import 'package:uuid/uuid.dart';
 import 'package:doctor_management_app/features/dental/data/models/dental_procedure_catalog_model.dart';
 import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
 
 /// Idempotent starter catalog seed for new dental clinics.
 class DentalCatalogSeed {
-  static const _uuid = Uuid();
+  static String seedId(String doctorId, String code) =>
+      '${doctorId}_seed_${code.toUpperCase()}';
 
   /// Default common procedure templates for Indian dental practices.
   static List<Map<String, dynamic>> get defaultTemplates => const [
@@ -117,9 +117,13 @@ class DentalCatalogSeed {
       if (existingCodes.contains(code.toUpperCase())) {
         continue; // preserve existing clinic edits
       }
+      if (await repository.reviveCatalogItem(seedId(doctorId, code))) {
+        insertedCount++;
+        continue;
+      }
 
       final newItem = DentalProcedureCatalogModel(
-        id: _uuid.v4(),
+        id: seedId(doctorId, code),
         doctorId: doctorId,
         code: code,
         name: template['name'] as String,

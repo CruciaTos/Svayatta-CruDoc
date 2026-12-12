@@ -11,12 +11,21 @@ final dentalRepositoryProvider = Provider<DentalRepository>((ref) {
   return DentalRepository();
 });
 
+final dentalDataVersionProvider = StreamProvider<int>((ref) async* {
+  yield 0;
+  var version = 0;
+  await for (final _ in DentalRepository.changes) {
+    yield ++version;
+  }
+});
+
 /// FutureProvider for fetching dental procedure catalog items for a doctor.
 final dentalCatalogProvider =
     FutureProvider.family<List<DentalProcedureCatalogModel>, String>((
       ref,
       doctorId,
     ) async {
+      ref.watch(dentalDataVersionProvider);
       final repository = ref.watch(dentalRepositoryProvider);
       return repository.getProcedureCatalog(doctorId, includeArchived: true);
     });
@@ -27,6 +36,7 @@ final patientToothChartProvider =
       ref,
       patientId,
     ) async {
+      ref.watch(dentalDataVersionProvider);
       final repository = ref.watch(dentalRepositoryProvider);
       return repository.getToothChartForPatient(patientId);
     });
@@ -37,6 +47,7 @@ final patientProcedureLogProvider =
       ref,
       patientId,
     ) async {
+      ref.watch(dentalDataVersionProvider);
       final repository = ref.watch(dentalRepositoryProvider);
       return repository.getProcedureLogsForPatient(patientId);
     });
@@ -47,6 +58,7 @@ final visitProcedureLogProvider =
       ref,
       visitId,
     ) async {
+      ref.watch(dentalDataVersionProvider);
       final repository = ref.watch(dentalRepositoryProvider);
       return repository.getProcedureLogsForVisit(visitId);
     });
@@ -57,6 +69,7 @@ final patientTreatmentPlanProvider =
       ref,
       patientId,
     ) async {
+      ref.watch(dentalDataVersionProvider);
       final repository = ref.watch(dentalRepositoryProvider);
       return repository.getTreatmentPlanLineItems(patientId);
     });
@@ -67,6 +80,7 @@ final sterilizationLogProvider =
       ref,
       doctorId,
     ) async {
+      ref.watch(dentalDataVersionProvider);
       final repository = ref.watch(dentalRepositoryProvider);
       return repository.getSterilizationLogs(doctorId);
     });

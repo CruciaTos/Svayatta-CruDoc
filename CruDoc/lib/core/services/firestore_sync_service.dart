@@ -15,6 +15,8 @@ import 'package:doctor_management_app/features/inventory/data/services/inventory
 import 'package:doctor_management_app/features/revenue/data/services/revenue_local_service.dart';
 import 'package:doctor_management_app/features/queue/data/services/queue_local_service.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/dental/data/dental_sync.dart';
+import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_repository.dart';
 import 'package:doctor_management_app/core/database/local_database.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -51,6 +53,7 @@ class FirestoreSyncService {
     'walk_in_queue',
     'dental_records',
     'radiology_docs',
+    ...dentalSyncCollections,
   ];
 
   /// Visit-specific Firestore collections.
@@ -136,6 +139,10 @@ class FirestoreSyncService {
     'walk_in_queue': ClinicPermission.schedule,
     'dental_records': ClinicPermission.clinicalView,
     'radiology_docs': ClinicPermission.clinicalView,
+    'tooth_chart_entries': ClinicPermission.clinicalView,
+    'procedure_log_entries': ClinicPermission.clinicalView,
+    'treatment_plan_line_items': ClinicPermission.clinicalView,
+    'sterilization_log_entries': ClinicPermission.inventory,
     'appointments': ClinicPermission.schedule,
     'visitations': ClinicPermission.schedule,
   };
@@ -210,7 +217,12 @@ class FirestoreSyncService {
     try {
       final db = await _databaseService.localDatabase;
       for (final table in targets.tables) {
-        await db.delete(table);
+        await db.delete(
+          table,
+          where: dentalSyncCollections.contains(table)
+              ? 'lastSyncedAt IS NOT NULL'
+              : null,
+        );
       }
       // Downloaded from scratch if the permission comes back.
       _caughtUpThisSession.removeAll(targets.watermarks);
@@ -352,6 +364,9 @@ class FirestoreSyncService {
     'patients',
     'dental_records',
     'radiology_docs',
+    'tooth_chart_entries',
+    'procedure_log_entries',
+    'treatment_plan_line_items',
   };
 
   static bool _narrowsToAssignment(String collection, ClinicAccess? access) =>
@@ -755,6 +770,9 @@ class FirestoreSyncService {
 
     // ── non-visit collections (SQLite table == Firestore collection) ────────
     for (final collection in _collections) {
+      final hold = collection == 'dental_procedure_catalog'
+          ? await _adoptServerDefaults(doctorId)
+          : const <String>{};
       final rows = await db.query(
         collection,
         where: 'syncStatus = ?',
@@ -797,6 +815,7 @@ class FirestoreSyncService {
         final rowDoctorId = row['doctorId'] as String?;
         if (rowDoctorId != null && rowDoctorId != doctorId) continue;
         if (_refusedThisRun.contains('$collection/$id')) continue;
+        if (hold.contains(id)) continue;
 
         final ref = _firestore.collection(collection).doc(id);
         final pendingDelete = row['pendingDelete'] == 1;
@@ -824,6 +843,48 @@ class FirestoreSyncService {
 
     // ── visits table → appointments / visitations Firestore collections ──────
     await _uploadPendingVisits(db, doctorId);
+  }
+
+  /// An unedited default procedure that the server already has takes the
+  /// server's copy instead of overwriting it (it may carry an edited fee).
+  /// Returns the ids that could not be checked and must wait.
+  Future<Set<String>> _adoptServerDefaults(String doctorId) async {
+    const table = 'dental_procedure_catalog';
+    final db = await _databaseService.localDatabase;
+    final rows = await db.query(
+      table,
+      columns: ['id'],
+      where:
+          "doctorId = ? AND syncStatus = 'pending' AND lastSyncedAt IS NULL "
+          'AND isDeleted = 0 AND isActive = 1 AND updatedAt = createdAt',
+      whereArgs: [doctorId],
+    );
+    final hold = <String>{};
+    for (final row in rows) {
+      final id = row['id']! as String;
+      try {
+        final doc = await _firestore
+            .collection(table)
+            .doc(id)
+            .get(const GetOptions(source: Source.server));
+        if (!doc.exists) continue;
+        // updatedAt 0 lets the downloaded copy replace the local one.
+        await db.update(
+          table,
+          {
+            'syncStatus': 'synced',
+            'updatedAt': 0,
+            'lastSyncedAt': DateTime.now().millisecondsSinceEpoch,
+          },
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        await _locked(table, () => _applyDocs(table, doctorId, [doc]));
+      } on FirebaseException catch (_) {
+        hold.add(id);
+      }
+    }
+    return hold;
   }
 
   /// Rows the rules refused on their own this run, as "collection/id".
@@ -1512,6 +1573,15 @@ class FirestoreSyncService {
           'createdAt': _timestampFromMillis(row['createdAt']),
           'updatedAt': FieldValue.serverTimestamp(),
         };
+      case 'dental_procedure_catalog':
+      case 'tooth_chart_entries':
+      case 'procedure_log_entries':
+      case 'treatment_plan_line_items':
+      case 'sterilization_log_entries':
+        return {
+          ...dentalFirestoreData(collection, row, doctorId),
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
       default:
         throw ArgumentError('Unsupported sync collection: $collection');
     }
@@ -2023,7 +2093,11 @@ class FirestoreSyncService {
 
     // Try marking as soft-deleted via commonly used columns.
     // Order: isDeleted, isArchived. If neither affects a row, delete it.
-    final hasIsActive = table != 'dental_records' && table != 'radiology_docs';
+    final hasIsActive =
+        table != 'dental_records' &&
+        table != 'radiology_docs' &&
+        (table == 'dental_procedure_catalog' ||
+            !dentalSyncCollections.contains(table));
     final isDeletedPayload = <String, Object?>{
       'isDeleted': 1,
       if (hasIsActive) 'isActive': 0,
@@ -2118,6 +2192,13 @@ class FirestoreSyncService {
         break;
       case 'radiology_docs':
         RadiologyRepository.notifyDocsChanged();
+        break;
+      case 'dental_procedure_catalog':
+      case 'tooth_chart_entries':
+      case 'procedure_log_entries':
+      case 'treatment_plan_line_items':
+      case 'sterilization_log_entries':
+        DentalRepository.notifyChanged();
         break;
       default:
         break;

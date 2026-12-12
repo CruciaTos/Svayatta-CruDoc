@@ -18,6 +18,7 @@ final dentalDoctorIdProvider = Provider<String>((ref) {
 /// The clinic's procedure list and fees, archived ones included.
 final dentalProcedureListProvider =
     FutureProvider<List<DentalProcedureCatalogModel>>((ref) {
+      ref.watch(dentalDataVersionProvider);
       final doctorId = ref.watch(dentalDoctorIdProvider);
       return ref
           .watch(dentalRepositoryProvider)
@@ -27,6 +28,7 @@ final dentalProcedureListProvider =
 /// Every patient's treatment plan items.
 final clinicTreatmentPlansProvider =
     FutureProvider<List<TreatmentPlanLineItemModel>>((ref) {
+      ref.watch(dentalDataVersionProvider);
       final doctorId = ref.watch(dentalDoctorIdProvider);
       return ref
           .watch(dentalRepositoryProvider)
@@ -36,6 +38,7 @@ final clinicTreatmentPlansProvider =
 /// Autoclave cycles, newest first.
 final clinicSterilizationProvider = FutureProvider<List<SterilizationLogModel>>(
   (ref) {
+    ref.watch(dentalDataVersionProvider);
     final doctorId = ref.watch(dentalDoctorIdProvider);
     return ref.watch(dentalRepositoryProvider).getSterilizationLogs(doctorId);
   },

@@ -240,6 +240,9 @@ class DentalRecordsRepository {
   DentalRecordsRepository({LocalDatabaseService? db})
     : _db = db ?? LocalDatabaseService.instance;
 
+  /// For code with no providers, such as background tasks.
+  static final DentalRecordsRepository instance = DentalRecordsRepository();
+
   final LocalDatabaseService _db;
 
   static final StreamController<void> _changesController =

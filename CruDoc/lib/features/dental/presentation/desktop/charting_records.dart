@@ -772,7 +772,12 @@ class _RecordRow extends StatelessWidget {
                 color: c.inset,
                 shape: cruShape(CruRadius.iconTile),
               ),
-              child: CruIcon(r.icon, size: 18, strokeWidth: 1.8, color: c.label),
+              child: CruIcon(
+                r.icon,
+                size: 18,
+                strokeWidth: 1.8,
+                color: c.label,
+              ),
             ),
             const SizedBox(width: CruSpace.s12),
             Expanded(
@@ -891,9 +896,9 @@ class _RecordCard extends StatelessWidget {
 }
 
 /// One tool tile for phone and tablet, as Home's Quick actions: a rounded
-/// square (blue by day, black in the dark) with a white glyph, then the name
-/// and status on the background, and an amber dot when the record is
-/// waiting. With [dock] the short [ChartRecord.dockLabel] is the name and an
+/// square (blue by day, black in the dark) with a white glyph and the name
+/// inside it, the status under it on the background, and an amber dot when the
+/// record is waiting. With [dock] the short [ChartRecord.dockLabel] is the name and an
 /// empty record reads "New".
 class RecordIconCell extends StatelessWidget {
   const RecordIconCell({super.key, required this.record, this.dock = false});
@@ -948,12 +953,27 @@ class RecordIconCell extends StatelessWidget {
                                   : BorderSide.none,
                             ),
                           ),
-                          child: Center(
-                            child: CruIcon(
-                              r.icon,
-                              size: side * 0.4,
-                              strokeWidth: 1.8,
-                              color: Colors.white,
+                          child: Padding(
+                            padding: const EdgeInsets.all(CruSpace.s4),
+                            // Shrinks together if large text won't fit.
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: SizedBox(
+                                width: side - CruSpace.s8,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CruIcon(
+                                      r.icon,
+                                      size: side * 0.34,
+                                      strokeWidth: 1.8,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(height: CruSpace.s6),
+                                    _TileName(name),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -975,15 +995,8 @@ class RecordIconCell extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: CruSpace.s8),
-                Text(
-                  name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: MobileType.subhead.copyWith(fontSize: 15).tint(c.label),
-                ),
-                if (status != null)
+                if (status != null) ...[
+                  const SizedBox(height: CruSpace.s8),
                   Text(
                     status,
                     maxLines: 1,
@@ -991,12 +1004,34 @@ class RecordIconCell extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: CruType.micro.tabular.tint(statusInk),
                   ),
+                ],
               ],
             );
           },
         ),
       ),
     );
+  }
+}
+
+/// The name inside a tool tile. Two words take two lines; one long word
+/// shrinks instead of breaking.
+class _TileName extends StatelessWidget {
+  const _TileName(this.name);
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final oneWord = !name.trim().contains(' ');
+    final text = Text(
+      name,
+      maxLines: oneWord ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: CruType.caption.w600.tint(Colors.white),
+    );
+    return oneWord ? FittedBox(fit: BoxFit.scaleDown, child: text) : text;
   }
 }
 

@@ -19,6 +19,7 @@ import 'package:doctor_management_app/features/advisor/data/advisor_providers.da
 import 'package:doctor_management_app/features/advisor/data/working_hours_repository.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_engine.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_notice_actions.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_notifications.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_roles.dart';
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
@@ -61,6 +62,13 @@ Future<void> cacheAdvisorBackgroundMeta({
   } catch (_) {}
 }
 
+/// What a suggestion's notification carries back when tapped.
+Map<String, String> advisorNoticeData(Advice advice) => {
+  'type': 'advisor',
+  'adviceId': advice.id,
+  'kind': advice.kind.name,
+};
+
 /// Schedules predictable morning advisor notifications via `zonedSchedule`.
 /// Used on both Android (backup if WorkManager is delayed) and iOS (where
 /// background refresh is not dependable).
@@ -72,6 +80,7 @@ class AdvisorNotificationScheduler {
   static Future<void> sync({
     required List<Advice> advice,
     required DateTime now,
+    required AdviceMay may,
     bool requestPermissions = true,
   }) async {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
@@ -104,7 +113,8 @@ class AdvisorNotificationScheduler {
           title: n.advice.title,
           body: n.advice.reason,
           when: n.when,
-          data: {'type': 'advisor', 'adviceId': n.advice.id},
+          data: advisorNoticeData(n.advice),
+          actions: noticeActionsFor(n.advice, may),
           requestPermissions: requestPermissions,
         );
       }
@@ -220,9 +230,15 @@ Future<void> runAdvisorBackgroundCheck({DateTime? nowOverride}) async {
       if (!dismissed.contains(a.id)) a,
   ];
 
+  final may = (
+    schedule: access.can(ClinicPermission.schedule),
+    settings: access.can(ClinicPermission.settings),
+    editPatients: access.can(ClinicPermission.patientsEdit),
+  );
   await AdvisorNotificationScheduler.sync(
     advice: advice,
     now: now,
+    may: may,
     requestPermissions: false,
   );
 
@@ -245,7 +261,8 @@ Future<void> runAdvisorBackgroundCheck({DateTime? nowOverride}) async {
     id: stableAdvisorNoticeId('instant:${chosen.id}'),
     title: chosen.title,
     body: chosen.reason,
-    data: {'type': 'advisor', 'adviceId': chosen.id},
+    data: advisorNoticeData(chosen),
+    actions: noticeActionsFor(chosen, may),
     forceSystemNotification: true,
     requestPermissions: false,
   );

@@ -793,10 +793,12 @@ class DismissedAdvice extends AsyncNotifier<Set<String>> {
   }
 
   Future<void> dismiss(String id) async {
-    final all = [...?state.value, id];
+    final prefs = await SharedPreferences.getInstance();
+    // A notification's Dismiss may have added some since this was read.
+    await prefs.reload();
+    final all = <String>{...?prefs.getStringList(_key), id}.toList();
     final kept = all.length > _keep ? all.sublist(all.length - _keep) : all;
     state = AsyncData({...kept});
-    final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_key, kept);
   }
 }

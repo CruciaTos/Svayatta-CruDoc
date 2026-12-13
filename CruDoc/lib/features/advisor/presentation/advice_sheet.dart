@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,11 +11,19 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_roles.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_solutions.dart';
 import 'package:doctor_management_app/features/advisor/presentation/hours_editor.dart';
+import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
+import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
+import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
+import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
 import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
 import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
+import 'package:doctor_management_app/features/curo/presentation/curo_chat_panel.dart';
+import 'package:doctor_management_app/features/curo/presentation/curo_controller.dart';
+import 'package:doctor_management_app/features/curo/presentation/curo_launcher.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
@@ -21,7 +31,10 @@ import 'package:doctor_management_app/features/mobile/mobile_schedule.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
+import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
+import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// One suggestion with its rows and their actions. A one-off suggestion isn't
@@ -30,7 +43,11 @@ Future<void> showAdviceSheet(
   BuildContext context,
   Advice advice, {
   bool dismissible = true,
-}) => showAdvisorPanel(context, _AdviceBody(advice, dismissible: dismissible));
+  AdviceDo? run,
+}) => showAdvisorPanel(
+  context,
+  _AdviceBody(advice, dismissible: dismissible, run: run),
+);
 
 /// Every suggestion, when more than fit in the box.
 Future<void> showAllAdvice(BuildContext context) =>
@@ -258,9 +275,12 @@ class AdviceLine extends StatelessWidget {
 }
 
 class _AdviceBody extends ConsumerStatefulWidget {
-  const _AdviceBody(this.advice, {this.dismissible = true});
+  const _AdviceBody(this.advice, {this.dismissible = true, this.run});
 
   final bool dismissible;
+
+  /// A notification button already tapped: done as soon as the sheet opens.
+  final AdviceDo? run;
 
   /// Kept as opened: moving the visits changes what the engine says next,
   /// and the moved rows still offer their messages.
@@ -279,16 +299,46 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       if (_rows[i].action == AdviceDo.move) i,
   };
   final Set<int> _done = {};
+
+  /// Rows dealt with by a second solution, and what to say for each.
+  final Map<int, String> _solved = {};
   String? _notice;
   bool _busy = false;
 
-  Patient? _patient(AdviceRow row) {
-    var id = row.patientId;
-    if (id == null) {
-      for (final v in ref.read(allVisitsProvider).value ?? const []) {
-        if (v.id == row.visitId) id = v.patientId;
-      }
+  @override
+  void initState() {
+    super.initState();
+    if (widget.run != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _runTapped());
     }
+  }
+
+  /// Runs the notification's button on the only row, once the lists it needs
+  /// have loaded (the app may have just started).
+  Future<void> _runTapped() async {
+    final run = widget.run;
+    if (run == null || _rows.length != 1) return;
+    try {
+      await ref.read(patientsStreamProvider.future);
+      await ref.read(allVisitsProvider.future);
+    } catch (e) {
+      debugPrint('advisor notification action: $e');
+    }
+    if (!mounted || !solutionsFor(widget.advice.kind, _rows[0]).contains(run)) {
+      return;
+    }
+    await _act(0, run);
+  }
+
+  Visit? _visit(String? id) {
+    for (final v in ref.read(allVisitsProvider).value ?? const <Visit>[]) {
+      if (v.id == id) return v;
+    }
+    return null;
+  }
+
+  Patient? _patient(AdviceRow row) {
+    final id = row.patientId ?? _visit(row.visitId)?.patientId;
     for (final p in ref.read(patientsStreamProvider).value ?? const []) {
       if (p.id == id) return p;
     }
@@ -374,21 +424,25 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
     go(root, container);
   }
 
-  Future<void> _act(int i) async {
+  Future<void> _act(int i, AdviceDo solution) async {
     final row = _rows[i];
     final desktop = usesDesktopLayout(context);
     final patient = _patient(row);
-    final needsPatient =
-        row.action == AdviceDo.move ||
-        row.action == AdviceDo.message ||
-        row.action == AdviceDo.book ||
-        row.action == AdviceDo.openPatient;
+    final needsPatient = const {
+      AdviceDo.move,
+      AdviceDo.message,
+      AdviceDo.book,
+      AdviceDo.openPatient,
+      AdviceDo.reschedule,
+      AdviceDo.editPatient,
+      AdviceDo.askCuro,
+    }.contains(solution);
     if (needsPatient && patient == null) {
       setState(() => _notice = "Couldn't find this patient.");
       return;
     }
     final feedback = ref.read(adviceConfidenceFeedbackProvider.notifier);
-    switch (row.action) {
+    switch (solution) {
       case AdviceDo.move || AdviceDo.message:
         await feedback.recordActed(widget.advice.kind);
         if (!mounted) return;
@@ -398,7 +452,12 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
           context,
           patient: patient!,
           visitRepository: ref.read(visitRepositoryProvider),
-          initialDate: row.day,
+          // Elsewhere the row's day is a deadline, not a day to book.
+          initialDate:
+              row.action == AdviceDo.book ||
+                  widget.advice.kind == AdviceKind.quietDay
+              ? row.day
+              : null,
         );
         if (booked) {
           await feedback.recordActed(widget.advice.kind);
@@ -413,7 +472,8 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
               : openMobilePatient(root, patient!);
         });
       case AdviceDo.openDay:
-        final day = row.day ?? row.moveTo;
+        final day =
+            row.day ?? _visit(row.visitId)?.scheduledStart ?? row.moveTo;
         if (day == null) return;
         await feedback.recordActed(widget.advice.kind);
         if (!mounted) return;
@@ -522,7 +582,175 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
               }
           }
         });
+      case AdviceDo.openQueue:
+        await feedback.recordActed(widget.advice.kind);
+        if (!mounted) return;
+        _leave((root, container) {
+          Navigator.of(root).popUntil((r) => r.isFirst);
+          if (desktop) {
+            container.read(shellNavigatorProvider)?.call(DesktopTab.queue);
+          } else {
+            container.read(mobileTabSwitcherProvider)?.call(MobileTab.schedule);
+          }
+        });
+      case AdviceDo.markDone:
+        await _markDone(i, patient);
+      case AdviceDo.reschedule:
+        await _reschedule(i, patient!);
+      case AdviceDo.editPatient:
+        await PatientActions.edit(context, ref, patient!);
+      case AdviceDo.requeue:
+        await _solve(i, 'Back in queue', () async {
+          await ref.read(queueRepositoryProvider).requeue(row.refId!);
+        });
+      case AdviceDo.finishTask:
+        final todo = (ref.read(myTodosProvider).value ?? const [])
+            .where((t) => t.id == row.refId)
+            .firstOrNull;
+        final todos = ref.read(todoRepositoryProvider);
+        if (todo == null || todos == null) {
+          setState(() => _notice = "Couldn't find this task.");
+          return;
+        }
+        await _solve(i, 'Done', () => todos.complete(todo));
+      case AdviceDo.askCuro:
+        await feedback.recordActed(widget.advice.kind);
+        if (!mounted) return;
+        _askCuro(
+          widget.advice.kind == AdviceKind.painNotImproving ||
+                  widget.advice.kind == AdviceKind.referralSilent
+              ? "Summarise ${patient!.fullName}'s recent session notes and "
+                    'visits.'
+              : 'Find a free time and book a visit for ${patient!.fullName}.'
+                    '${row.subtitle.isEmpty ? '' : ' Reason: ${row.subtitle}.'}',
+        );
     }
+  }
+
+  /// Runs one change and marks the row with [label].
+  Future<void> _solve(int i, String label, Future<void> Function() run) async {
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    try {
+      await run();
+      await ref
+          .read(adviceConfidenceFeedbackProvider.notifier)
+          .recordActed(widget.advice.kind);
+      if (mounted) setState(() => _solved[i] = label);
+    } catch (e) {
+      debugPrint('advisor action failed: $e');
+      if (mounted) {
+        setState(() => _notice = "${_rows[i].title}: that didn't work.");
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Completing a visit also books its money, so that is said first.
+  Future<void> _markDone(int i, Patient? patient) async {
+    final row = _rows[i];
+    final repo = ref.read(visitRepositoryProvider);
+    final visit = await repo.getVisit(row.visitId ?? '');
+    if (!mounted) return;
+    if (visit == null || visit.status != VisitStatus.scheduled) {
+      setState(() => _notice = '${row.title}: this visit is already closed.');
+      return;
+    }
+    if (!visit.isPaid) {
+      final money = visit.visitType == VisitType.clinic
+          ? '₹${kAppointmentCompletionFee.round()} is recorded as paid.'
+          : '₹${kVisitationPendingPaymentAmount.round()} is added as a '
+                'pending payment.';
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => PatientDialog(
+          title: 'Mark as done?',
+          body: Text(
+            '${patient?.fullName ?? row.title}, ${row.subtitle}. $money',
+            style: CruType.text.tabular.tint(ctx.cru.label2),
+          ),
+          cancelLabel: 'Cancel',
+          confirmLabel: 'Mark as done',
+          onConfirm: () => Navigator.of(ctx).pop(true),
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    await _solve(
+      i,
+      'Done',
+      () => repo.updateStatus(visit.id, VisitStatus.completed),
+    );
+  }
+
+  Future<void> _reschedule(int i, Patient patient) async {
+    final row = _rows[i];
+    final visit = _visit(row.visitId);
+    if (visit == null || visit.status != VisitStatus.scheduled) {
+      setState(() => _notice = "${row.title}: this visit can't be moved.");
+      return;
+    }
+    ApptItem item(Visit v, Patient p) => ApptItem(
+      visit: v,
+      patient: p,
+      status: ApptStatus.booked,
+      name: p.fullName,
+      firstName: p.fullName.split(' ').first,
+      shortName: p.fullName,
+      isNewPatient: false,
+    );
+    final group = visit.groupId;
+    final others = [
+      if (group != null && group.isNotEmpty)
+        for (final v in ref.read(allVisitsProvider).value ?? const <Visit>[])
+          if (v.id != visit.id && v.groupId == group && !v.isDeleted) v,
+    ];
+    final lead = item(visit, patient);
+    final repo = ref.read(visitRepositoryProvider);
+    await ApptActions.reschedule(
+      context,
+      ref,
+      others.isEmpty
+          ? lead
+          : ApptItem.group([lead, for (final v in others) item(v, patient)]),
+    );
+    final after = await repo.getVisit(visit.id);
+    if (after == null || after.scheduledStart == visit.scheduledStart) return;
+    await ref
+        .read(adviceConfidenceFeedbackProvider.notifier)
+        .recordActed(widget.advice.kind);
+    if (!mounted) return;
+    setState(() {
+      _solved[i] = 'Moved';
+      _ticked.remove(i);
+    });
+  }
+
+  /// Closes this panel and asks Curo; anything Curo would change still asks.
+  void _askCuro(String message) {
+    _leave((root, container) {
+      unawaited(container.read(curoChatProvider.notifier).send(message));
+      if (usesDesktopLayout(root)) {
+        unawaited(
+          showAdvisorPanel(
+            root,
+            Builder(
+              builder: (context) => SizedBox(
+                height: CuroLauncher.panelMaxHeight,
+                child: CuroChatPanel(
+                  onClose: () => Navigator.of(context).pop(),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else {
+        unawaited(showCuroSheet(root));
+      }
+    });
   }
 
   void _openDesktopOrMobileTab(
@@ -538,45 +766,84 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
     }
   }
 
-  Widget? _trailing(int i, bool canSchedule, bool canSettings) {
+  /// The row's buttons and "done" marks, for what this person may do.
+  List<Widget> _buttons(
+    int i, {
+    required bool canSchedule,
+    required bool canSettings,
+    required bool canEditPatients,
+    required bool canAsk,
+  }) {
     final c = context.cru;
     final row = _rows[i];
-    Widget button(String label) =>
-        CruCapsuleButton(label: label, onPressed: () => _act(i));
     Widget done(String label) =>
         Text(label, style: CruType.subhead.w600.tint(c.greenText));
-    if (row.action == AdviceDo.move && _oneSlot) {
-      if (_done.contains(i)) return done('Moved');
-      if (_done.isNotEmpty) return null;
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          button('Ask'),
-          if (canSchedule) ...[
-            const SizedBox(width: CruSpace.s8),
-            CruCapsuleButton(
-              label: 'Move',
-              onPressed: _busy ? null : () => _moveOne(i),
-            ),
-          ],
-        ],
-      );
+    Widget button(String label, AdviceDo solution) => CruCapsuleButton(
+      label: label,
+      onPressed: _busy ? null : () => _act(i, solution),
+    );
+    final solved = _solved[i];
+    if (solved != null) return [done(solved)];
+
+    final out = <Widget>[];
+    for (final solution in solutionsFor(widget.advice.kind, row)) {
+      switch (solution) {
+        case AdviceDo.move when _oneSlot:
+          if (_done.contains(i)) return [done('Moved')];
+          if (_done.isNotEmpty) return const [];
+          out.add(button('Ask', AdviceDo.move));
+          if (canSchedule) {
+            out.add(
+              CruCapsuleButton(
+                label: 'Move',
+                onPressed: _busy ? null : () => _moveOne(i),
+              ),
+            );
+          }
+        case AdviceDo.move:
+          if (!_done.contains(i)) continue;
+          out.add(
+            row.message == null
+                ? done('Moved')
+                : button('Send WhatsApp', AdviceDo.move),
+          );
+        case AdviceDo.message:
+          out.add(button('WhatsApp', solution));
+        case AdviceDo.book:
+          if (_done.contains(i)) return [done('Booked')];
+          if (canSchedule) out.add(button('Book', solution));
+        case AdviceDo.askCuro:
+          if (canAsk && !_done.contains(i)) {
+            out.add(button('Ask Curo', solution));
+          }
+        case AdviceDo.openPatient:
+          out.add(button('Open', solution));
+        case AdviceDo.openDay:
+          out.add(button('Open day', solution));
+        case AdviceDo.openQueue:
+          out.add(button('Open queue', solution));
+        case AdviceDo.setLength:
+          if (_done.contains(i)) return [done('Saved')];
+          if (canSettings) {
+            out.add(button('Use ${row.minutes ?? ''} min', solution));
+          }
+        case AdviceDo.openHours:
+          out.add(button('Set hours', solution));
+        case AdviceDo.openTab:
+          out.add(button('Open', solution));
+        case AdviceDo.markDone:
+          if (canSchedule) out.add(button('Mark as done', solution));
+        case AdviceDo.reschedule:
+          if (canSchedule) out.add(button('Reschedule', solution));
+        case AdviceDo.editPatient:
+          if (canEditPatients) out.add(button('Add number', solution));
+        case AdviceDo.requeue:
+          if (canSchedule) out.add(button('Call again', solution));
+        case AdviceDo.finishTask:
+          out.add(button('Mark as done', solution));
+      }
     }
-    return switch (row.action) {
-      AdviceDo.move when !_done.contains(i) => null,
-      AdviceDo.move when row.message == null => done('Moved'),
-      AdviceDo.move => button('Send WhatsApp'),
-      AdviceDo.message => button('WhatsApp'),
-      AdviceDo.book when _done.contains(i) => done('Booked'),
-      AdviceDo.book => canSchedule ? button('Book') : null,
-      AdviceDo.openPatient => button('Open'),
-      AdviceDo.openDay => button('Open day'),
-      AdviceDo.setLength when _done.contains(i) => done('Saved'),
-      AdviceDo.setLength =>
-        canSettings ? button('Use ${row.minutes ?? ''} min') : null,
-      AdviceDo.openHours => button('Set hours'),
-      AdviceDo.openTab => button('Open'),
-    };
+    return out;
   }
 
   @override
@@ -584,6 +851,12 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
     final c = context.cru;
     final canSchedule = ref.watch(clinicCanProvider(ClinicPermission.schedule));
     final canSettings = ref.watch(clinicCanProvider(ClinicPermission.settings));
+    final canEditPatients = ref.watch(
+      clinicCanProvider(ClinicPermission.patientsEdit),
+    );
+    final canAsk =
+        ref.watch(clinicAccessProvider).value?.allowsModule('ai_assistant') ??
+        false;
     // Keep the lookups the row actions read alive while open.
     ref.watch(patientsStreamProvider);
     ref.watch(workingHoursProvider);
@@ -629,7 +902,15 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
                     !_oneSlot &&
                     row.action == AdviceDo.move &&
                     !_done.contains(i);
-                final trailing = _trailing(i, canSchedule, canSettings);
+                final buttons = _buttons(
+                  i,
+                  canSchedule: canSchedule,
+                  canSettings: canSettings,
+                  canEditPatients: canEditPatients,
+                  canAsk: canAsk,
+                );
+                // One button sits beside the text; more go under it.
+                final beside = buttons.length == 1;
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
                   child: Row(
@@ -664,12 +945,21 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
                                 style: CruType.caption.tabular.tint(c.label2),
                               ),
                             ],
+                            if (buttons.length > 1) ...[
+                              const SizedBox(height: CruSpace.s8),
+                              Wrap(
+                                spacing: CruSpace.s8,
+                                runSpacing: CruSpace.s8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: buttons,
+                              ),
+                            ],
                           ],
                         ),
                       ),
-                      if (trailing != null) ...[
+                      if (beside) ...[
                         const SizedBox(width: CruSpace.s12),
-                        trailing,
+                        buttons.single,
                       ],
                     ],
                   ),

@@ -4,15 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/push_notifications.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_notice_actions.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_notifications.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
 
-/// Announces an urgent suggestion in the island: once a day each, and at
-/// most one every ten minutes.
+/// Announces an urgent suggestion (a notification with buttons on a phone,
+/// else the island): once a day each, and at most one every ten minutes.
 class AdviceIslandWatcher extends ConsumerStatefulWidget {
   const AdviceIslandWatcher({super.key, required this.child});
 
@@ -31,12 +35,16 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
   DateTime? _last;
   bool _busy = false;
   String? _pendingAdviceId;
+  AdviceDo? _pendingDo;
+  AppLifecycleListener? _lifecycle;
 
   @override
   void initState() {
     super.initState();
     PushNotifications.instance.setRoute('advisor', _openFromNotification);
     unawaited(PushNotifications.instance.ensureInitialized());
+    // Dismiss on a notification is written by another isolate.
+    _lifecycle = AppLifecycleListener(onResume: _reloadDismissed);
     // Let the app settle and the island appear first.
     _start = Timer(const Duration(seconds: 5), () {
       ref.listenManual(
@@ -50,18 +58,34 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
   @override
   void dispose() {
     _start?.cancel();
+    _lifecycle?.dispose();
     PushNotifications.instance.clearRoute('advisor', _openFromNotification);
     super.dispose();
   }
 
+  Future<void> _reloadDismissed() async {
+    await (await SharedPreferences.getInstance()).reload();
+    if (!mounted) return;
+    ref.invalidate(dismissedAdviceProvider);
+    ref.invalidate(adviceConfidenceFeedbackProvider);
+  }
+
+  AdviceMay get _may => (
+    schedule: ref.read(clinicCanProvider(ClinicPermission.schedule)),
+    settings: ref.read(clinicCanProvider(ClinicPermission.settings)),
+    editPatients: ref.read(clinicCanProvider(ClinicPermission.patientsEdit)),
+  );
+
   void _openFromNotification(Map<String, dynamic> data) {
     final id = data['adviceId'];
     if (id is! String || id.isEmpty || !mounted) return;
+    // The button tapped, if it was one that does something.
+    final run = AdviceDo.values.asNameMap()[data['do']];
     final current = ref.read(adviceProvider);
     final match = current.where((a) => a.id == id).firstOrNull;
     if (match != null) {
       _pendingAdviceId = null;
-      showAdviceSheet(context, match);
+      showAdviceSheet(context, match, run: run);
       return;
     }
     if (ref.read(advisorSnapshotProvider) != null) {
@@ -70,6 +94,7 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
       return;
     }
     _pendingAdviceId = id;
+    _pendingDo = run;
   }
 
   void _onAdvice(List<Advice> advice) {
@@ -79,7 +104,7 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
       final match = advice.where((a) => a.id == pending).firstOrNull;
       if (match != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) showAdviceSheet(context, match);
+          if (mounted) showAdviceSheet(context, match, run: _pendingDo);
         });
       } else if (advice.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -91,13 +116,14 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
       AdvisorNotificationScheduler.sync(
         advice: advice,
         now: DateTime.now(),
+        may: _may,
       ),
     );
     unawaited(_announce(advice));
   }
 
   Future<void> _announce(List<Advice> advice) async {
-    if (_busy || !AppNotices.hosted) return;
+    if (_busy) return;
     final last = _last;
     if (last != null && DateTime.now().difference(last) < _gap) return;
     final urgent = advice.where(
@@ -118,6 +144,21 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
           : <String>{};
       final next = urgent.where((a) => !seen.contains(a.id)).firstOrNull;
       if (next == null || !mounted) return;
+      if (await PushNotifications.instance.canNotify()) {
+        if (!mounted) return;
+        _last = now;
+        await PushNotifications.instance.show(
+          id: stableAdvisorNoticeId('instant:${next.id}'),
+          title: next.title,
+          body: next.reason,
+          data: advisorNoticeData(next),
+          actions: noticeActionsFor(next, _may),
+          forceSystemNotification: true,
+        );
+        await prefs.setStringList(_key, [today, ...seen, next.id]);
+        return;
+      }
+      if (!mounted || !AppNotices.hosted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
       if (messenger == null) return;
       _last = now;

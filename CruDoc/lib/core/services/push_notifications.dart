@@ -13,6 +13,8 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/advisor/data/advisor_notice_dismiss.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_notice_actions.dart';
 
 /// Opens what a tapped notification is about. Gets the message data; its
 /// 'type' says what it is ('referral', 'file_offer'...).
@@ -133,6 +135,47 @@ class PushNotifications {
     }
   }
 
+  /// The payload's data, plus 'do' when one of its buttons was tapped.
+  static Map<String, dynamic> _responseData(NotificationResponse? response) {
+    final data = _payloadData(response?.payload);
+    final action = response?.actionId;
+    if (data.isEmpty || action == null || action.isEmpty) return data;
+    return {...data, 'do': action};
+  }
+
+  /// Android details for [channel]; long text expands, and [actions] become
+  /// buttons under it.
+  static AndroidNotificationDetails _androidDetails(
+    AndroidNotificationChannel channel,
+    String body,
+    List<NoticeAction> actions,
+  ) => AndroidNotificationDetails(
+    channel.id,
+    channel.name,
+    channelDescription: channel.description,
+    importance: Importance.high,
+    priority: Priority.high,
+    styleInformation: BigTextStyleInformation(body),
+    actions: [
+      for (final a in actions)
+        AndroidNotificationAction(
+          a.id,
+          a.label,
+          showsUserInterface: a.id != kAdviceDismissAction,
+        ),
+    ],
+  );
+
+  /// Whether a system notification would actually appear on this phone.
+  Future<bool> canNotify() async {
+    if (kIsWeb || !Platform.isAndroid || !await _init()) return false;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    return await android?.areNotificationsEnabled() ?? false;
+  }
+
   static bool get _hasPush => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   /// Initializes the local notification plugin (safe to call repeatedly).
@@ -161,7 +204,9 @@ class PushNotifications {
             guid: '6f1d6c1e-5a43-4c8e-9b7e-2f6a1d3c9e41',
           ),
         ),
-        onDidReceiveNotificationResponse: (r) => _open(_payloadData(r.payload)),
+        onDidReceiveNotificationResponse: (r) => _open(_responseData(r)),
+        // Only the advisor has buttons that work with the app closed.
+        onDidReceiveBackgroundNotificationResponse: onAdvisorNotificationAction,
       );
       final android = _plugin
           .resolvePlatformSpecificImplementation<
@@ -178,7 +223,7 @@ class PushNotifications {
       }
       final launch = await _plugin.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp == true) {
-        final data = _payloadData(launch?.notificationResponse?.payload);
+        final data = _responseData(launch?.notificationResponse);
         if (data.isNotEmpty) {
           final type = data['type'];
           final route =
@@ -210,6 +255,7 @@ class PushNotifications {
     Map<String, String> data = const {},
     bool forceSystemNotification = false,
     bool requestPermissions = true,
+    List<NoticeAction> actions = const [],
   }) async {
     if (!forceSystemNotification && _toIsland) {
       AppNotices.show(
@@ -240,13 +286,7 @@ class PushNotifications {
         body: body,
         payload: data.isEmpty ? null : jsonEncode(data),
         notificationDetails: NotificationDetails(
-          android: AndroidNotificationDetails(
-            channel.id,
-            channel.name,
-            channelDescription: channel.description,
-            importance: Importance.high,
-            priority: Priority.high,
-          ),
+          android: _androidDetails(channel, body, actions),
           iOS: const DarwinNotificationDetails(),
           macOS: const DarwinNotificationDetails(),
           windows: const WindowsNotificationDetails(),
@@ -268,6 +308,7 @@ class PushNotifications {
     required DateTime when,
     Map<String, String> data = const {},
     bool requestPermissions = true,
+    List<NoticeAction> actions = const [],
   }) async {
     if (!when.isAfter(DateTime.now())) return;
     if (!await _init(requestPermissions: requestPermissions)) return;
@@ -286,13 +327,7 @@ class PushNotifications {
         // few minutes while the phone sleeps.
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         notificationDetails: NotificationDetails(
-          android: AndroidNotificationDetails(
-            channel.id,
-            channel.name,
-            channelDescription: channel.description,
-            importance: Importance.high,
-            priority: Priority.high,
-          ),
+          android: _androidDetails(channel, body, actions),
           iOS: const DarwinNotificationDetails(),
           macOS: const DarwinNotificationDetails(),
           windows: const WindowsNotificationDetails(),

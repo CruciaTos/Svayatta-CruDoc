@@ -357,6 +357,21 @@ enum AdviceDo {
 
   /// Go to [AdviceRow.target].
   openTab,
+
+  // Second solutions, offered next to the row's own action.
+  openQueue,
+  markDone,
+  reschedule,
+  editPatient,
+
+  /// Put the skipped token [AdviceRow.refId] back in the queue.
+  requeue,
+
+  /// Tick off the task [AdviceRow.refId].
+  finishTask,
+
+  /// Hand the row to the Curo chat.
+  askCuro,
 }
 
 /// A place in the app a row can open.
@@ -385,6 +400,7 @@ class AdviceRow {
     this.treatment,
     this.minutes,
     this.target,
+    this.refId,
   });
 
   final String title;
@@ -398,6 +414,9 @@ class AdviceRow {
   final String? treatment;
   final int? minutes;
   final AdviceTarget? target;
+
+  /// The queue token or task the row is about.
+  final String? refId;
 }
 
 class Advice {

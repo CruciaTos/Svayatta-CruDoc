@@ -976,6 +976,11 @@ class _Advisor {
     );
   }
 
+  /// A draft only: it is sent from WhatsApp by hand.
+  String _duesMessage(String patientId, num amount) =>
+      'Hello ${_name(patientId)}, a friendly reminder that '
+      '${_rupees.format(amount)} is pending. Thank you.';
+
   void _oldDues() {
     final seen = <String>{};
     final owing = [
@@ -997,6 +1002,7 @@ class _Advisor {
             title: _name(v.patientId),
             subtitle: '${_rupees.format(s.dues[v.patientId])} pending',
             action: AdviceDo.openPatient,
+            message: _duesMessage(v.patientId, s.dues[v.patientId]!),
             patientId: v.patientId,
             visitId: v.id,
           ),
@@ -2024,6 +2030,7 @@ class _Advisor {
             action: AdviceDo.openTab,
             patientId: q.patientId,
             target: AdviceTarget.queue,
+            refId: q.id,
           ),
       ],
     );
@@ -2587,6 +2594,9 @@ class _Advisor {
                 : AdviceDo.openTab,
             patientId: s.patients.containsKey(e.key) ? e.key : null,
             target: s.patients.containsKey(e.key) ? null : AdviceTarget.revenue,
+            message: s.patients.containsKey(e.key)
+                ? _duesMessage(e.key, e.value.amount)
+                : null,
           ),
       ],
     );
@@ -2630,6 +2640,10 @@ class _Advisor {
                 f.patientId.isNotEmpty && s.patients.containsKey(f.patientId)
                 ? null
                 : AdviceTarget.revenue,
+            message:
+                f.patientId.isNotEmpty && s.patients.containsKey(f.patientId)
+                ? _duesMessage(f.patientId, f.value ?? 0)
+                : null,
           ),
       ],
     );
@@ -2839,6 +2853,7 @@ class _Advisor {
             subtitle: 'Was due ${_dayFormat.format(f.date!)}',
             action: AdviceDo.openTab,
             target: AdviceTarget.todos,
+            refId: f.patientId,
           ),
       ],
     );

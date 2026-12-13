@@ -28,6 +28,7 @@ import 'package:doctor_management_app/features/dashboard/presentation/dashboard_
 import 'package:doctor_management_app/features/mobile/activity/activity_feed.dart'
     show activityUnreadProvider;
 import 'package:doctor_management_app/features/mobile/home_desk_scene.dart';
+import 'package:doctor_management_app/features/mobile/mobile_entrance.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_notifications.dart';
@@ -58,35 +59,45 @@ class MobileHomeScreen extends ConsumerWidget {
     final list = ListView(
       padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
       children: [
-        _HomeHeader(
-          greeting: greeting,
-          name: name ?? identity.fullName ?? 'Doctor',
-          clinic: identity.clinicName,
+        MobileEntranceItem(
+          order: 0,
+          child: _HomeHeader(
+            greeting: greeting,
+            name: name ?? identity.fullName ?? 'Doctor',
+            clinic: identity.clinicName,
+          ),
         ),
         const SizedBox(height: CruSpace.s20),
-        _GlanceRow(data: data),
-        // The Quick actions heading brings its own 14 px above it.
-        _QuickActions(modules: enabledModules),
+        MobileEntranceItem(order: 1, child: _GlanceRow(data: data)),
+        const SizedBox(height: CruSpace.s16),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
-          child: CuroChatBar(),
+          child: MobileEntranceItem(order: 2, child: CuroChatBar()),
         ),
-        const SizedBox(height: CruSpace.s16),
+        // The Quick actions heading brings its own 14 px above it.
+        MobileEntranceItem(
+          order: 3,
+          child: _QuickActions(modules: enabledModules),
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
           child: TutorialAnchor(
             target: TutorialTarget.mobileUpNext,
             radius: CruRadius.card,
-            child: _NowCard(data: data),
+            // Inside the anchor, so the tour measures the resting place.
+            child: MobileEntranceItem(order: 4, child: _NowCard(data: data)),
           ),
         ),
         if (ref.watch(adviceProvider.select((a) => a.isNotEmpty))) ...[
           const SizedBox(height: CruSpace.s16),
-          const SuggestionsBox(),
+          const MobileEntranceItem(order: 5, child: SuggestionsBox()),
         ],
         if (data.attention?.isNotEmpty ?? false) ...[
           const SizedBox(height: CruSpace.s16),
-          _Attention(items: data.attention!),
+          MobileEntranceItem(
+            order: 6,
+            child: _Attention(items: data.attention!),
+          ),
         ],
       ],
     );

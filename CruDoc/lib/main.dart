@@ -261,19 +261,33 @@ void _wireDoctorScopedStartup() {
         await FirestoreSyncService.instance.start();
       }
       FilesCloudSync.instance.ensureStarted();
-      // Turns recall rules into recall records for the server sweep (once).
-      if (access.can(ClinicPermission.clinicalView)) {
-        unawaited(RecallRuleSync.backfillOnce(access.clinicId));
-      }
-      // Study images that never reached the cloud (imported before uploads
-      // existed, or before the study had a patient). In the background.
-      unawaited(RadiologyCloudSync.catchUp());
-      // Keeps this device within the storage limit set in Settings.
-      LocalStorageManager.instance.start();
-      // Start LAN HTTPS server, register presence, start offline queue & mDNS in background
-      unawaited(_startLanServices(access, user.uid));
+      // The rest can wait: run now, it competes with the first screen.
+      _laterStartup?.cancel();
+      _laterStartup = Timer(const Duration(seconds: 4), () {
+        // Not if they signed out or changed clinic meanwhile. The latest
+        // access is used, as the server may have corrected the cached one.
+        final latest = ClinicSession.instance.access;
+        if (FirebaseAuth.instance.currentUser?.uid != user.uid ||
+            latest == null ||
+            latest.clinicId != access.clinicId) {
+          return;
+        }
+        // Turns recall rules into recall records for the server sweep (once).
+        if (latest.can(ClinicPermission.clinicalView)) {
+          unawaited(RecallRuleSync.backfillOnce(latest.clinicId));
+        }
+        // Study images that never reached the cloud (imported before uploads
+        // existed, or before the study had a patient). In the background.
+        unawaited(RadiologyCloudSync.catchUp());
+        // Keeps this device within the storage limit set in Settings.
+        LocalStorageManager.instance.start();
+        // Start LAN HTTPS server, register presence, start offline queue & mDNS in background
+        unawaited(_startLanServices(latest, user.uid));
+      });
     },
     close: () async {
+      _laterStartup?.cancel();
+      _laterStartup = null;
       await _lanTeamWatch?.cancel();
       _lanTeamWatch = null;
       LanLifecycle.instance.stop();
@@ -290,6 +304,10 @@ void _wireDoctorScopedStartup() {
     },
   );
 }
+
+/// Start-up jobs held back until the first screen has settled (see
+/// [_wireDoctorScopedStartup]).
+Timer? _laterStartup;
 
 /// Waits for an owner's first colleague (see [_startLanServices]).
 StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _lanTeamWatch;

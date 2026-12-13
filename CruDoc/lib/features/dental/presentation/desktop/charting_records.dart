@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +19,7 @@ import 'package:doctor_management_app/features/dental/specialties/ortho/ortho_ph
 import 'package:doctor_management_app/features/dental/specialties/pedo/eruption_chart.dart';
 import 'package:doctor_management_app/features/dental/specialties/prostho/lab_case_dialog.dart';
 import 'package:doctor_management_app/features/dental/specialties/prostho/lab_case_models.dart';
+import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
@@ -890,329 +890,78 @@ class _RecordCard extends StatelessWidget {
   }
 }
 
-/// One round-icon cell for phone and tablet: a circle, name, status in
-/// tone, and an amber dot when the record is waiting. With [dock] the cell
-/// is its own card, the short [ChartRecord.dockLabel] is the name and an
+/// One tool tile for phone and tablet, as Home's Quick actions: a rounded
+/// square (blue by day, black in the dark) with a white glyph, then the name
+/// and status on the background, and an amber dot when the record is
+/// waiting. With [dock] the short [ChartRecord.dockLabel] is the name and an
 /// empty record reads "New".
 class RecordIconCell extends StatelessWidget {
-  const RecordIconCell({
-    super.key,
-    required this.record,
-    this.dock = false,
-    this.boxed = false,
-  });
+  const RecordIconCell({super.key, required this.record, this.dock = false});
 
   final ChartRecord record;
 
-  /// Exam dock: short [ChartRecord.dockLabel] and "New" when empty. Implies
-  /// [boxed].
+  /// Exam dock: short [ChartRecord.dockLabel] and "New" when empty.
   final bool dock;
-
-  /// Draw the cell as its own card with a ringed circle, without the dock's
-  /// labelling.
-  final bool boxed;
-
-  bool get _asCard => dock || boxed;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     final r = record;
     final name = dock ? (r.dockLabel ?? r.label) : r.label;
-    final lit = r.status != null || r.action;
-    final status = r.action
-        ? null
-        : r.status ?? (dock ? 'New' : null);
-    final statusInk = r.status == null ? c.label3 : _toneColor(c, r.tone);
-
-    Widget circle(double size, double iconSize, bool hovered) => SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: hovered ? c.hoverFill : c.inset,
-                // On a card the inset fill alone is almost the surface
-                // colour, so in the dock a ring is what makes it read as a
-                // circle. `hairline` is transparent in both themes; the
-                // card's own border colour is the one that shows.
-                border: _asCard ? Border.all(color: c.cardBorder) : null,
-              ),
-              child: Center(
-                child: CruIcon(
-                  r.icon,
-                  size: iconSize,
-                  strokeWidth: 1.8,
-                  color: lit ? c.label : c.label3,
-                ),
-              ),
-            ),
-          ),
-          if (r.tone == RecordTone.warn && r.status != null)
-            Positioned(
-              top: 0,
-              right: 0,
-              child: Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: c.amberText,
-                  border: Border.all(color: c.surface, width: 1.5),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-
-    List<Widget> labels() => [
-      const SizedBox(height: CruSpace.s4),
-      // A long name ("Pain/TMD") in a five-exam child row would otherwise
-      // lose its tail; shrinking it a little reads better than "Pain/T...".
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: CruType.caption.w500.tint(c.label),
-        ),
-      ),
-      Text(
-        status ?? ' ',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-        style: CruType.micro.tabular.tint(statusInk),
-      ),
-    ];
+    final status = r.action ? null : r.status ?? (dock ? 'New' : null);
+    final statusInk = r.status == null ? c.label2 : _toneColor(c, r.tone);
+    final (top, bottom) = c.isEvening
+        ? (Colors.black, Colors.black)
+        : mobileQuickActionGradient(0);
 
     return Tooltip(
       message: r.detail,
       waitDuration: const Duration(milliseconds: 600),
       child: CruPressable(
         onTap: r.onOpen,
-        scaleOnPress: false,
         semanticLabel: '$name. ${r.status ?? 'Nothing recorded yet'}',
-        builder: (context, hovered) {
-          if (!_asCard) {
-            return ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s2),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [circle(44, 20, hovered), ...labels()],
-                ),
-              ),
-            );
-          }
-          // Each record is its own card. The circle takes the width the
-          // card gives it and stops at 56, so a child's five exams still
-          // fit across a phone.
-          return CruCard(
-            radius: CruRadius.control,
-            padding: const EdgeInsets.symmetric(
-              vertical: CruSpace.s8,
-              horizontal: CruSpace.s4,
-            ),
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final d = box.maxWidth.isFinite
-                    ? box.maxWidth.clamp(28.0, 56.0)
-                    : 56.0;
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    circle(d, (d * 0.42).clamp(16.0, 24.0), hovered),
-                    ...labels(),
-                  ],
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Records as round icons, each in its own card: four across on a phone,
-/// more when there is room, wrapping onto the next row. It never scrolls
-/// sideways. Always the order given.
-class RecordIconGrid extends StatelessWidget {
-  const RecordIconGrid({super.key, required this.records, this.perioKey});
-
-  final List<ChartRecord> records;
-
-  /// On the Perio cell, so Charting can grow the perio chart from it.
-  final GlobalKey? perioKey;
-
-  @override
-  Widget build(BuildContext context) {
-    if (records.isEmpty) return const SizedBox.shrink();
-    return Semantics(
-      explicitChildNodes: true,
-      label: 'Records',
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final phone = MediaQuery.sizeOf(context).width < 600;
-          final cols = phone ? 4 : (box.maxWidth / 96).floor().clamp(4, 6);
-          return Column(
-            children: [
-              for (var at = 0; at < records.length; at += cols) ...[
-                if (at > 0) const SizedBox(height: CruSpace.s4),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // A short last row keeps the column widths of a full
-                    // one, so the cards stay in line down the grid.
-                    for (var i = at; i < at + cols; i++) ...[
-                      if (i > at) const SizedBox(width: CruSpace.s4),
-                      Expanded(
-                        child: i < records.length
-                            ? KeyedSubtree(
-                                key: records[i].id == 'perio' ? perioKey : null,
-                                child: RecordIconCell(
-                                  record: records[i],
-                                  boxed: true,
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Phone chart-screen tool tiles: one horizontally swipeable row of large
-/// portrait tiles (108 x 157, radius 20, 88 px icon circle near the top,
-/// label centred below, 6 px gap, aligned to the 16 px page inset).
-class RecordTileStrip extends StatelessWidget {
-  const RecordTileStrip({
-    super.key,
-    required this.records,
-    this.horizontalInset = CruSpace.s16,
-    this.perioKey,
-  });
-
-  final List<ChartRecord> records;
-  final double horizontalInset;
-  final GlobalKey? perioKey;
-
-  static const double tileWidth = 108;
-  static const double tileHeight = 157;
-  static const double tileRadius = 20;
-  static const double circleSize = 88;
-  static const double tileGap = 6;
-
-  @override
-  Widget build(BuildContext context) {
-    if (records.isEmpty) return const SizedBox.shrink();
-    return Semantics(
-      explicitChildNodes: true,
-      label: 'Tools',
-      child: SizedBox(
-        height: tileHeight,
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(
-            dragDevices: const {
-              PointerDeviceKind.touch,
-              PointerDeviceKind.stylus,
-              PointerDeviceKind.invertedStylus,
-              PointerDeviceKind.trackpad,
-              PointerDeviceKind.mouse,
-            },
-          ),
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.symmetric(horizontal: horizontalInset),
-            itemCount: records.length,
-            separatorBuilder: (_, _) => const SizedBox(width: tileGap),
-            itemBuilder: (context, i) {
-              final r = records[i];
-              return KeyedSubtree(
-                key: r.id == 'perio' ? perioKey : null,
-                child: _PinnedToolTile(record: r),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PinnedToolTile extends StatelessWidget {
-  const _PinnedToolTile({required this.record});
-
-  final ChartRecord record;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    final r = record;
-    final lit = r.status != null || r.action;
-    final status = r.action ? null : r.status;
-    final statusInk = r.status == null ? c.label3 : _toneColor(c, r.tone);
-
-    return Tooltip(
-      message: r.detail,
-      waitDuration: const Duration(milliseconds: 600),
-      child: CruPressable(
-        onTap: r.onOpen,
-        scaleOnPress: false,
-        semanticLabel: '${r.label}. ${r.status ?? 'Nothing recorded yet'}',
-        builder: (context, hovered) => SizedBox(
-          width: RecordTileStrip.tileWidth,
-          height: RecordTileStrip.tileHeight,
-          child: CruCard(
-            radius: RecordTileStrip.tileRadius,
-            // CruCard adds 1 px border inside padding, so 9 + 1 = 10 px inset.
-            padding: const EdgeInsets.fromLTRB(9, 9, 9, 7),
-            child: Column(
+        builder: (context, hovered) => LayoutBuilder(
+          builder: (context, box) {
+            final side = (box.maxWidth * 0.84).clamp(0.0, 80.0);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: RecordTileStrip.circleSize,
-                  height: RecordTileStrip.circleSize,
+                  width: side,
+                  height: side,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
                       Positioned.fill(
                         child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: hovered ? c.hoverFill : c.inset,
-                            border: Border.all(color: c.cardBorder),
+                          decoration: ShapeDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [top, bottom],
+                            ),
+                            // A rim keeps black apart from the dark page.
+                            shape: cruShape(
+                              side * 0.3,
+                              side: c.isEvening
+                                  ? BorderSide(color: c.cardBorder)
+                                  : BorderSide.none,
+                            ),
                           ),
                           child: Center(
                             child: CruIcon(
                               r.icon,
-                              size: 32,
+                              size: side * 0.4,
                               strokeWidth: 1.8,
-                              color: lit ? c.label : c.label3,
+                              color: Colors.white,
                             ),
                           ),
                         ),
                       ),
                       if (r.tone == RecordTone.warn && r.status != null)
                         Positioned(
-                          top: 2,
-                          right: 2,
+                          top: 0,
+                          right: 0,
                           child: Container(
                             width: 10,
                             height: 10,
@@ -1226,38 +975,115 @@ class _PinnedToolTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          r.label,
-                          maxLines: status == null ? 2 : 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: CruType.caption.w500.tint(c.label),
-                        ),
-                        if (status != null)
-                          Text(
-                            status,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: CruType.micro.tabular.tint(statusInk),
-                          ),
-                      ],
-                    ),
-                  ),
+                const SizedBox(height: CruSpace.s8),
+                Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: MobileType.subhead.copyWith(fontSize: 15).tint(c.label),
                 ),
+                if (status != null)
+                  Text(
+                    status,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: CruType.micro.tabular.tint(statusInk),
+                  ),
               ],
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
+}
+
+/// Records as tool tiles: four across on a phone, more when there is room,
+/// wrapping onto the next row. It never scrolls sideways. Always the order
+/// given.
+class RecordIconGrid extends StatelessWidget {
+  const RecordIconGrid({super.key, required this.records, this.perioKey});
+
+  final List<ChartRecord> records;
+
+  /// On the Perio cell, so Charting can grow the perio chart from it.
+  final GlobalKey? perioKey;
+
+  @override
+  Widget build(BuildContext context) => records.isEmpty
+      ? const SizedBox.shrink()
+      : Semantics(
+          explicitChildNodes: true,
+          label: 'Records',
+          child: ToolTileGrid(records: records, perioKey: perioKey),
+        );
+}
+
+/// Phone chart-screen tools, inset from the page's sides: the same tiles,
+/// at the same size, as Home's Quick actions.
+class RecordTileStrip extends StatelessWidget {
+  const RecordTileStrip({
+    super.key,
+    required this.records,
+    this.horizontalInset = CruSpace.s16,
+    this.perioKey,
+  });
+
+  final List<ChartRecord> records;
+  final double horizontalInset;
+  final GlobalKey? perioKey;
+
+  @override
+  Widget build(BuildContext context) => records.isEmpty
+      ? const SizedBox.shrink()
+      : Semantics(
+          explicitChildNodes: true,
+          label: 'Tools',
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalInset),
+            child: ToolTileGrid(records: records, perioKey: perioKey),
+          ),
+        );
+}
+
+/// Rows of tool tiles, laid out as Home's Quick actions are.
+class ToolTileGrid extends StatelessWidget {
+  const ToolTileGrid({
+    super.key,
+    required this.records,
+    this.perioKey,
+    this.dock = false,
+  });
+
+  final List<ChartRecord> records;
+  final GlobalKey? perioKey;
+
+  /// Exam dock: short [ChartRecord.dockLabel] and "New" when empty.
+  final bool dock;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      const gap = CruSpace.s10;
+      final phone = MediaQuery.sizeOf(context).width < 600;
+      final cols = phone ? 4 : (box.maxWidth / 96).floor().clamp(4, 6);
+      final width = (box.maxWidth - gap * (cols - 1)) / cols;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final r in records)
+            SizedBox(
+              key: r.id == 'perio' ? perioKey : null,
+              width: width,
+              child: RecordIconCell(record: r, dock: dock),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 /// What was recorded for this patient lately: the newest records across

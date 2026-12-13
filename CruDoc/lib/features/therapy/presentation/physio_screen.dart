@@ -223,7 +223,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
         ],
       );
       topRow = ChartPhoneHeader(
-        backLink: backLink,
+        onBack: restBack,
         patient: p,
         allergic: allergies != null && !allergies.none,
         menu: phoneMenu,
@@ -525,7 +525,8 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              phonePad(topRow),
+              // The header bar runs edge to edge.
+              topRow,
               const SizedBox(height: CruSpace.s12),
               phonePad(ScreeningBanner(patient: p)),
               Expanded(
@@ -617,10 +618,12 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
               children: [
                 if (phone) const Positioned.fill(child: MobileBackdrop()),
                 SafeArea(
+                  // The phone's header bar paints under the status bar.
+                  top: !phone,
                   bottom: false,
                   child: Padding(
                     padding: phone
-                        ? const EdgeInsets.only(top: CruSpace.s8)
+                        ? EdgeInsets.zero
                         : const EdgeInsets.fromLTRB(
                             CruSpace.s24,
                             CruSpace.s20,

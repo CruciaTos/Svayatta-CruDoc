@@ -57,7 +57,7 @@ enum PlantCondition {
 
 /// One person's money plant: what it is and how far along it has grown.
 /// Which deal of fish a saved plant had. Raise it to give everyone a new one.
-const fishDeal = 2;
+const fishDeal = 3;
 
 @immutable
 class MoneyPlant {
@@ -75,7 +75,7 @@ class MoneyPlant {
   factory MoneyPlant.sprout(math.Random random, DateTime now) => MoneyPlant(
     seed: random.nextInt(1 << 30),
     variety: PlantVariety.deal(random),
-    fish: random.nextInt(20) == 0,
+    fish: random.nextInt(3) == 0,
     born: now.subtract(plantStage * plantStartStage),
   );
 
@@ -86,11 +86,11 @@ class MoneyPlant {
       seed: json['seed'] as int,
       variety: PlantVariety.values.byName(json['variety'] as String),
       born: time(json['born'] as Object),
-      // Plants from before the fish were redone get a fresh deal, fixed by
+      // Plants from an earlier deal of fish get a fresh one, fixed by
       // their seed: fish or not, everyone starts again.
       fish: (json['fishDeal'] as int? ?? 1) >= fishDeal
           ? json['fish'] as bool
-          : math.Random((json['seed'] as int) ^ 0xf15d).nextInt(20) == 0,
+          : math.Random((json['seed'] as int) ^ 0xf15d).nextInt(3) == 0,
       regrown: {
         for (final e in (json['regrown'] as Map<String, dynamic>).entries)
           int.parse(e.key): time(e.value as Object),

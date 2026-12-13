@@ -79,6 +79,8 @@ class ClinicSession {
   /// differs from the clinic just loaded (used by T21 to clean up).
   String? get previousClinicId => _previousClinicId;
 
+  /// 0. Owner only: if the last answer was "your own clinic", emit the cached
+  ///    access at once, then carry on; the server answer emits again.
   /// 1. users/{uid}.clinicId (missing/empty → uid).
   /// 2. clinicId == uid → ClinicAccess.owner(uid).
   ///    Else read clinics/{clinicId}/members/{uid}: active → fromMember;
@@ -94,6 +96,12 @@ class ClinicSession {
 
     final prefs = await SharedPreferences.getInstance();
     final cachedActiveBefore = prefs.getString('clinic.activeId.$uid');
+    // Owner only: open from the last answer so the first screen doesn't wait
+    // on the network. Members of someone else's clinic wait for the server.
+    // Skipped if a sign-out or another load came in meanwhile.
+    if (cachedActiveBefore == uid && _lastLoadedUid == uid) {
+      _emitCachedOwner(prefs, uid);
+    }
     // Whether this person, as owner, may open medical records. Read from the
     // token (no Firestore read), so a solo doctor's start-up is unchanged.
     final ownerClinical = !await _carriesNonClinicalOwnerClaim();
@@ -220,6 +228,23 @@ class ClinicSession {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// Emits the cached access when it is this person's own clinic. Anything
+  /// missing or unreadable does nothing: [load] then waits for the server.
+  void _emitCachedOwner(SharedPreferences prefs, String uid) {
+    try {
+      final cachedJsonStr = prefs.getString('clinic.access.$uid');
+      if (cachedJsonStr == null) return;
+      final access = ClinicAccess.fromJson(
+        jsonDecode(cachedJsonStr) as Map<String, dynamic>,
+      );
+      if (access.clinicId != uid) return;
+      _access = access;
+      _member = null;
+      _setPreviousClinicId(uid, uid);
+      _streamController.add(access);
+    } catch (_) {}
   }
 
   /// 3. Firestore unreachable: use the cache; no cache → owner(uid).

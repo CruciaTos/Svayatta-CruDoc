@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/dashboard/data/providers/dashboar
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/inventory/presentation/inventory_alert_listener.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
+import 'package:doctor_management_app/features/mobile/mobile_entrance.dart';
 import 'package:doctor_management_app/features/mobile/mobile_home.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
@@ -166,151 +167,165 @@ class _MobileShellState extends ConsumerState<MobileShell> {
     // Light status bar icons on a dark top (Evening, and the dark Day
     // looks), dark ones on a light Day top.
     final darkTop = c.isEvening || kMobileDayLook.darkHeader;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (darkTop ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-          .copyWith(
-            statusBarColor: Colors.transparent,
-            systemNavigationBarColor: Colors.transparent,
-            systemNavigationBarContrastEnforced: false,
-          ),
-      // Back on another tab returns Home before it leaves the app.
-      child: PopScope(
-        canPop: _index == MobileTab.home && !revenueOpen,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
-          final revenue = ref.read(mobileRevenueOpenProvider.notifier);
-          if (_index == MobileTab.more && revenue.state) {
-            revenue.state = false;
-            return;
-          }
-          _goTo(MobileTab.home);
-        },
-        child: InventoryAlertListener(
-          child: Scaffold(
-            backgroundColor: c.canvas,
-            extendBody: true,
-            resizeToAvoidBottomInset: false,
-            body: StreamBuilder<List<String>>(
-              stream: _enabledModules,
-              builder: (context, snapshot) {
-                final modules =
-                    snapshot.data ?? DoctorFeatureGuard.defaultModules;
-                // Touches feed the Day dots (a tap's shockwave, a
-                // hold's halo, a drag's trail); they only listen.
-                final fx = MobileDotsFx.instance;
-                return Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerDown: fx.down,
-                  onPointerMove: fx.move,
-                  onPointerUp: fx.up,
-                  onPointerCancel: fx.cancel,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(child: MobileBackdrop(pages: _pages)),
-                      // Content fades out as it scrolls up under the status
-                      // bar, so text never runs into the clock or island.
-                      ValueListenableBuilder<bool>(
-                        valueListenable: LowEndMode.enabled,
-                        // Low-end mode skips the fade (an offscreen layer
-                        // and a shader every frame); the keyed child keeps
-                        // the tabs' state when it flips.
-                        builder: (context, lowEnd, tabs) => lowEnd
-                            ? tabs!
-                            : ShaderMask(
-                                blendMode: BlendMode.dstIn,
-                                shaderCallback: (rect) {
-                                  final top = MediaQuery.paddingOf(context).top;
-                                  double at(double y) =>
-                                      (y / rect.height).clamp(0.0, 1.0);
-                                  return LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: const [
-                                      Colors.transparent,
-                                      Colors.transparent,
-                                      Colors.black,
-                                    ],
-                                    stops: [0, at(top - 6), at(top + 10)],
-                                  ).createShader(rect);
+    // The opening animation, once per mount of the shell.
+    return MobileEntrance(
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value:
+            (darkTop ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+                .copyWith(
+                  statusBarColor: Colors.transparent,
+                  systemNavigationBarColor: Colors.transparent,
+                  systemNavigationBarContrastEnforced: false,
+                ),
+        // Back on another tab returns Home before it leaves the app.
+        child: PopScope(
+          canPop: _index == MobileTab.home && !revenueOpen,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            final revenue = ref.read(mobileRevenueOpenProvider.notifier);
+            if (_index == MobileTab.more && revenue.state) {
+              revenue.state = false;
+              return;
+            }
+            _goTo(MobileTab.home);
+          },
+          child: InventoryAlertListener(
+            child: Scaffold(
+              backgroundColor: c.canvas,
+              extendBody: true,
+              resizeToAvoidBottomInset: false,
+              body: StreamBuilder<List<String>>(
+                stream: _enabledModules,
+                builder: (context, snapshot) {
+                  final modules =
+                      snapshot.data ?? DoctorFeatureGuard.defaultModules;
+                  // Touches feed the Day dots (a tap's shockwave, a
+                  // hold's halo, a drag's trail); they only listen.
+                  final fx = MobileDotsFx.instance;
+                  return Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: fx.down,
+                    onPointerMove: fx.move,
+                    onPointerUp: fx.up,
+                    onPointerCancel: fx.cancel,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: MobileBackdrop(pages: _pages)),
+                        // Content fades out as it scrolls up under the status
+                        // bar, so text never runs into the clock or island.
+                        ValueListenableBuilder<bool>(
+                          valueListenable: LowEndMode.enabled,
+                          // Low-end mode skips the fade (an offscreen layer
+                          // and a shader every frame); the keyed child keeps
+                          // the tabs' state when it flips.
+                          builder: (context, lowEnd, tabs) => lowEnd
+                              ? tabs!
+                              : ShaderMask(
+                                  blendMode: BlendMode.dstIn,
+                                  shaderCallback: (rect) {
+                                    final top = MediaQuery.paddingOf(
+                                      context,
+                                    ).top;
+                                    double at(double y) =>
+                                        (y / rect.height).clamp(0.0, 1.0);
+                                    return LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: const [
+                                        Colors.transparent,
+                                        Colors.transparent,
+                                        Colors.black,
+                                      ],
+                                      stops: [0, at(top - 6), at(top + 10)],
+                                    ).createShader(rect);
+                                  },
+                                  child: tabs,
+                                ),
+                          child: KeyedSubtree(
+                            key: _tabsKey,
+                            child: MobileTabSurface(
+                              child: PageView.builder(
+                                controller: _pages,
+                                // Revenue (inside More) holds the screen: no
+                                // swiping to other tabs until it closes.
+                                physics: revenueOpen
+                                    ? const NeverScrollableScrollPhysics()
+                                    : null,
+                                itemCount: MobileTab.count,
+                                onPageChanged: (i) {
+                                  setState(() => _index = i);
+                                  FeatureUsageService.log(
+                                    const [
+                                      'Home',
+                                      'Schedule',
+                                      'Patients',
+                                      'Tasks',
+                                      'More',
+                                    ][i],
+                                  );
+                                  ref
+                                          .read(
+                                            mobileCurrentTabProvider.notifier,
+                                          )
+                                          .state =
+                                      i;
+                                  FocusManager.instance.primaryFocus?.unfocus();
                                 },
-                                child: tabs,
-                              ),
-                        child: KeyedSubtree(
-                          key: _tabsKey,
-                          child: MobileTabSurface(
-                            child: PageView.builder(
-                              controller: _pages,
-                              // Revenue (inside More) holds the screen: no
-                              // swiping to other tabs until it closes.
-                              physics: revenueOpen
-                                  ? const NeverScrollableScrollPhysics()
-                                  : null,
-                              itemCount: MobileTab.count,
-                              onPageChanged: (i) {
-                                setState(() => _index = i);
-                                FeatureUsageService.log(
-                                  const [
-                                    'Home',
-                                    'Schedule',
-                                    'Patients',
-                                    'Tasks',
-                                    'More',
-                                  ][i],
-                                );
-                                ref
-                                        .read(mobileCurrentTabProvider.notifier)
-                                        .state =
-                                    i;
-                                FocusManager.instance.primaryFocus?.unfocus();
-                              },
-                              itemBuilder: (context, i) => MobileKeepAlive(
-                                // A search field rises to the top; the
-                                // keyboard overlays this scaffold, so
-                                // the page makes room for it.
-                                child: SearchLift(
-                                  top:
-                                      MediaQuery.paddingOf(context).top +
-                                      CruSpace.s16,
-                                  avoidKeyboard: true,
-                                  handleBack: false,
-                                  child: _tab(i, modules),
+                                itemBuilder: (context, i) => MobileKeepAlive(
+                                  // A search field rises to the top; the
+                                  // keyboard overlays this scaffold, so
+                                  // the page makes room for it.
+                                  child: SearchLift(
+                                    top:
+                                        MediaQuery.paddingOf(context).top +
+                                        CruSpace.s16,
+                                    avoidKeyboard: true,
+                                    handleBack: false,
+                                    child: _tab(i, modules),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      MobileNavBlur(visible: !revenueOpen),
-                      Positioned(
-                        left: MobileMetrics.gutter,
-                        right: MobileMetrics.gutter,
-                        bottom: MobileMetrics.navBottom(context),
-                        // The nav slides away while Revenue is open.
-                        child: IgnorePointer(
-                          ignoring: revenueOpen,
-                          child: AnimatedSlide(
-                            offset: revenueOpen
-                                ? const Offset(0, 1.6)
-                                : Offset.zero,
-                            duration: CruMotion.of(context, CruMotion.standard),
-                            curve: CruMotion.curve,
-                            // The tour points here for hold-to-talk.
-                            child: TutorialAnchor(
-                              target: TutorialTarget.voiceNav,
-                              shape: TutorialShape.stadium,
-                              child: MobileNavBar(
-                                controller: _pages,
-                                items: _items,
-                                badges: {MobileTab.schedule: waiting},
+                        MobileNavBlur(visible: !revenueOpen),
+                        Positioned(
+                          left: MobileMetrics.gutter,
+                          right: MobileMetrics.gutter,
+                          bottom: MobileMetrics.navBottom(context),
+                          // The nav slides away while Revenue is open.
+                          child: IgnorePointer(
+                            ignoring: revenueOpen,
+                            child: AnimatedSlide(
+                              offset: revenueOpen
+                                  ? const Offset(0, 1.6)
+                                  : Offset.zero,
+                              duration: CruMotion.of(
+                                context,
+                                CruMotion.standard,
+                              ),
+                              curve: CruMotion.curve,
+                              // The tour points here for hold-to-talk.
+                              child: TutorialAnchor(
+                                target: TutorialTarget.voiceNav,
+                                shape: TutorialShape.stadium,
+                                child: MobileEntranceItem(
+                                  order: 0,
+                                  child: MobileNavBar(
+                                    controller: _pages,
+                                    items: _items,
+                                    badges: {MobileTab.schedule: waiting},
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),

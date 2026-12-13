@@ -414,7 +414,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
       );
 
       topRow = ChartPhoneHeader(
-        backLink: backLink,
+        onBack: () => _perio ? _closePerio() : restBack(),
         patient: p,
         allergic: allergies != null && !allergies.none,
         menu: phoneMenu,
@@ -930,7 +930,8 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
         final body = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            phonePad(topRow),
+            // The phone's header bar runs edge to edge.
+            phone ? topRow : phonePad(topRow),
             const SizedBox(height: CruSpace.s12),
             Expanded(
               child: LayoutBuilder(
@@ -1017,10 +1018,12 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
                 // Phones: the same background as the main screens.
                 if (phone) const Positioned.fill(child: MobileBackdrop()),
                 SafeArea(
+                  // The phone's header bar paints under the status bar.
+                  top: !phone,
                   bottom: false,
                   child: Padding(
                     padding: phone
-                        ? const EdgeInsets.only(top: CruSpace.s8)
+                        ? EdgeInsets.zero
                         : const EdgeInsets.fromLTRB(
                             CruSpace.s24,
                             CruSpace.s20,
@@ -1591,19 +1594,20 @@ class _SessionBar extends StatelessWidget {
   }
 }
 
-/// Shared phone header for Charting and Physio chart screens: back link,
-/// avatar, patient name + age/sex, more menu, and safety pills.
+/// Shared phone header for Charting and Physio chart screens, as a chat
+/// app's: a flat pinned bar running under the status bar, with a back arrow,
+/// avatar, patient name over age/sex, the more menu, and safety pills.
 class ChartPhoneHeader extends StatelessWidget {
   const ChartPhoneHeader({
     super.key,
-    required this.backLink,
+    required this.onBack,
     required this.patient,
     required this.allergic,
     required this.menu,
     this.pills = const [],
   });
 
-  final Widget backLink;
+  final VoidCallback onBack;
   final Patient patient;
   final bool allergic;
   final Widget menu;
@@ -1612,51 +1616,83 @@ class ChartPhoneHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            backLink,
-            const SizedBox(width: CruSpace.s8),
-            PatientAvatar(
-              name: patient.fullName,
-              size: 48,
-              allergic: allergic,
-              detailsPending: patientDetailsPending(patient),
-              patientId: patient.id,
-            ),
-            const SizedBox(width: CruSpace.s10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value:
+          (c.isEvening ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+              .copyWith(statusBarColor: Colors.transparent),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.surface,
+          border: Border(bottom: BorderSide(color: c.hairline)),
+        ),
+        child: Padding(
+          // The status bar's height: none where a SafeArea already took it.
+          padding: EdgeInsets.fromLTRB(
+            CruSpace.s4,
+            MediaQuery.paddingOf(context).top + CruSpace.s8,
+            CruSpace.s4,
+            CruSpace.s8,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 children: [
-                  Text(
-                    patient.fullName,
-                    style: CruType.title.tint(c.label),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  CruIconButton(
+                    icon: CruIcons.chevronLeft,
+                    iconSize: 26,
+                    semanticLabel: 'Back',
+                    onPressed: onBack,
                   ),
-                  Text(
-                    PatientFormat.ageSexLong(patient),
-                    style: CruType.caption.tint(c.label2),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  PatientAvatar(
+                    name: patient.fullName,
+                    size: 40,
+                    allergic: allergic,
+                    detailsPending: patientDetailsPending(patient),
+                    patientId: patient.id,
                   ),
+                  const SizedBox(width: CruSpace.s12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          patient.fullName,
+                          style: CruType.callout.w600.tint(c.label),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          PatientFormat.ageSexLong(patient),
+                          style: CruType.caption.tint(c.label2),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  menu,
                 ],
               ),
-            ),
-            menu,
-          ],
+              if (pills.isNotEmpty) ...[
+                const SizedBox(height: CruSpace.s8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CruSpace.s12,
+                  ),
+                  child: Wrap(
+                    spacing: CruSpace.s8,
+                    runSpacing: CruSpace.s8,
+                    children: pills,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
-        if (pills.isNotEmpty) ...[
-          const SizedBox(height: CruSpace.s8),
-          Wrap(spacing: CruSpace.s8, runSpacing: CruSpace.s8, children: pills),
-        ],
-      ],
+      ),
     );
   }
 }
@@ -1707,9 +1743,8 @@ class ChartPhoneMenu extends StatelessWidget {
             child: Text(item.label),
           ),
       ],
-      builder: (context, controller, _) => CruSquareButton(
+      builder: (context, controller, _) => CruIconButton(
         icon: CruIcons.more,
-        secondary: true,
         semanticLabel: 'More actions',
         tooltip: 'More',
         onPressed: () =>

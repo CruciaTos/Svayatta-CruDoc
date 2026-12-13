@@ -922,7 +922,7 @@ class RecordIconCell extends StatelessWidget {
         semanticLabel: '$name. ${r.status ?? 'Nothing recorded yet'}',
         builder: (context, hovered) => LayoutBuilder(
           builder: (context, box) {
-            final side = (box.maxWidth * 0.84).clamp(0.0, 80.0);
+            final side = box.maxWidth.clamp(0.0, 96.0);
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1066,7 +1066,7 @@ class ToolTileGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      const gap = CruSpace.s10;
+      const gap = CruSpace.s8;
       final phone = MediaQuery.sizeOf(context).width < 600;
       final cols = phone ? 4 : (box.maxWidth / 96).floor().clamp(4, 6);
       final width = (box.maxWidth - gap * (cols - 1)) / cols;

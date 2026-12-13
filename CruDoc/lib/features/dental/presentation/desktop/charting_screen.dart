@@ -1594,9 +1594,9 @@ class _SessionBar extends StatelessWidget {
   }
 }
 
-/// Shared phone header for Charting and Physio chart screens, as a chat
-/// app's: a flat pinned bar running under the status bar, with a back arrow,
-/// avatar, patient name over age/sex, the more menu, and safety pills.
+/// Shared phone header for Charting and Physio chart screens, laid out as a
+/// chat app's and pinned, with no fill of its own: a back arrow, avatar,
+/// patient name over age/sex, the more menu, and safety pills.
 class ChartPhoneHeader extends StatelessWidget {
   const ChartPhoneHeader({
     super.key,
@@ -1620,77 +1620,69 @@ class ChartPhoneHeader extends StatelessWidget {
       value:
           (c.isEvening ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
               .copyWith(statusBarColor: Colors.transparent),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: Border(bottom: BorderSide(color: c.hairline)),
+      child: Padding(
+        // The status bar's height: none where a SafeArea already took it.
+        padding: EdgeInsets.fromLTRB(
+          CruSpace.s4,
+          MediaQuery.paddingOf(context).top + CruSpace.s8,
+          CruSpace.s4,
+          CruSpace.s8,
         ),
-        child: Padding(
-          // The status bar's height: none where a SafeArea already took it.
-          padding: EdgeInsets.fromLTRB(
-            CruSpace.s4,
-            MediaQuery.paddingOf(context).top + CruSpace.s8,
-            CruSpace.s4,
-            CruSpace.s8,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  CruIconButton(
-                    icon: CruIcons.chevronLeft,
-                    iconSize: 26,
-                    semanticLabel: 'Back',
-                    onPressed: onBack,
-                  ),
-                  PatientAvatar(
-                    name: patient.fullName,
-                    size: 40,
-                    allergic: allergic,
-                    detailsPending: patientDetailsPending(patient),
-                    patientId: patient.id,
-                  ),
-                  const SizedBox(width: CruSpace.s12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          patient.fullName,
-                          style: CruType.callout.w600.tint(c.label),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          PatientFormat.ageSexLong(patient),
-                          style: CruType.caption.tint(c.label2),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  menu,
-                ],
-              ),
-              if (pills.isNotEmpty) ...[
-                const SizedBox(height: CruSpace.s8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s12,
-                  ),
-                  child: Wrap(
-                    spacing: CruSpace.s8,
-                    runSpacing: CruSpace.s8,
-                    children: pills,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                CruIconButton(
+                  icon: CruIcons.chevronLeft,
+                  iconSize: 26,
+                  semanticLabel: 'Back',
+                  onPressed: onBack,
+                ),
+                PatientAvatar(
+                  name: patient.fullName,
+                  size: 40,
+                  allergic: allergic,
+                  detailsPending: patientDetailsPending(patient),
+                  patientId: patient.id,
+                ),
+                const SizedBox(width: CruSpace.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        patient.fullName,
+                        style: CruType.callout.w600.tint(c.label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        PatientFormat.ageSexLong(patient),
+                        style: CruType.caption.tint(c.label2),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ),
+                menu,
               ],
+            ),
+            if (pills.isNotEmpty) ...[
+              const SizedBox(height: CruSpace.s8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
+                child: Wrap(
+                  spacing: CruSpace.s8,
+                  runSpacing: CruSpace.s8,
+                  children: pills,
+                ),
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );

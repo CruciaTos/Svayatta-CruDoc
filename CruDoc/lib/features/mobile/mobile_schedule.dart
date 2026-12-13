@@ -359,7 +359,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     return Column(
       children: [
         // The header and the calendar stay put; only the day's list below
-        // scrolls, and only the top of its card pulls the month.
+        // scrolls. The calendar and the top of that card pull the month.
         MobileHeader(
           // The month of the week on screen: the selected day when it's
           // in view, else that week's Thursday (where most of it falls).
@@ -400,94 +400,113 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
           ),
         ),
         const SizedBox(height: CruSpace.s16),
-        LayoutBuilder(
-          builder: (context, box) => Padding(
-            padding: EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
-            // In week mode a sideways drag anywhere on the card changes
-            // the week (the strip takes its own), never the tab.
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragStart: _isMonthExpanded ? null : _weekDragStart,
-              onHorizontalDragUpdate: _isMonthExpanded
-                  ? null
-                  : (d) => _weekDrag?.update(d),
-              onHorizontalDragEnd: _isMonthExpanded
-                  ? null
-                  : (d) => _weekDrag?.end(d),
-              onHorizontalDragCancel: _isMonthExpanded
-                  ? null
-                  : () => _weekDrag?.cancel(),
-              child: _Glass(
-                child: Column(
-                  children: [
-                    _WeekdayInitials(
-                      today: _isMonthExpanded
-                          ? (now.year == _monthDate.year &&
-                                    now.month == _monthDate.month
-                                ? now
-                                : null)
-                          : (_pageOf(now) == _page ? now : null),
-                    ),
-                    const SizedBox(height: CruSpace.s4),
-                    AnimatedBuilder(
-                      animation: _expand,
-                      builder: (context, _) {
-                        // By value, not status: folding with animateTo(0)
-                        // ends "completed", never "dismissed".
-                        if (_expand.value == 0 && !_isMonthExpanded) {
-                          return SizedBox(
-                            height: _DayCell.rowHeight,
-                            child: PageView.builder(
-                              controller: _weeks,
-                              onPageChanged: (p) => setState(() => _page = p),
-                              itemBuilder: (context, page) => _WeekStrip(
-                                start: _weekStart(page),
+        // The whole calendar, its empty parts and the gap under it pull the
+        // month up and down, as the top of the day's card does.
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragStart: (_) => _dragBegin(),
+          onVerticalDragUpdate: (d) => _dragUpdate(d.delta.dy),
+          onVerticalDragEnd: (d) => _dragEnd(d.primaryVelocity ?? 0),
+          onVerticalDragCancel: () => _dragEnd(0),
+          child: Column(
+            children: [
+              LayoutBuilder(
+                builder: (context, box) => Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: MobileMetrics.gutter,
+                  ),
+                  // In week mode a sideways drag anywhere on the card changes
+                  // the week (the strip takes its own), never the tab.
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragStart: _isMonthExpanded
+                        ? null
+                        : _weekDragStart,
+                    onHorizontalDragUpdate: _isMonthExpanded
+                        ? null
+                        : (d) => _weekDrag?.update(d),
+                    onHorizontalDragEnd: _isMonthExpanded
+                        ? null
+                        : (d) => _weekDrag?.end(d),
+                    onHorizontalDragCancel: _isMonthExpanded
+                        ? null
+                        : () => _weekDrag?.cancel(),
+                    child: _Glass(
+                      child: Column(
+                        children: [
+                          _WeekdayInitials(
+                            today: _isMonthExpanded
+                                ? (now.year == _monthDate.year &&
+                                          now.month == _monthDate.month
+                                      ? now
+                                      : null)
+                                : (_pageOf(now) == _page ? now : null),
+                          ),
+                          const SizedBox(height: CruSpace.s4),
+                          AnimatedBuilder(
+                            animation: _expand,
+                            builder: (context, _) {
+                              // By value, not status: folding with animateTo(0)
+                              // ends "completed", never "dismissed".
+                              if (_expand.value == 0 && !_isMonthExpanded) {
+                                return SizedBox(
+                                  height: _DayCell.rowHeight,
+                                  child: PageView.builder(
+                                    controller: _weeks,
+                                    onPageChanged: (p) =>
+                                        setState(() => _page = p),
+                                    itemBuilder: (context, page) => _WeekStrip(
+                                      start: _weekStart(page),
+                                      selected: day,
+                                      today: now,
+                                      onSelect: _select,
+                                    ),
+                                  ),
+                                );
+                              }
+                              final months = _months;
+                              if (_expand.isCompleted &&
+                                  _isMonthExpanded &&
+                                  months != null) {
+                                return _MonthPager(
+                                  controller: months,
+                                  month: _monthDate,
+                                  selected: day,
+                                  today: now,
+                                  onSelect: _pickFromMonth,
+                                  onPageChanged: (p) => setState(
+                                    () => _monthDate = _pageMonth(p),
+                                  ),
+                                  onStep: _stepMonth,
+                                  onToday: _goToday,
+                                );
+                              }
+                              // Opening or closing: one month, its week row
+                              // sliding.
+                              return _MonthGrid(
+                                month: _monthDate,
+                                anchorRow: _anchorRow,
+                                t: _expand.value,
                                 selected: day,
                                 today: now,
-                                onSelect: _select,
-                              ),
-                            ),
-                          );
-                        }
-                        final months = _months;
-                        if (_expand.isCompleted &&
-                            _isMonthExpanded &&
-                            months != null) {
-                          return _MonthPager(
-                            controller: months,
-                            month: _monthDate,
-                            selected: day,
-                            today: now,
-                            onSelect: _pickFromMonth,
-                            onPageChanged: (p) =>
-                                setState(() => _monthDate = _pageMonth(p)),
-                            onStep: _stepMonth,
-                            onToday: _goToday,
-                          );
-                        }
-                        // Opening or closing: one month, its week row
-                        // sliding.
-                        return _MonthGrid(
-                          month: _monthDate,
-                          anchorRow: _anchorRow,
-                          t: _expand.value,
-                          selected: day,
-                          today: now,
-                          onSelect: _pickFromMonth,
-                          onToday: _goToday,
-                          onMonthChange: (newMonth) {
-                            setState(() => _monthDate = newMonth);
-                          },
-                        );
-                      },
+                                onSelect: _pickFromMonth,
+                                onToday: _goToday,
+                                onMonthChange: (newMonth) {
+                                  setState(() => _monthDate = newMonth);
+                                },
+                              );
+                            },
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(height: CruSpace.s16),
+            ],
           ),
         ),
-        const SizedBox(height: CruSpace.s16),
         Expanded(
           // Edge to edge and down to the bottom of the screen, behind the
           // nav: only the top corners are rounded.

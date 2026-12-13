@@ -68,6 +68,7 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
     if (!mounted) return;
     ref.invalidate(dismissedAdviceProvider);
     ref.invalidate(adviceConfidenceFeedbackProvider);
+    ref.invalidate(savedHoursProvider);
   }
 
   AdviceMay get _may => (
@@ -117,6 +118,7 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
         advice: advice,
         now: DateTime.now(),
         may: _may,
+        hours: ref.read(workingHoursProvider),
       ),
     );
     unawaited(_announce(advice));
@@ -147,12 +149,13 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
       if (await PushNotifications.instance.canNotify()) {
         if (!mounted) return;
         _last = now;
+        final notice = adviceNotice(next, _may, ref.read(workingHoursProvider));
         await PushNotifications.instance.show(
           id: stableAdvisorNoticeId('instant:${next.id}'),
-          title: next.title,
-          body: next.reason,
-          data: advisorNoticeData(next),
-          actions: noticeActionsFor(next, _may),
+          title: notice.title,
+          body: notice.body,
+          data: notice.data,
+          actions: notice.actions,
           forceSystemNotification: true,
         );
         await prefs.setStringList(_key, [today, ...seen, next.id]);

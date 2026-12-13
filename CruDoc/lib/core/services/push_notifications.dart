@@ -13,7 +13,7 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'package:doctor_management_app/core/utils/app_notice.dart';
-import 'package:doctor_management_app/features/advisor/data/advisor_notice_dismiss.dart';
+import 'package:doctor_management_app/features/advisor/data/advisor_notice_handler.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_notice_actions.dart';
 
 /// Opens what a tapped notification is about. Gets the message data; its
@@ -161,7 +161,13 @@ class PushNotifications {
         AndroidNotificationAction(
           a.id,
           a.label,
-          showsUserInterface: a.id != kAdviceDismissAction,
+          showsUserInterface: !kAdviceBackgroundActions.contains(a.id),
+          // A reply keeps its notification until the answer replaces it.
+          cancelNotification: a.hint == null,
+          inputs: [
+            if (a.hint case final hint?)
+              AndroidNotificationActionInput(label: hint),
+          ],
         ),
     ],
   );

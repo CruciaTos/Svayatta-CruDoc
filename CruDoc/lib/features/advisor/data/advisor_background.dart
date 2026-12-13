@@ -62,13 +62,6 @@ Future<void> cacheAdvisorBackgroundMeta({
   } catch (_) {}
 }
 
-/// What a suggestion's notification carries back when tapped.
-Map<String, String> advisorNoticeData(Advice advice) => {
-  'type': 'advisor',
-  'adviceId': advice.id,
-  'kind': advice.kind.name,
-};
-
 /// Schedules predictable morning advisor notifications via `zonedSchedule`.
 /// Used on both Android (backup if WorkManager is delayed) and iOS (where
 /// background refresh is not dependable).
@@ -81,6 +74,7 @@ class AdvisorNotificationScheduler {
     required List<Advice> advice,
     required DateTime now,
     required AdviceMay may,
+    WorkingHours? hours,
     bool requestPermissions = true,
   }) async {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
@@ -108,13 +102,14 @@ class AdvisorNotificationScheduler {
         await PushNotifications.instance.cancel(oldId);
       }
       for (final n in planned) {
+        final notice = adviceNotice(n.advice, may, hours);
         await PushNotifications.instance.schedule(
           id: n.id,
-          title: n.advice.title,
-          body: n.advice.reason,
+          title: notice.title,
+          body: notice.body,
           when: n.when,
-          data: advisorNoticeData(n.advice),
-          actions: noticeActionsFor(n.advice, may),
+          data: notice.data,
+          actions: notice.actions,
           requestPermissions: requestPermissions,
         );
       }
@@ -187,10 +182,11 @@ Future<void> cancelAdvisorBackgroundWork() async {
   }
 }
 
-/// Runs one background evaluation over on-device data only (no Firestore).
-Future<void> runAdvisorBackgroundCheck({DateTime? nowOverride}) async {
+/// Firebase, the signed-in person and their clinic, from the device alone.
+/// Null in demo mode or when there is no one to act as.
+Future<ClinicAccess?> _backgroundAccess() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (DemoSessionService.isDemoMode) return;
+  if (DemoSessionService.isDemoMode) return null;
 
   try {
     if (Firebase.apps.isEmpty) {
@@ -199,21 +195,39 @@ Future<void> runAdvisorBackgroundCheck({DateTime? nowOverride}) async {
       );
     }
   } on FirebaseException catch (e) {
-    if (e.code != 'duplicate-app') return;
+    if (e.code != 'duplicate-app') return null;
   } catch (_) {
-    return;
+    return null;
   }
 
   final uid = FirebaseAuth.instance.currentUser?.uid;
-  if (uid == null || uid.isEmpty) return;
+  if (uid == null || uid.isEmpty) return null;
 
   final access = await ClinicSession.instance.loadCachedOnly(uid);
-  if (access == null) return;
+  if (access == null) return null;
 
-  if (!await LocalDatabaseService.instance.hasPassphraseStored()) return;
+  if (!await LocalDatabaseService.instance.hasPassphraseStored()) return null;
+  return access;
+}
+
+/// The clinic hours as this device knows them (guessed when never saved), for
+/// a notification button. Null when nobody who may change them is signed in.
+Future<WorkingHours?> advisorLocalHours() async {
+  final access = await _backgroundAccess();
+  if (access == null || !access.can(ClinicPermission.settings)) return null;
+  final prefs = await SharedPreferences.getInstance();
+  final snapshot = await _buildLocalSnapshot(access, prefs, DateTime.now());
+  return snapshot?.hours;
+}
+
+/// Runs one background evaluation over on-device data only (no Firestore).
+Future<void> runAdvisorBackgroundCheck({DateTime? nowOverride}) async {
+  final access = await _backgroundAccess();
+  if (access == null) return;
 
   final now = nowOverride ?? DateTime.now();
   final prefs = await SharedPreferences.getInstance();
+
   final snapshot = await _buildLocalSnapshot(access, prefs, now);
   if (snapshot == null) return;
 
@@ -239,6 +253,7 @@ Future<void> runAdvisorBackgroundCheck({DateTime? nowOverride}) async {
     advice: advice,
     now: now,
     may: may,
+    hours: snapshot.hours,
     requestPermissions: false,
   );
 
@@ -257,12 +272,13 @@ Future<void> runAdvisorBackgroundCheck({DateTime? nowOverride}) async {
   );
   if (chosen == null) return;
 
+  final notice = adviceNotice(chosen, may, snapshot.hours);
   await PushNotifications.instance.show(
     id: stableAdvisorNoticeId('instant:${chosen.id}'),
-    title: chosen.title,
-    body: chosen.reason,
-    data: advisorNoticeData(chosen),
-    actions: noticeActionsFor(chosen, may),
+    title: notice.title,
+    body: notice.body,
+    data: notice.data,
+    actions: notice.actions,
     forceSystemNotification: true,
     requestPermissions: false,
   );

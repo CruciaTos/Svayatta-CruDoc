@@ -10,8 +10,10 @@ import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
 import 'package:doctor_management_app/features/advisor/presentation/booking_warning.dart';
+import 'package:doctor_management_app/core/widgets/map_location_picker.dart';
 import 'package:doctor_management_app/core/widgets/places_autocomplete_field.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -96,6 +98,9 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
 
   // Coordinates resolved from Places Autocomplete — if non-null, the
   // repository can skip its separate geocoding call entirely.
+  /// The date, time and duration fields.
+  final _whenKey = GlobalKey();
+
   double? _resolvedLat;
   double? _resolvedLng;
 
@@ -375,6 +380,35 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     );
   }
 
+
+  void _setHome(double latitude, double longitude) {
+    setState(() {
+      _resolvedLat = latitude;
+      _resolvedLng = longitude;
+      _mapsLinkController.text =
+          'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude';
+    });
+  }
+
+  Future<void> _pickHomeOnMap(Rect pin) async {
+    final when = _whenKey.currentContext?.findRenderObject() as RenderBox?;
+    if (when == null) return;
+    final lat = _resolvedLat;
+    final lng = _resolvedLng;
+    final pick = await showMapLocationPicker(
+      context,
+      from: pin,
+      cover: when.localToGlobal(Offset.zero) & when.size,
+      start: lat == null || lng == null
+          ? null
+          : (latitude: lat, longitude: lng),
+      fallback: ref.read(clinicLocationProvider).value,
+    );
+    if (pick == null || !mounted) return;
+    _addressController.text = pick.address;
+    _setHome(pick.latitude, pick.longitude);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -451,40 +485,47 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
               _buildVisitTypeToggle(c),
             ],
             const SizedBox(height: CruSpace.s16),
-            CruPickerField(
-              label: 'Date',
-              icon: CruIcons.calendar,
-              value: dateLabel,
-              placeholder: 'Pick a date',
-              onTap: () {
-                if (!_isSaving) _pickDate();
-              },
-              aiRevealKey: _revealDate,
-              aiPending: _pendingDate,
-            ),
-            const SizedBox(height: CruSpace.s16),
-            CruPickerField(
-              label: 'Time',
-              icon: CruIcons.clock,
-              value: timeLabel,
-              placeholder: 'Pick a time',
-              onTap: () {
-                if (!_isSaving) _pickTime();
-              },
-              aiRevealKey: _revealTime,
-              aiPending: _pendingTime,
-              aiStagger: const Duration(milliseconds: 60),
-            ),
-            const SizedBox(height: CruSpace.s16),
-            CruDropdownField<String>(
-              label: 'Duration',
-              value: _selectedDuration,
-              items: _durations,
-              itemLabel: (d) => d,
-              tabular: true,
-              onChanged: _isSaving
-                  ? null
-                  : (value) => setState(() => _selectedDuration = value),
+            // One block, so the home map can open over exactly these three.
+            Column(
+              key: _whenKey,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CruPickerField(
+                  label: 'Date',
+                  icon: CruIcons.calendar,
+                  value: dateLabel,
+                  placeholder: 'Pick a date',
+                  onTap: () {
+                    if (!_isSaving) _pickDate();
+                  },
+                  aiRevealKey: _revealDate,
+                  aiPending: _pendingDate,
+                ),
+                const SizedBox(height: CruSpace.s16),
+                CruPickerField(
+                  label: 'Time',
+                  icon: CruIcons.clock,
+                  value: timeLabel,
+                  placeholder: 'Pick a time',
+                  onTap: () {
+                    if (!_isSaving) _pickTime();
+                  },
+                  aiRevealKey: _revealTime,
+                  aiPending: _pendingTime,
+                  aiStagger: const Duration(milliseconds: 60),
+                ),
+                const SizedBox(height: CruSpace.s16),
+                CruDropdownField<String>(
+                  label: 'Duration',
+                  value: _selectedDuration,
+                  items: _durations,
+                  itemLabel: (d) => d,
+                  tabular: true,
+                  onChanged: _isSaving
+                      ? null
+                      : (value) => setState(() => _selectedDuration = value),
+                ),
+              ],
             ),
             if (doctors.length > 1) ...[
               const SizedBox(height: CruSpace.s16),
@@ -516,14 +557,9 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
                     controller: _addressController,
                     enabled: !_isSaving,
                     hint: 'Start typing to search places',
-                    onPlaceSelected: (selection) {
-                      setState(() {
-                        _resolvedLat = selection.latitude;
-                        _resolvedLng = selection.longitude;
-                        _mapsLinkController.text =
-                            'https://www.google.com/maps/search/?api=1&query=${selection.latitude},${selection.longitude}';
-                      });
-                    },
+                    onPlaceSelected: (selection) =>
+                        _setHome(selection.latitude, selection.longitude),
+                    onPinTap: supportsMapPicker ? _pickHomeOnMap : null,
                   ),
                 ),
               ),

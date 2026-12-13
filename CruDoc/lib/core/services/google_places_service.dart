@@ -230,6 +230,39 @@ class GooglePlacesService {
     return result;
   }
 
+  /// The address at a point (Geocoding API). Null with no key, no match or
+  /// no network.
+  Future<String?> reverseGeocode(double latitude, double longitude) async {
+    final apiKey = await MapsKey.load();
+    if (apiKey.isEmpty) return null;
+    try {
+      final response = await http.get(
+        Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
+          'latlng': '$latitude,$longitude',
+          'key': apiKey,
+        }),
+      );
+      ApiUsage.record(
+        ApiService.places,
+        feature: 'geocode',
+        error: response.statusCode != 200,
+      );
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      for (final result in body['results'] as List<dynamic>? ?? const []) {
+        final map = result as Map<String, dynamic>;
+        // A bare plus code isn't an address anyone can read.
+        if ((map['types'] as List<dynamic>?)?.contains('plus_code') ?? false) {
+          continue;
+        }
+        return map['formatted_address'] as String?;
+      }
+    } catch (e) {
+      debugPrint('Reverse geocoding failed: $e');
+    }
+    return null;
+  }
+
   /// Fetches coordinates for [placeId] via the Place Details API.
   ///
   /// Returns `null` on any failure — never throws.

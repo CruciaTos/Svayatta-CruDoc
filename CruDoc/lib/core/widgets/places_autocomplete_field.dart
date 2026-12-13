@@ -47,10 +47,15 @@ class PlacesAutocompleteField extends ConsumerStatefulWidget {
   /// Whether the field is enabled. Disabled during save operations.
   final bool enabled;
 
+  /// Makes the pin icon a button. Gets the icon's place on screen, after the
+  /// keyboard has closed.
+  final ValueChanged<Rect>? onPinTap;
+
   const PlacesAutocompleteField({
     super.key,
     required this.controller,
     this.onPlaceSelected,
+    this.onPinTap,
     this.hint,
     this.enabled = true,
   });
@@ -69,6 +74,8 @@ class _PlacesAutocompleteFieldState
   bool _loading = false;
   bool _suppressSuggestions = false;
   Timer? _debounce;
+
+  final _pinKey = GlobalKey();
 
   @override
   void initState() {
@@ -155,6 +162,40 @@ class _PlacesAutocompleteFieldState
     }
   }
 
+  Future<void> _onPinTap() async {
+    _debounce?.cancel();
+    setState(() {
+      _predictions = [];
+      _loading = false;
+    });
+    FocusManager.instance.primaryFocus?.unfocus();
+    // The sheet moves down as the keyboard closes; measure once it has.
+    final view = View.of(context);
+    for (var i = 0; i < 12 && view.viewInsets.bottom > 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final box = _pinKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    widget.onPinTap?.call(box.localToGlobal(Offset.zero) & box.size);
+  }
+
+  Widget _pinIcon(CruColors c) {
+    final icon = Icon(
+      Icons.place_outlined,
+      size: CruSpace.s20,
+      color: widget.onPinTap == null ? c.label3 : c.accent,
+    );
+    if (widget.onPinTap == null) return icon;
+    return IconButton(
+      key: _pinKey,
+      tooltip: 'Choose on map',
+      onPressed: widget.enabled ? _onPinTap : null,
+      icon: icon,
+    );
+  }
+
   /// The Calm Clinical field (the caller shows the label above it). Dense
   /// with a control-sized icon box, so 44 px like the other Cru fields.
   InputDecoration get _decoration {
@@ -177,7 +218,7 @@ class _PlacesAutocompleteFieldState
                 ),
               ),
             )
-          : Icon(Icons.place_outlined, size: CruSpace.s20, color: c.label3),
+          : _pinIcon(c),
     );
   }
 

@@ -5,11 +5,13 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
+import 'package:doctor_management_app/core/utils/upi_payment.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/revenue/paid_samples_provider.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_aging.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -20,8 +22,8 @@ List<PendingGroup> overdueRemindable(List<PendingGroup> groups) => [
     if (g.overdue && g.canRemind) g,
 ];
 
-/// The WhatsApp text: first name, amount, clinic, and a UPI pay link when
-/// the clinic has a UPI ID.
+/// The WhatsApp text: first name, amount, clinic, a UPI pay link when the
+/// clinic has a UPI ID, and bank details when those are set.
 String pendingReminderMessage(
   PendingGroup g,
   String? clinic,
@@ -38,11 +40,27 @@ String pendingReminderMessage(
     buf
       ..write(' Pay by UPI: ')
       ..write(
-        'upi://pay?pa=${Uri.encodeComponent(upiId)}'
-        '&pn=${Uri.encodeComponent(pn.isEmpty ? (clinic ?? '') : pn)}'
-        '&am=${g.total.toStringAsFixed(2)}&cu=INR'
-        '&tn=${Uri.encodeComponent('Pending dues')}',
+        buildUpiUri(
+          upiId: upiId,
+          payeeName: pn.isEmpty ? (clinic ?? '') : pn,
+          amount: g.total,
+          note: 'Pending dues',
+        ),
       );
+  }
+  if (s != null && g.total > 0) {
+    final bank = bankTransferRows(
+      accountName: s.bankAccountName,
+      accountNumber: s.bankAccountNumber,
+      ifsc: s.bankIfsc,
+      bankName: s.bankName,
+    );
+    if (bank.isNotEmpty) {
+      buf.write(
+        '${upiId.isEmpty ? ' Pay by' : ' Or by'} bank transfer: '
+        '${bank.map((r) => '${r.$1} ${r.$2}').join(', ')}.',
+      );
+    }
   }
   buf.write(' Thank you.');
   return buf.toString();
@@ -63,8 +81,14 @@ Future<void> _send(
 }
 
 class _Capsule extends StatelessWidget {
-  const _Capsule({required this.label, required this.onTap, this.icon});
+  const _Capsule({
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.iconOnly = false,
+  });
 
+  final bool iconOnly;
   final String label;
   final CruIconData? icon;
   final VoidCallback onTap;
@@ -87,9 +111,10 @@ class _Capsule extends StatelessWidget {
           children: [
             if (icon != null) ...[
               CruIcon(icon!, size: 13, strokeWidth: 2, color: c.label),
-              const SizedBox(width: CruSpace.s4),
+              if (!iconOnly) const SizedBox(width: CruSpace.s4),
             ],
-            Text(label, style: MobileType.micro.w600.tint(c.label)),
+            if (!iconOnly)
+              Text(label, style: MobileType.micro.w600.tint(c.label)),
           ],
         ),
       ),
@@ -99,8 +124,15 @@ class _Capsule extends StatelessWidget {
 
 /// "Remind" on a To-collect row: opens WhatsApp straight away.
 class RemindCapsule extends ConsumerWidget {
-  const RemindCapsule({super.key, required this.group, required this.clinic});
+  const RemindCapsule({
+    super.key,
+    required this.group,
+    required this.clinic,
+    this.iconOnly = false,
+  });
 
+  /// Only the WhatsApp mark.
+  final bool iconOnly;
   final PendingGroup group;
   final String? clinic;
 
@@ -110,12 +142,34 @@ class RemindCapsule extends ConsumerWidget {
         !ref.watch(clinicCanProvider(ClinicPermission.messaging))) {
       return const SizedBox.shrink();
     }
-    return _Capsule(
-      label: 'Remind',
-      icon: CruIcons.whatsapp,
-      onTap: () => _send(context, ref, group, clinic),
+    return Semantics(
+      button: true,
+      label: iconOnly ? 'Remind on WhatsApp' : null,
+      child: _Capsule(
+        label: 'Remind',
+        icon: CruIcons.whatsapp,
+        iconOnly: iconOnly,
+        onTap: () => _send(context, ref, group, clinic),
+      ),
     );
   }
+}
+
+/// "Collect" on a To-collect row: the QR and bank details on screen.
+class CollectCapsule extends StatelessWidget {
+  const CollectCapsule({super.key, required this.group});
+
+  final PendingGroup group;
+
+  @override
+  Widget build(BuildContext context) => _Capsule(
+    label: 'Collect',
+    onTap: () => showCollectPaymentSheet(
+      context,
+      amount: group.total,
+      note: 'Pending dues',
+    ),
+  );
 }
 
 /// Segmented aging bar, its legend, and the collection-speed line.

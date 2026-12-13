@@ -321,6 +321,20 @@ class ReceiptLayout {
             pw.Text('Scan to pay balance', style: r.style(7, color: 'muted')),
           ],
 
+          if (r.t.options.upiQr && r.ctx.bankRows().isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            pw.Text(
+              'Bank transfer',
+              style: r.style(7, bold: true, color: 'text'),
+            ),
+            for (final (label, value) in r.ctx.bankRows())
+              pw.Text(
+                '$label: ${pdfSafe(value)}',
+                style: r.style(7, color: 'muted'),
+                textAlign: pw.TextAlign.center,
+              ),
+          ],
+
           if (c.footerText.isNotEmpty) ...[
             pw.SizedBox(height: 6),
             pw.Text(

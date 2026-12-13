@@ -301,9 +301,14 @@ class _PaymentModeCard extends StatelessWidget {
   final List<PaymentModeShare> rows;
 
   Color _colorFor(CruColors c, PaymentMode? mode) => switch (mode) {
-    PaymentMode.upi => mobileTone(c, MobileTone.teal).$2,
+    PaymentMode.upi ||
+    PaymentMode.gpay ||
+    PaymentMode.phonepe ||
+    PaymentMode.paytm => mobileTone(c, MobileTone.teal).$2,
     PaymentMode.cash => mobileTone(c, MobileTone.green).$2,
     PaymentMode.card => mobileTone(c, MobileTone.indigo).$2,
+    PaymentMode.bankTransfer => mobileTone(c, MobileTone.sky).$2,
+    PaymentMode.cheque => mobileTone(c, MobileTone.slate).$2,
     PaymentMode.insurance => mobileTone(c, MobileTone.amber).$2,
     PaymentMode.other => mobileTone(c, MobileTone.sky).$2,
     null => c.label3,
@@ -314,61 +319,64 @@ class _PaymentModeCard extends StatelessWidget {
     final c = context.cru;
     return _BreakdownCard(
       title: 'How they paid',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              for (var i = 0; i < rows.length; i++)
-                Expanded(
-                  flex: rows[i].total.round().clamp(1, 1 << 30),
-                  child: Container(
-                    height: CruSpace.s8,
-                    margin: EdgeInsets.only(
-                      right: i == rows.length - 1 ? 0 : CruSpace.s2,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: _colorFor(c, rows[i].mode),
-                      shape: const StadiumBorder(),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: CruSpace.s16),
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const SizedBox(height: CruSpace.s8),
+      // Scrolls: many modes can outgrow the fixed card height.
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Row(
               children: [
-                Container(
-                  width: CruSize.smallDot,
-                  height: CruSize.smallDot,
-                  decoration: BoxDecoration(
-                    color: _colorFor(c, rows[i].mode),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: CruSpace.s8),
-                Expanded(
-                  child: Text(
-                    rows[i].label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: MobileType.subhead.tint(
-                      rows[i].mode == null ? c.label2 : c.label,
+                for (var i = 0; i < rows.length; i++)
+                  Expanded(
+                    flex: rows[i].total.round().clamp(1, 1 << 30),
+                    child: Container(
+                      height: CruSpace.s8,
+                      margin: EdgeInsets.only(
+                        right: i == rows.length - 1 ? 0 : CruSpace.s2,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: _colorFor(c, rows[i].mode),
+                        shape: const StadiumBorder(),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: CruSpace.s8),
-                Text(
-                  '${DashFormat.rupeesCompact(rows[i].total)} · '
-                  '${(rows[i].share * 100).round()}%',
-                  style: MobileType.caption.tabular.tint(c.label2),
-                ),
               ],
             ),
+            const SizedBox(height: CruSpace.s16),
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) const SizedBox(height: CruSpace.s8),
+              Row(
+                children: [
+                  Container(
+                    width: CruSize.smallDot,
+                    height: CruSize.smallDot,
+                    decoration: BoxDecoration(
+                      color: _colorFor(c, rows[i].mode),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: CruSpace.s8),
+                  Expanded(
+                    child: Text(
+                      rows[i].label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MobileType.subhead.tint(
+                        rows[i].mode == null ? c.label2 : c.label,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: CruSpace.s8),
+                  Text(
+                    '${DashFormat.rupeesCompact(rows[i].total)} · '
+                    '${(rows[i].share * 100).round()}%',
+                    style: MobileType.caption.tabular.tint(c.label2),
+                  ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

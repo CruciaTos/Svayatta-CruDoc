@@ -9,6 +9,7 @@ import 'package:doctor_management_app/core/services/field_cipher.dart';
 import 'package:doctor_management_app/core/services/firestore_sync_service.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/services/revenue_local_service.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 
@@ -360,7 +361,10 @@ class RevenueRepository {
   ///
   /// Throws [PendingPaymentNotFoundException] if [pendingPaymentId]
   /// doesn't resolve to an existing, still-unpaid pending payment.
-  Future<String> markPendingPaymentAsPaid(String pendingPaymentId) async {
+  Future<String> markPendingPaymentAsPaid(
+    String pendingPaymentId, {
+    PaymentMode? mode,
+  }) async {
     final pending = await _localService.getPendingPayment(pendingPaymentId);
     if (pending == null || pending.isPaid) {
       throw PendingPaymentNotFoundException(pendingPaymentId);
@@ -382,6 +386,7 @@ class RevenueRepository {
             ? RevenueType.visit
             : RevenueType.miscellaneous,
         payer: pending.payer,
+        paymentMode: mode?.value,
         patientId: pending.patientId,
         visitId: pending.visitId,
         attendingDoctorUid: pending.attendingDoctorUid,

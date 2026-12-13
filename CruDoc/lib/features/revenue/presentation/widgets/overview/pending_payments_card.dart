@@ -16,7 +16,11 @@ class PendingPaymentsCard extends StatelessWidget {
     required this.groups,
     required this.onMarkPaid,
     required this.onSendReminders,
+    this.onCollect,
   });
+
+  /// Shows the payment QR for one patient; null hides the capsule.
+  final ValueChanged<PendingGroup>? onCollect;
 
   final List<PendingGroup> groups;
   final ValueChanged<PendingGroup> onMarkPaid;
@@ -71,6 +75,9 @@ class PendingPaymentsCard extends StatelessWidget {
               _PendingRow(
                 group: groups[i],
                 onMarkPaid: () => onMarkPaid(groups[i]),
+                onCollect: onCollect == null || groups[i].total <= 0
+                    ? null
+                    : () => onCollect!(groups[i]),
               ),
             ],
           ],
@@ -91,10 +98,15 @@ class PendingPaymentsCard extends StatelessWidget {
 }
 
 class _PendingRow extends StatelessWidget {
-  const _PendingRow({required this.group, required this.onMarkPaid});
+  const _PendingRow({
+    required this.group,
+    required this.onMarkPaid,
+    this.onCollect,
+  });
 
   final PendingGroup group;
   final VoidCallback onMarkPaid;
+  final VoidCallback? onCollect;
 
   @override
   Widget build(BuildContext context) {
@@ -104,13 +116,13 @@ class _PendingRow extends StatelessWidget {
       container: true,
       label: '${g.name}, ${DashFormat.rupees(g.total)} due, ${g.detail}',
       child: SizedBox(
-        height: CruSize.scheduleRow,
+        // Room for two stacked capsules when Collect is offered.
+        height: onCollect == null
+            ? CruSize.scheduleRow
+            : CruSize.scheduleRow + CruSpace.s12,
         child: Row(
           children: [
-            CruMonogram(
-              name: g.name,
-              size: CruSize.monogramList,
-            ),
+            CruMonogram(name: g.name, size: CruSize.monogramList),
             const SizedBox(width: CruSpace.s12),
             Expanded(
               child: ExcludeSemantics(
@@ -147,10 +159,27 @@ class _PendingRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: CruSpace.s12),
-            CruCapsuleButton(
-              label: 'Mark paid',
-              semanticLabel: 'Mark ${g.name} paid',
-              onPressed: onMarkPaid,
+            // Stacked, so the name keeps its width in the right column.
+            IntrinsicWidth(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (onCollect != null) ...[
+                    CruCapsuleButton(
+                      label: 'Collect',
+                      semanticLabel: 'Collect from ${g.name}',
+                      onPressed: onCollect,
+                    ),
+                    const SizedBox(height: CruSpace.s4),
+                  ],
+                  CruCapsuleButton(
+                    label: 'Mark paid',
+                    semanticLabel: 'Mark ${g.name} paid',
+                    onPressed: onMarkPaid,
+                  ),
+                ],
+              ),
             ),
           ],
         ),

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
+import 'package:doctor_management_app/core/utils/upi_payment.dart';
 
 class DocClinicInfo {
   const DocClinicInfo({
@@ -19,6 +20,10 @@ class DocClinicInfo {
     this.termsText = '',
     this.upiId = '',
     this.upiName = '',
+    this.bankAccountName = '',
+    this.bankAccountNumber = '',
+    this.bankIfsc = '',
+    this.bankName = '',
     this.gstEnabled = false,
     this.roundOff = true,
   });
@@ -36,6 +41,10 @@ class DocClinicInfo {
   final String termsText;
   final String upiId;
   final String upiName;
+  final String bankAccountName;
+  final String bankAccountNumber;
+  final String bankIfsc;
+  final String bankName;
   final bool gstEnabled;
   final bool roundOff;
 }
@@ -211,21 +220,30 @@ class DocContext {
     final balancePaise = toPaise(docData.totals.balanceDue);
     if (balancePaise <= 0) return null;
 
-    final pn =
-        (clinic.upiName.trim().isNotEmpty
-                ? clinic.upiName.trim()
-                : clinic.name.trim())
-            .trim();
-    final amount = (balancePaise / 100).toStringAsFixed(2);
     final tn = docData.documentNumber.isNotEmpty
         ? 'Bill ${docData.documentNumber}'
         : 'Bill payment';
 
-    return 'upi://pay?'
-        'pa=${Uri.encodeComponent(upiId)}&'
-        'pn=${Uri.encodeComponent(pn)}&'
-        'am=${Uri.encodeComponent(amount)}&'
-        'cu=INR&'
-        'tn=${Uri.encodeComponent(tn)}';
+    return buildUpiUri(
+      upiId: upiId,
+      payeeName: clinic.upiName.trim().isNotEmpty
+          ? clinic.upiName
+          : clinic.name,
+      amount: balancePaise / 100,
+      note: tn,
+    );
+  }
+
+  /// Bank details to print on an invoice with a balance; empty otherwise.
+  List<(String, String)> bankRows() {
+    final docData = data;
+    if (docData is! PdfInvoiceDocumentData) return const [];
+    if (toPaise(docData.totals.balanceDue) <= 0) return const [];
+    return bankTransferRows(
+      accountName: clinic.bankAccountName,
+      accountNumber: clinic.bankAccountNumber,
+      ifsc: clinic.bankIfsc,
+      bankName: clinic.bankName,
+    );
   }
 }

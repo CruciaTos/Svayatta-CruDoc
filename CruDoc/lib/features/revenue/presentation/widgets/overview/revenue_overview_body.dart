@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
+import 'package:doctor_management_app/features/revenue/presentation/accounts/accounts_entry.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
 import 'package:doctor_management_app/features/revenue/presentation/transaction_details.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/collections_by_day_card.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/pending_actions.dart';
@@ -30,6 +32,7 @@ class RevenueOverviewBody extends ConsumerWidget {
     final controller = ref.read(revenueViewControllerProvider.notifier);
     final doctors = ref.watch(clinicDoctorsProvider).value ?? const [];
     final showByDoctor = doctors.length > 1;
+    final canCollect = ref.watch(canCollectProvider);
 
     void openEntry(RevenueEntry entry) {
       Navigator.of(context).push(
@@ -63,6 +66,13 @@ class RevenueOverviewBody extends ConsumerWidget {
             onMarkPaid: (g) => PendingActions.markPaid(context, ref, g),
             onSendReminders: () =>
                 PendingActions.sendReminders(context, pending),
+            onCollect: canCollect
+                ? (g) => showCollectPaymentSheet(
+                    context,
+                    amount: g.total,
+                    note: 'Pending dues',
+                  )
+                : null,
           );
 
     final wide = MediaQuery.sizeOf(context).width >= CruBreakpoint.splitPane;
@@ -119,6 +129,9 @@ class RevenueOverviewBody extends ConsumerWidget {
         children: [
           RevenueGlance(overview: overview, pending: pending),
           const SizedBox(height: CruSpace.cardGap),
+          const AccountsEntry(
+            padding: EdgeInsets.only(bottom: CruSpace.cardGap),
+          ),
           columns,
         ],
       ),

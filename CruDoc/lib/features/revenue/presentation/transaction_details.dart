@@ -147,9 +147,10 @@ class _TransactionInfoCard extends StatelessWidget {
     final dayStr = DateFormat('EEEE').format(entry.date);
     final hasPayer = entry.payer?.trim().isNotEmpty ?? false;
     final hasNote = entry.description.trim().isNotEmpty;
+    final modeLabel = PaymentMode.fromValue(entry.paymentMode)?.label;
     final tagLabel = isExpense
         ? ExpenseCategory.fromValue(entry.category)?.label
-        : PaymentMode.fromValue(entry.paymentMode)?.label;
+        : modeLabel;
     final procedure = entry.procedure?.trim() ?? '';
 
     return CruCard(
@@ -177,13 +178,17 @@ class _TransactionInfoCard extends StatelessWidget {
               value: tagLabel,
             ),
           ],
-          if (procedure.isNotEmpty) ...[
+          if (isExpense && modeLabel != null) ...[
             const CruSeparator(indent: _infoTextInset),
             _InfoRow(
-              icon: CruIcons.pen,
-              label: 'Treatment',
-              value: procedure,
+              icon: CruIcons.rupee,
+              label: 'Paid from',
+              value: modeLabel,
             ),
+          ],
+          if (procedure.isNotEmpty) ...[
+            const CruSeparator(indent: _infoTextInset),
+            _InfoRow(icon: CruIcons.pen, label: 'Treatment', value: procedure),
           ],
           const CruSeparator(indent: _infoTextInset),
           _InfoRow(icon: CruIcons.calendar, label: 'Date', value: dateStr),

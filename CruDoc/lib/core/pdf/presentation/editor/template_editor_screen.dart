@@ -189,6 +189,10 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
       ctx.clinic.gstEnabled,
       ctx.clinic.roundOff,
       ctx.clinic.upiId,
+      ctx.clinic.bankAccountName,
+      ctx.clinic.bankAccountNumber,
+      ctx.clinic.bankIfsc,
+      ctx.clinic.bankName,
       ctx.images.background?.length ?? 0,
     ].join('|');
     if (key == _bodyKey) return;
@@ -439,6 +443,10 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
         footerText: s.footerText,
         upiId: s.upiId,
         upiName: s.upiName,
+        bankAccountName: s.bankAccountName,
+        bankAccountNumber: s.bankAccountNumber,
+        bankIfsc: s.bankIfsc,
+        bankName: s.bankName,
         gstEnabled: s.gstEnabled,
         roundOff: s.roundOff,
       ),

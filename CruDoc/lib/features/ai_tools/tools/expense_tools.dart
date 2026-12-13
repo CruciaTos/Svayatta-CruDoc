@@ -52,6 +52,7 @@ List<AiTool> expenseTools() => [
               'currency': 'INR',
               'description': e.description,
               if (e.category != null) 'category': e.category,
+              if (e.paymentMode != null) 'mode': e.paymentMode,
             },
         ],
         if (list.length > _maxItems) 'truncated': true,
@@ -73,10 +74,18 @@ List<AiTool> expenseTools() => [
         for (final c in ExpenseCategory.values) c.value,
       ], 'Kind of expense.'),
       'date': const AiParam.date('Date it was paid.', required: false),
+      'mode': AiParam.enumOf(
+        [for (final m in PaymentMode.values) m.value],
+        'What it was paid from, only if the user said.',
+        required: false,
+      ),
     },
-    confirmText: (a) =>
-        'Record an expense of Rs ${a['amount'] ?? ''} for '
-        '${a['description'] ?? 'this'}?',
+    confirmText: (a) {
+      final mode = PaymentMode.fromValue(_str(a, 'mode'));
+      return 'Record an expense of Rs ${a['amount'] ?? ''} for '
+          '${a['description'] ?? 'this'}'
+          '${mode == null ? '' : ', paid by ${mode.label}'}?';
+    },
     run: (ctx, args) async {
       final desc = _str(args, 'description');
       final amount = args['amount'] is num
@@ -88,6 +97,7 @@ List<AiTool> expenseTools() => [
         return AiToolResult.error('The amount must be more than zero.');
       }
       if (category == null) return AiToolResult.error('Pick a category.');
+      final mode = PaymentMode.fromValue(_str(args, 'mode'));
       final dateRaw = _str(args, 'date');
       final date = dateRaw == null
           ? DateTime.now()
@@ -106,6 +116,7 @@ List<AiTool> expenseTools() => [
           type: RevenueType.miscellaneous,
           kind: TransactionKind.expense,
           category: category.value,
+          paymentMode: mode?.value,
           createdAt: now,
           updatedAt: now,
         ),

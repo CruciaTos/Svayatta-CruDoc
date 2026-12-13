@@ -18,10 +18,13 @@ import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
+import 'package:doctor_management_app/features/revenue/data/invoice_income.dart';
 import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_bill.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/data/services/paddle_ocr_service.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/revenue_icons.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
@@ -159,7 +162,9 @@ final _qtyFormatter = [FilteringTextInputFormatter.digitsOnly];
 class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
     with VoiceDialogHook<DesktopCreateInvoiceDialog> {
   static const _statuses = ['Paid', 'Pending', 'Overdue'];
-  static const _paymentModes = ['Cash', 'UPI', 'Card', 'Net banking', 'Other'];
+
+  /// The invoice stores the label (free text).
+  static final _paymentModes = [for (final m in PaymentMode.values) m.label];
 
   final _formKey = GlobalKey<FormState>();
   late final InvoiceRepository _invoiceRepository =
@@ -190,7 +195,7 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
   DateTime _invoiceDate = DateTime.now();
   DateTime? _dueDate;
   String _selectedStatus = 'Paid';
-  String _selectedPaymentMode = 'Cash';
+  String _selectedPaymentMode = PaymentMode.cash.label;
   String? _attendingDoctorUid;
   bool _manualNumber = false;
   ClinicDocSettings? _docSettings;
@@ -795,6 +800,31 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
         );
       }
 
+      // Only what this save newly received; editing a bill adds no repeat.
+      final before = widget.initialInvoice;
+      final added =
+          savedInvoice.bill.paidPaise -
+          (before == null ? 0 : receivedPaise(before));
+      if (added > 0) {
+        final messenger = mounted ? ScaffoldMessenger.maybeOf(context) : null;
+        try {
+          await recordInvoiceIncome(
+            savedInvoice,
+            paise: added,
+            mode: modeFromBillLabel(savedInvoice.bill.paymentMode),
+          );
+        } catch (_) {
+          // The bill is saved, so don't invite a second save.
+          messenger?.showIsland(
+            const SnackBar(
+              content: Text(
+                'Invoice saved, but the payment was not added to Revenue.',
+              ),
+            ),
+          );
+        }
+      }
+
       if (!mounted) return;
       Navigator.of(context).pop(
         InvoiceDialogResult(invoice: savedInvoice, patient: _selectedPatient),
@@ -894,7 +924,13 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
                         spacing: CruSpace.s6,
                         runSpacing: CruSpace.s6,
                         children: [
-                          for (final mode in _paymentModes)
+                          for (final mode in <String>{
+                            ..._paymentModes,
+                            // An older stored value stays selectable.
+                            if (widget.initialInvoice?.bill.paymentMode
+                                case final stored? when stored.isNotEmpty)
+                              stored,
+                          })
                             CruCapsuleButton(
                               label: mode,
                               kind: _selectedPaymentMode == mode
@@ -907,6 +943,36 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
                                 });
                               },
                             ),
+                          Consumer(
+                            builder: (context, ref, _) =>
+                                ref.watch(canCollectProvider)
+                                ? CruCapsuleButton(
+                                    label: 'Show QR',
+                                    onPressed: () {
+                                      final received =
+                                          double.tryParse(
+                                            _amountReceivedController.text
+                                                .trim(),
+                                          ) ??
+                                          0.0;
+                                      final total = _totals.grand / 100.0;
+                                      // On a saved part-paid bill the field
+                                      // holds old money, so ask for the rest.
+                                      final due =
+                                          widget.initialInvoice != null &&
+                                              received < total
+                                          ? total - received
+                                          : received > 0
+                                          ? received
+                                          : total;
+                                      showCollectPaymentSheet(
+                                        context,
+                                        amount: due,
+                                      );
+                                    },
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
                         ],
                       ),
                     ),

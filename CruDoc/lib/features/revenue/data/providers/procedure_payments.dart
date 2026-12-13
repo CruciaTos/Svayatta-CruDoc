@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/repo/revenue_repo.dart';
 
 /// Payments taken for a logged dental procedure. Each one is an ordinary
@@ -33,6 +34,7 @@ abstract final class ProcedurePayments {
     required String description,
     required DateTime date,
     String? visitId,
+    PaymentMode? mode,
   }) async {
     final now = DateTime.now();
     await repository.createRevenueEntry(
@@ -44,6 +46,7 @@ abstract final class ProcedurePayments {
         // Like settled pending payments: a visit's money when it has one.
         type: visitId == null ? RevenueType.miscellaneous : RevenueType.visit,
         payer: patientName,
+        paymentMode: mode?.value,
         patientId: patientId,
         visitId: visitId,
         createdAt: now,
@@ -56,17 +59,18 @@ abstract final class ProcedurePayments {
 /// What has been received for each of a patient's logged procedures, by
 /// procedure id. Null while revenue loads. Live: it follows the revenue
 /// stream, so a payment (or a deleted one) shows straight away.
-final procedurePaymentsProvider =
-    Provider.family<Map<String, double>?, String>((ref, patientId) {
-      final entries = ref.watch(recentRevenueEntriesProvider).value;
-      if (entries == null) return null;
-      final paid = <String, double>{};
-      for (final e in entries) {
-        if (e.kind != TransactionKind.income || e.patientId != patientId) {
-          continue;
-        }
-        final id = ProcedurePayments.procedureIdOf(e);
-        if (id != null) paid[id] = (paid[id] ?? 0) + e.amount;
+final procedurePaymentsProvider = Provider.family<Map<String, double>?, String>(
+  (ref, patientId) {
+    final entries = ref.watch(recentRevenueEntriesProvider).value;
+    if (entries == null) return null;
+    final paid = <String, double>{};
+    for (final e in entries) {
+      if (e.kind != TransactionKind.income || e.patientId != patientId) {
+        continue;
       }
-      return paid;
-    });
+      final id = ProcedurePayments.procedureIdOf(e);
+      if (id != null) paid[id] = (paid[id] ?? 0) + e.amount;
+    }
+    return paid;
+  },
+);

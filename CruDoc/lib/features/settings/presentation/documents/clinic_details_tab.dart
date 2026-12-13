@@ -20,6 +20,7 @@ import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 import 'package:doctor_management_app/core/services/medical_storage_service.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
+import 'package:doctor_management_app/core/utils/upi_payment.dart';
 import 'package:doctor_management_app/features/settings/presentation/documents/documents_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -45,6 +46,10 @@ class _ClinicDetailsTabState extends ConsumerState<ClinicDetailsTab> {
   final _gstin = TextEditingController();
   final _upiId = TextEditingController();
   final _upiName = TextEditingController();
+  final _bankAccountName = TextEditingController();
+  final _bankAccountNumber = TextEditingController();
+  final _bankIfsc = TextEditingController();
+  final _bankName = TextEditingController();
 
   final Map<DocKind, TextEditingController> _prefixCtrls = {
     for (final k in DocKind.values) k: TextEditingController(),
@@ -79,6 +84,10 @@ class _ClinicDetailsTabState extends ConsumerState<ClinicDetailsTab> {
     _gstin,
     _upiId,
     _upiName,
+    _bankAccountName,
+    _bankAccountNumber,
+    _bankIfsc,
+    _bankName,
     ..._prefixCtrls.values,
   ];
 
@@ -112,6 +121,10 @@ class _ClinicDetailsTabState extends ConsumerState<ClinicDetailsTab> {
     _gstin.text = s.gstin;
     _upiId.text = s.upiId;
     _upiName.text = s.upiName;
+    _bankAccountName.text = s.bankAccountName;
+    _bankAccountNumber.text = s.bankAccountNumber;
+    _bankIfsc.text = s.bankIfsc;
+    _bankName.text = s.bankName;
     _gstEnabled = s.gstEnabled;
     _roundOff = s.roundOff;
     _lockTemplates = s.lockTemplates;
@@ -281,6 +294,14 @@ class _ClinicDetailsTabState extends ConsumerState<ClinicDetailsTab> {
       }
     }
 
+    final bankError =
+        validateAccountNumber(_bankAccountNumber.text) ??
+        validateIfsc(_bankIfsc.text);
+    if (bankError != null) {
+      _toast('$bankError.');
+      return;
+    }
+
     setState(() => _saving = true);
     try {
       final s = await DocRepository.instance.clinicSettingsOnce();
@@ -303,6 +324,10 @@ class _ClinicDetailsTabState extends ConsumerState<ClinicDetailsTab> {
         gstin: _gstin.text.trim().toUpperCase(),
         upiId: _upiId.text.trim(),
         upiName: _upiName.text.trim(),
+        bankAccountName: _bankAccountName.text.trim(),
+        bankAccountNumber: _bankAccountNumber.text.trim(),
+        bankIfsc: _bankIfsc.text.trim().toUpperCase(),
+        bankName: _bankName.text.trim(),
         gstEnabled: _gstEnabled,
         roundOff: _roundOff,
         lockTemplates: _lockTemplates,
@@ -553,6 +578,54 @@ class _ClinicDetailsTabState extends ConsumerState<ClinicDetailsTab> {
                   controller: _upiName,
                   enabled: canEdit,
                   optional: true,
+                ),
+              ),
+              const SizedBox(height: CruSpace.s16),
+              DocFieldPair(
+                first: CruTextField(
+                  label: 'Account holder name',
+                  controller: _bankAccountName,
+                  enabled: canEdit,
+                  optional: true,
+                  textCapitalization: TextCapitalization.words,
+                ),
+                second: CruTextField(
+                  label: 'Account number',
+                  controller: _bankAccountNumber,
+                  enabled: canEdit,
+                  optional: true,
+                  tabular: true,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(20),
+                  ],
+                  validator: validateAccountNumber,
+                ),
+              ),
+              const SizedBox(height: CruSpace.s16),
+              DocFieldPair(
+                first: CruTextField(
+                  label: 'IFSC',
+                  controller: _bankIfsc,
+                  enabled: canEdit,
+                  optional: true,
+                  textCapitalization: TextCapitalization.characters,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')),
+                    LengthLimitingTextInputFormatter(11),
+                    TextInputFormatter.withFunction(
+                      (_, v) => v.copyWith(text: v.text.toUpperCase()),
+                    ),
+                  ],
+                  validator: validateIfsc,
+                ),
+                second: CruTextField(
+                  label: 'Bank name',
+                  controller: _bankName,
+                  enabled: canEdit,
+                  optional: true,
+                  textCapitalization: TextCapitalization.words,
                 ),
               ),
               const SizedBox(height: CruSpace.s16),

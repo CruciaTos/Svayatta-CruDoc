@@ -9,11 +9,12 @@ import 'package:doctor_management_app/features/revenue/data/providers/revenue_pr
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_builder.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
 
 const _maxItems = 15;
 const _currency = 'INR';
-const _modes = ['cash', 'upi', 'card', 'bank', 'other'];
+final _modes = [for (final m in PaymentMode.values) m.value];
 const _invoiceStatuses = ['paid', 'pending', 'overdue', 'cancelled'];
 
 String? _str(Map<String, Object?> a, String k) {
@@ -327,22 +328,24 @@ List<AiTool> billingTools() => [
     group: AiToolGroup.billing,
     risk: AiToolRisk.confirm,
     permission: ClinicPermission.billing,
-    params: const {
-      'visitId': AiParam.string('Visit ID', required: false),
-      'pendingPaymentId': AiParam.string(
+    params: {
+      'visitId': const AiParam.string('Visit ID', required: false),
+      'pendingPaymentId': const AiParam.string(
         'Pending payment ID from list_pending_payments',
         required: false,
       ),
-      'invoiceId': AiParam.string('Invoice ID', required: false),
-      'amount': AiParam.number('Amount in rupees', min: 0),
+      'invoiceId': const AiParam.string('Invoice ID', required: false),
+      'amount': const AiParam.number('Amount in rupees', min: 0),
       'mode': AiParam.enumOf(_modes, 'Payment mode'),
-      'patientName': AiParam.string('Patient full name', required: false),
+      'patientName': const AiParam.string('Patient full name', required: false),
     },
     confirmText: (a) {
       final amt = (a['amount'] as num?)?.toDouble() ?? 0;
       final mode = _str(a, 'mode');
       final who = _str(a, 'patientName');
-      final modeText = mode == null ? '' : ' ${mode == 'upi' ? 'UPI' : mode}';
+      final modeText = mode == null
+          ? ''
+          : ' ${PaymentMode.fromValue(mode)?.label ?? mode}';
       return 'Record ${_rupees(amt)}$modeText payment'
           '${who == null ? '' : ' from $who'}?';
     },
@@ -368,13 +371,16 @@ List<AiTool> billingTools() => [
         if (visitId != null) {
           await ctx
               .read(visitRepositoryProvider)
-              .recordPayment(visitId, amount: amount);
+              .recordPayment(
+                visitId,
+                amount: amount,
+                mode: PaymentMode.fromValue(mode),
+              );
           return AiToolResult.ok({
             'visitId': visitId,
             'recorded': amount,
             'mode': mode,
             'currency': _currency,
-            'note': 'Payment mode is not stored for visit payments.',
           }, summary: '${_rupees(amount)} recorded');
         }
         if (pendingId != null) {
@@ -393,13 +399,15 @@ List<AiTool> billingTools() => [
           }
           await ctx
               .read(visitRepositoryProvider)
-              .markVisitationPaymentPaid(pendingId);
+              .markVisitationPaymentPaid(
+                pendingId,
+                mode: PaymentMode.fromValue(mode),
+              );
           return AiToolResult.ok({
             'pendingPaymentId': pendingId,
             'recorded': amount,
             'mode': mode,
             'currency': _currency,
-            'note': 'Payment mode is not stored for visit fees.',
           }, summary: '${_rupees(amount)} recorded');
         }
         final all = await ctx.read(invoicesStreamProvider.future);
@@ -419,8 +427,10 @@ List<AiTool> billingTools() => [
           );
         }
         final newPaidPaise = _paise(before.paid + amount);
+        // The bill stores the label, the revenue entry the value.
+        final modeLabel = PaymentMode.fromValue(mode)!.label;
         final bill = inv.bill.items.isNotEmpty
-            ? inv.bill.copyWith(paidPaise: newPaidPaise, paymentMode: mode)
+            ? inv.bill.copyWith(paidPaise: newPaidPaise, paymentMode: modeLabel)
             : InvoiceBill(
                 items: [
                   InvoiceBillItem(
@@ -431,7 +441,7 @@ List<AiTool> billingTools() => [
                   ),
                 ],
                 paidPaise: newPaidPaise,
-                paymentMode: mode,
+                paymentMode: modeLabel,
                 templateId: inv.bill.templateId,
                 signedByUid: inv.bill.signedByUid,
               );
@@ -466,6 +476,7 @@ List<AiTool> billingTools() => [
                 payer: inv.patientName.isNotEmpty ? inv.patientName : null,
                 patientId: inv.patientId,
                 attendingDoctorUid: inv.attendingDoctorUid,
+                paymentMode: mode,
                 createdAt: now,
                 updatedAt: now,
               ),

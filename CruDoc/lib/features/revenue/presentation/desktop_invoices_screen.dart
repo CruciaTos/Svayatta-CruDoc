@@ -17,7 +17,9 @@ import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.d
 import 'package:doctor_management_app/features/revenue/data/models/invoice_bill.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
 import 'package:doctor_management_app/features/revenue/repo/revenue_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -115,8 +117,10 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
           : balance.toStringAsFixed(2),
     );
     String? error;
+    var mode = await PaymentModeMemory.load();
+    if (!mounted) return;
 
-    final recorded = await showDialog<double>(
+    final result = await showDialog<(double, PaymentMode)>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -142,7 +146,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
                 );
                 return;
               }
-              Navigator.of(dialogCtx).pop(val);
+              Navigator.of(dialogCtx).pop((val, mode));
             },
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -166,6 +170,11 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
                     FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
                   ],
                 ),
+                const SizedBox(height: CruSpace.s14),
+                PaymentModePicker(
+                  selected: mode,
+                  onChanged: (m) => setDialogState(() => mode = m),
+                ),
                 if (error != null) ...[
                   const SizedBox(height: CruSpace.s6),
                   Text(error!, style: CruType.caption.w500.tint(c.amberText)),
@@ -177,12 +186,17 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
       ),
     );
 
-    if (recorded == null || !mounted) return;
+    if (result == null || !mounted) return;
+    final (recorded, paidBy) = result;
 
     final currentPaid = _amountPaid(invoice);
     final newPaid = currentPaid + recorded;
     final invBill = invoice.bill.items.isNotEmpty
-        ? invoice.bill.copyWith(paidPaise: toPaise(newPaid))
+        // The bill stores the label, the revenue entry the value.
+        ? invoice.bill.copyWith(
+            paidPaise: toPaise(newPaid),
+            paymentMode: paidBy.label,
+          )
         : InvoiceBill(
             items: [
               InvoiceBillItem(
@@ -193,6 +207,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
               ),
             ],
             paidPaise: toPaise(newPaid),
+            paymentMode: paidBy.label,
             templateId: invoice.bill.templateId,
             signedByUid: invoice.bill.signedByUid,
           );
@@ -227,6 +242,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
         amount: recorded,
         type: RevenueType.visit,
         payer: invoice.patientName.isNotEmpty ? invoice.patientName : null,
+        paymentMode: paidBy.value,
         patientId: invoice.patientId,
         attendingDoctorUid: invoice.attendingDoctorUid,
         createdByUid: FirebaseAuth.instance.currentUser?.uid ?? '',
@@ -235,6 +251,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
         kind: TransactionKind.income,
       ),
     );
+    await PaymentModeMemory.save(paidBy);
 
     if (mounted) {
       ScaffoldMessenger.of(context).showIsland(
@@ -273,8 +290,13 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
     );
     final reasonController = TextEditingController();
     String? error;
+    var mode = PaymentModePicker.fit(
+      await PaymentModeMemory.load(),
+      moneyOut: true,
+    );
+    if (!mounted) return;
 
-    final result = await showDialog<(double, String)>(
+    final result = await showDialog<(double, String, PaymentMode)>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -309,7 +331,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
                 );
                 return;
               }
-              Navigator.of(dialogCtx).pop((val, reason));
+              Navigator.of(dialogCtx).pop((val, reason, mode));
             },
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -345,6 +367,12 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
                   controller: reasonController,
                   hint: 'e.g. Treatment cancelled, overcharged',
                 ),
+                const SizedBox(height: CruSpace.s14),
+                PaymentModePicker(
+                  selected: mode,
+                  moneyOut: true,
+                  onChanged: (m) => setDialogState(() => mode = m),
+                ),
                 if (error != null) ...[
                   const SizedBox(height: CruSpace.s6),
                   Text(error!, style: CruType.caption.w500.tint(c.amberText)),
@@ -357,7 +385,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
     );
 
     if (result == null || !mounted) return;
-    final (refundAmount, reason) = result;
+    final (refundAmount, reason, paidFrom) = result;
     final messenger = ScaffoldMessenger.maybeOf(context);
 
     final totalRefundedPaise = toPaise(alreadyRefunded) + toPaise(refundAmount);
@@ -416,6 +444,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
           amount: refundAmount,
           type: RevenueType.miscellaneous,
           payer: invoice.patientName.isNotEmpty ? invoice.patientName : null,
+          paymentMode: paidFrom.value,
           patientId: invoice.patientId,
           attendingDoctorUid: invoice.attendingDoctorUid,
           createdByUid: FirebaseAuth.instance.currentUser?.uid ?? '',
@@ -424,6 +453,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
           kind: TransactionKind.expense,
         ),
       );
+      await PaymentModeMemory.save(paidFrom);
       // 3. Everything paid has gone back: the invoice is cancelled.
       if (fullyRefunded) {
         await _repository.updateInvoiceStatus(invoice.id, 'Cancelled');
@@ -613,10 +643,9 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
                             onViewPdf: () => _viewPdf(selected!),
                             onEdit: () => _edit(selected!),
                             onCancel: () => _cancel(selected!),
-                            onMarkPaid: () => _repository.updateInvoiceStatus(
-                              selected!.id,
-                              'Paid',
-                            ),
+                            // Opens with the balance filled in, so the
+                            // money reaches Revenue with how it was paid.
+                            onMarkPaid: () => _recordPayment(selected!),
                             onRecordPayment: () => _recordPayment(selected!),
                             onRefund: () => _refund(selected!),
                           ),

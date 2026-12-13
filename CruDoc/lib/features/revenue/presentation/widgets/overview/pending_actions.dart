@@ -4,13 +4,18 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
+import 'package:doctor_management_app/features/mobile/revenue/pending_collect.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_builder.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Pending payment actions: Mark paid and WhatsApp reminders.
@@ -24,23 +29,24 @@ abstract final class PendingActions {
     PendingGroup group,
   ) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final ok = await showDialog<bool>(
+    final mode = await showDialog<PaymentMode>(
       context: context,
       builder: (_) => _MarkPaidDialog(group: group),
     );
-    if (ok != true) return;
+    if (mode == null) return;
 
     final visits = ref.read(visitRepositoryProvider);
     var settled = 0;
     Object? error;
     for (final row in group.rows) {
       try {
-        await visits.markVisitationPaymentPaid(row.id);
+        await visits.markVisitationPaymentPaid(row.id, mode: mode);
         settled++;
       } catch (e) {
         error = e;
       }
     }
+    if (settled > 0) await PaymentModeMemory.save(mode);
     if (messenger == null) return;
     messenger.showIsland(
       SnackBar(
@@ -69,20 +75,27 @@ abstract final class PendingActions {
       builder: (_) => _RemindersDialog(groups: targets),
     );
   }
-
-  static String reminderText(PendingGroup g, {String? clinicName}) {
-    final first = g.name.trim().split(RegExp(r'\s+')).first;
-    final clinic = (clinicName == null || clinicName.trim().isEmpty)
-        ? 'the clinic'
-        : clinicName.trim();
-    return 'Hello $first, a friendly reminder from $clinic that '
-        '${DashFormat.rupees(g.total)} is due. Thank you.';
-  }
 }
 
-class _MarkPaidDialog extends StatelessWidget {
+class _MarkPaidDialog extends StatefulWidget {
   const _MarkPaidDialog({required this.group});
   final PendingGroup group;
+
+  @override
+  State<_MarkPaidDialog> createState() => _MarkPaidDialogState();
+}
+
+class _MarkPaidDialogState extends State<_MarkPaidDialog> {
+  PaymentMode _mode = PaymentMode.cash;
+  bool _modePicked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    PaymentModeMemory.load().then((mode) {
+      if (mounted && !_modePicked) setState(() => _mode = mode);
+    });
+  }
 
   static String _what(String description) {
     final (what, _) = RevenueBuilder.splitDescription(description);
@@ -92,12 +105,12 @@ class _MarkPaidDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final g = group;
+    final g = widget.group;
     return PatientDialog(
       title: 'Mark paid',
       cancelLabel: 'Cancel',
       confirmLabel: 'Mark ${DashFormat.rupees(g.total)} paid',
-      onConfirm: () => Navigator.of(context).pop(true),
+      onConfirm: () => Navigator.of(context).pop(_mode),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -131,6 +144,14 @@ class _MarkPaidDialog extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: CruSpace.s12),
+          PaymentModePicker(
+            selected: _mode,
+            onChanged: (mode) => setState(() {
+              _mode = mode;
+              _modePicked = true;
+            }),
+          ),
         ],
       ),
     );
@@ -145,6 +166,7 @@ class _RemindersDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
     final clinic = ref.watch(doctorIdentityProvider).clinicName;
+    final settings = ref.watch(clinicDocSettingsProvider).value;
     return Dialog(
       backgroundColor: c.surface,
       surfaceTintColor: c.surface.withValues(alpha: 0),
@@ -211,8 +233,11 @@ class _RemindersDialog extends ConsumerWidget {
                     separatorBuilder: (_, _) => const CruSeparator(
                       indent: CruSize.monogramList + CruSpace.s12,
                     ),
-                    itemBuilder: (context, i) =>
-                        _ReminderRow(group: groups[i], clinicName: clinic),
+                    itemBuilder: (context, i) => _ReminderRow(
+                      group: groups[i],
+                      clinicName: clinic,
+                      settings: settings,
+                    ),
                   ),
                 ),
             ],
@@ -224,10 +249,15 @@ class _RemindersDialog extends ConsumerWidget {
 }
 
 class _ReminderRow extends StatelessWidget {
-  const _ReminderRow({required this.group, required this.clinicName});
+  const _ReminderRow({
+    required this.group,
+    required this.clinicName,
+    required this.settings,
+  });
 
   final PendingGroup group;
   final String? clinicName;
+  final ClinicDocSettings? settings;
 
   @override
   Widget build(BuildContext context) {
@@ -237,10 +267,7 @@ class _ReminderRow extends StatelessWidget {
       height: CruSize.compactRow,
       child: Row(
         children: [
-          CruMonogram(
-            name: g.name,
-            size: CruSize.monogramList,
-          ),
+          CruMonogram(name: g.name, size: CruSize.monogramList),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(
@@ -269,7 +296,7 @@ class _ReminderRow extends StatelessWidget {
             onPressed: () => PatientActions.whatsApp(
               context,
               g.patient!,
-              message: PendingActions.reminderText(g, clinicName: clinicName),
+              message: pendingReminderMessage(g, clinicName, settings),
             ),
           ),
         ],

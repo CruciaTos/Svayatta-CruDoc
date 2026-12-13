@@ -885,6 +885,11 @@ service cloud.firestore {
         allow write: if clinicAllows(clinicId, 'settings');
       }
 
+      // Cash and bank accounts: opening balances, transfers and cash counts.
+      match /money/{docId} {
+        allow read, write: if clinicAllows(clinicId, 'revenue');
+      }
+
       // A doctor's details for documents (registration no., signature).
       // Only that doctor may change them, so nobody can swap a signature.
       match /doc_doctors/{uid} {

@@ -3,7 +3,12 @@
 enum PaymentMode {
   cash('cash', 'Cash'),
   upi('upi', 'UPI'),
+  gpay('gpay', 'GPay'),
+  phonepe('phonepe', 'PhonePe'),
+  paytm('paytm', 'Paytm'),
   card('card', 'Card'),
+  bankTransfer('bank', 'Bank transfer'),
+  cheque('cheque', 'Cheque'),
   insurance('insurance', 'Insurance'),
   other('other', 'Other');
 

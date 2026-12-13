@@ -16,6 +16,7 @@ import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/services/queue_local_service.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/repo/revenue_repo.dart';
 import 'package:doctor_management_app/features/messaging/data/repo/messaging_repository.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
@@ -705,9 +706,9 @@ class VisitRepository {
     // and the Queue can both finish the same visit at once, and each reads
     // "not paid yet" before either writes. Without this both took the payment.
     final previous = _statusChains[visitId] ?? Future<void>.value();
-    final run = previous.catchError((Object _) {}).then(
-      (_) => _applyStatus(visitId, status),
-    );
+    final run = previous
+        .catchError((Object _) {})
+        .then((_) => _applyStatus(visitId, status));
     _statusChains[visitId] = run;
     return run.whenComplete(() {
       if (identical(_statusChains[visitId], run)) _statusChains.remove(visitId);
@@ -866,13 +867,17 @@ class VisitRepository {
   /// Safe to call for a pending payment with no linked visit (e.g. a
   /// manually-added, standalone pending payment) — the visit-side
   /// update is simply skipped.
-  Future<String> markVisitationPaymentPaid(String pendingPaymentId) async {
+  Future<String> markVisitationPaymentPaid(
+    String pendingPaymentId, {
+    PaymentMode? mode,
+  }) async {
     final pending = await _revenueRepository.getPendingPayment(
       pendingPaymentId,
     );
 
     final entryId = await _revenueRepository.markPendingPaymentAsPaid(
       pendingPaymentId,
+      mode: mode,
     );
 
     if (pending?.visitId != null) {
@@ -951,7 +956,11 @@ class VisitRepository {
   /// `RevenueRepository.softDeleteRevenueEntry` on the linked entry and
   /// revisit this method if a correction is genuinely needed — there is
   /// no bypass here), or if [amount] isn't greater than zero.
-  Future<String> recordPayment(String visitId, {required double amount}) async {
+  Future<String> recordPayment(
+    String visitId, {
+    required double amount,
+    PaymentMode? mode,
+  }) async {
     final visit = await _localService.getVisit(visitId);
     if (visit == null) {
       throw VisitValidationException('No visit found with id "$visitId".');
@@ -982,6 +991,7 @@ class VisitRepository {
         amount: amount,
         type: RevenueType.visit,
         payer: patient?.fullName,
+        paymentMode: mode?.value,
         patientId: visit.patientId,
         visitId: visit.id,
         createdAt: now,

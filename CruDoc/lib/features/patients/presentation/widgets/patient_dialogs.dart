@@ -3,13 +3,16 @@ import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// What the Record payment dialog returns.
 class PaymentInput {
-  const PaymentInput(this.amount, this.note);
+  const PaymentInput(this.amount, this.note, this.mode);
   final double amount;
   final String note;
+  final PaymentMode mode;
 }
 
 /// Amount (prefilled with the balance, 0 < x ≤ balance) and an
@@ -26,6 +29,8 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
   late final TextEditingController _amount;
   final _note = TextEditingController();
   String? _error;
+  PaymentMode _mode = PaymentMode.cash;
+  bool _modePicked = false;
 
   double get _balance => widget.summary.balance;
 
@@ -38,6 +43,9 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
           ? ''
           : (b == b.roundToDouble() ? '${b.toInt()}' : b.toStringAsFixed(2)),
     );
+    PaymentModeMemory.load().then((mode) {
+      if (mounted && !_modePicked) setState(() => _mode = mode);
+    });
   }
 
   @override
@@ -60,7 +68,7 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
       setState(() => _error = error);
       return;
     }
-    Navigator.of(context).pop(PaymentInput(value!, _note.text.trim()));
+    Navigator.of(context).pop(PaymentInput(value!, _note.text.trim(), _mode));
   }
 
   @override
@@ -97,11 +105,19 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
             Text(_error!, style: CruType.caption.w500.tint(c.amberText)),
           ],
           const SizedBox(height: CruSpace.s14),
+          PaymentModePicker(
+            selected: _mode,
+            onChanged: (mode) => setState(() {
+              _mode = mode;
+              _modePicked = true;
+            }),
+          ),
+          const SizedBox(height: CruSpace.s14),
           const _FieldLabel('Note (optional)'),
           const SizedBox(height: CruSpace.s6),
           _CruField(
             controller: _note,
-            hint: 'Cash, UPI, card…',
+            hint: 'Second instalment, advance…',
             onSubmitted: (_) => _submit(),
           ),
         ],
@@ -212,7 +228,7 @@ class PatientDialog extends StatelessWidget {
             children: [
               Text(title, style: CruType.title2.tint(c.label)),
               const SizedBox(height: CruSpace.s12),
-              body,
+              Flexible(child: SingleChildScrollView(child: body)),
               const SizedBox(height: CruSpace.s24),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,

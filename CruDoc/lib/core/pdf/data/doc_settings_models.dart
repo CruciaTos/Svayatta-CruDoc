@@ -28,6 +28,10 @@ class ClinicDocSettings {
     this.termsText = '',
     this.upiId = '',
     this.upiName = '',
+    this.bankAccountName = '',
+    this.bankAccountNumber = '',
+    this.bankIfsc = '',
+    this.bankName = '',
     this.logoPath = '',
     this.logoSha = '',
     this.clinicStampPath = '',
@@ -53,6 +57,10 @@ class ClinicDocSettings {
   final String termsText;
   final String upiId;
   final String upiName;
+  final String bankAccountName;
+  final String bankAccountNumber;
+  final String bankIfsc;
+  final String bankName;
   final String logoPath;
   final String logoSha;
   final String clinicStampPath;
@@ -84,6 +92,10 @@ class ClinicDocSettings {
     String? termsText,
     String? upiId,
     String? upiName,
+    String? bankAccountName,
+    String? bankAccountNumber,
+    String? bankIfsc,
+    String? bankName,
     String? logoPath,
     String? logoSha,
     String? clinicStampPath,
@@ -108,6 +120,10 @@ class ClinicDocSettings {
     termsText: termsText ?? this.termsText,
     upiId: upiId ?? this.upiId,
     upiName: upiName ?? this.upiName,
+    bankAccountName: bankAccountName ?? this.bankAccountName,
+    bankAccountNumber: bankAccountNumber ?? this.bankAccountNumber,
+    bankIfsc: bankIfsc ?? this.bankIfsc,
+    bankName: bankName ?? this.bankName,
     logoPath: logoPath ?? this.logoPath,
     logoSha: logoSha ?? this.logoSha,
     clinicStampPath: clinicStampPath ?? this.clinicStampPath,
@@ -134,6 +150,10 @@ class ClinicDocSettings {
     'termsText': termsText,
     'upiId': upiId,
     'upiName': upiName,
+    'bankAccountName': bankAccountName,
+    'bankAccountNumber': bankAccountNumber,
+    'bankIfsc': bankIfsc,
+    'bankName': bankName,
     'logoPath': logoPath,
     'logoSha': logoSha,
     'clinicStampPath': clinicStampPath,
@@ -162,6 +182,10 @@ class ClinicDocSettings {
       termsText: _s(m['termsText']),
       upiId: _s(m['upiId']),
       upiName: _s(m['upiName']),
+      bankAccountName: _s(m['bankAccountName']),
+      bankAccountNumber: _s(m['bankAccountNumber']),
+      bankIfsc: _s(m['bankIfsc']),
+      bankName: _s(m['bankName']),
       logoPath: _s(m['logoPath']),
       logoSha: _s(m['logoSha']),
       clinicStampPath: _s(m['clinicStampPath']),

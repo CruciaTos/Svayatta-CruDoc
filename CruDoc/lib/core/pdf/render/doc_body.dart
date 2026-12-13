@@ -403,7 +403,8 @@ class DocBody {
   List<pw.Widget> _upi() {
     if (!r.t.options.upiQr) return const [];
     final uri = r.ctx.upiUri();
-    if (uri == null) return const [];
+    final bank = r.ctx.bankRows();
+    if (uri == null && bank.isEmpty) return const [];
     final data = r.ctx.data as PdfInvoiceDocumentData;
     final balancePaise = toPaise(data.totals.balanceDue);
 
@@ -417,29 +418,43 @@ class DocBody {
         ),
         child: pw.Row(
           children: [
-            pw.Container(
-              width: 26 * PdfPageFormat.mm,
-              height: 26 * PdfPageFormat.mm,
-              child: pw.BarcodeWidget(
-                barcode: pw.Barcode.qrCode(),
-                data: uri,
-                drawText: false,
+            if (uri != null) ...[
+              pw.Container(
+                width: 26 * PdfPageFormat.mm,
+                height: 26 * PdfPageFormat.mm,
+                child: pw.BarcodeWidget(
+                  barcode: pw.Barcode.qrCode(),
+                  data: uri,
+                  drawText: false,
+                ),
               ),
-            ),
-            pw.SizedBox(width: 12),
+              pw.SizedBox(width: 12),
+            ],
             pw.Expanded(
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'Scan to pay ${formatPaise(balancePaise)} with any UPI app',
+                    uri != null
+                        ? 'Scan to pay ${formatPaise(balancePaise)} with any UPI app'
+                        : 'Pay ${formatPaise(balancePaise)} by bank transfer',
                     style: r.style(pt(8.5), bold: true, color: 'text'),
                   ),
-                  pw.SizedBox(height: 2),
-                  pw.Text(
-                    'UPI ID: ${r.ctx.clinic.upiId}',
-                    style: r.style(pt(7.5), color: 'muted'),
-                  ),
+                  if (uri != null) ...[
+                    pw.SizedBox(height: 2),
+                    pw.Text(
+                      'UPI ID: ${r.ctx.clinic.upiId}',
+                      style: r.style(pt(7.5), color: 'muted'),
+                    ),
+                  ],
+                  if (bank.isNotEmpty) ...[
+                    pw.SizedBox(height: 4),
+                    for (final (label, value) in bank)
+                      pw.Text(
+                        '$label: ${pdfSafe(value)}',
+                        style: r.style(pt(7.5), color: 'muted'),
+                      ),
+                  ],
                 ],
               ),
             ),

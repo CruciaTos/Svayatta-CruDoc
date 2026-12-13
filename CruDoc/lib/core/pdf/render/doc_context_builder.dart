@@ -129,6 +129,10 @@ Future<DocContext> buildDocContext({
     termsText: settings.termsText.trim(),
     upiId: settings.upiId.trim(),
     upiName: settings.upiName.trim(),
+    bankAccountName: settings.bankAccountName.trim(),
+    bankAccountNumber: settings.bankAccountNumber.trim(),
+    bankIfsc: settings.bankIfsc.trim(),
+    bankName: settings.bankName.trim(),
     gstEnabled: settings.gstEnabled,
     roundOff: settings.roundOff,
   );

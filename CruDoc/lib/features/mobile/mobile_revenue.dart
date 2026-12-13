@@ -11,7 +11,10 @@ import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_nav_bar.dart';
 import 'package:doctor_management_app/features/mobile/mobile_wave.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
 import 'package:doctor_management_app/features/mobile/revenue/pending_collect.dart';
+import 'package:doctor_management_app/features/revenue/presentation/accounts/accounts_entry.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
@@ -20,6 +23,7 @@ import 'package:doctor_management_app/features/revenue/domain/revenue_builder.da
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_add_transaction_dialog.dart';
 import 'package:doctor_management_app/features/revenue/presentation/transaction_details.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/swipe_pages.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
@@ -413,6 +417,14 @@ class _SectionBody extends ConsumerWidget {
                 ),
               ],
               if (overview) ...[
+                const AccountsEntry(
+                  padding: EdgeInsets.fromLTRB(
+                    CruSpace.s16,
+                    CruSpace.s16,
+                    CruSpace.s16,
+                    0,
+                  ),
+                ),
                 const SizedBox(height: CruSpace.s16),
                 if (o != null && (narrowed || period == RevenuePeriod.today))
                   RevenueTxnControls(period: period, hasTransactions: narrowed),
@@ -558,29 +570,41 @@ class _ExpensesList extends ConsumerWidget {
   }
 }
 
-/// One tap on a recurring-expense suggestion: records it again for today.
+/// A recurring-expense suggestion, recorded again for today: tapping the
+/// mode it was paid from saves it.
 Future<void> _addRecurring(
   BuildContext context,
   WidgetRef ref,
   RecurringSuggestion s,
 ) async {
+  final repository = ref.read(revenueRepositoryProvider);
+  final last = await PaymentModeMemory.load();
+  if (!context.mounted) return;
+  final mode = await showPaymentModeSheet(
+    context,
+    title: s.description,
+    subtitle: '${s.category.label} · ${DashFormat.rupees(s.amount)}',
+    selected: last,
+    moneyOut: true,
+  );
+  if (mode == null) return;
   final now = DateTime.now();
   try {
-    await ref
-        .read(revenueRepositoryProvider)
-        .createRevenueEntry(
-          RevenueEntry(
-            id: '',
-            date: now,
-            description: s.description,
-            amount: s.amount,
-            type: RevenueType.miscellaneous,
-            kind: TransactionKind.expense,
-            category: s.category.value,
-            createdAt: now,
-            updatedAt: now,
-          ),
-        );
+    await repository.createRevenueEntry(
+      RevenueEntry(
+        id: '',
+        date: now,
+        description: s.description,
+        amount: s.amount,
+        type: RevenueType.miscellaneous,
+        kind: TransactionKind.expense,
+        category: s.category.value,
+        paymentMode: mode.value,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await PaymentModeMemory.save(mode);
     if (context.mounted) {
       mobileSay(
         context,
@@ -947,18 +971,13 @@ class _Bars extends StatelessWidget {
   }
 }
 
-class _PendingRow extends StatelessWidget {
+class _PendingRow extends ConsumerWidget {
   const _PendingRow({required this.group, required this.clinic});
 
   final PendingGroup group;
   final String? clinic;
 
-  String get _message =>
-      'Hello ${group.name.split(' ').first}, a gentle reminder of the '
-      '${DashFormat.rupees(group.total)} pending'
-      '${clinic == null ? '' : ' at $clinic'}. Thank you.';
-
-  void _sheet(BuildContext context) {
+  void _sheet(BuildContext context, WidgetRef ref) {
     final p = group.patient;
     showMobileActionSheet(
       context,
@@ -971,8 +990,15 @@ class _PendingRow extends StatelessWidget {
             label: 'Remind on WhatsApp',
             icon: CruIcons.whatsapp,
             tone: MobileTone.teal,
-            onTap: () =>
-                PatientActions.whatsApp(context, p!, message: _message),
+            onTap: () => PatientActions.whatsApp(
+              context,
+              p!,
+              message: pendingReminderMessage(
+                group,
+                clinic,
+                ref.read(clinicDocSettingsProvider).value,
+              ),
+            ),
           ),
         if (p != null && p.phone.trim().isNotEmpty)
           MobileSheetAction(
@@ -993,8 +1019,10 @@ class _PendingRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
+    final collect = group.total > 0 && ref.watch(canCollectProvider);
+    final narrow = MediaQuery.sizeOf(context).width < 400;
     return MobileRow(
       leading: MobileAvatar(name: group.name, size: 32),
       title: group.name,
@@ -1009,14 +1037,27 @@ class _PendingRow extends StatelessWidget {
               group.overdue ? mobileTone(c, MobileTone.amber).$2 : c.label,
             ),
           ),
-          if (group.canRemind) ...[
+          if (group.canRemind || collect) ...[
             const SizedBox(height: CruSpace.s4),
-            RemindCapsule(group: group, clinic: clinic),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (collect) CollectCapsule(group: group),
+                if (collect && group.canRemind)
+                  const SizedBox(width: CruSpace.s4),
+                if (group.canRemind)
+                  RemindCapsule(
+                    group: group,
+                    clinic: clinic,
+                    iconOnly: collect && narrow,
+                  ),
+              ],
+            ),
           ],
         ],
       ),
-      onTap: () => _sheet(context),
-      onLongPress: () => _sheet(context),
+      onTap: () => _sheet(context, ref),
+      onLongPress: () => _sheet(context, ref),
     );
   }
 }

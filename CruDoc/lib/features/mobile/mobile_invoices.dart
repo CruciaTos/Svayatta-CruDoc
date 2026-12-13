@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/pdf/presentation/medical_pdf_preview_screen.dart';
+import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
+import 'package:doctor_management_app/features/revenue/data/invoice_income.dart';
 import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/swipe_pages.dart';
@@ -75,9 +79,7 @@ class _MobileInvoicesScreenState extends State<MobileInvoicesScreen> {
                   .length;
 
         return ListView(
-          padding: EdgeInsets.only(
-            bottom: MobileMetrics.bottom(context),
-          ),
+          padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
           children: [
             MobileHeader(
               pushed: true,
@@ -299,6 +301,33 @@ class _InvoiceRow extends StatelessWidget {
     await repo.updateInvoiceStatus(invoice.id, status);
   }
 
+  /// Asks how the rest was paid, so it reaches Revenue too.
+  Future<void> _markPaid(BuildContext context) async {
+    if (_sample) return;
+    final due = toPaise(invoice.amount) - receivedPaise(invoice);
+    if (due <= 0) return _set('Paid');
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final last = await PaymentModeMemory.load();
+    if (!context.mounted) return;
+    final mode = await showPaymentModeSheet(
+      context,
+      title: 'Mark paid',
+      subtitle: '${DashFormat.rupees(due / 100.0)} received',
+      selected: last,
+    );
+    if (mode == null) return;
+    try {
+      await markInvoicePaid(invoice, mode, repo);
+      await PaymentModeMemory.save(mode);
+    } catch (_) {
+      messenger?.showIsland(
+        const SnackBar(
+          content: Text("Couldn't record the payment. Check Revenue."),
+        ),
+      );
+    }
+  }
+
   Future<void> _viewPdf(BuildContext context) async {
     Patient? patient;
     if (invoice.patientId != null && invoice.patientId!.isNotEmpty) {
@@ -346,7 +375,7 @@ class _InvoiceRow extends StatelessWidget {
               label: 'Mark paid',
               icon: CruIcons.check,
               tone: MobileTone.green,
-              onTap: () => _set('Paid'),
+              onTap: () => _markPaid(context),
             ),
           if (!i.isPending)
             MobileSheetAction(

@@ -24,6 +24,7 @@ import 'package:doctor_management_app/features/patients/presentation/desktop_add
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -116,11 +117,13 @@ abstract final class PatientActions {
           amount: result.amount,
           type: RevenueType.miscellaneous,
           payer: s.name,
+          paymentMode: result.mode.value,
           patientId: s.id,
           createdAt: now,
           updatedAt: now,
         ),
       );
+      await PaymentModeMemory.save(result.mode);
       await patients.updatePatient(s.id, {
         'packageBalance': math.max(0, s.balance - result.amount).toDouble(),
       });

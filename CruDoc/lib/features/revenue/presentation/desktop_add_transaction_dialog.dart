@@ -8,6 +8,7 @@ import 'package:doctor_management_app/features/revenue/data/models/revenue_entry
 import 'package:doctor_management_app/features/revenue/domain/revenue_builder.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/revenue_icons.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/features/revenue/repo/revenue_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
@@ -103,14 +104,9 @@ class _DesktopAddTransactionDialogState
   late final TextEditingController _notesController;
   final TextEditingController _procedureController = TextEditingController();
 
-  // No mode is assumed; the tag stays empty unless one is chosen.
-  static const List<PaymentMode> _paymentModes = [
-    PaymentMode.cash,
-    PaymentMode.upi,
-    PaymentMode.card,
-    PaymentMode.insurance,
-  ];
-  PaymentMode? _paymentMode;
+  // Starts on the mode this user picked last.
+  PaymentMode _paymentMode = PaymentMode.cash;
+  bool _modePicked = false;
 
   DateTime _selectedDate = DateTime.now();
   String? _selectedCategory;
@@ -144,6 +140,9 @@ class _DesktopAddTransactionDialogState
     );
     _payerController = TextEditingController(text: widget.initialPayer ?? '');
     _notesController = TextEditingController();
+    PaymentModeMemory.load().then((mode) {
+      if (mounted && !_modePicked) setState(() => _paymentMode = mode);
+    });
   }
 
   @override
@@ -336,6 +335,10 @@ class _DesktopAddTransactionDialogState
             : TransactionKind.expense;
 
         final fullDesc = notes.isEmpty ? description : '$description ($notes)';
+        final mode = PaymentModePicker.fit(
+          _paymentMode,
+          moneyOut: kind == TransactionKind.expense,
+        );
 
         await _repository.createRevenueEntry(
           RevenueEntry(
@@ -347,9 +350,7 @@ class _DesktopAddTransactionDialogState
             type: RevenueType.miscellaneous,
             kind: kind,
             payer: payer.isEmpty ? null : payer,
-            paymentMode: kind == TransactionKind.income
-                ? _paymentMode?.value
-                : null,
+            paymentMode: mode.value,
             category: kind == TransactionKind.expense
                 ? ExpenseCategory.values
                       .where((c) => c.label == _selectedCategory)
@@ -363,6 +364,7 @@ class _DesktopAddTransactionDialogState
             updatedAt: now,
           ),
         );
+        await PaymentModeMemory.save(mode);
       }
 
       if (!mounted) return;
@@ -515,7 +517,7 @@ class _DesktopAddTransactionDialogState
                     children: [
                       for (final cat in _currentCategories)
                         IntrinsicWidth(
-                          child: _CategoryChip(
+                          child: SelectCapsule(
                             label: RevenueBuilder.sentence(cat),
                             selected: _selectedCategory == cat,
                             onTap: () => _onCategoryTap(cat),
@@ -524,29 +526,15 @@ class _DesktopAddTransactionDialogState
                     ],
                   ),
                 ),
-                if (_formType == _TransactionFormType.income)
-                  CruFieldFrame(
-                    label: 'Paid by',
-                    optional: true,
-                    child: Wrap(
-                      spacing: CruSpace.s8,
-                      runSpacing: CruSpace.s8,
-                      children: [
-                        for (final mode in _paymentModes)
-                          IntrinsicWidth(
-                            child: _CategoryChip(
-                              label: mode.label,
-                              selected: _paymentMode == mode,
-                              onTap: () => setState(() {
-                                _paymentMode = _paymentMode == mode
-                                    ? null
-                                    : mode;
-                                _dirty = true;
-                              }),
-                            ),
-                          ),
-                      ],
-                    ),
+                if (_formType != _TransactionFormType.pending)
+                  PaymentModePicker(
+                    selected: _paymentMode,
+                    moneyOut: _formType == _TransactionFormType.expense,
+                    onChanged: (mode) => setState(() {
+                      _paymentMode = mode;
+                      _modePicked = true;
+                      _dirty = true;
+                    }),
                   ),
                 if (_formType == _TransactionFormType.income)
                   CruTextField(
@@ -593,67 +581,6 @@ class _DesktopAddTransactionDialogState
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A category preset: inset capsule, filled with the label colour when
-/// chosen.
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return Semantics(
-      selected: selected,
-      child: CruPressable(
-        onTap: onTap,
-        semanticLabel: label,
-        builder: (context, hovered) => AnimatedContainer(
-          duration: CruMotion.of(context, CruMotion.fast),
-          curve: CruMotion.curve,
-          height: CruSize.chip,
-          padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
-          alignment: Alignment.center,
-          decoration: ShapeDecoration(
-            color: selected
-                ? c.label
-                : hovered
-                ? cruHoverShade(c.inset, c)
-                : c.inset,
-            shape: const StadiumBorder(),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (selected) ...[
-                CruIcon(
-                  CruIcons.check,
-                  size: 14,
-                  strokeWidth: 2.2,
-                  color: c.surface,
-                ),
-                const SizedBox(width: CruSpace.s6),
-              ],
-              Text(
-                label,
-                maxLines: 1,
-                style: (selected ? CruType.subhead.w600 : CruType.subhead.w500)
-                    .tint(selected ? c.surface : c.label2),
-              ),
-            ],
-          ),
         ),
       ),
     );

@@ -13,6 +13,8 @@ import 'package:doctor_management_app/core/theme/cru_colors.dart';
 import 'package:doctor_management_app/core/theme/cru_tokens.dart';
 import 'package:doctor_management_app/core/theme/cru_type.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/mobile/display_corners.dart';
+import 'package:doctor_management_app/features/mobile/island_geometry.dart';
 import 'package:doctor_management_app/features/mobile/mobile_island.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_controller.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
@@ -103,7 +105,8 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
         debugPrint('Voice engine failed to start: $e\n$st');
         if (mounted) {
           setState(
-            () => _error = 'Voice is off. Check that a microphone is '
+            () => _error =
+                'Voice is off. Check that a microphone is '
                 'connected and allowed for CruDoc in system settings.',
           );
         }
@@ -333,7 +336,35 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
       }
       return Stack(
         children: [
-          VoiceHoldPage(child: widget.child),
+          // Pages start below the resting island where it reaches past the
+          // system's own top inset (notch lip, phones with no cutout).
+          VoiceHoldPage(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                DisplayCorners.android,
+                DisplayCorners.cutouts,
+                DisplayCorners.model,
+              ]),
+              child: widget.child,
+              builder: (context, child) {
+                final media = MediaQuery.of(context);
+                final extra = signedIn
+                    ? IslandGeometry.of(context).reserveTop
+                    : 0.0;
+                return MediaQuery(
+                  data: media.copyWith(
+                    padding: media.padding.copyWith(
+                      top: media.padding.top + extra,
+                    ),
+                    viewPadding: media.viewPadding.copyWith(
+                      top: media.viewPadding.top + extra,
+                    ),
+                  ),
+                  child: child!,
+                );
+              },
+            ),
+          ),
           const Positioned.fill(child: VoiceHoldScrim()),
           Positioned.fill(
             child: ListenableBuilder(
@@ -709,10 +740,9 @@ class _Strip extends StatelessWidget {
                     n.text,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: _lineStyle(c).copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: _lineStyle(
+                      c,
+                    ).copyWith(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   if (change) ...[
                     const SizedBox(height: CruSpace.s4),

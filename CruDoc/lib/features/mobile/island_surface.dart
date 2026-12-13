@@ -6,6 +6,27 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+/// How the shape travels to a new state: how long, and when its sides ([x])
+/// and its top and bottom ([y]) move within that time. Always easeOutCubic.
+@immutable
+class IslandMotion {
+  const IslandMotion(this.ms, {this.x = (0, 1), this.y = (0, 1)});
+
+  final int ms;
+  final (double, double) x;
+  final (double, double) y;
+
+  static double progress((double, double) span, double t) => Curves.easeOutCubic
+      .transform(((t - span.$1) / (span.$2 - span.$1)).clamp(0.0, 1.0));
+
+  @override
+  bool operator ==(Object other) =>
+      other is IslandMotion && other.ms == ms && other.x == x && other.y == y;
+
+  @override
+  int get hashCode => Object.hash(ms, x, y);
+}
+
 /// Where one island state's shape goes, and what it is made of. Carried to
 /// the render object as parent data.
 @immutable
@@ -15,10 +36,12 @@ class IslandShape {
     this.minWidth = 0,
     this.minHeight = 0,
     required this.top,
-    required this.centerX,
+    required this.anchorX,
+    this.align = 0,
     required this.rTop,
     required this.rBot,
     this.stadium = false,
+    this.motion = const IslandMotion(240),
   });
 
   /// Exact width, or null to size to the child (at least [minWidth]).
@@ -26,12 +49,20 @@ class IslandShape {
   final double minWidth;
   final double minHeight;
   final double top;
-  final double centerX;
+
+  /// The x the shape is pinned to: its left edge when [align] is -1, its
+  /// middle at 0, its right edge at 1. The content stays pinned there too
+  /// while the shape travels.
+  final double anchorX;
+  final double align;
   final double rTop;
   final double rBot;
 
-  /// All corner radii are half the height (the rest pill).
+  /// All corner radii are half the height (the floating rest pill).
   final bool stadium;
+
+  /// How the shape arrives here.
+  final IslandMotion motion;
 
   @override
   bool operator ==(Object other) =>
@@ -40,10 +71,12 @@ class IslandShape {
       other.minWidth == minWidth &&
       other.minHeight == minHeight &&
       other.top == top &&
-      other.centerX == centerX &&
+      other.anchorX == anchorX &&
+      other.align == align &&
       other.rTop == rTop &&
       other.rBot == rBot &&
-      other.stadium == stadium;
+      other.stadium == stadium &&
+      other.motion == motion;
 
   @override
   int get hashCode => Object.hash(
@@ -51,10 +84,12 @@ class IslandShape {
     minWidth,
     minHeight,
     top,
-    centerX,
+    anchorX,
+    align,
     rTop,
     rBot,
     stadium,
+    motion,
   );
 }
 
@@ -149,13 +184,7 @@ class _IslandSurfaceState extends State<IslandSurface>
       _ro?.freeze(resize: false);
       _out = _in;
       _in = next;
-      _run(
-        _reduce
-            ? 160
-            : widget.shape.stadium
-            ? 460
-            : 520,
-      );
+      _run(_reduce ? 160 : widget.shape.motion.ms);
     } else {
       _in = next;
     }
@@ -173,11 +202,11 @@ class _IslandSurfaceState extends State<IslandSurface>
   }
 
   /// The render object found a new size under the same key (it has already
-  /// snapshotted and holds the old visual): ease to it over 320 ms.
+  /// snapshotted and holds the old visual): ease to it over 200 ms.
   void _onRetarget() {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _run(_reduce ? 160 : 320);
+      _run(_reduce ? 160 : 200);
       _ro?.release();
     });
   }
@@ -279,10 +308,16 @@ class _Vis {
   final double rTop;
   final double rBot;
 
-  static _Vis lerp(_Vis a, _Vis b, double t) => _Vis(
-    Rect.lerp(a.rect, b.rect, t)!,
-    lerpDouble(a.rTop, b.rTop, t)!,
-    lerpDouble(a.rBot, b.rBot, t)!,
+  /// [x] moves the sides, [y] the top, bottom and corners.
+  static _Vis lerp(_Vis a, _Vis b, double x, double y) => _Vis(
+    Rect.fromLTRB(
+      lerpDouble(a.rect.left, b.rect.left, x)!,
+      lerpDouble(a.rect.top, b.rect.top, y)!,
+      lerpDouble(a.rect.right, b.rect.right, x)!,
+      lerpDouble(a.rect.bottom, b.rect.bottom, y)!,
+    ),
+    lerpDouble(a.rTop, b.rTop, y)!,
+    lerpDouble(a.rBot, b.rBot, y)!,
   );
 
   bool near(_Vis o) =>
@@ -312,7 +347,7 @@ class RenderIslandSurface extends RenderBox
        _superellipse = superellipse,
        _snap = snapShape;
 
-  static const _curve = Cubic(0.2, 0.0, 0.0, 1.0);
+  static const _resize = IslandMotion(200);
   static const _fadeOut = Interval(0.0, 0.30, curve: Curves.easeIn);
   static const _fadeIn = Interval(0.15, 0.62, curve: Curves.easeOut);
 
@@ -367,6 +402,7 @@ class RenderIslandSurface extends RenderBox
   // part of it. A retarget found in layout holds t at 0 until restarted.
   bool _expectRetarget = false;
   bool _hold = false;
+  bool _resizing = false;
 
   double get _t => _hold ? 0.0 : _animation.value;
   bool get _hasOutgoing => childCount > 1;
@@ -375,7 +411,15 @@ class RenderIslandSurface extends RenderBox
     final to = _to!;
     final from = _from;
     if (from == null || _snap) return to;
-    return _Vis.lerp(from, to, _curve.transform(_t));
+    final m = _resizing || lastChild == null
+        ? _resize
+        : _shapeOf(lastChild!).motion;
+    return _Vis.lerp(
+      from,
+      to,
+      IslandMotion.progress(m.x, _t),
+      IslandMotion.progress(m.y, _t),
+    );
   }
 
   double get _outOpacity => _fromOut * (1 - _fadeOut.transform(_t));
@@ -391,6 +435,7 @@ class RenderIslandSurface extends RenderBox
     final out = _hasOutgoing ? _outOpacity : 0.0;
     final inn = _inOpacity;
     _from = v;
+    _resizing = resize;
     if (resize) {
       _fromOut = out;
       _fromIn = inn;
@@ -465,7 +510,7 @@ class RenderIslandSurface extends RenderBox
     final w = s.width ?? inc.size.width;
     final h = math.max(inc.size.height, s.minHeight);
     final next = _Vis(
-      Rect.fromLTWH(s.centerX - w / 2, s.top, w, h),
+      Rect.fromLTWH(s.anchorX - w * (s.align + 1) / 2, s.top, w, h),
       s.stadium ? h / 2 : s.rTop,
       s.stadium ? h / 2 : s.rBot,
     );
@@ -479,7 +524,7 @@ class RenderIslandSurface extends RenderBox
         old.rTop != next.rTop ||
         old.rBot != next.rBot) {
       // Same state, new size: snapshot, hold the old look for this frame,
-      // and have the State run the 320 ms ease.
+      // and have the State run the short resize ease.
       freeze(resize: true);
       _to = next;
       _hold = true;
@@ -511,8 +556,10 @@ class RenderIslandSurface extends RenderBox
     bottomRight: r.brRadius,
   );
 
-  Offset _childOffset(RenderBox c, _Vis v) =>
-      Offset(v.rect.center.dx - c.size.width / 2, v.rect.top);
+  Offset _childOffset(RenderBox c, _Vis v) => Offset(
+    v.rect.left + (v.rect.width - c.size.width) * (_shapeOf(c).align + 1) / 2,
+    v.rect.top,
+  );
 
   static final _black = Paint()..color = const Color(0xFF000000);
 
@@ -584,6 +631,13 @@ class RenderIslandSurface extends RenderBox
     } else {
       ctx.pushOpacity(at, alpha, (c, p) => c.paintChild(child, p));
     }
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    if (_to == null) return;
+    final o = _childOffset(child, _visual);
+    transform.translateByDouble(o.dx, o.dy, 0, 1);
   }
 
   @override

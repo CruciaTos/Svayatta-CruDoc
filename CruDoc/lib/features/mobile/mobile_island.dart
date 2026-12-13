@@ -218,6 +218,8 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
     super.initState();
     AppNotices.current.addListener(_onAppNotice);
     DisplayCorners.android.addListener(_onCorners);
+    DisplayCorners.cutouts.addListener(_onCorners);
+    DisplayCorners.model.addListener(_onCorners);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) DisplayCorners.load(MediaQuery.devicePixelRatioOf(context));
     });
@@ -273,6 +275,8 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
     _syncStatusBar(false);
     AppNotices.current.removeListener(_onAppNotice);
     DisplayCorners.android.removeListener(_onCorners);
+    DisplayCorners.cutouts.removeListener(_onCorners);
+    DisplayCorners.model.removeListener(_onCorners);
     AppNotices.hosted = false;
     _noticeTimer?.cancel();
     super.dispose();
@@ -361,15 +365,7 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
     if (!signedIn) return const SizedBox.shrink();
 
     final ctx = ref.watch(islandContextProvider);
-    final screen = MediaQuery.sizeOf(context);
-    final pad = MediaQuery.viewPaddingOf(context);
-    final geo = IslandGeometry.resolve(
-      screen: screen,
-      viewPadding: pad,
-      features: MediaQuery.displayFeaturesOf(context),
-      platform: defaultTargetPlatform,
-      cornerRadius: DisplayCorners.resolve(pad.top),
-    );
+    final geo = IslandGeometry.of(context);
     final update = ref.watch(updateProgressProvider);
     final kind = _kind(ctx, update);
     final rest = kind == _K.rest || kind == _K.updateRest;
@@ -379,27 +375,13 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
         kind == _K.peekQueue ||
         kind == _K.peekUpdate;
 
-    final shape = rest
-        ? IslandShape(
-            minWidth: geo.restWidth,
-            minHeight: geo.h,
-            top: geo.restTop,
-            centerX: geo.restCenterX,
-            rTop: geo.h / 2,
-            rBot: geo.h / 2,
-            stadium: true,
-          )
-        : IslandShape(
-            width: geo.grownWidth,
-            minHeight: geo.grownMinHeight,
-            top: geo.grownTop,
-            centerX: screen.width / 2,
-            rTop: geo.rTop,
-            rBot: geo.rBot,
-          );
+    final shape = rest ? geo.restShape() : geo.grownShape();
 
     final canTap =
-        rest || peeking || kind == _K.notice; // other states ignore taps (rest includes the update pill)
+        rest ||
+        peeking ||
+        kind ==
+            _K.notice; // other states ignore taps (rest includes the update pill)
     return Material(
       type: MaterialType.transparency,
       child: Stack(
@@ -567,33 +549,40 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
 
   /// The header row of every grown state: [left] in the top-left corner,
   /// [right] in the top-right, halves of equal width so nothing ever sits
-  /// under the camera. Its text sits as far from the island's top edge as
-  /// from its side ([IslandGeometry.contentPadding] both ways), so each
-  /// label lands on the corner's 45° line, evenly inset from both edges.
+  /// under the camera: a middle camera gets the gap between them, a corner
+  /// camera extra room at its own end, a notch the whole row above. Text
+  /// sits as far from the island's top edge as from its side
+  /// ([IslandGeometry.contentPadding] both ways), so each label lands on the
+  /// corner's 45° line, evenly inset from both edges.
   Widget _band(IslandGeometry geo, Widget left, Widget? right) {
-    final half = math.max(0.0, geo.bandHalf - IslandGeometry.contentPadding);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        IslandGeometry.contentPadding,
-        IslandGeometry.contentPadding - _capInset,
-        IslandGeometry.contentPadding,
-        0,
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: half,
-            child: Align(alignment: Alignment.centerLeft, child: left),
-          ),
-          SizedBox(width: geo.cameraGap + 2 * IslandGeometry.bandMargin),
-          SizedBox(
-            width: half,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: right ?? const SizedBox.shrink(),
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: geo.bandMinHeight),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          IslandGeometry.contentPadding + geo.bandLead,
+          geo.bandTop - _capInset,
+          IslandGeometry.contentPadding + geo.bandTrail,
+          0,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                heightFactor: 1,
+                child: left,
+              ),
             ),
-          ),
-        ],
+            SizedBox(width: geo.bandGap + 2 * IslandGeometry.bandMargin),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                heightFactor: 1,
+                child: right ?? const SizedBox.shrink(),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -694,7 +683,8 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
   /// The resting pill while an update downloads: a progress ring and the
   /// percent on the left, "Updating" on the right.
   Widget _updateRest(UpdateProgress p, IslandGeometry geo) {
-    final known = p.state == UpdateProgressState.downloading && p.totalBytes > 0;
+    final known =
+        p.state == UpdateProgressState.downloading && p.totalBytes > 0;
     final value = _updateValue(p);
     return _restHalves(
       Row(
@@ -797,9 +787,105 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
     );
   }
 
+  /// The resting content, placed for this phone's camera.
+  Widget _restHalves(Widget? left, Widget? right, IslandGeometry geo) {
+    switch (geo.kind) {
+      case IslandCutout.punchLeft:
+      case IslandCutout.punchRight:
+        return _besideCamera(left, right, geo);
+      case IslandCutout.notch:
+        return _belowNotch(left, right, geo);
+      case IslandCutout.none when geo.attached:
+        return _topTab(left, right, geo);
+      case IslandCutout.punchCenter:
+      case IslandCutout.pill:
+      case IslandCutout.none:
+        return _aroundCamera(left, right, geo);
+    }
+  }
+
+  /// [left] then [right] in one run, no wider than [maxWidth].
+  Widget _run(Widget? left, Widget? right, double maxWidth) => ConstrainedBox(
+    constraints: BoxConstraints(maxWidth: math.max(0, maxWidth)),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (left != null) Flexible(child: left),
+        if (left != null && right != null) const SizedBox(width: 8),
+        ?right,
+      ],
+    ),
+  );
+
+  /// A corner hole: the camera at the pill's outer end, everything else on
+  /// its inner side.
+  Widget _besideCamera(Widget? left, Widget? right, IslandGeometry geo) {
+    final empty = left == null && right == null;
+    final onLeft = geo.kind == IslandCutout.punchLeft;
+    final end = empty ? 0.0 : geo.h * 0.4;
+    final clear = empty ? geo.restWidth : geo.cameraInset;
+    return SizedBox(
+      height: geo.h,
+      child: Align(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: onLeft ? clear : end,
+            right: onLeft ? end : clear,
+          ),
+          child: _run(left, right, geo.restMaxWidth - clear - end),
+        ),
+      ),
+    );
+  }
+
+  /// A notch: a lip under it, with the two halves at its ends.
+  Widget _belowNotch(Widget? left, Widget? right, IslandGeometry geo) {
+    final empty = left == null && right == null;
+    return SizedBox(
+      width: geo.restWidth,
+      height: empty ? geo.idleHeight : geo.h,
+      child: empty
+          ? null
+          : Padding(
+              padding: EdgeInsets.only(
+                top: geo.h - IslandGeometry.notchLip,
+                left: 16,
+                right: 16,
+                bottom: 2,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(child: _run(left, right, geo.restWidth - 32)),
+                ],
+              ),
+            ),
+    );
+  }
+
+  /// No camera: a small tab hanging from the top edge.
+  Widget _topTab(Widget? left, Widget? right, IslandGeometry geo) {
+    final empty = left == null && right == null;
+    return SizedBox(
+      height: empty ? geo.idleHeight : geo.h,
+      child: Align(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: empty
+            ? SizedBox(width: geo.restWidth)
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: _run(left, right, geo.restMaxWidth - 28),
+              ),
+      ),
+    );
+  }
+
   /// The pill's two halves around the camera, [left] and [right] each in
   /// half of equal width so the gap is exactly under the camera.
-  Widget _restHalves(Widget? left, Widget? right, IslandGeometry geo) {
+  Widget _aroundCamera(Widget? left, Widget? right, IslandGeometry geo) {
     Widget ghost(Widget? w) => w == null
         ? const SizedBox.shrink()
         : Visibility(

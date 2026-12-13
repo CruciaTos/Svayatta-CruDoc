@@ -23,6 +23,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "cornerRadius" -> result.success(topCornerRadius())
+                    "topCutout" -> result.success(topCutoutOutline())
+                    "model" -> result.success("${Build.MANUFACTURER} ${Build.MODEL}")
                     // The phone island owns the top strip: hide the status
                     // bar the modern way, so it survives focus changes
                     // (speech recognizer, dialogs) and a swipe only peeks it.
@@ -171,6 +173,32 @@ class MainActivity : FlutterActivity() {
         val left = insets.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
         val right = insets.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0
         return maxOf(left, right)
+    }
+
+    /**
+     * The true outline of the top camera cutout as [left, top, right, bottom]
+     * in pixels. Flutter only hears the box running from the screen edge down
+     * to the cutout, which looks the same for a notch and a hole. Null when
+     * there is none or the phone can't say (Android 11 and older).
+     */
+    private fun topCutoutOutline(): List<Double>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        return try {
+            val cutout = window?.decorView?.rootWindowInsets?.displayCutout ?: return null
+            val box = cutout.boundingRectTop
+            val path = cutout.cutoutPath ?: return null
+            if (box.isEmpty) return null
+            val top = android.graphics.Path(path)
+            val clip = android.graphics.Path()
+            clip.addRect(android.graphics.RectF(box), android.graphics.Path.Direction.CW)
+            if (!top.op(clip, android.graphics.Path.Op.INTERSECT)) return null
+            val r = android.graphics.RectF()
+            top.computeBounds(r, true)
+            if (r.isEmpty) null
+            else listOf(r.left.toDouble(), r.top.toDouble(), r.right.toDouble(), r.bottom.toDouble())
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun installApk(path: String, result: MethodChannel.Result) {

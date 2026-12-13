@@ -19,5 +19,20 @@ import GoogleMaps
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // Which iPhone this is ("iPhone14,5"), so the island can fit its cutout
+    // (lib/features/mobile/island_models.dart).
+    FlutterMethodChannel(
+      name: "crudoc/display",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      guard call.method == "model" else { return result(FlutterMethodNotImplemented) }
+      var info = utsname()
+      uname(&info)
+      let id = withUnsafeBytes(of: &info.machine) { raw in
+        String(decoding: raw.prefix(while: { $0 != 0 }), as: UTF8.self)
+      }
+      // The simulator names the Mac; it says which iPhone it plays here.
+      result(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? id)
+    }
   }
 }

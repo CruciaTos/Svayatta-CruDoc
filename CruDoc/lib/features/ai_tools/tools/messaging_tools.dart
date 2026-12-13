@@ -338,10 +338,11 @@ List<AiTool> messagingTools() => [
         updatedAt: now,
       );
       await ctx.read(campaignRepositoryProvider).createCampaign(campaign);
-      return AiToolResult.ok(
-        {'id': campaign.id, 'status': 'draft', 'sent': false},
-        summary: 'Saved draft "$name". Open Campaigns to review and send.',
-      );
+      return AiToolResult.ok({
+        'id': campaign.id,
+        'status': 'draft',
+        'sent': false,
+      }, summary: 'Saved draft "$name". Open Campaigns to review and send.');
     },
   ),
 ];

@@ -33,18 +33,20 @@ Future<String> _nameOf(AiToolContext ctx, QueueEntry e) async {
   return e.walkInName ?? 'the patient';
 }
 
-Future<Map<String, Object?>> _entryJson(AiToolContext ctx, QueueEntry e) async =>
-    {
-      'entryId': e.id,
-      'token': e.tokenNumber,
-      if (e.patientId != null) 'patientId': e.patientId,
-      'patientName': await _nameOf(ctx, e),
-      'status': e.status.value,
-      'priority': e.priority.value,
-      'time': _timeStr(e.checkedInAt),
-      if (e.isPrebooked) 'visitId': e.linkedVisitId,
-      if (e.reason != null && e.reason!.isNotEmpty) 'reason': e.reason,
-    };
+Future<Map<String, Object?>> _entryJson(
+  AiToolContext ctx,
+  QueueEntry e,
+) async => {
+  'entryId': e.id,
+  'token': e.tokenNumber,
+  if (e.patientId != null) 'patientId': e.patientId,
+  'patientName': await _nameOf(ctx, e),
+  'status': e.status.value,
+  'priority': e.priority.value,
+  'time': _timeStr(e.checkedInAt),
+  if (e.isPrebooked) 'visitId': e.linkedVisitId,
+  if (e.reason != null && e.reason!.isNotEmpty) 'reason': e.reason,
+};
 
 AiToolResult _err(Object e) {
   if (e is QueueAlreadyServingException) {
@@ -130,9 +132,10 @@ List<AiTool> queueTools() => [
         'total': listing.length,
         'entries': await Future.wait([
           for (final l in listing.take(_maxItems))
-            _entryJson(ctx, l.entry).then(
-              (j) => l.expected ? {...j, 'expected': true} : j,
-            ),
+            _entryJson(
+              ctx,
+              l.entry,
+            ).then((j) => l.expected ? {...j, 'expected': true} : j),
         ]),
       });
     },
@@ -163,16 +166,18 @@ List<AiTool> queueTools() => [
         QueueEntry entry;
         var created = false;
         if (visitId != null) {
-          final visit = await ctx.read(visitRepositoryProvider).getVisit(visitId);
+          final visit = await ctx
+              .read(visitRepositoryProvider)
+              .getVisit(visitId);
           if (visit == null || visit.isDeleted) {
             return AiToolResult.error('No appointment with that id.');
           }
           if (visit.visitType != VisitType.clinic) {
             return AiToolResult.error('Home visits do not use the queue.');
           }
-          final existing = (await _today(ctx))
-              .where((e) => e.linkedVisitId == visit.id)
-              .firstOrNull;
+          final existing = (await _today(
+            ctx,
+          )).where((e) => e.linkedVisitId == visit.id).firstOrNull;
           entry = existing ?? await repo.checkInVisit(visit);
           created = existing == null;
           if (entry.status == QueueStatus.waiting) {
@@ -224,15 +229,12 @@ List<AiTool> queueTools() => [
         entry ??= await repo.callNext(allowConcurrent: concurrent);
         final started = await repo.startConsultation(entry.id);
         final name = await _nameOf(ctx, started);
-        return AiToolResult.ok(
-          {
-            'entryId': started.id,
-            'token': started.tokenNumber,
-            'patientName': name,
-            'status': started.status.value,
-          },
-          summary: 'Started consultation · $name',
-        );
+        return AiToolResult.ok({
+          'entryId': started.id,
+          'token': started.tokenNumber,
+          'patientName': name,
+          'status': started.status.value,
+        }, summary: 'Started consultation · $name');
       } on QueueEmptyException {
         return AiToolResult.error('Nobody is waiting in the queue.');
       } catch (e) {
@@ -285,16 +287,13 @@ List<AiTool> queueTools() => [
           entry = await repo.startConsultation(entry.id);
         }
         final name = await _nameOf(ctx, entry);
-        return AiToolResult.ok(
-          {
-            'entryId': entry.id,
-            'token': entry.tokenNumber,
-            'patientName': name,
-            'status': entry.status.value,
-            'checkedInNow': created,
-          },
-          summary: 'Started consultation · $name',
-        );
+        return AiToolResult.ok({
+          'entryId': entry.id,
+          'token': entry.tokenNumber,
+          'patientName': name,
+          'status': entry.status.value,
+          'checkedInNow': created,
+        }, summary: 'Started consultation · $name');
       } catch (e) {
         return _err(e);
       }
@@ -316,15 +315,12 @@ List<AiTool> queueTools() => [
             .read(queueRepositoryProvider)
             .complete(_s(args['entryId']) ?? '');
         final name = await _nameOf(ctx, done);
-        return AiToolResult.ok(
-          {
-            'entryId': done.id,
-            'token': done.tokenNumber,
-            'patientName': name,
-            'status': done.status.value,
-          },
-          summary: 'Completed $name · token ${done.tokenNumber}',
-        );
+        return AiToolResult.ok({
+          'entryId': done.id,
+          'token': done.tokenNumber,
+          'patientName': name,
+          'status': done.status.value,
+        }, summary: 'Completed $name · token ${done.tokenNumber}');
       } catch (e) {
         return _err(e);
       }
@@ -362,15 +358,12 @@ List<AiTool> queueTools() => [
         }
         final name = await _nameOf(ctx, entry);
         await repo.cancel(entry.id);
-        return AiToolResult.ok(
-          {
-            'entryId': entry.id,
-            'token': entry.tokenNumber,
-            'patientName': name,
-            'status': 'cancelled',
-          },
-          summary: 'Cancelled $name · token ${entry.tokenNumber}',
-        );
+        return AiToolResult.ok({
+          'entryId': entry.id,
+          'token': entry.tokenNumber,
+          'patientName': name,
+          'status': 'cancelled',
+        }, summary: 'Cancelled $name · token ${entry.tokenNumber}');
       } catch (e) {
         return _err(e);
       }

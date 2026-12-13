@@ -80,7 +80,10 @@ List<AiTool> billingTools() => [
       await ctx.read(recentRevenueEntriesProvider.future);
       await ctx.read(pendingPaymentsProvider.future);
       final b = ctx.read(patientBillingProvider(id));
-      final open = b.openBills.take(_maxItems).map((p) => _invoiceRow(p.invoice)).toList();
+      final open = b.openBills
+          .take(_maxItems)
+          .map((p) => _invoiceRow(p.invoice))
+          .toList();
       final unpaid = (b.unpaid ?? const <PendingPayment>[])
           .take(_maxItems)
           .map(
@@ -94,23 +97,21 @@ List<AiTool> billingTools() => [
           )
           .toList();
       final total = b.openBillsTotal + b.unpaidTotal;
-      return AiToolResult.ok(
-        {
-          'patientId': id,
-          'totalDue': total,
-          'openInvoicesTotal': b.openBillsTotal,
-          'unpaidVisitFeesTotal': b.unpaidTotal,
-          'currency': _currency,
-          'openInvoices': open,
-          'unpaidVisitFees': unpaid,
-        },
-        summary: total > 0 ? 'Owes ${_rupees(total)}' : 'Nothing owed',
-      );
+      return AiToolResult.ok({
+        'patientId': id,
+        'totalDue': total,
+        'openInvoicesTotal': b.openBillsTotal,
+        'unpaidVisitFeesTotal': b.unpaidTotal,
+        'currency': _currency,
+        'openInvoices': open,
+        'unpaidVisitFees': unpaid,
+      }, summary: total > 0 ? 'Owes ${_rupees(total)}' : 'Nothing owed');
     },
   ),
   AiTool(
     name: 'list_pending_payments',
-    description: 'Unpaid visit fees across all patients, oldest first (max 15).',
+    description:
+        'Unpaid visit fees across all patients, oldest first (max 15).',
     group: AiToolGroup.billing,
     risk: AiToolRisk.read,
     permission: ClinicPermission.billing,
@@ -121,26 +122,23 @@ List<AiTool> billingTools() => [
           if (!p.isPaid && p.amount > 0) p,
       ]..sort((a, b) => a.date.compareTo(b.date));
       final total = list.fold<double>(0, (s, p) => s + p.amount);
-      return AiToolResult.ok(
-        {
-          'count': list.length,
-          'total': total,
-          'currency': _currency,
-          'payments': [
-            for (final p in list.take(_maxItems))
-              {
-                'pendingPaymentId': p.id,
-                'patientId': p.patientId,
-                'patient': p.payer,
-                'visitId': p.visitId,
-                'description': p.description,
-                'date': _day(p.date),
-                'amount': p.amount,
-              },
-          ],
-        },
-        summary: '${list.length} unpaid, ${_rupees(total)}',
-      );
+      return AiToolResult.ok({
+        'count': list.length,
+        'total': total,
+        'currency': _currency,
+        'payments': [
+          for (final p in list.take(_maxItems))
+            {
+              'pendingPaymentId': p.id,
+              'patientId': p.patientId,
+              'patient': p.payer,
+              'visitId': p.visitId,
+              'description': p.description,
+              'date': _day(p.date),
+              'amount': p.amount,
+            },
+        ],
+      }, summary: '${list.length} unpaid, ${_rupees(total)}');
     },
   ),
   AiTool(
@@ -175,14 +173,11 @@ List<AiTool> billingTools() => [
               (status == null || i.status.toLowerCase() == status))
             i,
       ]..sort((a, b) => b.date.compareTo(a.date));
-      return AiToolResult.ok(
-        {
-          'count': list.length,
-          'shown': list.length > _maxItems ? _maxItems : list.length,
-          'invoices': list.take(_maxItems).map(_invoiceRow).toList(),
-        },
-        summary: '${list.length} invoice(s)',
-      );
+      return AiToolResult.ok({
+        'count': list.length,
+        'shown': list.length > _maxItems ? _maxItems : list.length,
+        'invoices': list.take(_maxItems).map(_invoiceRow).toList(),
+      }, summary: '${list.length} invoice(s)');
     },
   ),
   AiTool(
@@ -561,18 +556,15 @@ List<AiTool> billingTools() => [
         span,
         TransactionKind.expense,
       );
-      return AiToolResult.ok(
-        {
-          'period': period,
-          'from': _day(span.start),
-          'to': _day(span.end.subtract(const Duration(days: 1))),
-          'collected': income,
-          'expenses': expense,
-          'net': income - expense,
-          'currency': _currency,
-        },
-        summary: 'Collected ${_rupees(income)}',
-      );
+      return AiToolResult.ok({
+        'period': period,
+        'from': _day(span.start),
+        'to': _day(span.end.subtract(const Duration(days: 1))),
+        'collected': income,
+        'expenses': expense,
+        'net': income - expense,
+        'currency': _currency,
+      }, summary: 'Collected ${_rupees(income)}');
     },
   ),
   AiTool(

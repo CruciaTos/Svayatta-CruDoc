@@ -74,10 +74,7 @@ List<AiTool> clinicalTools() => [
       final patient = await repo.getPatient(patientId);
       if (patient == null) return AiToolResult.error('No such patient');
       final old = patient.notes;
-      final combined = [
-        old.trim(),
-        text,
-      ].where((s) => s.isNotEmpty).join('\n');
+      final combined = [old.trim(), text].where((s) => s.isNotEmpty).join('\n');
       await repo.updateDoctorsNote(patientId, combined);
       return AiToolResult.ok(
         {'patientId': patientId, 'added': _cut(text, 200)},
@@ -189,10 +186,7 @@ List<AiTool> clinicalTools() => [
           'dose': AiParam.string('Dose, e.g. 500 mg'),
           'frequency': AiParam.string('e.g. twice a day, 1-0-1'),
           'days': AiParam.integer('Number of days', min: 1, max: 365),
-          'instructions': AiParam.string(
-            'e.g. after food',
-            required: false,
-          ),
+          'instructions': AiParam.string('e.g. after food', required: false),
         }, 'One medicine'),
         'The medicines',
       ),
@@ -256,8 +250,7 @@ List<AiTool> clinicalTools() => [
           'issued': false,
           'status': 'draft saved in the patient\'s session notes; not signed',
         },
-        summary:
-            'Draft prescription saved for ${patient.fullName}; not signed',
+        summary: 'Draft prescription saved for ${patient.fullName}; not signed',
       );
     },
   ),
@@ -316,7 +309,9 @@ List<AiTool> clinicalTools() => [
     permission: ClinicPermission.clinicalEdit,
     params: const {
       'patientId': AiParam.string('Patient ID from find_patient'),
-      'text': AiParam.string('How the patient is today, in the doctor\'s words'),
+      'text': AiParam.string(
+        'How the patient is today, in the doctor\'s words',
+      ),
       'remedy': AiParam.string('Remedy given', required: false),
       'potency': AiParam.string('Potency, e.g. 200C', required: false),
     },

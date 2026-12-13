@@ -7,6 +7,7 @@ done by the model: `propose_booking` and `propose_cancellation` check what
 they can, then leave a PendingAction that runs only when the user presses
 Confirm in the app (service.CuroService.confirm), without the model.
 """
+import json
 import re
 import time
 import uuid
@@ -18,7 +19,7 @@ from google.genai import types
 from app.curo import knowledge
 from app.curo.auth import CuroUser
 from app.curo.data import CuroData, CuroDataError
-from app.curo.privacy import Redactor
+from app.curo.privacy import MARKER, Redactor
 
 ACTION_TTL_SECONDS = 15 * 60
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -154,6 +155,149 @@ DECLARATIONS = [
 ]
 
 TOOLS = [types.Tool(function_declarations=DECLARATIONS)]
+
+
+# ---- tools the phone runs (the app's on-device toolbox) ----
+#
+# The phone sends a manifest of the tools it can run with each chat request.
+# The model may call them like its own; the call pauses the turn (graph.tools)
+# and the phone runs it, as the signed-in user, through its own permission and
+# confirm checks. The server only passes names, arguments and results along.
+
+CLIENT_TOOL_NAME = re.compile(r"^[a-z_]{2,48}$")
+MAX_CLIENT_TOOLS = 60
+MAX_CLIENT_CALLS_PER_TURN = 8
+MAX_RESULT_CHARS = 12_000
+_RISKS = ("read", "write", "confirm")
+_SERVER_TOOL_NAMES = {d.name for d in DECLARATIONS}
+_SCREEN = re.compile(r"^[A-Za-z0-9_ :/.-]{1,40}$")
+
+
+def clean_screen(screen: Any) -> str:
+    """The screen name goes into the system prompt, so only a plain label passes."""
+    text = str(screen or "").strip()
+    return text if _SCREEN.match(text) else ""
+
+
+def sanitize_client_tools(raw: Any) -> dict[str, dict[str, Any]]:
+    """The manifest as {name: {description, parameters, risk}}. A tool that is
+    badly named, repeated, or has a server tool's name (the server's wins) is
+    left out; at most MAX_CLIENT_TOOLS are kept."""
+    tools: dict[str, dict[str, Any]] = {}
+    for item in raw if isinstance(raw, list) else []:
+        if len(tools) >= MAX_CLIENT_TOOLS:
+            break
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        if (not isinstance(name, str) or not CLIENT_TOOL_NAME.match(name)
+                or name in _SERVER_TOOL_NAMES or name in tools):
+            continue
+        params = item.get("parameters")
+        risk = item.get("risk")
+        tools[name] = {
+            "description": str(item.get("description") or "")[:600],
+            "parameters": params if isinstance(params, dict) else {},
+            "risk": risk if risk in _RISKS else "confirm",
+        }
+    return tools
+
+
+def client_declarations(tools: dict[str, dict[str, Any]]) -> list[types.FunctionDeclaration]:
+    out = []
+    for name, t in tools.items():
+        description = t["description"]
+        if t["risk"] == "confirm":
+            description += " (The user must approve this in the app before it runs.)"
+        schema = dict(t["parameters"])
+        if not schema.get("properties"):
+            schema = {}  # Gemini rejects an object with no properties
+        elif not schema.get("required"):
+            schema.pop("required", None)
+        out.append(types.FunctionDeclaration(
+            name=name, description=description, parameters_json_schema=schema or None,
+        ))
+    return out
+
+
+def validate_args(schema: dict[str, Any], args: Any, path: str = "arguments") -> str | None:
+    """A short problem with the model's arguments against the manifest's JSON
+    schema (required fields, containers, enums, number bounds), or None. Lenient
+    about scalars: the phone coerces and checks them again."""
+    kind = schema.get("type")
+    if kind == "object" or "properties" in schema:
+        if not isinstance(args, dict):
+            return f"{path} must be an object"
+        for key in schema.get("required") or []:
+            if args.get(key) in (None, ""):
+                return f"Missing {key}"
+        for key, sub in (schema.get("properties") or {}).items():
+            if key in args and args[key] is not None and isinstance(sub, dict):
+                problem = validate_args(sub, args[key], key)
+                if problem:
+                    return problem
+        return None
+    if kind == "array":
+        if not isinstance(args, list):
+            return f"{path} must be a list"
+        item = schema.get("items")
+        for v in args:
+            problem = validate_args(item, v, path) if isinstance(item, dict) else None
+            if problem:
+                return problem
+        return None
+    if "enum" in schema and args not in schema["enum"]:
+        return f"{path} must be one of {', '.join(map(str, schema['enum']))}"
+    if kind in ("integer", "number") and not isinstance(args, bool):
+        try:
+            n = float(args)
+        except (TypeError, ValueError):
+            return f"{path} must be a number"
+        if "minimum" in schema and n < schema["minimum"]:
+            return f"{path} below {schema['minimum']}"
+        if "maximum" in schema and n > schema["maximum"]:
+            return f"{path} above {schema['maximum']}"
+    return None
+
+
+def unredact_args(redactor: Redactor, value: Any) -> Any:
+    """Arguments for the phone: real values instead of tokens. A whole-string
+    [[patient:x]] / [[doctor:x]] marker (or a bare directory id) becomes the
+    bare id the app's tools take; any other text gets names, phones and emails
+    put back."""
+    if isinstance(value, str):
+        text = value.strip()
+        m = MARKER.fullmatch(text)
+        if m and m.group(1) in ("patient", "doctor"):
+            return _uid(text) or text
+        if text in redactor.directory.people:
+            return text
+        return redactor.render(value)
+    if isinstance(value, dict):
+        return {k: unredact_args(redactor, v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [unredact_args(redactor, v) for v in value]
+    return value
+
+
+def client_response(redactor: Redactor, result: dict[str, Any] | None) -> dict[str, Any]:
+    """What the model is told about a phone tool's result: masked, and capped."""
+    if not result:
+        return {"ok": False, "error": "The app gave no result."}
+    ok = bool(result.get("ok"))
+    body = redactor.redact_data(result.get("result"))
+    response: dict[str, Any] = {"ok": ok}
+    if isinstance(body, dict):
+        response.update({k: v for k, v in body.items() if k != "ok"})
+    elif body is not None:
+        response["result"] = body
+    if not ok:
+        response["error"] = redactor.redact(str(result.get("error") or "It failed."))[:500]
+    if len(json.dumps(response, ensure_ascii=False, default=str)) > MAX_RESULT_CHARS:
+        response = {"ok": ok, "truncated": True, "note": "The result was too large to show; ask for less."}
+        if not ok:
+            response["error"] = redactor.redact(str(result.get("error") or "It failed."))[:500]
+    return response
 
 
 def _uid(value: Any) -> str | None:

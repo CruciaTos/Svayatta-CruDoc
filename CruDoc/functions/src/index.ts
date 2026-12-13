@@ -18,6 +18,7 @@ export * from "./reminders/endpoints";
 export * from "./ai";
 export * from "./imaging";
 export {scanExtract} from "./scan-extract";
+export {voiceTranscribe} from "./voice-transcribe";
 export * from "./clinic";
 export {
   fanOutPatientAssignment,

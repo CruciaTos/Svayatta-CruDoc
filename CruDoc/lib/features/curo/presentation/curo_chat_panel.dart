@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/features/curo/data/curo_client.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_controller.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_hint_typer.dart';
+import 'package:doctor_management_app/features/curo/presentation/curo_tool_host.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Questions Curo handles, shown one at a time as the chat bar's hint.
@@ -48,9 +49,22 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final _focus = FocusNode();
+  late final CuroChatController _chat = ref.read(curoChatProvider.notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    // Curo may ask the app to do things while this chat is open. Opening a
+    // screen or patient closes the chat so it shows.
+    _chat.attach(
+      CuroToolHost.of(ref, () => context, onNavigated: widget.onClose),
+    );
+  }
 
   @override
   void dispose() {
+    _chat.attach(null);
+    _chat.answerConfirm(false);
     _input.dispose();
     _scroll.dispose();
     _focus.dispose();
@@ -130,9 +144,11 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
                       controller: _scroll,
                       padding: const EdgeInsets.all(CruSpace.s16),
                       itemCount: chat.messages.length + (chat.sending ? 1 : 0),
-                      itemBuilder: (context, i) => i == chat.messages.length
-                          ? const _Thinking()
-                          : _Bubble(message: chat.messages[i], chat: chat),
+                      itemBuilder: (context, i) => i < chat.messages.length
+                          ? _Bubble(message: chat.messages[i], chat: chat)
+                          : chat.confirming != null
+                          ? _ToolConfirmCard(text: chat.confirming!.text)
+                          : _Thinking(working: chat.working),
                     ),
             ),
           ),
@@ -311,6 +327,19 @@ class _Bubble extends ConsumerWidget {
               padding: const EdgeInsets.only(top: CruSpace.s8),
               child: _ActionCard(action: a, state: chat.stateOf(a)),
             ),
+          if (message.undo != null)
+            Padding(
+              padding: const EdgeInsets.only(top: CruSpace.s8),
+              child: chat.undone.contains(message.id)
+                  ? Text('Undone', style: CruType.subhead.tint(c.label3))
+                  : CruButton(
+                      label: 'Undo',
+                      kind: CruButtonKind.inset,
+                      onPressed: () => ref
+                          .read(curoChatProvider.notifier)
+                          .undo(message),
+                    ),
+            ),
         ],
       ),
     );
@@ -392,8 +421,67 @@ class _ActionCard extends ConsumerWidget {
   }
 }
 
+/// An app action Curo asked for that needs the person's tap first (money,
+/// messages, deleting, prescriptions). Nothing runs without Confirm.
+class _ToolConfirmCard extends ConsumerWidget {
+  const _ToolConfirmCard({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.cru;
+    final controller = ref.read(curoChatProvider.notifier);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: CruSpace.s12),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 520),
+        padding: const EdgeInsets.all(CruSpace.s12),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(CruRadius.control),
+          border: Border.all(color: c.separator),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('NEEDS YOUR OK', style: CruType.groupLabel.tint(c.label3)),
+            const SizedBox(height: CruSpace.s4),
+            Text(text, style: CruType.body.tabular.tint(c.label)),
+            const SizedBox(height: CruSpace.s12),
+            Row(
+              children: [
+                Expanded(
+                  child: CruButton(
+                    label: 'Dismiss',
+                    kind: CruButtonKind.inset,
+                    expand: true,
+                    onPressed: () => controller.answerConfirm(false),
+                  ),
+                ),
+                const SizedBox(width: CruSpace.s8),
+                Expanded(
+                  child: CruButton(
+                    label: 'Confirm',
+                    icon: CruIcons.check,
+                    expand: true,
+                    onPressed: () => controller.answerConfirm(true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Thinking extends StatelessWidget {
-  const _Thinking();
+  const _Thinking({this.working});
+
+  /// The app tool running for Curo, if any.
+  final String? working;
 
   @override
   Widget build(BuildContext context) {
@@ -417,7 +505,10 @@ class _Thinking extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2, color: c.ai),
             ),
             const SizedBox(width: CruSpace.s8),
-            Text('Curo is thinking…', style: CruType.subhead.tint(c.label2)),
+            Text(
+              working == null ? 'Curo is thinking…' : 'Working… $working',
+              style: CruType.subhead.tint(c.label2),
+            ),
           ],
         ),
       ),

@@ -131,7 +131,11 @@ List<AiTool> taskTools() => [
       await repo.save(todo, isNew: true);
       if (args['pinned'] == true) await repo.setPinned(todo, true);
       return AiToolResult.ok(
-        {'id': todo.id, 'text': text, if (due != null) 'due': due.toIso8601String()},
+        {
+          'id': todo.id,
+          'text': text,
+          if (due != null) 'due': due.toIso8601String(),
+        },
         summary: 'Added to-do "$text"',
         undo: () => repo.delete(todo),
       );

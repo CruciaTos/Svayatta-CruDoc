@@ -13,6 +13,11 @@ Curo's conversation flow, as a LangGraph state graph:
 - tools: runs the calls the model asked for (tools.ToolRunner).
 - finish: the reply check (no code; reports carry the caution).
 
+- tools: when the model calls one of the phone's tools (the app's on-device
+  toolbox), the turn pauses with LangGraph's interrupt(); the phone runs the
+  call and posts the result (service.tool_results), which resumes the graph.
+  Only masked values pass through the interrupt, so the checkpoint stays masked.
+
 State is the masked conversation only. The checkpointer keeps it per thread,
 and a thread id always starts with the user's uid and clinic, so nobody can
 continue another person's conversation. What a turn needs that must not be
@@ -21,17 +26,25 @@ tokens and names) travels in the run's context (LangGraph's Runtime), which
 is never checkpointed.
 """
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any, TypedDict
 
 from google.genai import types
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
+from langgraph.types import interrupt
 
 from app.curo import guardrails
 from app.curo.llm import CuroModel
 from app.curo.privacy import Redactor
-from app.curo.tools import TOOLS, ToolRunner
+from app.curo.tools import (
+    DECLARATIONS,
+    MAX_CLIENT_CALLS_PER_TURN,
+    ToolRunner,
+    client_declarations,
+    client_response,
+    validate_args,
+)
 
 MAX_TOOL_ROUNDS = 6
 HISTORY_CONTENTS = 40
@@ -52,6 +65,7 @@ class CuroState(TypedDict, total=False):
     rounds: int
     refused: bool
     reply: str
+    client_used: int  # phone tool calls made this turn
 
 
 @dataclass
@@ -60,6 +74,9 @@ class TurnDeps:
     runner: ToolRunner
     redactor: Redactor
     today: str  # "Thursday 2026-12-03, 15:40 (India)"
+    # The phone's tools, from sanitize_client_tools: {name: {description, parameters, risk}}.
+    client_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
+    screen: str = ""  # the tab the person is on, a plain label
 
 
 def load(message: str) -> types.Content:
@@ -86,7 +103,7 @@ def calls_of(content: types.Content) -> list[types.FunctionCall]:
     return [p.function_call for p in content.parts or [] if p.function_call]
 
 
-def system_prompt(today: str) -> str:
+def system_prompt(today: str, screen: str = "", app_tools: bool = False) -> str:
     return f"""You are Curo, the AI assistant inside CruDoc, a clinic management app used by
 doctors and clinic staff in India. Now: {today}.
 
@@ -117,7 +134,7 @@ ACTIONS
 - To book or cancel, call propose_booking or propose_cancellation. They only prepare
   the change: tell the user to press Confirm. Never say it is done before that.
 - Check availability before proposing a time, and offer free times when one is taken.
-
+{_app_tools_prompt(screen) if app_tools else ""}
 MEDICAL
 - You support clinicians and staff. Never diagnose, never prescribe or suggest
   medicines or doses, never make treatment decisions.
@@ -130,6 +147,22 @@ STYLE
 - Plain text only: no markdown (no **bold**, no # headings); lists as lines starting "- ".
 - Short: one to four sentences, or a short list. Reply in the user's language
   (English, Hindi or Marathi). Dates as e.g. Tue 10 Dec, times as 24-hour HH:MM.
+"""
+
+
+def _app_tools_prompt(screen: str) -> str:
+    where = f' The person is on the "{screen}" screen.' if screen else ""
+    return f"""
+APP TOOLS
+- Besides your own tools you have tools that the person's app runs for you on their
+  device, as them.{where} Use them to look things up and to do things in CruDoc.
+- Pass people as their marker, copied exactly (e.g. [[patient:ID]]); the app gets the
+  real id. Find a person with a find or list tool before a tool that needs an id.
+- Prefer an app tool over propose_booking / propose_cancellation when one does the same.
+- A result with ok false: say plainly why. If the person declined, stop and say so;
+  never retry it. Some tools wait for the person to approve in the app: say what you
+  asked for, and that it needs their tap.
+- Never claim something was done unless the tool result says ok.
 """
 
 
@@ -149,7 +182,7 @@ async def screen(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]
     deps = runtime.context
     contents = [load(m) for m in state["messages"]]
     message = text_of(contents[-1])
-    fresh = {"rounds": 0, "refused": False, "reply": "", "topic": "conversation"}
+    fresh = {"rounds": 0, "refused": False, "reply": "", "topic": "conversation", "client_used": 0}
     if guardrails.obviously_unrelated(message):
         return {**fresh, "refused": True, "topic": "out_of_scope"}
     recent = [f"{c.role}: {text_of(c)}" for c in contents[:-1] if text_of(c)]
@@ -168,20 +201,69 @@ async def agent(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
     deps.redactor.assert_clean(json.dumps(
         [c.model_dump(mode="json", exclude_none=True) for c in contents], ensure_ascii=False,
     ))
-    reply = await deps.model.generate(system=system_prompt(deps.today), contents=contents, tools=TOOLS)
+    declarations = [*DECLARATIONS, *client_declarations(deps.client_tools)]
+    reply = await deps.model.generate(
+        system=system_prompt(deps.today, deps.screen, bool(deps.client_tools)),
+        contents=contents,
+        tools=[types.Tool(function_declarations=declarations)],
+    )
     reply = types.Content(role="model", parts=list(reply.parts or []) or [types.Part(text="")])
     return {"messages": [dump(reply)], "rounds": state.get("rounds", 0) + 1}
 
 
+def _call_ids(calls: list[types.FunctionCall]) -> list[str]:
+    """One distinct id per call; the model does not always give one."""
+    ids: list[str] = []
+    for i, c in enumerate(calls):
+        cid = c.id or f"call_{i}"
+        ids.append(cid if cid not in ids else f"{cid}_{i}")
+    return ids
+
+
 async def tools(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
+    """Runs the model's calls. Calls to the phone's tools pause the turn first
+    (interrupt), before anything else runs: on resume this node starts again
+    from the top, so nothing may have an effect before the interrupt."""
     deps = runtime.context
+    calls = calls_of(load(state["messages"][-1]))
+    ids = _call_ids(calls)
+    used = state.get("client_used", 0)
+
+    answers: dict[int, dict[str, Any]] = {}
+    outgoing: list[int] = []
+    budget = MAX_CLIENT_CALLS_PER_TURN - used
+    for i, call in enumerate(calls):
+        if call.name not in deps.client_tools:
+            continue
+        if len(outgoing) >= budget:
+            answers[i] = {"skipped": True}
+            continue
+        problem = validate_args(deps.client_tools[call.name]["parameters"], dict(call.args or {}))
+        if problem:
+            answers[i] = {"ok": False, "error": problem}
+            continue
+        outgoing.append(i)
+
+    if outgoing:
+        # Masked values only: the checkpoint never holds a name. The service
+        # puts the real values back when it hands these to the phone.
+        results = interrupt({"client_calls": [
+            {"call_id": ids[i], "name": calls[i].name, "args": dict(calls[i].args or {})} for i in outgoing
+        ]})
+        by_id = {str(r.get("call_id")): r for r in results or [] if isinstance(r, dict)}
+        for i in outgoing:
+            answers[i] = client_response(deps.redactor, by_id.get(ids[i]))
+
     parts = []
-    for call in calls_of(load(state["messages"][-1])):
-        result = await deps.runner.run(call.name or "", dict(call.args or {}))
+    for i, call in enumerate(calls):
+        response = answers[i] if i in answers else await deps.runner.run(call.name or "", dict(call.args or {}))
         parts.append(types.Part(function_response=types.FunctionResponse(
-            id=call.id, name=call.name, response=result,
+            id=call.id, name=call.name, response=response,
         )))
-    update: dict[str, Any] = {"messages": [dump(types.Content(role="user", parts=parts))]}
+    update: dict[str, Any] = {
+        "messages": [dump(types.Content(role="user", parts=parts))],
+        "client_used": used + len(outgoing),
+    }
     if deps.runner.refused:
         update["refused"] = True
     return update

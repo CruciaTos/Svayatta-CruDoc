@@ -32,12 +32,57 @@ class CuroAction {
   final String summary;
 }
 
+/// An app action Curo wants the phone to run (a tool from the on-device
+/// toolbox). The server has already put real ids and values in [args].
+class CuroClientCall {
+  const CuroClientCall({
+    required this.callId,
+    required this.name,
+    required this.args,
+  });
+
+  factory CuroClientCall.fromJson(Map<String, dynamic> j) => CuroClientCall(
+    callId: j['call_id'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    args: j['args'] is Map
+        ? Map<String, Object?>.from(j['args'] as Map)
+        : const {},
+  );
+
+  final String callId;
+  final String name;
+  final Map<String, Object?> args;
+}
+
+/// What the phone got from running a [CuroClientCall], sent back to Curo.
+class CuroToolResult {
+  const CuroToolResult({
+    required this.callId,
+    required this.ok,
+    this.result,
+    this.error,
+  });
+
+  final String callId;
+  final bool ok;
+  final Map<String, Object?>? result;
+  final String? error;
+
+  Map<String, Object?> toJson() => {
+    'call_id': callId,
+    'ok': ok,
+    'result': ?result,
+    'error': ?error,
+  };
+}
+
 class CuroReply {
   const CuroReply({
     required this.conversationId,
     required this.reply,
     this.refused = false,
     this.actions = const [],
+    this.clientCalls = const [],
   });
 
   factory CuroReply.fromJson(Map<String, dynamic> j) => CuroReply(
@@ -48,6 +93,10 @@ class CuroReply {
       for (final a in (j['actions'] as List?) ?? const [])
         if (a is Map<String, dynamic>) CuroAction.fromJson(a),
     ],
+    clientCalls: [
+      for (final c in (j['client_calls'] as List?) ?? const [])
+        if (c is Map<String, dynamic>) CuroClientCall.fromJson(c),
+    ],
   );
 
   final String conversationId;
@@ -56,6 +105,10 @@ class CuroReply {
   /// Curo declined: the question wasn't about CruDoc.
   final bool refused;
   final List<CuroAction> actions;
+
+  /// Not empty: Curo is paused until the phone runs these and answers with
+  /// [CuroClient.sendToolResults]. [reply] is empty then.
+  final List<CuroClientCall> clientCalls;
 }
 
 class CuroException implements Exception {
@@ -107,12 +160,39 @@ class CuroClient {
     return FirebaseAuth.instance.currentUser?.uid;
   }
 
-  Future<CuroReply> send({String? conversationId, required String message}) async {
+  /// [clientTools] is the phone's tool manifest (`AiToolRegistry.manifestFor`)
+  /// and [screen] the tab or route the person is on; Curo may ask the phone to
+  /// run any of those tools.
+  Future<CuroReply> send({
+    String? conversationId,
+    required String message,
+    List<Map<String, Object?>> clientTools = const [],
+    String? screen,
+  }) async {
     final j = await _request('POST', '/api/curo/chat', {
       'clinic_id': _clinic,
       'conversation_id': ?conversationId,
       'message': message,
+      if (clientTools.isNotEmpty) 'client_tools': clientTools,
+      'screen': ?screen,
     });
+    return CuroReply.fromJson(j!);
+  }
+
+  /// Answers the [CuroReply.clientCalls] of the paused turn; returns the next
+  /// reply (more calls, or the final text).
+  Future<CuroReply> sendToolResults({
+    required String conversationId,
+    required List<CuroToolResult> results,
+  }) async {
+    final j = await _request(
+      'POST',
+      '/api/curo/conversations/$conversationId/tool_results',
+      {
+        'clinic_id': _clinic,
+        'results': [for (final r in results) r.toJson()],
+      },
+    );
     return CuroReply.fromJson(j!);
   }
 

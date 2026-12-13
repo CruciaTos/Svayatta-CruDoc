@@ -272,7 +272,11 @@ List<AiTool> dentalTools() => [
       _refreshChart(ctx, patientId);
       final who = await _patientName(ctx, patientId);
       return AiToolResult.ok(
-        {'entryId': entry.id, 'tooth': tooth, 'finding': DentalChart.findingText(entry)},
+        {
+          'entryId': entry.id,
+          'tooth': tooth,
+          'finding': DentalChart.findingText(entry),
+        },
         summary:
             'Charted ${DentalChart.findingText(entry)} on tooth $tooth'
             '${who == null ? '' : ' for $who'}',
@@ -425,7 +429,8 @@ List<AiTool> dentalTools() => [
         procedureCatalogId: cat.id,
         procedureName: cat.name,
         toothNumbers: tooth == null ? const [] : [tooth],
-        estimatedPrice: (args['fee'] as num?)?.toDouble() ?? cat.defaultPrice ?? 0,
+        estimatedPrice:
+            (args['fee'] as num?)?.toDouble() ?? cat.defaultPrice ?? 0,
         sequence: nextSeq,
         status: TreatmentPlanItemStatus.proposed.code,
         createdAt: now,
@@ -458,7 +463,11 @@ List<AiTool> dentalTools() => [
     permission: ClinicPermission.clinicalEdit,
     params: const {
       'itemId': AiParam.string('Plan item ID from get_treatment_plan'),
-      'status': AiParam.enumOf(['proposed', 'accepted', 'declined'], 'New status'),
+      'status': AiParam.enumOf([
+        'proposed',
+        'accepted',
+        'declined',
+      ], 'New status'),
     },
     run: (ctx, args) async {
       final repo = ctx.read(dentalRepositoryProvider);
@@ -794,17 +803,19 @@ List<AiTool> dentalTools() => [
           .read(dentalRecordsRepoProvider)
           .all(ctx.read(dentalDoctorIdProvider), RecKind.labCase);
       final now = DateTime.now();
-      final cases = [
-        for (final r in records)
-          if (r.patientId.isNotEmpty) LabCase.fromRecord(r),
-      ].where((c) {
-        return switch (status) {
-          null => true,
-          'open' => c.stage.isOpen,
-          'overdue' => c.isOverdue(now),
-          _ => c.stage.name == status,
-        };
-      }).toList()..sort((a, b) => a.due.compareTo(b.due));
+      final cases =
+          [
+              for (final r in records)
+                if (r.patientId.isNotEmpty) LabCase.fromRecord(r),
+            ].where((c) {
+              return switch (status) {
+                null => true,
+                'open' => c.stage.isOpen,
+                'overdue' => c.isOverdue(now),
+                _ => c.stage.name == status,
+              };
+            }).toList()
+            ..sort((a, b) => a.due.compareTo(b.due));
       return AiToolResult.ok({
         'count': cases.length,
         'cases': [

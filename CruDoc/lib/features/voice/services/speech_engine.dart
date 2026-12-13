@@ -5,15 +5,17 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:record/record.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
 
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/callable_client.dart';
+import 'package:doctor_management_app/features/voice/services/fast_lane.dart';
 
 /// One transcript update. [isFinal] is true once the doctor lets go of the
 /// talk key; partials arrive while they are still speaking.
@@ -52,8 +54,11 @@ class VoiceTranscript {
 /// the key is released. On-device decoding happens in a background isolate
 /// so the UI never stalls.
 ///
-/// Phones have no speech server: they use the phone's own recognizer
-/// (Google's on Android, Apple's on iOS), see [onPhone].
+/// Phones have no speech server. One mic stream is split two ways, see
+/// [onPhone]: a small offline model on the phone writes down the words as
+/// they are said (the fast lane, enough to open a screen at once), and the
+/// same audio streams live to Sarvam through a Cloud Run relay (the accurate
+/// lane: names, values, and the final text).
 class SpeechEngine {
   SpeechEngine._();
   static final instance = SpeechEngine._();
@@ -469,7 +474,9 @@ class SpeechEngine {
 
   Future<void> _end({bool? dictation}) {
     if (!_listening) return _ending ?? Future<void>.value();
-    if (onPhone) return _endOnPhone();
+    if (onPhone) {
+      return _ending ??= _finishOnPhone().whenComplete(() => _ending = null);
+    }
     return _ending ??= _finish(
       dictation ?? _dictating,
     ).whenComplete(() => _ending = null);
@@ -549,11 +556,22 @@ class SpeechEngine {
     // A stream that fails while nobody waits is not an error to report.
     done.future.ignore();
     _streamFinal = done;
+    // Phones reach Sarvam through the relay in the cloud, signed in with the
+    // doctor's own token (asked for while connecting).
+    final token = onPhone ? _idToken() : null;
     final WebSocket ws;
     try {
       ws = await WebSocket.connect(
-        'ws://127.0.0.1:$_streamPort',
-      ).timeout(const Duration(seconds: 2));
+        onPhone ? _relayUrl : 'ws://127.0.0.1:$_streamPort',
+      ).timeout(Duration(seconds: onPhone ? 5 : 2));
+      if (token != null) {
+        final t = await token;
+        if (t == null) {
+          unawaited(ws.close());
+          throw StateError('not signed in');
+        }
+        ws.add(jsonEncode({'type': 'auth', 'token': t}));
+      }
     } catch (e) {
       debugPrint('[SpeechEngine] stream unavailable: $e');
       return null;
@@ -584,13 +602,16 @@ class SpeechEngine {
             }
           case 'error':
             debugPrint('[SpeechEngine] stream error: ${j['message']}');
+            if (identical(_stream, ws)) _stream = null;
             if (!done.isCompleted) done.completeError(StateError('stream'));
         }
       },
       onDone: () {
+        if (identical(_stream, ws)) _stream = null;
         if (!done.isCompleted) done.completeError(StateError('closed'));
       },
       onError: (Object e) {
+        if (identical(_stream, ws)) _stream = null;
         if (!done.isCompleted) done.completeError(e);
       },
     );
@@ -607,6 +628,14 @@ class SpeechEngine {
     if (caughtUp.isNotEmpty) ws.add(caughtUp);
     if (_listening) _stream = ws;
     return ws;
+  }
+
+  Future<String?> _idToken() async {
+    try {
+      return await FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The streamed utterance's final text, or null to fall back to a
@@ -796,54 +825,59 @@ class SpeechEngine {
 
   // ── Phones ─────────────────────────────────────────────────────────
 
-  /// Android and iOS: no speech server, so the phone's own recognizer
-  /// (Google's or Apple's) is used, with live partials. It owns the mic
-  /// while it listens, so the always-open mic, pre-roll and hands-free
-  /// are clinic-PC only.
-  static bool get onPhone =>
-      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  /// Android and iOS: no speech server. The mic is opened while the island
+  /// is held (or after a tap) and each chunk goes two ways at once:
+  ///  * the fast lane, a small offline model in a background isolate, whose
+  ///    words arrive as `source: 'fast'` partials within a fraction of a
+  ///    second (enough to open a screen);
+  ///  * the Sarvam relay in the cloud ([_relayUrl]), over the same
+  ///    protocol as the clinic PC's relay, whose words arrive as `'accurate'`
+  ///    partials and the final.
+  /// If the relay can't be used, the whole utterance goes to the
+  /// `voiceTranscribe` Cloud Function after release; offline, the fast
+  /// lane's words are the final.
+  static bool get onPhone => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
-  final _phone = stt.SpeechToText();
+  /// The relay's address, from `--dart-define=VOICE_RELAY_URL=wss://...`.
+  static const _relayUrl = String.fromEnvironment('VOICE_RELAY_URL');
+
+  /// Upper-case phrases the fast lane should favour: the names of screens
+  /// and places. Set by the voice controller.
+  List<String> hotwords = const [];
+
+  final _fast = FastLane.instance;
+  StreamSubscription<(int, String)>? _fastSub;
   bool _phoneReady = false;
-  String? _phoneLocale;
+  int _fastGen = 0;
+  String _fastText = '';
 
-  /// The island is still held: when the recognizer stops at a pause it is
-  /// started again, and the pieces make one utterance.
+  /// The island is still held; false after a tap ([listenOnce]), which ends
+  /// at a pause instead.
   bool _phoneHeld = false;
+  bool _phoneOnce = false;
+  bool _heardVoice = false;
+  StreamSubscription<Uint8List>? _phoneMic;
+  Future<void>? _micStopping;
 
-  /// This utterance's finished pieces, and the piece being spoken.
-  String _phoneSaid = '';
-  String _phoneHeard = '';
-
-  /// Completes when the piece being listened to has ended.
-  Completer<void>? _phonePiece;
-  Timer? _phoneQuiet;
-
-  /// Asks for the mic the first time voice is used, not at launch.
+  /// Asks for the mic the first time voice is used, not at launch, and
+  /// starts loading the fast lane's model.
   Future<void> _initPhone() async {
-    final ok = await _phone.initialize(
-      onStatus: _onPhoneStatus,
-      onError: (e) => debugPrint('[SpeechEngine] phone: ${e.errorMsg}'),
-    );
-    if (!ok) {
+    if (!await _recorder.hasPermission()) {
       _initFuture = null; // ask again on the next hold
-      throw StateError(
-        await _phone.hasPermission
-            ? "This phone doesn't have speech recognition"
-            : 'Allow the microphone to talk to CruDoc',
-      );
+      throw StateError('Allow the microphone to talk to CruDoc');
     }
-    // Indian English when the phone has it: names, "5 p.m.", rupees.
-    try {
-      final locales = await _phone.locales();
-      _phoneLocale = locales
-          .map((l) => l.localeId)
-          .where((id) => id.toLowerCase().replaceAll('-', '_') == 'en_in')
-          .firstOrNull;
-    } catch (e) {
-      debugPrint('[SpeechEngine] phone locales: $e');
-    }
+    _fastSub ??= _fast.partials.listen(_onFastPartial);
+    unawaited(_fast.load());
     _phoneReady = true;
+  }
+
+  void _onFastPartial((int, String) heard) {
+    if (heard.$1 != _fastGen || !_listening) return;
+    final text = _clean(heard.$2);
+    _fastText = text;
+    if (text.isNotEmpty) {
+      _transcripts.add(VoiceTranscript(text, isFinal: false, source: 'fast'));
+    }
   }
 
   /// [held]: started by a hold, so a release while the mic permission
@@ -859,102 +893,154 @@ class SpeechEngine {
     if (_listening || (held && !_phoneHeld)) return;
     _utterance++;
     _began = DateTime.now();
+    _lastVoice = null;
+    _heardVoice = false;
+    _phoneOnce = !held;
     _starts.add(null);
+    _audio.clear();
+    _samples = 0;
+    _fastText = '';
     _listening = true;
-    _phoneSaid = '';
-    unawaited(_listenOnPhone(_utterance));
-  }
-
-  /// One piece: until the recognizer stops at a pause, or the island is
-  /// let go.
-  Future<void> _listenOnPhone(int utterance) async {
-    final piece = _phonePiece = Completer<void>();
-    _phoneHeard = '';
-    // A recognizer that never starts (busy, unavailable) ends the piece;
-    // "listening" calls this off.
-    _phoneQuiet?.cancel();
-    _phoneQuiet = Timer(const Duration(seconds: 3), _endPhonePiece);
+    _stream = null;
+    _fastGen = _fast.begin(hotwords);
+    if (_relayUrl.isNotEmpty) _streamReady = _openStream(_utterance, false);
     try {
-      await _phone.listen(
-        onResult: (r) => _onPhoneResult(utterance, r),
-        // Android reports roughly -2 to 10 dB.
-        onSoundLevelChange: (db) =>
-            level.value = ((db + 2) / 12).clamp(0.0, 1.0),
-        listenOptions: stt.SpeechListenOptions(
-          localeId: _phoneLocale,
-          listenMode: stt.ListenMode.dictation,
-          cancelOnError: true,
+      await _micStopping;
+      final mic = await _recorder.startStream(
+        const RecordConfig(
+          encoder: AudioEncoder.pcm16bits,
+          sampleRate: _sampleRate,
+          numChannels: 1,
         ),
       );
+      _phoneMic = mic.listen(_onPhoneMic, onError: (_) {});
     } catch (e) {
-      debugPrint('[SpeechEngine] phone listen failed: $e');
-      _endPhonePiece();
+      _listening = false;
+      _phoneHeld = false;
+      _dropStream();
+      rethrow;
     }
-    await piece.future;
-    if (utterance != _utterance || !_listening) return;
-    final words = _phoneHeard;
-    _phoneSaid = '$_phoneSaid $words'.trim();
-    // Still held after a pause: keep going, as one utterance. A piece
-    // that heard nothing (silence, an error) ends it, so a recognizer
-    // that keeps failing can't spin.
-    final tooLong = DateTime.now().difference(_began!) > _maxUtterance;
-    if (_phoneHeld && words.isNotEmpty && !tooLong) {
-      return _listenOnPhone(utterance);
+  }
+
+  void _onPhoneMic(Uint8List bytes) {
+    if (!_listening) return;
+    final f = _toFloat32(bytes);
+    var sum = 0.0;
+    var peak = 0.0;
+    for (final x in f) {
+      sum += x * x;
+      final a = x.abs();
+      if (a > peak) peak = a;
     }
+    level.value = math.min(1, peak * 3);
+    _audio.add(f);
+    _samples += f.length;
+    _fast.feed(f);
+    if (_stream?.readyState == WebSocket.open) {
+      try {
+        _stream!.add(bytes);
+      } catch (_) {
+        _stream = null;
+      }
+    }
+
+    final now = DateTime.now();
+    // Whatever the hold, an utterance has a limit (Sarvam's, 30 s).
+    var over = now.difference(_began ?? now) > const Duration(seconds: 29);
+    if (_phoneOnce) {
+      // A tap: listens until the speaker pauses.
+      final rms = f.isEmpty ? 0.0 : math.sqrt(sum / f.length);
+      if (rms > math.max(0.012, _noise * 3)) {
+        _lastVoice = now;
+        _heardVoice = true;
+      } else {
+        _noise = _noise * 0.95 + rms * 0.05;
+      }
+      over =
+          over ||
+          (_heardVoice
+              ? now.difference(_lastVoice ?? now) > _endSilence
+              : now.difference(_began ?? now) > const Duration(seconds: 5));
+    }
+    if (over) unawaited(_end());
+  }
+
+  /// The island is let go: the rest of the audio is sent, and the final
+  /// words come back from Sarvam.
+  Future<void> _finishOnPhone() async {
+    final utterance = _utterance;
+    await Future<void>.delayed(_tail);
+    if (utterance != _utterance) return;
     _listening = false;
     _phoneHeld = false;
+    _phoneOnce = false;
     level.value = 0;
+    final mic = _phoneMic;
+    _phoneMic = null;
+    _micStopping = () async {
+      await mic?.cancel();
+      try {
+        await _recorder.stop();
+      } catch (_) {}
+    }();
+
+    final ready = _streamReady;
+    final done = _streamFinal;
+    _stream = null;
+    _streamReady = null;
+    _streamFinal = null;
+    // The fast lane finishes its last word while Sarvam finishes the final.
+    final fastEnd = _fast.end();
+
+    if (_samples < _sampleRate ~/ 4) {
+      unawaited(ready?.then((ws) => ws?.close()));
+      _transcripts.add(
+        const VoiceTranscript('', isFinal: true, source: 'accurate'),
+      );
+      return;
+    }
+    final clip = _snapshot(maxSamples: _maxWindow);
+    final streamed = await _streamedFinal(ready, done);
+    String text;
+    int ms;
+    if (streamed != null) {
+      (text, ms) = streamed;
+    } else {
+      // No relay (or it failed): the whole utterance, in one call.
+      final watch = Stopwatch()..start();
+      final whole = await _transcribeWhole(clip);
+      ms = watch.elapsedMilliseconds;
+      if (whole != null) {
+        text = whole;
+      } else {
+        // Offline: what the fast lane heard is all there is.
+        final fast = _clean(await fastEnd);
+        text = fast.isNotEmpty ? fast : _fastText;
+      }
+    }
+    if (utterance != _utterance) return;
     _transcripts.add(
-      VoiceTranscript(_clean(_phoneSaid), isFinal: true, source: 'accurate'),
+      VoiceTranscript(text, isFinal: true, latencyMs: ms, source: 'accurate'),
     );
   }
 
-  void _onPhoneResult(int utterance, SpeechRecognitionResult r) {
-    if (utterance != _utterance || !_listening) return;
-    _phoneHeard = r.recognizedWords.trim();
-    // A piece ends with "done", below, once its last words are in.
-    if (r.finalResult) return;
-    final text = _clean('$_phoneSaid $_phoneHeard');
-    if (text.isNotEmpty) {
-      _transcripts.add(
-        VoiceTranscript(text, isFinal: false, source: 'accurate'),
-      );
+  /// The fallback when the relay isn't used: the utterance sent to the
+  /// `voiceTranscribe` Cloud Function. Null when that can't be done either.
+  Future<String?> _transcribeWhole(Float32List clip) async {
+    final clinic = ClinicSession.instance.tenantId;
+    if (clinic == null || clip.isEmpty) return null;
+    try {
+      final r = await CallableClient().call('voiceTranscribe', {
+        'clinicId': clinic,
+        'audioBase64': base64Encode(_pcm16(clip)),
+        'hints': hints.join(', '),
+      }, timeout: const Duration(seconds: 20));
+      final text = r is Map ? r['text'] : null;
+      return text is String ? _clean(text) : null;
+    } catch (e) {
+      debugPrint('[SpeechEngine] voiceTranscribe failed: $e');
+      return null;
     }
-  }
-
-  /// "done" comes once the recognizer has stopped and its last words are
-  /// in. One that stops without them is given a moment, then ended.
-  void _onPhoneStatus(String status) {
-    if (status == stt.SpeechToText.listeningStatus) {
-      _phoneQuiet?.cancel();
-    } else if (status == stt.SpeechToText.doneStatus) {
-      _endPhonePiece();
-    } else if (status == stt.SpeechToText.notListeningStatus) {
-      _phoneQuiet?.cancel();
-      _phoneQuiet = Timer(const Duration(seconds: 2), _endPhonePiece);
-    }
-  }
-
-  void _endPhonePiece() {
-    _phoneQuiet?.cancel();
-    final piece = _phonePiece;
-    if (piece != null && !piece.isCompleted) piece.complete();
-  }
-
-  /// The island is let go: the recognizer finishes the last words.
-  Future<void> _endOnPhone() async {
-    final utterance = _utterance;
-    await Future<void>.delayed(_tail);
-    if (utterance != _utterance || !_listening) return;
-    await _phone.stop();
-    if (utterance != _utterance || !_listening) return;
-    // A recognizer that never answers still ends the utterance.
-    _phoneQuiet?.cancel();
-    _phoneQuiet = Timer(const Duration(seconds: 3), () {
-      if (utterance != _utterance || !_listening) return;
-      unawaited(_phone.cancel());
-      _endPhonePiece();
-    });
   }
 
   /// Whisper writes "Tomorrow at 5 p.m."; lower-case it for the parser,

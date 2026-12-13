@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -45,6 +47,7 @@ import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
 
+import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_navigation.dart';
@@ -228,6 +231,9 @@ class VoiceController {
           )
         : null;
     _navNow = null;
+    _fastTook = null;
+    _fastForm = false;
+    _gate?.reset();
     _openedNow = null;
     _formOpenedNow = false;
     if (_notesNow != null) {
@@ -242,6 +248,7 @@ class VoiceController {
     SpeechEngine.instance.hints = [
       for (final p in _patients) p.fullName.trim(),
     ];
+    _prepareGate();
     final added = _focusName?.toLowerCase();
     if (added != null) {
       final p = _patients
@@ -330,6 +337,10 @@ class VoiceController {
     }
 
     if (_tryNavigate(t, cmd)) return;
+
+    // The phone's quick model only opens screens and empty forms: anything
+    // with a patient or values waits for Sarvam's words.
+    if (SpeechEngine.onPhone) return;
 
     // "Rahul Patel tomorrow at 5" with no verb is a booking.
     var intent = cmd.intent;
@@ -2127,6 +2138,9 @@ class VoiceController {
       VoiceIntent.startConsultation,
     };
     final result = resolveNavigation(t.text, _visibleTabs(), DateTime.now());
+    final fast = t.source == 'fast' && !t.isFinal;
+    final verdict = fast ? _observeGate(t, cmd) : null;
+    _noteFastMiss(t, result);
     // Questions first: "when is Rahul's next appointment?" names a patient.
     if (result is NavAsk) {
       // Answered live, while still talking, once the words already make a
@@ -2197,14 +2211,41 @@ class VoiceController {
         if (t.isFinal) unawaited(_answer(result));
         return true;
       case NavScreen(:final target):
-        // A form waits for the last word: "record payment" may still go
-        // on "…for Rahul".
-        if (action != null && !t.isFinal) {
+        if (verdict != null) {
+          // The quick model: only a sure place, with no patient or amount
+          // said, opens now (a form only if nothing but its name was said).
+          final id = navTargetId(target);
+          if (who != null || cmd.payment != null) return true;
+          if (verdict.target == null || verdict.target != id) return true;
+          if (verdict.action == GateAction.suggest) {
+            understood.value = '${_gateLabel(target, action)}?';
+            return true;
+          }
+          if (verdict.action != GateAction.act) return true;
+          if (action != null && _hasDetails(t.text, action)) return true;
+          if (!target.sameAs(_navNow)) {
+            _fastTook = target;
+            _fastForm = action != null;
+          }
+        } else if (action != null && !t.isFinal) {
+          // A form waits for the last word: "record payment" may still go
+          // on "…for Rahul".
           understood.value = '${_spotLabel(action)}…';
           return true;
         }
-        if (!target.sameAs(_navNow)) {
+        // The accurate words add what the quick pass left out: the patient
+        // or amount for a form it opened empty.
+        final fill =
+            _fastForm &&
+            verdict == null &&
+            t.isFinal &&
+            target.sameAs(_navNow) &&
+            action != null &&
+            (who != null || cmd.payment != null || _hasDetails(t.text, action));
+        if (fill) _fastForm = false;
+        if (!target.sameAs(_navNow) || fill) {
           _navNow = target;
+          _bumpUsage(navTargetId(target));
           // "Add Paracetamol 500mg, 100 tablets": the details go into the
           // form that opens, once the cursor has landed and it has.
           final form = _actionForms[action];
@@ -2219,6 +2260,125 @@ class VoiceController {
         }
         return true;
     }
+  }
+
+  // ── The fast lane's confidence gate ────────────────────────────────
+
+  FastIntentGate? _gate;
+  String _gateKey = '';
+  final _usage = <String, int>{};
+  bool _usageLoaded = false;
+
+  /// Where the quick pass took this utterance, so Sarvam's final can be
+  /// checked against it.
+  NavTarget? _fastTook;
+
+  /// The quick pass opened a form with nothing filled in.
+  bool _fastForm = false;
+
+  /// Builds the gate for the screens this login has (again if they change)
+  /// and gives the phone's quick model the names to listen for.
+  void _prepareGate() {
+    final visible = _visibleTabs();
+    final key = visible.map((v) => v.tab).join(',');
+    if (_gate == null || key != _gateKey) {
+      _gateKey = key;
+      _gate = FastIntentGate(fastGatePhrases(visible), usage: _usage);
+      if (SpeechEngine.onPhone) {
+        SpeechEngine.instance.hotwords = voiceHotwords(visible);
+      }
+    }
+    if (!_usageLoaded) {
+      _usageLoaded = true;
+      unawaited(_loadUsage());
+    }
+  }
+
+  static const _usageKey = 'voice.gate.usage.v1';
+
+  Future<void> _loadUsage() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_usageKey);
+      if (raw == null) return;
+      (jsonDecode(raw) as Map<String, dynamic>).forEach((k, v) {
+        if (v is int) _usage[k] = (_usage[k] ?? 0) + v;
+      });
+    } catch (e) {
+      debugPrint('[FastGate] usage not loaded: $e');
+    }
+  }
+
+  /// A count of how often each place is opened, only to break ties between
+  /// near matches.
+  void _bumpUsage(String? id) {
+    if (id == null) return;
+    _usage[id] = (_usage[id] ?? 0) + 1;
+    unawaited(() async {
+      try {
+        (await SharedPreferences.getInstance()).setString(
+          _usageKey,
+          jsonEncode(_usage),
+        );
+      } catch (_) {}
+    }());
+  }
+
+  /// The screen showing, for the gate: a tab, or a patient's page.
+  int? _gateScreen() {
+    if (_ref.read(shellNavigatorProvider) != null) {
+      final tab = _ref.read(shellCurrentTabProvider);
+      return tab == DesktopTab.patients &&
+              _ref.read(patientsListControllerProvider).detailsId != null
+          ? kGatePatientPage
+          : tab;
+    }
+    return switch (_ref.read(mobileCurrentTabProvider)) {
+      MobileTab.home => DesktopTab.dashboard,
+      MobileTab.schedule => DesktopTab.appointments,
+      MobileTab.patients => DesktopTab.patients,
+      MobileTab.more =>
+        _ref.read(mobileRevenueOpenProvider) ? DesktopTab.revenue : null,
+      _ => null,
+    };
+  }
+
+  GateDecision _observeGate(VoiceTranscript t, VoiceCommand cmd) {
+    final gate = _gate;
+    if (gate == null) return GateDecision.none;
+    final named = cmd.name.isNotEmpty
+        ? matchPatient(cmd.name, _patients).score >= 0.6
+        : false;
+    return gate.observe(
+      t.text,
+      screen: _gateScreen(),
+      facts: GateFacts(
+        name: named,
+        dateOrTime: cmd.date != null || cmd.time != null,
+        number: cmd.payment != null || cmd.phone != null || cmd.age != null,
+      ),
+    );
+  }
+
+  String _gateLabel(NavTarget target, String? action) {
+    if (action != null) return _spotLabel(action) ?? 'Open';
+    final spot = target.spots.firstOrNull;
+    if (spot != null) return _spotLabel(spot) ?? 'Open';
+    final tab = target.tab;
+    if (tab == null) return 'Open';
+    return tab == DesktopTab.queue ? 'Queue' : DesktopTab.label(tab);
+  }
+
+  /// Sarvam's final disagrees with where the quick pass went: follow Sarvam
+  /// (the ordinary flow does) and say so in the log. Ids only, no words.
+  void _noteFastMiss(VoiceTranscript t, NavResult result) {
+    final took = _fastTook;
+    if (took == null || t.source == 'fast' || !t.isFinal) return;
+    _fastTook = null;
+    if (result is NavScreen && result.target.sameAs(took)) return;
+    debugPrint(
+      '[FastGate] miss: fast=${navTargetId(took)} '
+      'final=${result is NavScreen ? navTargetId(result.target) : result.runtimeType}',
+    );
   }
 
   static const _actionForms = {

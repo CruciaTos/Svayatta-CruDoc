@@ -110,17 +110,18 @@ List<AiTool> appointmentTools() => [
       final status = _s(args['status']);
       final doctorId = _s(args['doctorId']);
       final all = await ctx.read(allVisitsProvider.future);
-      final hits = all
-          .where(
-            (v) =>
-                !v.isDeleted &&
-                !v.scheduledStart.isBefore(from) &&
-                v.scheduledStart.isBefore(end) &&
-                (status == null || v.status.value == status) &&
-                (doctorId == null || v.attendingDoctorUid == doctorId),
-          )
-          .toList()
-        ..sort((a, b) => a.scheduledStart.compareTo(b.scheduledStart));
+      final hits =
+          all
+              .where(
+                (v) =>
+                    !v.isDeleted &&
+                    !v.scheduledStart.isBefore(from) &&
+                    v.scheduledStart.isBefore(end) &&
+                    (status == null || v.status.value == status) &&
+                    (doctorId == null || v.attendingDoctorUid == doctorId),
+              )
+              .toList()
+            ..sort((a, b) => a.scheduledStart.compareTo(b.scheduledStart));
       return AiToolResult.ok({
         'total': hits.length,
         'appointments': await _visitList(ctx, hits),
@@ -218,20 +219,21 @@ List<AiTool> appointmentTools() => [
       final upcoming = args['upcomingOnly'] == true;
       final all = await ctx.read(visitsForPatientProvider(id).future);
       final now = DateTime.now();
-      final hits = all
-          .where(
-            (v) =>
-                !v.isDeleted &&
-                (!upcoming ||
-                    (v.status == VisitStatus.scheduled &&
-                        v.scheduledEnd.isAfter(now))),
-          )
-          .toList()
-        ..sort(
-          (a, b) => upcoming
-              ? a.scheduledStart.compareTo(b.scheduledStart)
-              : b.scheduledStart.compareTo(a.scheduledStart),
-        );
+      final hits =
+          all
+              .where(
+                (v) =>
+                    !v.isDeleted &&
+                    (!upcoming ||
+                        (v.status == VisitStatus.scheduled &&
+                            v.scheduledEnd.isAfter(now))),
+              )
+              .toList()
+            ..sort(
+              (a, b) => upcoming
+                  ? a.scheduledStart.compareTo(b.scheduledStart)
+                  : b.scheduledStart.compareTo(a.scheduledStart),
+            );
       return AiToolResult.ok({
         'total': hits.length,
         'appointments': await _visitList(ctx, hits),
@@ -270,7 +272,8 @@ List<AiTool> appointmentTools() => [
       final patientId = _s(args['patientId']);
       final day = _parseDate(args['date']);
       final t = _parseTime(args['time']);
-      if (patientId == null) return AiToolResult.error('patientId is required.');
+      if (patientId == null)
+        return AiToolResult.error('patientId is required.');
       if (day == null || t == null) {
         return AiToolResult.error('Need date YYYY-MM-DD and time HH:MM.');
       }
@@ -372,8 +375,11 @@ List<AiTool> appointmentTools() => [
             'previousTime': _timeStr(old),
           },
           summary: 'Moved $name to ${_humanWhen(start)}',
-          undo: () =>
-              repo.rescheduleVisit(v.id, newStart: old, acknowledgeOverlap: true),
+          undo: () => repo.rescheduleVisit(
+            v.id,
+            newStart: old,
+            acknowledgeOverlap: true,
+          ),
         );
       } catch (e) {
         return _visitError(e);
@@ -485,7 +491,8 @@ List<AiTool> appointmentTools() => [
             'time': _timeStr(v.scheduledStart),
             'status': 'cancelled',
           },
-          summary: 'Cancelled $name\'s appointment on ${_humanWhen(v.scheduledStart)}',
+          summary:
+              'Cancelled $name\'s appointment on ${_humanWhen(v.scheduledStart)}',
           undo: () async {
             await repo.updateStatus(v.id, before);
             if (reason != null) {
@@ -517,7 +524,8 @@ List<AiTool> appointmentTools() => [
       if (lead == null || lead.isDeleted) {
         return AiToolResult.error('No appointment with that id.');
       }
-      if (patientId == null) return AiToolResult.error('patientId is required.');
+      if (patientId == null)
+        return AiToolResult.error('patientId is required.');
       final name = await _patientName(ctx, patientId);
       if (name == null) return AiToolResult.error('No patient with that id.');
       if (lead.patientId == patientId) {
@@ -548,7 +556,8 @@ List<AiTool> appointmentTools() => [
             'date': _dateStr(lead.scheduledStart),
             'time': _timeStr(lead.scheduledStart),
           },
-          summary: 'Added $name to the ${_humanWhen(lead.scheduledStart)} appointment',
+          summary:
+              'Added $name to the ${_humanWhen(lead.scheduledStart)} appointment',
           undo: () => repo.cancelVisit(added.visitId),
         );
       } catch (e) {
@@ -594,10 +603,10 @@ List<AiTool> appointmentTools() => [
           );
         }
         final name = await _patientName(ctx, v.patientId) ?? 'the patient';
-        return AiToolResult.ok(
-          {'visitId': v.id, 'sent': true},
-          summary: 'Confirmation sent to $name',
-        );
+        return AiToolResult.ok({
+          'visitId': v.id,
+          'sent': true,
+        }, summary: 'Confirmation sent to $name');
       } catch (e) {
         return AiToolResult.error('Could not send: $e');
       }

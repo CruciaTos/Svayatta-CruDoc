@@ -157,6 +157,53 @@ class AiParam {
       description: description,
     ),
   };
+
+  /// Plain JSON schema (draft-07 subset), for tools a remote model calls.
+  Map<String, Object?> toJsonSchema() => switch (type) {
+    AiParamType.string => {'type': 'string', 'description': description},
+    AiParamType.date => {
+      'type': 'string',
+      'description': '$description (YYYY-MM-DD)',
+    },
+    AiParamType.time => {
+      'type': 'string',
+      'description': '$description (24-hour HH:MM)',
+    },
+    AiParamType.integer => {
+      'type': 'integer',
+      'description': description,
+      'minimum': ?min,
+      'maximum': ?max,
+    },
+    AiParamType.number => {
+      'type': 'number',
+      'description': description,
+      'minimum': ?min,
+      'maximum': ?max,
+    },
+    AiParamType.boolean => {'type': 'boolean', 'description': description},
+    AiParamType.enumeration => {
+      'type': 'string',
+      'description': description,
+      'enum': enumValues,
+    },
+    AiParamType.list => {
+      'type': 'array',
+      'description': description,
+      'items': items!.toJsonSchema(),
+    },
+    AiParamType.object => {
+      'type': 'object',
+      'description': description,
+      'properties': {
+        for (final e in properties!.entries) e.key: e.value.toJsonSchema(),
+      },
+      'required': [
+        for (final e in properties!.entries)
+          if (e.value.required) e.key,
+      ],
+    },
+  };
 }
 
 enum AiParamType {
@@ -292,4 +339,30 @@ class AiTool {
         if (!e.value.required) e.key,
     ],
   );
+
+  /// A short name for "Working… <label>" lines: `find_patient` → "Find patient".
+  String get label {
+    final words = name.replaceAll('_', ' ').trim();
+    return words.isEmpty ? name : words[0].toUpperCase() + words.substring(1);
+  }
+
+  /// What a remote model (Curo on the server) is told about this tool.
+  /// `parameters` is a JSON schema object; `risk` is `read`, `write` or
+  /// `confirm`. Whether the phone may run it is still decided here, by the
+  /// executor, whatever the server asks for.
+  Map<String, Object?> toManifest() => {
+    'name': name,
+    'description': description,
+    'parameters': {
+      'type': 'object',
+      'properties': {
+        for (final e in params.entries) e.key: e.value.toJsonSchema(),
+      },
+      'required': [
+        for (final e in params.entries)
+          if (e.value.required) e.key,
+      ],
+    },
+    'risk': risk.name,
+  };
 }

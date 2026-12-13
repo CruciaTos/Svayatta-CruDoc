@@ -31,6 +31,20 @@ class AiToolRegistry {
     ];
   }
 
+  /// The tools this user may call on [ctx]'s screen, as manifests for a
+  /// remote model (Curo). Same role and screen-group filter the in-app agent
+  /// uses (see [forRequest] and [groupsForScreen]).
+  List<Map<String, Object?>> manifestFor(
+    AiToolContext ctx, {
+    Set<AiToolGroup>? groups,
+  }) => [
+    for (final t in forRequest(
+      ctx,
+      groups: groups ?? groupsForScreen(ctx.screen),
+    ))
+      t.toManifest(),
+  ];
+
   /// Which groups fit a screen. Unknown screens get the front-desk set.
   static Set<AiToolGroup> groupsForScreen(String? screen) => switch (screen) {
     'patient_details' || 'patient' => {

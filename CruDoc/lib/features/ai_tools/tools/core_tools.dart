@@ -256,7 +256,9 @@ List<AiTool> coreTools() => [
           visitStatuses: {for (final v in visits) v.id: v.status},
         ).length,
         'inConsultation': queue
-            .where((e) => !e.isDeleted && e.status == QueueStatus.inConsultation)
+            .where(
+              (e) => !e.isDeleted && e.status == QueueStatus.inConsultation,
+            )
             .length,
         if (upcoming.isNotEmpty)
           'nextAppointment': upcoming.first.scheduledStart.toIso8601String(),

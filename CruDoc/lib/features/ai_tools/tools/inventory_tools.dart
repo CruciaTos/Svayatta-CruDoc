@@ -45,7 +45,9 @@ List<AiTool> inventoryTools() => [
     group: AiToolGroup.inventory,
     risk: AiToolRisk.read,
     permission: ClinicPermission.inventory,
-    params: const {'query': AiParam.string('Part of the item name or category')},
+    params: const {
+      'query': AiParam.string('Part of the item name or category'),
+    },
     run: (ctx, args) async {
       final q = _str(args, 'query')?.toLowerCase();
       if (q == null) return AiToolResult.error('query is required.');
@@ -65,7 +67,8 @@ List<AiTool> inventoryTools() => [
   ),
   AiTool(
     name: 'list_low_stock',
-    description: 'Items at or below their reorder level, lowest first (max 15).',
+    description:
+        'Items at or below their reorder level, lowest first (max 15).',
     group: AiToolGroup.inventory,
     risk: AiToolRisk.read,
     permission: ClinicPermission.inventory,
@@ -73,7 +76,8 @@ List<AiTool> inventoryTools() => [
       await ctx.read(medicinesStreamProvider.future);
       final all =
           ctx.read(lowStockMedicinesProvider).value ?? const <MedicineModel>[];
-      final list = [...all]..sort((a, b) => a.currentStock.compareTo(b.currentStock));
+      final list = [...all]
+        ..sort((a, b) => a.currentStock.compareTo(b.currentStock));
       return AiToolResult.ok({
         'count': list.length,
         'items': list.take(_maxItems).map(_row).toList(),
@@ -102,7 +106,9 @@ List<AiTool> inventoryTools() => [
       final limit = DateTime.now().add(Duration(days: days));
       final list = [
         for (final m in all)
-          if (m.isActive && m.expiryDate != null && !m.expiryDate!.isAfter(limit))
+          if (m.isActive &&
+              m.expiryDate != null &&
+              !m.expiryDate!.isAfter(limit))
             m,
       ]..sort((a, b) => a.expiryDate!.compareTo(b.expiryDate!));
       return AiToolResult.ok({
@@ -147,7 +153,8 @@ List<AiTool> inventoryTools() => [
         );
       }
       final minQ = _num(args, 'minQuantity')?.round() ?? 10;
-      if (minQ < 0) return AiToolResult.error('minQuantity cannot be negative.');
+      if (minQ < 0)
+        return AiToolResult.error('minQuantity cannot be negative.');
       DateTime? expiry;
       final expiryText = _str(args, 'expiry');
       if (expiryText != null) {
@@ -242,7 +249,8 @@ List<AiTool> inventoryTools() => [
             'stockBefore': med.currentStock,
             'stockNow': tx.resultingStock,
           },
-          summary: '${med.name}: ${med.currentStock} to ${tx.resultingStock} ${med.unit}',
+          summary:
+              '${med.name}: ${med.currentStock} to ${tx.resultingStock} ${med.unit}',
           undo: () async {
             await repo.recordTransaction(
               medicineId: id,

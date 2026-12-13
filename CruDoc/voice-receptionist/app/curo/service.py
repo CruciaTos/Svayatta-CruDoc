@@ -30,7 +30,9 @@ from google.genai import types
 from app.curo.graph import TurnDeps, build_graph, calls_of, dump, load, model_text, user_text
 from app.curo.llm import CuroModel, ModelUnavailable
 from app.curo.privacy import Directory, Redactor, Vault
-from app.curo.tools import PendingAction, ToolRunner
+from langgraph.types import Command
+
+from app.curo.tools import PendingAction, ToolRunner, clean_screen, sanitize_client_tools, unredact_args
 
 logger = get_logger(component="curo")
 
@@ -64,6 +66,16 @@ class ChatReply:
     reply: str
     refused: bool = False
     actions: list[ShownAction] = field(default_factory=list)
+    # Calls the phone must run before Curo can answer: [{call_id, name, args}].
+    client_calls: list[dict] = field(default_factory=list)
+
+
+@dataclass
+class _Paused:
+    """A turn waiting on the phone's tool results."""
+    call_ids: list[str]
+    client_tools: dict
+    screen: str
 
 
 def _who(uid: str) -> str:
@@ -98,6 +110,7 @@ class CuroService:
         self._last_used: dict[str, float] = {}
         self._actions: dict[str, PendingAction] = {}
         self._hits: dict[str, deque] = defaultdict(deque)
+        self._paused: dict[str, _Paused] = {}
 
     # ------------------------------------------------------------ helpers
 
@@ -157,6 +170,7 @@ class CuroService:
         self.checkpointer.delete_thread(thread)
         self._vaults.pop(thread, None)
         self._last_used.pop(thread, None)
+        self._paused.pop(thread, None)
         for aid, action in list(self._actions.items()):
             if action.thread_id == thread:
                 del self._actions[aid]
@@ -167,7 +181,8 @@ class CuroService:
     # ------------------------------------------------------------ chat
 
     async def chat(
-        self, user: CuroUser, clinic_id: str, conversation_id: str | None, message: str
+        self, user: CuroUser, clinic_id: str, conversation_id: str | None, message: str,
+        client_tools: object = None, screen: object = None,
     ) -> ChatReply:
         conversation_id = self._check_ids(clinic_id, conversation_id)
         message = (message or "").strip()
@@ -177,7 +192,39 @@ class CuroService:
             raise CuroError(413, "That message is too long. Keep it under 2000 characters.")
         self._rate_limit(user)
         self._cleanup()
+        thread = self.thread_id(user, clinic_id, conversation_id)
+        if thread in self._paused:
+            # A new message while the phone still owed results: the old turn is
+            # abandoned, so start the thread over rather than leave it paused.
+            self._forget(thread)
+        tools = sanitize_client_tools(client_tools)
+        return await self._run(
+            user, clinic_id, conversation_id, tools, clean_screen(screen),
+            lambda redactor: {"messages": [user_text(redactor.redact(message))]},
+        )
 
+    async def tool_results(
+        self, user: CuroUser, clinic_id: str, conversation_id: str, results: list[dict],
+    ) -> ChatReply:
+        conversation_id = self._check_ids(clinic_id, conversation_id)
+        thread = self.thread_id(user, clinic_id, conversation_id)
+        paused = self._paused.get(thread)
+        given = sorted(str(r.get("call_id")) for r in results if isinstance(r, dict))
+        if paused is None or given != sorted(paused.call_ids):
+            raise CuroError(409, "Those results don't match what Curo asked for.")
+        self._rate_limit(user)
+        del self._paused[thread]
+        clean = [
+            {"call_id": str(r.get("call_id")), "ok": bool(r.get("ok")),
+             "result": r.get("result"), "error": r.get("error")}
+            for r in results if isinstance(r, dict)
+        ]
+        return await self._run(
+            user, clinic_id, conversation_id, paused.client_tools, paused.screen,
+            lambda redactor: Command(resume=clean),
+        )
+
+    async def _run(self, user, clinic_id, conversation_id, client_tools, screen, make_input) -> ChatReply:
         started = time.time()
         thread = self.thread_id(user, clinic_id, conversation_id)
         directory = await self._directory(user, clinic_id)
@@ -187,21 +234,31 @@ class CuroService:
             data=self.data, user=user, clinic_id=clinic_id, redactor=redactor,
             actions=self._actions, thread_id=thread,
         )
-        deps = TurnDeps(model=self.model, runner=runner, redactor=redactor, today=_now_line())
+        deps = TurnDeps(
+            model=self.model, runner=runner, redactor=redactor, today=_now_line(),
+            client_tools=client_tools, screen=screen,
+        )
         config = {"configurable": {"thread_id": thread}}
         try:
             result = await asyncio.wait_for(
-                self.graph.ainvoke({"messages": [user_text(redactor.redact(message))]}, config, context=deps),
+                self.graph.ainvoke(make_input(redactor), config, context=deps),
                 timeout=TURN_TIMEOUT_SECONDS,
             )
         except (ModelUnavailable, asyncio.TimeoutError) as exc:
             text = BUSY if isinstance(exc, ModelUnavailable) else SLOW
+            self._paused.pop(thread, None)
             await self._close_turn(config, text)
             self._last_used[thread] = time.time()
             logger.warning("curo_unanswered", who=_who(user.uid), conversation=conversation_id[:8],
                            reason=type(exc).__name__)
             raise CuroError(503 if text == BUSY else 504, text) from None
         self._last_used[thread] = time.time()
+
+        interrupts = result.get("__interrupt__") or []
+        calls = []
+        for it in interrupts:
+            value = getattr(it, "value", None) or {}
+            calls.extend(value.get("client_calls") or [])
         logger.info(
             "curo_turn",
             who=_who(user.uid),
@@ -209,9 +266,23 @@ class CuroService:
             topic=result.get("topic"),
             refused=bool(result.get("refused")),
             tools=runner.used,
+            client_calls=[c.get("name") for c in calls],
             proposed=len(runner.proposed),
             ms=int((time.time() - started) * 1000),
         )
+        if calls:
+            self._paused[thread] = _Paused(
+                call_ids=[str(c["call_id"]) for c in calls], client_tools=client_tools, screen=screen,
+            )
+            return ChatReply(
+                conversation_id=conversation_id,
+                reply="",
+                actions=self._shown(redactor, runner.proposed),
+                client_calls=[
+                    {"call_id": c["call_id"], "name": c["name"], "args": unredact_args(redactor, c.get("args") or {})}
+                    for c in calls
+                ],
+            )
         return ChatReply(
             conversation_id=conversation_id,
             reply=redactor.render(result.get("reply") or ""),

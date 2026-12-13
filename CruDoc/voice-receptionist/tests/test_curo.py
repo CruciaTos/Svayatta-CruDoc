@@ -388,3 +388,60 @@ async def test_a_turn_cut_off_mid_tool_leaves_a_valid_conversation(monkeypatch):
     await svc.chat(ALICE, CLINIC, CONV, "and now?")
     roles = [c["role"] for c in json.loads(model.sent[-1])]
     assert roles == ["user", "model", "user", "model", "user"]
+
+
+# ------------------------------------------------------------------ phone tools
+
+PHONE_TOOLS = [
+    {"name": "list_patient_files", "description": "One patient's files.", "risk": "read",
+     "parameters": {"type": "object", "properties": {"patientId": {"type": "string"}},
+                    "required": ["patientId"]}},
+]
+
+
+async def test_a_phone_tool_pauses_the_turn_and_its_result_resumes_it():
+    model = ScriptedModel([
+        call("list_patient_files", patientId="[[patient:pX7k2Lr]]"),
+        "[[patient:pX7k2Lr]] was last seen on 2026-11-20.",
+    ])
+    svc = service(model)
+    paused = await svc.chat(ALICE, CLINIC, CONV, "When did Ramesh Patil last come?",
+                            client_tools=PHONE_TOOLS, screen="patients")
+    assert paused.reply == ""
+    assert paused.client_calls == [
+        {"call_id": "c-list_patient_files", "name": "list_patient_files", "args": {"patientId": "pX7k2Lr"}},
+    ]
+    done = await svc.tool_results(ALICE, CLINIC, CONV, [
+        {"call_id": "c-list_patient_files", "ok": True, "result": {"lastVisit": "2026-11-20"}},
+    ])
+    assert done.client_calls == []
+    assert done.reply == "Ramesh Patil was last seen on 2026-11-20."
+    assert_private(model)
+
+
+async def test_names_in_a_phone_tool_result_never_reach_the_model():
+    model = ScriptedModel([
+        call("list_patient_files", patientId="pX7k2Lr"),
+        "Here it is.",
+    ])
+    svc = service(model)
+    await svc.chat(ALICE, CLINIC, CONV, "summary for Ramesh Patil", client_tools=PHONE_TOOLS)
+    await svc.tool_results(ALICE, CLINIC, CONV, [{
+        "call_id": "c-list_patient_files", "ok": True,
+        "result": {"name": "Ramesh Patil", "phone": "98901 55555", "email": "ramesh@example.com",
+                   "note": "Sunita Deshmukh referred him"},
+    }])
+    assert model.generate_calls == 2
+    assert_private(model)
+
+
+async def test_results_that_do_not_match_the_pause_are_refused():
+    model = ScriptedModel([call("list_patient_files", patientId="pX7k2Lr"), "ok"])
+    svc = service(model)
+    await svc.chat(ALICE, CLINIC, CONV, "summary for Ramesh Patil", client_tools=PHONE_TOOLS)
+    with pytest.raises(CuroError) as e:
+        await svc.tool_results(ALICE, CLINIC, CONV, [{"call_id": "someone-else", "ok": True}])
+    assert e.value.status == 409
+    with pytest.raises(CuroError) as e:
+        await svc.tool_results(BOB, CLINIC, CONV, [{"call_id": "c-list_patient_files", "ok": True}])
+    assert e.value.status == 409

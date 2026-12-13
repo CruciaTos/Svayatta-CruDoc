@@ -1,7 +1,9 @@
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 
+import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
+import 'package:doctor_management_app/features/voice/domain/voice_lexicon.dart';
 
 /// A place to go: a screen, optionally with a Schedule view and day, and
 /// in-screen spots (a Settings section, an Inventory tab, a filter, the
@@ -42,6 +44,9 @@ const voiceSpots = <VoiceSpot>[
     'my profile',
     'profile settings',
     'edit my profile',
+    'my account',
+    'account details',
+    'my details',
   ]),
   VoiceSpot('settings.clinic', DesktopTab.settings, 'Clinic & letterhead', [
     'clinic settings',
@@ -49,6 +54,9 @@ const voiceSpots = <VoiceSpot>[
     'clinic details',
     'clinic address',
     'prescription header',
+    'clinic profile',
+    'clinic name',
+    'clinic info',
   ]),
   VoiceSpot('settings.accounts', DesktopTab.settings, 'Accounts & devices', [
     'connected accounts',
@@ -58,24 +66,45 @@ const voiceSpots = <VoiceSpot>[
     'devices',
     'device settings',
     'logged in devices',
+    'sign in accounts',
+    'email account',
+    'whatsapp account',
   ]),
   VoiceSpot('settings.appearance', DesktopTab.settings, 'Appearance', [
     'appearance',
     'theme settings',
     'display settings',
+    'theme',
+    'look and feel',
+    'app theme',
+    'screen theme',
   ]),
   VoiceSpot('settings.dental', DesktopTab.settings, 'Dental settings', [
     'dental settings',
     'tooth numbering',
+    'dental preferences',
+    'fdi numbering',
+    'dental setup',
+    'tooth chart settings',
   ]),
   VoiceSpot('settings.radiology', DesktopTab.settings, 'Radiology settings', [
     'radiology settings',
+    'radiology preferences',
+    'imaging settings',
+    'pacs settings',
+    'dicom settings',
+    'radiology setup',
   ]),
   VoiceSpot('settings.about', DesktopTab.settings, 'About CruDoc', [
     'about crudoc',
     'about the app',
     'app version',
     'check for updates',
+    'app info',
+    'about crudoc app',
+    'about this app',
+    'updates available',
+    'software version',
   ]),
   VoiceSpot('theme.evening', null, 'Evening mode', [
     'dark mode',
@@ -83,21 +112,35 @@ const voiceSpots = <VoiceSpot>[
     'evening mode',
     'dark theme',
     'make it dark',
+    'dark',
+    'night theme',
+    'go dark',
   ]),
   VoiceSpot('theme.day', null, 'Day mode', [
     'light mode',
     'day mode',
     'light theme',
     'make it bright',
+    'bright mode',
+    'day theme',
+    'go light',
   ]),
   VoiceSpot('theme.auto', null, 'Auto appearance', [
     'auto mode',
     'auto theme',
     'automatic theme',
+    'automatic mode',
+    'auto appearance',
+    'system theme',
+    'follow system',
   ]),
   VoiceSpot('inventory.items', DesktopTab.inventory, 'Items', [
     'all items',
     'item list',
+    'items',
+    'items list',
+    'all stock',
+    'stock list',
   ]),
   // Inventory's "New order" button opens this tab: the reorder queue.
   VoiceSpot('inventory.orders', DesktopTab.inventory, 'Orders', [
@@ -108,16 +151,27 @@ const voiceSpots = <VoiceSpot>[
     'create order',
     'place order',
     'make order',
+    'orders list',
+    'purchase order list',
+    'order list',
   ]),
   VoiceSpot('inventory.vendors', DesktopTab.inventory, 'Vendors', [
     'vendors',
     'suppliers',
     'dealers',
+    'distributor',
+    'distributors',
+    'vendor list',
+    'supplier list',
   ]),
   VoiceSpot('inventory.usage', DesktopTab.inventory, 'Usage', [
     'usage',
     'consumption',
     'stock usage',
+    'usage log',
+    'items used',
+    'consumption report',
+    'stock consumption',
   ]),
   VoiceSpot('inventory.low', DesktopTab.inventory, 'Low stock', [
     'low stock',
@@ -125,38 +179,63 @@ const voiceSpots = <VoiceSpot>[
     'out of stock',
     'running out',
     'need to reorder',
+    'kam stock',
+    'khatam hone wala',
+    'stock khatam',
+    'low in stock',
   ]),
   VoiceSpot('inventory.expiring', DesktopTab.inventory, 'Expiring soon', [
     'expiring',
     'expiring soon',
     'expiry',
     'about to expire',
+    'expiry list',
+    'expiring medicines',
+    'expire hone wale',
+    'near expiry',
   ]),
   VoiceSpot('revenue.overview', DesktopTab.revenue, 'Overview', [
     'revenue overview',
+    'accounts overview',
+    'money overview',
+    'income overview',
+    'revenue summary',
+    'hisaab overview',
   ]),
   VoiceSpot('revenue.invoices', DesktopTab.revenue, 'Invoices', [
     'invoices',
     'bills',
     'invoice list',
+    'invoice',
+    'all invoices',
+    'bill list',
   ]),
   VoiceSpot('revenue.in', DesktopTab.revenue, 'Money in', [
     'money in',
     'income',
     'payments received',
     'money received',
+    'collections',
+    'received payments',
+    'collection',
   ]),
   VoiceSpot('revenue.out', DesktopTab.revenue, 'Money out', [
     'money out',
     'expenses',
     'spending',
     'money spent',
+    'expense list',
+    'kharcha',
+    'money going out',
   ]),
   VoiceSpot('patients.overdue', DesktopTab.patients, 'Follow-up overdue', [
     'follow up overdue',
     'overdue follow ups',
     'overdue patients',
     'missed follow ups',
+    'followups overdue',
+    'follow up due',
+    'overdue follow up',
   ]),
   VoiceSpot('patients.balance', DesktopTab.patients, 'Balance due', [
     'balance due',
@@ -164,31 +243,52 @@ const voiceSpots = <VoiceSpot>[
     'dues',
     'outstanding balance',
     'pending payments',
+    'baaki',
+    'udhaar',
+    'patients who owe',
   ]),
   VoiceSpot('patients.treatment', DesktopTab.patients, 'In treatment', [
     'in treatment',
     'under treatment',
     'ongoing treatment',
+    'treatment ongoing',
+    'patients in treatment',
+    'current treatment',
   ]),
   VoiceSpot('patients.new', DesktopTab.patients, 'New this month', [
     'new patients',
     'new this month',
+    'new patient list',
+    'recently added patients',
+    'added this month',
+    'new registrations',
   ]),
   VoiceSpot('patients.recent', DesktopTab.patients, 'Last 7 days', [
     'recent patients',
     'last 7 days',
     'last seven days',
     'seen this week',
+    'recently seen',
+    'this week patients',
+    'patients this week',
   ]),
   VoiceSpot('patients.all', DesktopTab.patients, 'All patients', [
     'all patients',
     'every patient',
+    'whole patient list',
+    'full patient list',
+    'complete patient list',
+    'every patients',
   ]),
   VoiceSpot('action.newVisit', DesktopTab.dashboard, 'New visit', [
     'new visit',
     'check in',
     'walk in',
     'check in a patient',
+    'walk in patient',
+    'new check in',
+    'register visit',
+    'patient walked in',
   ]),
   // The buttons in screen headers: they open the same forms.
   VoiceSpot('action.recordPayment', DesktopTab.revenue, 'Record payment', [
@@ -257,6 +357,10 @@ const voiceSpots = <VoiceSpot>[
     'create folder',
     'make folder',
     'add folder',
+    'add new folder',
+    'create new folder',
+    'new directory',
+    'make a folder',
   ]),
 ];
 
@@ -385,6 +489,8 @@ const _synonyms = <int, List<String>>{
     'home screen',
     'main screen',
     'overview',
+    'start page',
+    'home page',
   ],
   DesktopTab.appointments: [
     'schedule',
@@ -392,6 +498,9 @@ const _synonyms = <int, List<String>>{
     'appointments',
     'bookings',
     'diary',
+    'appointment book',
+    'opd list',
+    'appointment list',
   ],
   DesktopTab.queue: [
     'queue',
@@ -400,8 +509,19 @@ const _synonyms = <int, List<String>>{
     'live board',
     'live queue',
     'waiting patients',
+    'token list',
+    'patient queue',
   ],
-  DesktopTab.patients: ['patients', 'patient list', 'all patients'],
+  DesktopTab.patients: [
+    'patients',
+    'patient list',
+    'all patients',
+    'mareez',
+    'marij',
+    'rugna',
+    'case papers',
+    'patient records',
+  ],
   DesktopTab.files: [
     'files',
     'documents',
@@ -409,13 +529,20 @@ const _synonyms = <int, List<String>>{
     'folders',
     'x rays',
     'xrays',
+    'scans',
+    'uploads',
   ],
   DesktopTab.inventory: [
     'inventory',
     'stock',
+    'stocks',
     'supplies',
     'store',
     'medicines',
+    'materials',
+    'dawai',
+    'dawaiyan',
+    'aushadh',
   ],
   DesktopTab.revenue: [
     'revenue',
@@ -428,79 +555,242 @@ const _synonyms = <int, List<String>>{
     'invoices',
     'money',
     'finance',
+    'hisaab',
+    'hisab',
+    'bills',
   ],
-  DesktopTab.campaigns: ['campaigns', 'marketing', 'broadcasts'],
-  DesktopTab.scribe: ['scribe', 'dictation', 'voice notes'],
-  DesktopTab.settings: ['settings', 'preferences', 'setting'],
-  DesktopTab.treatmentPlans: ['treatment plans', 'plans'],
-  DesktopTab.recalls: ['recalls', 'recall list', 'due for recall'],
-  DesktopTab.dentalReferrals: ['referrals', 'referral'],
+  DesktopTab.campaigns: [
+    'campaigns',
+    'marketing',
+    'broadcasts',
+    'broadcast',
+    'whatsapp',
+    'reminders',
+    'patient messages',
+  ],
+  DesktopTab.scribe: [
+    'scribe',
+    'dictation',
+    'voice notes',
+    'consultation notes',
+    'dictate',
+    'scribe screen',
+  ],
+  DesktopTab.settings: [
+    'settings',
+    'preferences',
+    'setting',
+    'configuration',
+    'app settings',
+    'my settings',
+  ],
+  DesktopTab.treatmentPlans: [
+    'treatment plans',
+    'treatment plan',
+    'care plans',
+    'plan list',
+    'treatment planning',
+    'dental plans',
+  ],
+  DesktopTab.recalls: [
+    'recalls',
+    'recall list',
+    'due for recall',
+    'recall patients',
+    'recall due',
+    'follow up recalls',
+  ],
+  DesktopTab.dentalReferrals: [
+    'referrals',
+    'referral',
+    'referral list',
+    'dental referrals',
+    'referred patients',
+    'outgoing referrals',
+  ],
   DesktopTab.sterilization: [
     'sterilization',
     'sterilisation',
     'autoclave',
     'sterilizer',
+    'sterilization log',
+    'autoclave log',
   ],
-  DesktopTab.procedures: ['procedures', 'procedure list'],
-  DesktopTab.perioPatients: ['perio patients', 'perio', 'periodontal'],
-  DesktopTab.rootCanals: ['root canals', 'rct cases', 'endo cases'],
-  DesktopTab.pedoChildren: ['children', 'kids', 'pediatric patients'],
-  DesktopTab.biopsies: ['biopsies', 'biopsy'],
-  DesktopTab.oralMedLesions: ['lesions', 'lesion'],
-  DesktopTab.oralMedForms: ['forms', 'clinical forms'],
-  DesktopTab.sedationCases: ['sedation cases', 'sedation'],
-  DesktopTab.emergency: ['emergency', 'emergency protocols'],
-  DesktopTab.labCases: ['lab cases', 'lab work', 'lab'],
-  DesktopTab.orthoPatients: ['ortho patients', 'ortho', 'braces patients'],
-  DesktopTab.healthCamps: ['camps', 'health camps'],
-  DesktopTab.population: ['population'],
-  DesktopTab.surgeries: ['surgeries', 'surgery list', 'operations'],
-  DesktopTab.implants: ['implants', 'implant cases'],
-  DesktopTab.worklist: ['worklist', 'work list'],
-  DesktopTab.reports: ['reports', 'radiology reports'],
-  DesktopTab.referrers: ['referrers', 'referring doctors'],
-  DesktopTab.physio: ['physio', 'physiotherapy'],
+  DesktopTab.procedures: [
+    'procedures',
+    'procedure list',
+    'procedure log',
+    'procedure charges',
+    'dental procedures',
+    'treatment procedures',
+  ],
+  DesktopTab.perioPatients: [
+    'perio patients',
+    'perio',
+    'periodontal',
+    'gum patients',
+    'periodontal patients',
+    'gum disease',
+  ],
+  DesktopTab.rootCanals: [
+    'root canals',
+    'root canal',
+    'rct cases',
+    'endo cases',
+    'rct patients',
+    'endodontic cases',
+  ],
+  DesktopTab.pedoChildren: [
+    'children',
+    'kids',
+    'pediatric patients',
+    'paediatric patients',
+    'child patients',
+    'pedodontics',
+  ],
+  DesktopTab.biopsies: [
+    'biopsies',
+    'biopsy',
+    'biopsy list',
+    'biopsy cases',
+    'biopsy reports',
+    'tissue biopsies',
+  ],
+  DesktopTab.oralMedLesions: [
+    'lesions',
+    'lesion',
+    'oral lesions',
+    'lesion list',
+    'mouth lesions',
+    'oral lesion list',
+  ],
+  DesktopTab.oralMedForms: [
+    'forms',
+    'clinical forms',
+    'oral medicine forms',
+    'case forms',
+    'clinical form',
+    'form list',
+  ],
+  DesktopTab.sedationCases: [
+    'sedation cases',
+    'sedation',
+    'sedation list',
+    'sedation case',
+    'sedation patients',
+    'anaesthesia cases',
+  ],
+  DesktopTab.emergency: [
+    'emergency',
+    'emergency protocols',
+    'emergencies',
+    'emergency kit',
+    'emergency list',
+    'medical emergency',
+  ],
+  DesktopTab.labCases: [
+    'lab cases',
+    'lab work',
+    'lab',
+    'lab case',
+    'lab orders',
+    'dental lab',
+  ],
+  DesktopTab.orthoPatients: [
+    'ortho patients',
+    'ortho',
+    'braces patients',
+    'orthodontic patients',
+    'braces',
+    'aligner patients',
+  ],
+  DesktopTab.healthCamps: [
+    'camps',
+    'health camps',
+    'camp',
+    'dental camps',
+    'camp list',
+    'outreach camps',
+  ],
+  DesktopTab.population: [
+    'population',
+    'population health',
+    'community health',
+    'population list',
+    'community survey',
+    'survey list',
+  ],
+  DesktopTab.surgeries: [
+    'surgeries',
+    'surgery list',
+    'operations',
+    'surgery',
+    'operation list',
+    'ot list',
+  ],
+  DesktopTab.implants: [
+    'implants',
+    'implant cases',
+    'implant',
+    'implant list',
+    'implant patients',
+    'implant planning',
+  ],
+  DesktopTab.worklist: [
+    'worklist',
+    'work list',
+    'radiology worklist',
+    'scan worklist',
+    'imaging worklist',
+    'work queue',
+  ],
+  DesktopTab.reports: [
+    'reports',
+    'radiology reports',
+    'report list',
+    'scan reports',
+    'imaging reports',
+    'report',
+  ],
+  DesktopTab.referrers: [
+    'referrers',
+    'referring doctors',
+    'referrer',
+    'referring doctor',
+    'referrer list',
+    'doctors who refer',
+  ],
+  DesktopTab.physio: [
+    'physio',
+    'physiotherapy',
+    'physiotherapist',
+    'physio patients',
+    'physio sessions',
+    'rehab',
+  ],
 };
 
-const _navVerbs = {
-  'go',
-  'open',
-  'show',
-  'take',
-  'navigate',
-  'switch',
-  'jump',
-  'view',
-  'display',
-  'bring',
-  'pull',
-  'visit',
-  'see',
-  'check',
-  'turn',
-  'enable',
-  'use',
-  'filter',
-  'list',
+/// Very common short words that are also places ("today", "line", "records"):
+/// they count only next to a "go there" verb, so they don't fire by accident
+/// in ordinary talk. Mirrors [VoiceLexicon.needsVerbNouns].
+const _verbOnly = <int, List<String>>{
+  DesktopTab.dashboard: ['today', 'main', 'aaj ka'],
+  DesktopTab.appointments: ['slots', 'opd'],
+  DesktopTab.queue: ['waiting', 'token', 'tokens', 'line'],
+  DesktopTab.patients: ['records', 'patient case'],
+  DesktopTab.campaigns: ['messages', 'message', 'campaign'],
+  DesktopTab.scribe: ['notes', 'consultation'],
+  DesktopTab.settings: ['setup', 'preference'],
+  DesktopTab.treatmentPlans: ['plans', 'plan'],
 };
+
+final _navVerbs = {...VoiceLexicon.navVerbs};
 
 /// Words that mean the doctor is booking or editing, not moving around.
-const _actionWords = {
-  'book',
-  'add',
-  'new',
-  'create',
-  'register',
-  'fix',
-  'reschedule',
-  'move',
-  'postpone',
-  'prepone',
-  'shift',
-  'push',
-  'rebook',
-  'cancel',
-};
+final _actionWords = {...VoiceLexicon.actionWords};
+
+/// Words around a place's name that are not part of it.
+const _glue = {'me', 'to', 'screen', 'page', 'tab', 'section', 'up', 'for'};
 
 /// Small words a spot's phrase may have between its words.
 const _fillers = {
@@ -540,7 +830,12 @@ int _editDistance(String a, String b) {
     for (var j = 1; j <= lb; j++) {
       cur[j] = a[i - 1] == b[j - 1]
           ? prev[j - 1]
-          : 1 + [prev[j - 1], prev[j], cur[j - 1]].reduce((x, y) => x < y ? x : y);
+          : 1 +
+                [
+                  prev[j - 1],
+                  prev[j],
+                  cur[j - 1],
+                ].reduce((x, y) => x < y ? x : y);
     }
     prev = cur;
   }
@@ -798,6 +1093,28 @@ NavResult resolveNavigation(
               allowed.contains(DesktopTab.appointments)))
         for (final s in e.value) (e.key, _words(s)),
   ];
+  // The very common short words ("today", "line", "records") count only as
+  // the whole of what was said next to a "go there" verb.
+  if (t.any(_navVerbs.contains)) {
+    final content = [
+      for (final w in t)
+        if (!_navVerbs.contains(w) &&
+            !_fillers.contains(w) &&
+            !_glue.contains(w))
+          w,
+    ];
+    for (final e in _verbOnly.entries) {
+      if (!allowed.contains(e.key) &&
+          !(e.key == DesktopTab.queue &&
+              allowed.contains(DesktopTab.appointments))) {
+        continue;
+      }
+      for (final s in e.value) {
+        final words = _words(s);
+        if (words.join(' ') == content.join(' ')) phrases.add((e.key, words));
+      }
+    }
+  }
   for (final (tb, words) in phrases) {
     if (words.length > bestLen && seq(words)) {
       tab = tb;
@@ -889,3 +1206,100 @@ bool _sameDay(DateTime a, DateTime b) =>
 
 bool _isScreenWord(String w) =>
     _synonyms.values.any((list) => list.any((s) => s.split(' ').contains(w)));
+
+// ── For the fast lane (fast_intent_gate.dart) ──────────────────────────
+
+final _needsVerbStems = {
+  for (final n in VoiceLexicon.needsVerbNouns) _words(n).join(' '),
+};
+
+/// Every way to say a place this login can reach, for the fast lane's
+/// confidence gate. Screens are reachable from anywhere; spots and forms
+/// belong to their screen.
+List<GatePhrase> fastGatePhrases(List<({int tab, String label})> visible) {
+  final allowed = {for (final v in visible) v.tab};
+  bool needsVerb(String p) => _needsVerbStems.contains(_words(p).join(' '));
+  final out = <GatePhrase>[];
+  void screen(int tab, Iterable<String> phrases, {bool verbOnly = false}) {
+    for (final p in phrases) {
+      out.add(
+        GatePhrase(
+          p,
+          'tab:$tab',
+          tab: tab,
+          screen: true,
+          needsVerb: verbOnly || needsVerb(p),
+        ),
+      );
+    }
+  }
+
+  for (final v in visible) {
+    screen(v.tab, [v.label.toLowerCase(), ...?_synonyms[v.tab]]);
+    screen(v.tab, _verbOnly[v.tab] ?? const [], verbOnly: true);
+  }
+  if (allowed.contains(DesktopTab.appointments)) {
+    screen(DesktopTab.queue, _synonyms[DesktopTab.queue]!);
+    screen(DesktopTab.queue, _verbOnly[DesktopTab.queue]!, verbOnly: true);
+  }
+  for (final s in visibleSpots(visible)) {
+    for (final p in [s.label.toLowerCase(), ...s.phrases]) {
+      out.add(
+        GatePhrase(
+          p,
+          'spot:${s.id}',
+          tab: s.tab,
+          form: isActionSpot(s.id),
+          needsVerb: needsVerb(p),
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+/// The id [fastGatePhrases] gives a resolved place, so the gate and the
+/// navigation parser can be checked against each other. Null for results
+/// that are not one place (a date's view, several spots).
+String? navTargetId(NavTarget t) {
+  final action = t.spots.where(isActionSpot).firstOrNull;
+  if (action != null) return 'spot:$action';
+  final spots = [
+    for (final s in t.spots)
+      if (!s.startsWith('revenue.period.')) s,
+  ];
+  if (spots.length == 1) return 'spot:${spots.first}';
+  if (spots.isEmpty && t.tab != null) return 'tab:${t.tab}';
+  return null;
+}
+
+/// Words the local recognizer should favour: every place's name and the
+/// handful of commands, upper-case as its model writes them.
+List<String> voiceHotwords(List<({int tab, String label})> visible) {
+  final out = <String>{
+    'GO TO',
+    'OPEN',
+    'SHOW ME',
+    'TAKE ME TO',
+    'GO BACK',
+    'ADD PATIENT',
+    'NEW PATIENT',
+    'BOOK APPOINTMENT',
+    'NEW APPOINTMENT',
+    'RESCHEDULE',
+    'START CONSULTATION',
+    'CALL NEXT PATIENT',
+    'MARK DONE',
+    'RECORD PAYMENT',
+    'HELP',
+  };
+  for (final g in fastGatePhrases(visible)) {
+    final w = g.phrase
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z ]'), ' ')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (w.length >= 3) out.add(w);
+  }
+  return out.toList();
+}

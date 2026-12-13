@@ -99,6 +99,23 @@ jobs:
           channel: stable
           cache: true
 
+      # firebase_options.dart is not in git. Tests never reach Firebase, so
+      # placeholders do: no secret needed, and Dependabot PRs run too.
+      - name: Write placeholder Firebase options
+        run: |
+          cat > lib/firebase_options.dart <<'DART'
+          import 'package:firebase_core/firebase_core.dart';
+
+          class DefaultFirebaseOptions {
+            static const FirebaseOptions currentPlatform = FirebaseOptions(
+              apiKey: 'test',
+              appId: 'test',
+              messagingSenderId: 'test',
+              projectId: 'test',
+            );
+          }
+          DART
+
       - name: Fetch packages
         run: flutter pub get
 

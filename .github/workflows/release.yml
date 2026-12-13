@@ -228,6 +228,8 @@ jobs:
           name: windows
           path: installer/output/CruDoc-windows-${{ env.VERSION }}.exe
           if-no-files-found: error
+          # Only the publish job needs it; the release keeps its own copy.
+          retention-days: 1
 
   android:
     name: Android APK
@@ -331,6 +333,8 @@ jobs:
           name: android
           path: CruDoc/CruDoc-android-*-${{ env.VERSION }}.apk
           if-no-files-found: error
+          # Only the publish job needs it; the release keeps its own copy.
+          retention-days: 1
 
   publish:
     name: Publish the release

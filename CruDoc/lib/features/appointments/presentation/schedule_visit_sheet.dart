@@ -98,8 +98,11 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
 
   // Coordinates resolved from Places Autocomplete — if non-null, the
   // repository can skip its separate geocoding call entirely.
-  /// The date, time and duration fields.
-  final _whenKey = GlobalKey();
+  /// The visit type switch and the date, time and duration fields.
+  final _mapAreaKey = GlobalKey();
+
+  /// The share of the screen the sheet always fills.
+  static const _heightFactor = 0.785;
 
   double? _resolvedLat;
   double? _resolvedLng;
@@ -380,7 +383,6 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     );
   }
 
-
   void _setHome(double latitude, double longitude) {
     setState(() {
       _resolvedLat = latitude;
@@ -391,14 +393,14 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
   }
 
   Future<void> _pickHomeOnMap(Rect pin) async {
-    final when = _whenKey.currentContext?.findRenderObject() as RenderBox?;
-    if (when == null) return;
+    final area = _mapAreaKey.currentContext?.findRenderObject() as RenderBox?;
+    if (area == null) return;
     final lat = _resolvedLat;
     final lng = _resolvedLng;
     final pick = await showMapLocationPicker(
       context,
       from: pin,
-      cover: when.localToGlobal(Offset.zero) & when.size,
+      cover: area.localToGlobal(Offset.zero) & area.size,
       start: lat == null || lng == null
           ? null
           : (latitude: lat, longitude: lng),
@@ -429,190 +431,219 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
           : doctors.first.uid;
     }
 
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
+    // The same height for both visit types, so the switch stays put.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: MediaQuery.sizeOf(context).height * _heightFactor,
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          CruSpace.s24,
-          CruSpace.s12,
-          CruSpace.s24,
-          CruSpace.s24,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 44,
-                height: 5,
-                margin: const EdgeInsets.only(bottom: CruSpace.s20),
-                decoration: ShapeDecoration(
-                  color: c.track,
-                  shape: cruShape(CruRadius.full),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  CruSpace.s24,
+                  CruSpace.s12,
+                  CruSpace.s24,
+                  0,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 44,
+                        height: 5,
+                        margin: const EdgeInsets.only(bottom: CruSpace.s20),
+                        decoration: ShapeDecoration(
+                          color: c.track,
+                          shape: cruShape(CruRadius.full),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Schedule session',
+                      style: CruType.title2.tint(c.label),
+                    ),
+                    const SizedBox(height: CruSpace.s2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.patient.fullName,
+                            style: CruType.subhead.w500.tint(c.label2),
+                          ),
+                        ),
+                        if (whatsApp) ...[
+                          CruIcon(CruIcons.whatsapp, size: 13, color: c.label3),
+                          const SizedBox(width: CruSpace.s4),
+                          Text(
+                            'WhatsApp auto-notify',
+                            style: CruType.caption.w500.tint(c.label3),
+                          ),
+                        ] else
+                          Text(
+                            'No WhatsApp mobile',
+                            style: CruType.caption.tint(c.label3),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: CruSpace.s16),
+                    // One block: the home map opens over the switch and these three.
+                    Column(
+                      key: _mapAreaKey,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Home visits are their own module.
+                        if (PlanModules.instance.isOn('home_visits')) ...[
+                          _buildVisitTypeToggle(c),
+                          const SizedBox(height: CruSpace.s16),
+                        ],
+                        CruPickerField(
+                          label: 'Date',
+                          icon: CruIcons.calendar,
+                          value: dateLabel,
+                          placeholder: 'Pick a date',
+                          onTap: () {
+                            if (!_isSaving) _pickDate();
+                          },
+                          aiRevealKey: _revealDate,
+                          aiPending: _pendingDate,
+                        ),
+                        const SizedBox(height: CruSpace.s16),
+                        CruPickerField(
+                          label: 'Time',
+                          icon: CruIcons.clock,
+                          value: timeLabel,
+                          placeholder: 'Pick a time',
+                          onTap: () {
+                            if (!_isSaving) _pickTime();
+                          },
+                          aiRevealKey: _revealTime,
+                          aiPending: _pendingTime,
+                          aiStagger: const Duration(milliseconds: 60),
+                        ),
+                        const SizedBox(height: CruSpace.s16),
+                        CruDropdownField<String>(
+                          label: 'Duration',
+                          value: _selectedDuration,
+                          items: _durations,
+                          itemLabel: (d) => d,
+                          tabular: true,
+                          onChanged: _isSaving
+                              ? null
+                              : (value) =>
+                                    setState(() => _selectedDuration = value),
+                        ),
+                      ],
+                    ),
+                    if (doctors.length > 1) ...[
+                      const SizedBox(height: CruSpace.s16),
+                      CruDropdownField<String>(
+                        label: 'Doctor',
+                        icon: CruIcons.user,
+                        value: _attendingDoctorUid,
+                        items: [for (final d in doctors) d.uid],
+                        itemLabel: (uid) => doctors
+                            .firstWhere(
+                              (d) => d.uid == uid,
+                              orElse: () => doctors.first,
+                            )
+                            .name,
+                        onChanged: _isSaving
+                            ? null
+                            : (value) =>
+                                  setState(() => _attendingDoctorUid = value),
+                      ),
+                    ],
+                    if (_selectedType == VisitType.home) ...[
+                      const SizedBox(height: CruSpace.s16),
+                      CruFieldFrame(
+                        label: 'Home address',
+                        optional: true,
+                        child: AiBlurReveal(
+                          revealKey: _revealAddress,
+                          isPending: _pendingAddress,
+                          child: PlacesAutocompleteField(
+                            controller: _addressController,
+                            enabled: !_isSaving,
+                            hint: 'Start typing to search places',
+                            onPlaceSelected: (selection) => _setHome(
+                              selection.latitude,
+                              selection.longitude,
+                            ),
+                            onPinTap: supportsMapPicker ? _pickHomeOnMap : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: CruSpace.s16),
+                      CruMoreFields(
+                        label: 'Google Maps link',
+                        open: _mapsLinkController.text.isNotEmpty,
+                        children: [
+                          CruTextField(
+                            label: 'Google Maps link',
+                            optional: true,
+                            controller: _mapsLinkController,
+                            enabled: !_isSaving,
+                            keyboardType: TextInputType.url,
+                            hint: 'https://maps.google.com/...',
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (_errorText != null) CruFieldError(_errorText!),
+                    if (!_isSaving)
+                      BookingWarning(
+                        doctorUid: _attendingDoctorUid,
+                        start: DateTime(
+                          _selectedDate.year,
+                          _selectedDate.month,
+                          _selectedDate.day,
+                          _selectedTime.hour,
+                          _selectedTime.minute,
+                        ),
+                        minutes: _durationMinutes,
+                        onUseStart: (at) => setState(() {
+                          _selectedDate = DateUtils.dateOnly(at);
+                          _selectedTime = TimeOfDay.fromDateTime(at);
+                        }),
+                      ),
+                  ],
                 ),
               ),
             ),
-            Text('Schedule session', style: CruType.title2.tint(c.label)),
-            const SizedBox(height: CruSpace.s2),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.patient.fullName,
-                    style: CruType.subhead.w500.tint(c.label2),
-                  ),
-                ),
-                if (whatsApp) ...[
-                  CruIcon(CruIcons.whatsapp, size: 13, color: c.label3),
-                  const SizedBox(width: CruSpace.s4),
-                  Text(
-                    'WhatsApp auto-notify',
-                    style: CruType.caption.w500.tint(c.label3),
-                  ),
-                ] else
-                  Text(
-                    'No WhatsApp mobile',
-                    style: CruType.caption.tint(c.label3),
-                  ),
-              ],
-            ),
-            // Home visits are their own module.
-            if (PlanModules.instance.isOn('home_visits')) ...[
-              const SizedBox(height: CruSpace.s16),
-              _buildVisitTypeToggle(c),
-            ],
-            const SizedBox(height: CruSpace.s16),
-            // One block, so the home map can open over exactly these three.
-            Column(
-              key: _whenKey,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                CruPickerField(
-                  label: 'Date',
-                  icon: CruIcons.calendar,
-                  value: dateLabel,
-                  placeholder: 'Pick a date',
-                  onTap: () {
-                    if (!_isSaving) _pickDate();
-                  },
-                  aiRevealKey: _revealDate,
-                  aiPending: _pendingDate,
-                ),
-                const SizedBox(height: CruSpace.s16),
-                CruPickerField(
-                  label: 'Time',
-                  icon: CruIcons.clock,
-                  value: timeLabel,
-                  placeholder: 'Pick a time',
-                  onTap: () {
-                    if (!_isSaving) _pickTime();
-                  },
-                  aiRevealKey: _revealTime,
-                  aiPending: _pendingTime,
-                  aiStagger: const Duration(milliseconds: 60),
-                ),
-                const SizedBox(height: CruSpace.s16),
-                CruDropdownField<String>(
-                  label: 'Duration',
-                  value: _selectedDuration,
-                  items: _durations,
-                  itemLabel: (d) => d,
-                  tabular: true,
-                  onChanged: _isSaving
-                      ? null
-                      : (value) => setState(() => _selectedDuration = value),
-                ),
-              ],
-            ),
-            if (doctors.length > 1) ...[
-              const SizedBox(height: CruSpace.s16),
-              CruDropdownField<String>(
-                label: 'Doctor',
-                icon: CruIcons.user,
-                value: _attendingDoctorUid,
-                items: [for (final d in doctors) d.uid],
-                itemLabel: (uid) => doctors
-                    .firstWhere(
-                      (d) => d.uid == uid,
-                      orElse: () => doctors.first,
-                    )
-                    .name,
-                onChanged: _isSaving
-                    ? null
-                    : (value) => setState(() => _attendingDoctorUid = value),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CruSpace.s24,
+                CruSpace.s20,
+                CruSpace.s24,
+                CruSpace.s24,
               ),
-            ],
-            if (_selectedType == VisitType.home) ...[
-              const SizedBox(height: CruSpace.s16),
-              CruFieldFrame(
-                label: 'Home address',
-                optional: true,
-                child: AiBlurReveal(
-                  revealKey: _revealAddress,
-                  isPending: _pendingAddress,
-                  child: PlacesAutocompleteField(
-                    controller: _addressController,
-                    enabled: !_isSaving,
-                    hint: 'Start typing to search places',
-                    onPlaceSelected: (selection) =>
-                        _setHome(selection.latitude, selection.longitude),
-                    onPinTap: supportsMapPicker ? _pickHomeOnMap : null,
-                  ),
-                ),
-              ),
-              const SizedBox(height: CruSpace.s16),
-              CruMoreFields(
-                label: 'Google Maps link',
-                open: _mapsLinkController.text.isNotEmpty,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  CruTextField(
-                    label: 'Google Maps link',
-                    optional: true,
-                    controller: _mapsLinkController,
-                    enabled: !_isSaving,
-                    keyboardType: TextInputType.url,
-                    hint: 'https://maps.google.com/...',
+                  CruButton(
+                    label: 'Cancel',
+                    kind: CruButtonKind.secondary,
+                    large: true,
+                    onPressed: _isSaving ? null : () => Navigator.pop(context),
+                  ),
+                  const SizedBox(width: CruSpace.s8),
+                  CruButton(
+                    label: _isSaving ? 'Scheduling…' : 'Schedule',
+                    large: true,
+                    onPressed: _isSaving ? null : _submit,
                   ),
                 ],
               ),
-            ],
-            if (_errorText != null) CruFieldError(_errorText!),
-            if (!_isSaving)
-              BookingWarning(
-                doctorUid: _attendingDoctorUid,
-                start: DateTime(
-                  _selectedDate.year,
-                  _selectedDate.month,
-                  _selectedDate.day,
-                  _selectedTime.hour,
-                  _selectedTime.minute,
-                ),
-                minutes: _durationMinutes,
-                onUseStart: (at) => setState(() {
-                  _selectedDate = DateUtils.dateOnly(at);
-                  _selectedTime = TimeOfDay.fromDateTime(at);
-                }),
-              ),
-            const SizedBox(height: CruSpace.s20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                CruButton(
-                  label: 'Cancel',
-                  kind: CruButtonKind.secondary,
-                  large: true,
-                  onPressed: _isSaving ? null : () => Navigator.pop(context),
-                ),
-                const SizedBox(width: CruSpace.s8),
-                CruButton(
-                  label: _isSaving ? 'Scheduling…' : 'Schedule',
-                  large: true,
-                  onPressed: _isSaving ? null : _submit,
-                ),
-              ],
             ),
           ],
         ),

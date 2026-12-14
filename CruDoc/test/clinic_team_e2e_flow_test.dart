@@ -125,11 +125,19 @@ void main() {
     ],
   );
 
+  // The screen backdrop drifts for as long as it shows, so pumpAndSettle would
+  // never finish. It holds still when the device asks for no animations.
+  final dispatcher =
+      TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+
   setUp(() {
+    dispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
     ClinicSession.instance.setAccessForTesting(ClinicAccess.owner(clinicId));
   });
 
   tearDown(() {
+    dispatcher.clearAccessibilityFeaturesTestValue();
     ClinicSession.instance.setAccessForTesting(null);
   });
 

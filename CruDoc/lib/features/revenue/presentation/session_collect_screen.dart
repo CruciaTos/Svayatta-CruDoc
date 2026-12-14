@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1310,6 +1313,46 @@ class _UpiQrCardState extends State<_UpiQrCard> {
 
   void _pop(_UpiQrChoice choice) => Navigator.of(context).pop((choice, _index));
 
+  /// The QR as drawn, for sharing as a picture.
+  final _shot = GlobalKey();
+  bool _sharing = false;
+
+  /// Sends the QR picture with the amount and UPI ID as text, so it can go
+  /// to the patient on WhatsApp (or anywhere) as a payment reminder.
+  Future<void> _share(String id) async {
+    final box = _shot.currentContext?.findRenderObject();
+    if (box is! RenderRepaintBoundary || _sharing) return;
+    setState(() => _sharing = true);
+    try {
+      final image = await box.toImage(pixelRatio: 3);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (png == null) return;
+      final amount = widget.amount;
+      final to = widget.payee.isEmpty ? '' : ' to ${widget.payee}';
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              png.buffer.asUint8List(),
+              mimeType: 'image/png',
+              name: 'upi_qr.png',
+            ),
+          ],
+          text: [
+            amount == null
+                ? 'Payment$to'
+                : 'Please pay ${DashFormat.rupees(amount)}$to.',
+            'Scan the QR in any UPI app, or pay to UPI ID: $id',
+          ].join('\n'),
+        ),
+      );
+    } catch (e) {
+      debugPrint('QR share failed: $e');
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -1380,29 +1423,36 @@ class _UpiQrCardState extends State<_UpiQrCard> {
             LayoutBuilder(
               builder: (context, box) {
                 final side = box.maxWidth - CruSpace.s20 * 2 - 2;
-                return DecoratedBox(
-                  decoration: ShapeDecoration(
-                    shape: RoundedSuperellipseBorder(
-                      borderRadius: BorderRadius.circular(CruRadius.control),
-                      side: BorderSide(color: c.hairline),
+                return RepaintBoundary(
+                  key: _shot,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: CruColors.day.surface,
+                      shape: RoundedSuperellipseBorder(
+                        borderRadius: BorderRadius.circular(CruRadius.control),
+                        side: BorderSide(color: c.hairline),
+                      ),
                     ),
-                  ),
-                  child: Center(
-                    child: PaymentQr(
-                      key: ValueKey(id),
-                      data: widget.uriFor(id),
-                      size: side,
-                      label: 'UPI payment QR code for $id',
-                      center: Container(
-                        padding: const EdgeInsets.all(CruSpace.s8),
-                        decoration: ShapeDecoration(
-                          color: CruColors.day.surface,
-                          shape: const CircleBorder(),
-                          shadows: const [
-                            BoxShadow(blurRadius: 8, color: Color(0x22000000)),
-                          ],
+                    child: Center(
+                      child: PaymentQr(
+                        key: ValueKey(id),
+                        data: widget.uriFor(id),
+                        size: side,
+                        label: 'UPI payment QR code for $id',
+                        center: Container(
+                          padding: const EdgeInsets.all(CruSpace.s8),
+                          decoration: ShapeDecoration(
+                            color: CruColors.day.surface,
+                            shape: const CircleBorder(),
+                            shadows: const [
+                              BoxShadow(
+                                blurRadius: 8,
+                                color: Color(0x22000000),
+                              ),
+                            ],
+                          ),
+                          child: PayBrandIcon(brand, size: side * 0.12),
                         ),
-                        child: PayBrandIcon(brand, size: side * 0.12),
                       ),
                     ),
                   ),
@@ -1453,6 +1503,17 @@ class _UpiQrCardState extends State<_UpiQrCard> {
                 onPressed: () => _pop(_UpiQrChoice.received),
               ),
             ],
+            const SizedBox(height: CruSpace.s8),
+            CruButton(
+              label: _sharing ? 'Preparing…' : 'Share QR',
+              icon: CruIcons.whatsapp,
+              kind: widget.canReceive
+                  ? CruButtonKind.secondary
+                  : CruButtonKind.primary,
+              expand: true,
+              large: true,
+              onPressed: _sharing ? null : () => _share(id),
+            ),
             const SizedBox(height: CruSpace.s4),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,

@@ -8,6 +8,7 @@ import 'package:doctor_management_app/features/patients/domain/quick_patient.dar
 import 'package:doctor_management_app/features/patients/presentation/patient_form.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_top_bar.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_address_line.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The pinned top of Patient details. First line: the way back, the •••
@@ -150,6 +151,12 @@ class PatientDetailsHeader extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         );
+        final addressLine = p.address.trim().isEmpty
+            ? null
+            : PatientAddressLine(
+                address: p.address,
+                style: CruType.text.tint(c.label2),
+              );
         final number = p.abhaNumber.trim();
         final address = p.abhaAddress.trim();
         final abhaWidget = patientAbhaPill(context, p);
@@ -183,6 +190,7 @@ class PatientDetailsHeader extends StatelessWidget {
                         Row(children: [Expanded(child: nameRow)]),
                         const SizedBox(height: CruSpace.s2),
                         metaText,
+                        ?addressLine,
                       ],
                     ),
                   ),
@@ -234,6 +242,7 @@ class PatientDetailsHeader extends StatelessWidget {
                       nameRow,
                       const SizedBox(height: CruSpace.s2),
                       metaText,
+                      ?addressLine,
                       if (allergyPill != null ||
                   abhaWidget != null ||
                   idPills.isNotEmpty) ...[

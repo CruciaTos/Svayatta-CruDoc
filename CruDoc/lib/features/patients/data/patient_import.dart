@@ -292,6 +292,7 @@ class ImportRow {
     this.diagnosis = const [],
     this.notes = '',
     this.oldId = '',
+    this.address = '',
     this.warnings = const [],
     this.reason,
   });
@@ -322,6 +323,9 @@ class ImportRow {
   /// file. Stored on the patient itself so imported visit history can be
   /// matched back to them.
   final String oldId;
+
+  /// Home address as written in the file (optional); saved on the patient.
+  final String address;
   final List<String> warnings;
 
   /// Why the row is a duplicate or an error.
@@ -517,7 +521,6 @@ ImportPlan buildImportPlan({
     final age = cell(r, ImportField.age);
     if (age.isNotEmpty) notes.add('Age at import: $age');
     final address = cell(r, ImportField.address);
-    if (address.isNotEmpty) notes.add('Address: $address');
     final oldId = cell(r, ImportField.oldId);
     if (addOtherColumns) {
       for (var c = 0; c < table.headers.length; c++) {
@@ -562,6 +565,7 @@ ImportPlan buildImportPlan({
         diagnosis: diagnosis,
         notes: notes.join('\n'),
         oldId: oldId,
+        address: address,
         warnings: warnings,
         reason: reason,
       ),
@@ -603,6 +607,7 @@ Patient patientForRow(
     diagnosis: row.diagnosis,
     notes: notes.join('\n'),
     oldId: row.oldId,
+    address: row.address,
     packageBalance: 0,
     isArchived: false,
     createdAt: now,

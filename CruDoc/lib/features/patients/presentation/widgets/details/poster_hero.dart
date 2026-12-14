@@ -11,6 +11,7 @@ import 'package:doctor_management_app/features/patients/domain/patients_models.d
 import 'package:doctor_management_app/features/patients/domain/quick_patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/identity_header.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_address_line.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The patient's photo (when available) or grey monogram. With [allergic] it
@@ -407,6 +408,12 @@ class PatientPosterHero extends StatelessWidget {
                       ),
                       if (email.isNotEmpty)
                         metaItem(email, onEditEmail, 'email'),
+                      if (p.address.trim().isNotEmpty)
+                        PatientAddressLine(
+                          address: p.address,
+                          style: metaStyle,
+                          linkColor: hasPhoto ? Colors.white : null,
+                        ),
                       // The pill below carries the number.
                       if (p.abhaNumber.trim().isNotEmpty &&
                           p.abhaAddress.trim().isNotEmpty)

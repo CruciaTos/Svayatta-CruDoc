@@ -15,6 +15,7 @@ import 'package:doctor_management_app/features/patients/data/repo/digilocker_rep
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/patients/presentation/desktop_add_edit_patient_dialog.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/digilocker_fill.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/patient_address_field.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_id_fields.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_voice_fill_bar.dart';
 import 'package:doctor_management_app/features/patients/services/patient_voice_fill_service.dart';
@@ -47,6 +48,11 @@ class PatientFormResult {
   /// The changed ABHA and Aadhaar fields (see [PatientIdInput.changes]).
   final Map<String, dynamic> ids;
 
+  /// The optional home address, only when it differs from the patient being
+  /// edited (see [PatientAddressInput.changes]): `address`, `addressLat`,
+  /// `addressLng`.
+  final Map<String, dynamic> addressChanges;
+
   /// A verified ABHA, to be linked once the patient is saved.
   final AbhaResult? abha;
 
@@ -60,6 +66,7 @@ class PatientFormResult {
     required this.diagnosis,
     required this.packageBalance,
     this.ids = const {},
+    this.addressChanges = const {},
     this.abha,
   });
 }
@@ -146,6 +153,9 @@ class PatientFormState extends State<PatientForm>
   late final TextEditingController _emailController;
   late List<TextEditingController> _diagnosisControllers;
   late final PatientIdInput _ids = PatientIdInput(widget.patient);
+  late final PatientAddressInput _address = PatientAddressInput(
+    widget.patient,
+  );
 
   late String _gender;
   DateTime? _dateOfBirth;
@@ -205,6 +215,7 @@ class PatientFormState extends State<PatientForm>
     _phoneController.dispose();
     _emailController.dispose();
     _ids.dispose();
+    _address.dispose();
     for (final controller in _diagnosisControllers) {
       controller.dispose();
     }
@@ -465,6 +476,7 @@ class PatientFormState extends State<PatientForm>
             : List.of(widget.initialDiagnoses ?? const <String>[]),
         packageBalance: widget.initialPackageBalance ?? 0.0,
         ids: _ids.changes(),
+        addressChanges: _address.changes(),
         abha: _abha,
       ),
     );
@@ -568,10 +580,11 @@ class PatientFormState extends State<PatientForm>
           const SizedBox(height: CruSpace.s16),
           CruMoreFields(
             label: widget.showDiagnosis
-                ? 'Email, diagnosis, ABHA, Aadhaar'
-                : 'Email, ABHA, Aadhaar',
+                ? 'Email, address, diagnosis, ABHA, Aadhaar'
+                : 'Email, address, ABHA, Aadhaar',
             open:
                 _ids.isNotEmpty ||
+                _address.isNotEmpty ||
                 _emailController.text.isNotEmpty ||
                 _pendingEmail ||
                 (widget.showDiagnosis &&
@@ -593,6 +606,7 @@ class PatientFormState extends State<PatientForm>
                   return null;
                 },
               ),
+              PatientAddressField(input: _address),
               if (widget.showDiagnosis)
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -976,6 +990,9 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
           : '',
       aadhaarLast4: result.ids['aadhaarLast4'] as String? ?? '',
       aadhaarConsentAt: result.ids['aadhaarConsentAt'] as DateTime?,
+      address: result.addressChanges['address'] as String? ?? '',
+      addressLat: result.addressChanges['addressLat'] as double?,
+      addressLng: result.addressChanges['addressLng'] as double?,
       packageBalance: result.packageBalance,
       isArchived: false,
       createdAt: now,
@@ -1187,6 +1204,7 @@ class _EditPatientSheetState extends State<EditPatientSheet> {
         'diagnosis': result.diagnosis,
         'packageBalance': result.packageBalance,
         ...result.ids,
+        ...result.addressChanges,
       });
 
       if (!mounted) return;

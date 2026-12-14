@@ -624,6 +624,9 @@ class LocalDatabaseService extends ChangeNotifier {
         diagnosis TEXT NOT NULL DEFAULT '',
         notes TEXT NOT NULL DEFAULT '',
         oldId TEXT NOT NULL DEFAULT '',
+        address TEXT NOT NULL DEFAULT '',
+        addressLat REAL,
+        addressLng REAL,
         abhaNumber TEXT NOT NULL DEFAULT '',
         abhaAddress TEXT NOT NULL DEFAULT '',
         abhaVerifiedAt INTEGER,
@@ -1202,6 +1205,10 @@ class LocalDatabaseService extends ChangeNotifier {
     // The patient's id in the software the clinic used before CruDoc, kept
     // so imported visit history can be matched to the right patient.
     'oldId': "oldId TEXT NOT NULL DEFAULT ''",
+    // Home address (typed text or a Maps link) and its pin, when known.
+    'address': "address TEXT NOT NULL DEFAULT ''",
+    'addressLat': 'addressLat REAL',
+    'addressLng': 'addressLng REAL',
     'abhaNumber': "abhaNumber TEXT NOT NULL DEFAULT ''",
     'abhaAddress': "abhaAddress TEXT NOT NULL DEFAULT ''",
     'abhaVerifiedAt': 'abhaVerifiedAt INTEGER',

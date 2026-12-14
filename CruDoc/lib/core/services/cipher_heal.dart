@@ -20,6 +20,7 @@ class CipherHeal {
       'diagnosis',
       'notes',
       'oldId',
+      'address',
       'abhaNumber',
       'abhaAddress',
       'aadhaarLast4',

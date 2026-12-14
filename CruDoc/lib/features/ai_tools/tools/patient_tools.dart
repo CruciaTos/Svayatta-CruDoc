@@ -1,4 +1,5 @@
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/utils/maps_link.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -283,6 +284,10 @@ List<AiTool> patientTools() => [
         required: false,
       ),
       'email': AiParam.string('Email', required: false),
+      'address': AiParam.string(
+        'Home address, or a Google Maps link',
+        required: false,
+      ),
       'conditions': AiParam.list(
         AiParam.string('A medical condition'),
         'Known medical conditions (max 4)',
@@ -308,6 +313,8 @@ List<AiTool> patientTools() => [
           if (c.toString().trim().isNotEmpty) c.toString().trim(),
       ].take(Patient.maxDiagnoses).toList();
       final now = DateTime.now();
+      final address = _str(args, 'address') ?? '';
+      final pin = pointFromMapsLink(address);
       final repo = ctx.read(patientRepositoryProvider);
       final String id;
       try {
@@ -318,6 +325,9 @@ List<AiTool> patientTools() => [
             lastName: _str(args, 'lastName') ?? '',
             phone: _str(args, 'phone') ?? '',
             email: _str(args, 'email') ?? '',
+            address: address,
+            addressLat: pin?.latitude,
+            addressLng: pin?.longitude,
             gender: _gender(_str(args, 'gender')) ?? 'Other',
             dateOfBirth: dob,
             diagnosis: conds,
@@ -341,8 +351,8 @@ List<AiTool> patientTools() => [
   AiTool(
     name: 'update_patient',
     description:
-        "Change a patient's name, phone, email, date of birth or gender. Put "
-        'only the fields to change in `fields`. Needs patientId from '
+        "Change a patient's name, phone, email, home address, date of birth or "
+        'gender. Put only the fields to change in `fields`. Needs patientId from '
         'find_patient.',
     group: AiToolGroup.patients,
     risk: AiToolRisk.write,
@@ -354,6 +364,10 @@ List<AiTool> patientTools() => [
         'lastName': AiParam.string('New last name', required: false),
         'phone': AiParam.string('New phone', required: false),
         'email': AiParam.string('New email', required: false),
+        'address': AiParam.string(
+          'New home address, or a Google Maps link',
+          required: false,
+        ),
         'dob': AiParam.date('New date of birth', required: false),
         'gender': AiParam.enumOf(
           ['Male', 'Female', 'Other'],
@@ -386,6 +400,13 @@ List<AiTool> patientTools() => [
       if (phone != null) put('phone', phone, p.phone);
       final email = _str(f, 'email');
       if (email != null) put('email', email, p.email);
+      final address = _str(f, 'address');
+      if (address != null) {
+        final pin = pointFromMapsLink(address);
+        put('address', address, p.address);
+        put('addressLat', pin?.latitude, p.addressLat);
+        put('addressLng', pin?.longitude, p.addressLng);
+      }
       final g = _gender(_str(f, 'gender'));
       if (g != null) put('gender', g, p.gender);
       final dobStr = _str(f, 'dob');

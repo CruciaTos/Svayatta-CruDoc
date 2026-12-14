@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -23,6 +24,7 @@ import 'package:doctor_management_app/features/appointments/data/providers/visit
 import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/appointments/presentation/desktop_schedule_visit_dialog.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
@@ -69,6 +71,10 @@ Future<bool> showScheduleVisitSheet(
     ),
   ).then((value) => value ?? false);
 }
+
+/// A home the patient is known by: text (an address or a Maps link) and the
+/// pin, when known.
+typedef _SavedHome = ({String text, double? lat, double? lng});
 
 class ScheduleVisitSheet extends ConsumerStatefulWidget {
   const ScheduleVisitSheet({
@@ -332,6 +338,11 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
         visit,
         acknowledgeOverlap: acknowledgeOverlap,
       );
+      if (home && typed.isNotEmpty && widget.patient.address.trim().isEmpty) {
+        // A patient with no home on file gets this one, for next time. Best
+        // effort: the visit is already saved, so a failure here is ignored.
+        unawaited(_rememberHome(isLink ? normalizedMapsLink(typed) : typed));
+      }
       if (!mounted) return;
       Navigator.pop(context, true);
     } on VisitOverlapWarning catch (e) {
@@ -476,8 +487,44 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     });
   }
 
-  /// The address of this patient's latest home visit, if any: a returning
-  /// patient's home is filled in with one tap instead of found again.
+  /// Saves [text] (an address or a Maps link) on the patient, with the pin
+  /// when it is known. Never throws.
+  Future<void> _rememberHome(String text) async {
+    try {
+      final point = pointFromMapsLink(text);
+      final lat = _resolvedLat ?? point?.latitude;
+      final lng = _resolvedLng ?? point?.longitude;
+      await ref.read(patientRepositoryProvider).updatePatient(
+        widget.patient.id,
+        {
+          'address': text,
+          'addressLat': lat != null && lng != null ? lat : null,
+          'addressLng': lat != null && lng != null ? lng : null,
+        },
+      );
+    } catch (e) {
+      debugPrint('remember home address failed: $e');
+    }
+  }
+
+  /// The patient's saved home: the address on their profile, else the one
+  /// from their latest home visit. A returning patient's home is filled in
+  /// with one tap instead of found again.
+  _SavedHome? _savedHome(List<Visit> visits) {
+    final p = widget.patient;
+    final own = p.address.trim();
+    if (own.isNotEmpty) {
+      return (text: own, lat: p.addressLat, lng: p.addressLng);
+    }
+    final v = _lastHome(visits);
+    if (v == null) return null;
+    final text = v.address.trim().isNotEmpty
+        ? v.address.trim()
+        : (v.mapsLink ?? '').trim();
+    return (text: text, lat: v.latitude, lng: v.longitude);
+  }
+
+  /// The address of this patient's latest home visit, if any.
   Visit? _lastHome(List<Visit> visits) {
     Visit? best;
     for (final v in visits) {
@@ -493,13 +540,11 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     return best;
   }
 
-  void _useSaved(Visit v) {
-    final text = v.address.trim().isNotEmpty
-        ? v.address.trim()
-        : (v.mapsLink ?? '').trim();
+  void _useSaved(_SavedHome home) {
+    final text = home.text;
     _addressController.text = text;
-    final lat = v.latitude ?? pointFromMapsLink(text)?.latitude;
-    final lng = v.longitude ?? pointFromMapsLink(text)?.longitude;
+    final lat = home.lat ?? pointFromMapsLink(text)?.latitude;
+    final lng = home.lng ?? pointFromMapsLink(text)?.longitude;
     if (lat != null && lng != null) {
       _onPlaceChosen(
         PlaceSelection(address: text, latitude: lat, longitude: lng),
@@ -525,7 +570,7 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
       widget.patient.phone,
     );
 
-    final savedHome = _lastHome(
+    final savedHome = _savedHome(
       ref.watch(visitsForPatientProvider(widget.patient.id)).value ?? const [],
     );
     final doctorsAsync = ref.watch(clinicDoctorsProvider);

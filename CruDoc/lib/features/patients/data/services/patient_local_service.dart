@@ -230,6 +230,9 @@ class PatientLocalService {
       'diagnosis': Patient.diagnosisToStored(patient.diagnosis),
       'notes': patient.notes,
       'oldId': patient.oldId,
+      'address': patient.address,
+      'addressLat': patient.addressLat,
+      'addressLng': patient.addressLng,
       'abhaNumber': patient.abhaNumber,
       'abhaAddress': patient.abhaAddress,
       'abhaVerifiedAt': patient.abhaVerifiedAt != null
@@ -294,7 +297,15 @@ class PatientLocalService {
         case 'gender':
         case 'notes':
         case 'oldId':
+        case 'address':
           row[entry.key] = entry.value;
+          break;
+        case 'addressLat':
+        case 'addressLng':
+          // null clears the pin (the address was retyped without one).
+          row[entry.key] = entry.value is num
+              ? (entry.value as num).toDouble()
+              : null;
           break;
         case 'abhaNumber':
         case 'abhaAddress':
@@ -341,6 +352,9 @@ class PatientLocalService {
       diagnosis: Patient.diagnosisFromStored(row['diagnosis'] as String?),
       notes: row['notes'] as String? ?? '',
       oldId: row['oldId'] as String? ?? '',
+      address: row['address'] as String? ?? '',
+      addressLat: (row['addressLat'] as num?)?.toDouble(),
+      addressLng: (row['addressLng'] as num?)?.toDouble(),
       abhaNumber: row['abhaNumber'] as String? ?? '',
       abhaAddress: row['abhaAddress'] as String? ?? '',
       abhaVerifiedAt: row['abhaVerifiedAt'] is int

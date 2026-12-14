@@ -1363,6 +1363,11 @@ class FirestoreSyncService {
           // like the phone number, and not gated on clinical access, since
           // the front desk looks patients up by it after a migration.
           'oldId': FieldCipher.encrypt(row['oldId'] as String?),
+          // Home address (PII): encrypted like the phone number. The pin is
+          // a plain number, like the coordinates on a visit.
+          'address': FieldCipher.encrypt(row['address'] as String?),
+          'addressLat': (row['addressLat'] as num?)?.toDouble(),
+          'addressLng': (row['addressLng'] as num?)?.toDouble(),
           // Sent only when set: the upload merges, so a device that has not
           // downloaded this patient's ABHA yet cannot blank it on the server.
           // abhaEdited: changed or removed by hand on this device.

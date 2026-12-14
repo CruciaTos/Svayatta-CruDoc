@@ -156,6 +156,9 @@ Map<String, Object?> syncSqliteRowFor(
             ? decrypt(data['notes'] as String? ?? '')
             : '',
         'oldId': decrypt(data['oldId'] as String? ?? ''),
+        'address': decrypt(data['address'] as String? ?? ''),
+        'addressLat': (data['addressLat'] as num?)?.toDouble(),
+        'addressLng': (data['addressLng'] as num?)?.toDouble(),
         'abhaNumber': decrypt(data['abhaNumber'] as String? ?? ''),
         'abhaAddress': decrypt(data['abhaAddress'] as String? ?? ''),
         'abhaVerifiedAt': data['abhaVerifiedAt'] != null

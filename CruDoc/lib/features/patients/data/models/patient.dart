@@ -36,6 +36,14 @@ class Patient {
   /// matched back to the right patient reliably. Empty for a patient added
   /// in CruDoc itself.
   final String oldId;
+
+  /// Home address, optional. Either typed text or a Google Maps link.
+  final String address;
+
+  /// The map pin for [address], when known (picked from a suggestion or
+  /// read from a pasted Maps link).
+  final double? addressLat;
+  final double? addressLng;
   final String abhaNumber;
   final String abhaAddress;
   final DateTime? abhaVerifiedAt;
@@ -76,6 +84,9 @@ class Patient {
     required this.diagnosis,
     this.notes = '',
     this.oldId = '',
+    this.address = '',
+    this.addressLat,
+    this.addressLng,
     this.abhaNumber = '',
     this.abhaAddress = '',
     this.abhaVerifiedAt,
@@ -142,6 +153,9 @@ class Patient {
       diagnosis: diagnosisFromStored(map['diagnosis']),
       notes: map['notes'] as String? ?? '',
       oldId: map['oldId'] as String? ?? '',
+      address: map['address'] as String? ?? '',
+      addressLat: (map['addressLat'] as num?)?.toDouble(),
+      addressLng: (map['addressLng'] as num?)?.toDouble(),
       abhaNumber: map['abhaNumber'] as String? ?? '',
       abhaAddress: map['abhaAddress'] as String? ?? '',
       abhaVerifiedAt: _nullableTimestampToDate(map['abhaVerifiedAt']),
@@ -201,6 +215,9 @@ class Patient {
       'diagnosis': diagnosisToStored(diagnosis),
       'notes': notes,
       'oldId': oldId,
+      'address': address,
+      'addressLat': addressLat,
+      'addressLng': addressLng,
       'abhaNumber': abhaNumber,
       'abhaAddress': abhaAddress,
       'abhaVerifiedAt': abhaVerifiedAt != null
@@ -228,6 +245,9 @@ class Patient {
     List<String>? diagnosis,
     String? notes,
     String? oldId,
+    String? address,
+    double? addressLat,
+    double? addressLng,
     String? abhaNumber,
     String? abhaAddress,
     DateTime? abhaVerifiedAt,
@@ -252,6 +272,9 @@ class Patient {
       diagnosis: diagnosis ?? this.diagnosis,
       notes: notes ?? this.notes,
       oldId: oldId ?? this.oldId,
+      address: address ?? this.address,
+      addressLat: addressLat ?? this.addressLat,
+      addressLng: addressLng ?? this.addressLng,
       abhaNumber: abhaNumber ?? this.abhaNumber,
       abhaAddress: abhaAddress ?? this.abhaAddress,
       abhaVerifiedAt: abhaVerifiedAt ?? this.abhaVerifiedAt,

@@ -200,16 +200,18 @@ void main() {
       final stateKey = GlobalKey<PatientFormState>();
       PatientFormResult? saved;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: PatientForm(
-                key: stateKey,
-                formKey: formKey,
-                onSubmit: (r) => saved = r,
-                initialEmail: 'kept@example.com',
-                enableVoiceFill: true,
-                voiceFillService: _FakeVoiceFillService(fill),
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: PatientForm(
+                  key: stateKey,
+                  formKey: formKey,
+                  onSubmit: (r) => saved = r,
+                  initialEmail: 'kept@example.com',
+                  enableVoiceFill: true,
+                  voiceFillService: _FakeVoiceFillService(fill),
+                ),
               ),
             ),
           ),
@@ -232,12 +234,14 @@ void main() {
 
     testWidgets('mobile form hides the mic unless enabled', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: PatientForm(
-                formKey: GlobalKey<FormState>(),
-                onSubmit: (_) {},
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: PatientForm(
+                  formKey: GlobalKey<FormState>(),
+                  onSubmit: (_) {},
+                ),
               ),
             ),
           ),
@@ -253,13 +257,15 @@ void main() {
       final stateKey = GlobalKey<PatientFormState>();
       PatientFormResult? saved;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: PatientForm(
-                key: stateKey,
-                formKey: formKey,
-                onSubmit: (r) => saved = r,
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: PatientForm(
+                  key: stateKey,
+                  formKey: formKey,
+                  onSubmit: (r) => saved = r,
+                ),
               ),
             ),
           ),

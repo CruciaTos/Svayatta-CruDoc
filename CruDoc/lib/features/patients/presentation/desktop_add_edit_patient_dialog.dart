@@ -21,6 +21,7 @@ import 'package:doctor_management_app/features/patients/data/repo/digilocker_rep
 import 'package:doctor_management_app/features/patients/domain/duplicate_patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/digilocker_fill.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/patient_address_field.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_id_fields.dart';
 import 'package:doctor_management_app/features/messaging/data/providers/reminder_settings_providers.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
@@ -97,6 +98,9 @@ class _DesktopAddEditPatientDialogState
   late final TextEditingController _age;
   late final TextEditingController _notes;
   late final PatientIdInput _ids = PatientIdInput(widget.patient);
+  late final PatientAddressInput _address = PatientAddressInput(
+    widget.patient,
+  );
 
   String? _sex;
   DateTime? _dateOfBirth;
@@ -166,6 +170,7 @@ class _DesktopAddEditPatientDialogState
     _age.dispose();
     _notes.dispose();
     _ids.dispose();
+    _address.dispose();
     super.dispose();
   }
 
@@ -579,6 +584,7 @@ class _DesktopAddEditPatientDialogState
         _dateOfBirth ?? (_isEditing ? widget.patient!.dateOfBirth : now);
     final phone = _phone.text.trim();
     final ids = _ids.changes();
+    final addressChanges = _address.changes();
     // A verified ABHA is saved by the link below, not as typed text.
     final typedAbha = _abhaResult == null;
 
@@ -594,6 +600,7 @@ class _DesktopAddEditPatientDialogState
           'diagnosis': List<String>.from(_conditions),
           'notes': _notes.text.trim(),
           ...ids,
+          ...addressChanges,
         });
       } else {
         if (phone.isNotEmpty) {
@@ -655,6 +662,9 @@ class _DesktopAddEditPatientDialogState
             abhaAddress: typedAbha ? ids['abhaAddress'] as String? ?? '' : '',
             aadhaarLast4: ids['aadhaarLast4'] as String? ?? '',
             aadhaarConsentAt: ids['aadhaarConsentAt'] as DateTime?,
+            address: addressChanges['address'] as String? ?? '',
+            addressLat: addressChanges['addressLat'] as double?,
+            addressLng: addressChanges['addressLng'] as double?,
             packageBalance: 0,
             isArchived: false,
             createdAt: now,
@@ -832,10 +842,11 @@ class _DesktopAddEditPatientDialogState
                 ),
                 _ReminderNotice(patientId: widget.patient?.id),
                 CruMoreFields(
-                  label: 'Email, ABHA, Aadhaar',
+                  label: 'Email, address, ABHA, Aadhaar',
                   open:
                       _email.text.isNotEmpty ||
                       _pendingEmail ||
+                      _address.isNotEmpty ||
                       _ids.isNotEmpty,
                   children: [
                     CruTextField(
@@ -850,6 +861,7 @@ class _DesktopAddEditPatientDialogState
                       aiPending: _pendingEmail,
                       aiStagger: const Duration(milliseconds: 300),
                     ),
+                    PatientAddressField(input: _address, onChanged: _edited),
                     PatientIdFields(
                       input: _ids,
                       abhaLocked: _abhaResult != null,

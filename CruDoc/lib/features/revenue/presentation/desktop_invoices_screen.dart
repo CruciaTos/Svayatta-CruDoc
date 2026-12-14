@@ -1,8 +1,11 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'dart:math';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/pdf/presentation/medical_pdf_preview_screen.dart';
@@ -13,7 +16,11 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/denta
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
+import 'package:doctor_management_app/features/revenue/data/invoice_income.dart';
 import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.dart';
+import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
+import 'package:doctor_management_app/features/revenue/presentation/online_payment_guard.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_bill.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
@@ -107,8 +114,8 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
     return (invoice.amount - paid).clamp(0.0, invoice.amount);
   }
 
-  Future<void> _recordPayment(InvoiceModel invoice) async {
-    final balance = _balanceDue(invoice);
+  Future<void> _recordPayment(InvoiceModel shown) async {
+    final balance = _balanceDue(shown);
     if (balance <= 0) return;
 
     final amountController = TextEditingController(
@@ -153,7 +160,7 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '${_patient(invoice)} · ${DashFormat.rupees(balance)} due',
+                  '${_patient(shown)} · ${DashFormat.rupees(balance)} due',
                   style: CruType.text.tabular.tint(c.label2),
                 ),
                 const SizedBox(height: CruSpace.s16),
@@ -187,7 +194,13 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
     );
 
     if (result == null || !mounted) return;
-    final (recorded, paidBy) = result;
+    final (typed, paidBy) = result;
+
+    // Money already paid online is taken in first and never counted again.
+    final invoice = await billStillOwed(context, shown);
+    if (invoice == null || !mounted) return;
+    final recorded = min(typed, _balanceDue(invoice));
+    if (recorded <= 0) return;
 
     final currentPaid = _amountPaid(invoice);
     final newPaid = currentPaid + recorded;
@@ -1038,6 +1051,29 @@ class _InvoiceDetails extends StatelessWidget {
           ),
           const SizedBox(height: CruSpace.s8),
           if (!invoice.isPaid && !invoice.isCancelled) ...[
+            Consumer(
+              builder: (context, ref, _) {
+                final due = balancePaise(invoice);
+                if (!ref.watch(razorpayConnectedProvider) || due < 100) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                  child: CruButton(
+                    label: 'Collect online',
+                    kind: CruButtonKind.inset,
+                    icon: CruIcons.rupee,
+                    expand: true,
+                    onPressed: () => showCollectPaymentSheet(
+                      context,
+                      amount: due / 100.0,
+                      note: 'Invoice $displayNo',
+                      invoiceId: invoice.id,
+                    ),
+                  ),
+                );
+              },
+            ),
             if (onRecordPayment != null) ...[
               CruButton(
                 label: 'Record payment',

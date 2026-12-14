@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/patients/data/repo/digilocker_repository.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/patients/presentation/desktop_add_edit_patient_dialog.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/digilocker_fill.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/patient_id_fields.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_voice_fill_bar.dart';
 import 'package:doctor_management_app/features/patients/services/patient_voice_fill_service.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -34,6 +37,9 @@ class PatientFormResult {
   final List<String> diagnosis;
   final double packageBalance;
 
+  /// The changed ABHA and Aadhaar fields (see [PatientIdInput.changes]).
+  final Map<String, dynamic> ids;
+
   const PatientFormResult({
     required this.firstName,
     required this.lastName,
@@ -43,6 +49,7 @@ class PatientFormResult {
     required this.dateOfBirth,
     required this.diagnosis,
     required this.packageBalance,
+    this.ids = const {},
   });
 }
 
@@ -70,7 +77,11 @@ class PatientForm extends StatefulWidget {
     this.voiceFillService,
     this.showDiagnosis = true,
     this.editing = false,
+    this.patient,
   });
+
+  /// The patient being edited, for the ABHA and Aadhaar fields.
+  final Patient? patient;
 
   final GlobalKey<FormState> formKey;
 
@@ -118,9 +129,13 @@ class PatientFormState extends State<PatientForm>
   late final TextEditingController _phoneController;
   late final TextEditingController _emailController;
   late List<TextEditingController> _diagnosisControllers;
+  late final PatientIdInput _ids = PatientIdInput(widget.patient);
 
   late String _gender;
   DateTime? _dateOfBirth;
+
+  /// False while [_gender] is only the preselected default.
+  late bool _genderChosen = widget.initialGender != null;
 
   // Bumped when voice fills a field: the value comes in out of a blur,
   // like on the PC form.
@@ -167,6 +182,7 @@ class PatientFormState extends State<PatientForm>
     _nameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
+    _ids.dispose();
     for (final controller in _diagnosisControllers) {
       controller.dispose();
     }
@@ -272,6 +288,7 @@ class PatientFormState extends State<PatientForm>
       // Gender toggles directly, with no blur.
       if (f.gender != null && _genderOptions.contains(f.gender)) {
         _gender = f.gender!;
+        _genderChosen = true;
       }
       final now = DateTime.now();
       final heardDob =
@@ -306,6 +323,39 @@ class PatientFormState extends State<PatientForm>
         _pendingPhone = false;
         _pendingEmail = false;
         _pendingDob = false;
+      }
+    });
+  }
+
+  /// Fills empty fields from DigiLocker; asks before replacing typed ones.
+  Future<void> _applyDigiLocker(DigiLockerProfile profile) async {
+    String plain(String s) =>
+        s.trim().toLowerCase().split(RegExp(r'\s+')).join(' ');
+    final name = plain(_nameController.text);
+    final phone = _phoneController.text.replaceAll(RegExp(r'\D'), '');
+    final dob = profile.dateOfBirth;
+    final fill = await pickDigiLockerFields(context, {
+      if (profile.name.isNotEmpty && name != plain(profile.name))
+        DigiLockerField.name: name.isNotEmpty,
+      if (dob != null && dob != _dateOfBirth)
+        DigiLockerField.dateOfBirth: _dateOfBirth != null,
+      if (profile.gender != null && profile.gender != _gender)
+        DigiLockerField.gender: _genderChosen,
+      if (profile.phone.isNotEmpty && !phone.endsWith(profile.phone))
+        DigiLockerField.phone: phone.isNotEmpty,
+    });
+    if (!mounted) return;
+    setState(() {
+      if (fill.contains(DigiLockerField.name)) {
+        _nameController.text = profile.name;
+      }
+      if (fill.contains(DigiLockerField.dateOfBirth)) _dateOfBirth = dob;
+      if (fill.contains(DigiLockerField.gender)) {
+        _gender = profile.gender!;
+        _genderChosen = true;
+      }
+      if (fill.contains(DigiLockerField.phone)) {
+        _phoneController.text = profile.phone;
       }
     });
   }
@@ -351,6 +401,7 @@ class PatientFormState extends State<PatientForm>
             ? diagnoses
             : List.of(widget.initialDiagnoses ?? const <String>[]),
         packageBalance: widget.initialPackageBalance ?? 0.0,
+        ids: _ids.changes(),
       ),
     );
     return true;
@@ -383,6 +434,12 @@ class PatientFormState extends State<PatientForm>
             ),
             const SizedBox(height: 18),
           ],
+          if (!widget.editing)
+            DigiLockerFillButton(
+              onProfile: _applyDigiLocker,
+              expand: true,
+              padding: const EdgeInsets.only(bottom: CruSpace.s16),
+            ),
           _FormField(
             label: 'Name',
             controller: _nameController,
@@ -412,7 +469,10 @@ class PatientFormState extends State<PatientForm>
           _GenderSelector(
             options: _genderOptions,
             selected: _gender,
-            onChanged: (value) => setState(() => _gender = value),
+            onChanged: (value) => setState(() {
+              _gender = value;
+              _genderChosen = true;
+            }),
           ),
           const SizedBox(height: 16),
           const _SectionLabel(text: 'Date of Birth (optional)'),
@@ -425,8 +485,11 @@ class PatientFormState extends State<PatientForm>
           ),
           const SizedBox(height: CruSpace.s16),
           CruMoreFields(
-            label: widget.showDiagnosis ? 'Email, diagnosis' : 'Email',
+            label: widget.showDiagnosis
+                ? 'Email, diagnosis, ABHA, Aadhaar'
+                : 'Email, ABHA, Aadhaar',
             open:
+                _ids.isNotEmpty ||
                 _emailController.text.isNotEmpty ||
                 _pendingEmail ||
                 (widget.showDiagnosis &&
@@ -480,6 +543,7 @@ class PatientFormState extends State<PatientForm>
                     ],
                   ],
                 ),
+              PatientIdFields(input: _ids),
             ],
           ),
         ],
@@ -813,6 +877,10 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
       dateOfBirth: result.dateOfBirth,
       diagnosis: result.diagnosis,
       notes: '',
+      abhaNumber: result.ids['abhaNumber'] as String? ?? '',
+      abhaAddress: result.ids['abhaAddress'] as String? ?? '',
+      aadhaarLast4: result.ids['aadhaarLast4'] as String? ?? '',
+      aadhaarConsentAt: result.ids['aadhaarConsentAt'] as DateTime?,
       packageBalance: result.packageBalance,
       isArchived: false,
       createdAt: now,
@@ -997,6 +1065,7 @@ class _EditPatientSheetState extends State<EditPatientSheet> {
         'dateOfBirth': result.dateOfBirth,
         'diagnosis': result.diagnosis,
         'packageBalance': result.packageBalance,
+        ...result.ids,
       });
 
       if (!mounted) return;
@@ -1062,6 +1131,7 @@ class _EditPatientSheetState extends State<EditPatientSheet> {
                           key: _formStateKey,
                           formKey: _formKey,
                           editing: true,
+                          patient: widget.patient,
                           initialFirstName: widget.patient.firstName,
                           initialLastName: widget.patient.lastName,
                           initialPhone: widget.patient.phone,

@@ -181,6 +181,12 @@ class VoiceFormScan {
     r'password|passcode|\botp\b|\bpin\b|cvv|cvc|card number|expiry|upi pin',
     caseSensitive: false,
   );
+  /// Inputs voice neither reads (values go to AI) nor fills: Aadhaar digits
+  /// and the consent to store them.
+  static final _neverRead = RegExp(
+    r'aadhaar|patient agreed',
+    caseSensitive: false,
+  );
   static final _search = RegExp(r'\bsearch\b|\bfilter\b', caseSensitive: false);
 
   static ({VoiceFormField? field, String? blocked})? _fieldFor(
@@ -237,7 +243,7 @@ class VoiceFormScan {
         );
       }
       if (label == null || !meta.enabled || w.readOnly) return null;
-      if (_search.hasMatch(label)) return null;
+      if (_search.hasMatch(label) || _neverRead.hasMatch(label)) return null;
       final controller = w.controller;
       return (
         field: make(
@@ -412,6 +418,7 @@ class VoiceFormScan {
     };
     final onChanged = t.onChanged as Function?;
     if (label == null || onChanged == null) return null;
+    if (_neverRead.hasMatch(label)) return null;
     return (
       field: make(
         label: label,

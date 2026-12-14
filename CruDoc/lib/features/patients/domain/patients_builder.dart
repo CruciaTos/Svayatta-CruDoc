@@ -126,6 +126,7 @@ abstract final class PatientsBuilder {
     final t = s.treatment;
     if (t != null && normalizeForSearch(t).contains(q)) return true;
     if (q.length >= 4 && normalizeForSearch(p.id).startsWith(q)) return true;
+    if (p.matchesAbha(q)) return true;
     final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
     if (digits.length >= 3 &&
         digits.length == q.replaceAll(RegExp(r'[\s+\-()]'), '').length &&

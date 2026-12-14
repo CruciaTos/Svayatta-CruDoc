@@ -869,6 +869,38 @@ service cloud.firestore {
         allow list, write: if false;
       }
 
+      // Whether the clinic's own Razorpay is connected (no secrets; those are
+      // under private). Server writes only.
+      match /online_payments/{docId} {
+        allow read: if clinicAllows(clinicId, 'billing');
+        allow write: if false;
+      }
+
+      // UPI QRs and payment links (functions/src/razorpay). Only the server
+      // creates them and says what was paid. The billing desk's one change is
+      // to note that a paid one has been applied to its invoice, once.
+      match /payment_requests/{requestId} {
+        allow read: if clinicAllows(clinicId, 'billing');
+        allow update: if clinicAllows(clinicId, 'billing')
+          && resource.data.status == 'paid'
+          && resource.data.get('applied', false) != true
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['applied', 'appliedBy', 'appliedAt', 'paidBefore'])
+          && request.resource.data.get('applied', false) is bool
+          && request.resource.data.get('paidBefore', 0) is int;
+        allow create, delete: if false;
+      }
+
+      // A "fill from DigiLocker" the desk is waiting on (functions/src/
+      // digilocker). It can hold a patient's details, so only whoever started
+      // it, while they may still edit patients, reads it, and deletes it once
+      // the form is filled. Only the server creates or changes it.
+      match /digilocker_requests/{sessionId} {
+        allow read, delete: if clinicAllows(clinicId, 'patients.edit')
+          && (resource == null || resource.data.createdBy == request.auth.uid);
+        allow create, update: if false;
+      }
+
       // Every automatic reminder or recall attempt: kind, channel, status,
       // error code and the patient id, no names, phones or addresses. Written
       // by the sweeps only.
@@ -1318,6 +1350,22 @@ service cloud.firestore {
     // them; only the super admin writes (above).
     match /system_config/client_keys {
       allow read: if isAuthenticated();
+    }
+
+    // ============================================================
+    // DIGILOCKER SETTINGS
+    // ============================================================
+    // server_config holds our app's credentials at outside services: only
+    // Cloud Functions read it. app_config carries the matching public on/off
+    // flag. Both are written with scripts/digilocker-config.js.
+
+    match /server_config/{docId} {
+      allow read, write: if false;
+    }
+
+    match /app_config/digilocker {
+      allow read: if isAuthenticated();
+      allow write: if false;
     }
 
     // ============================================================

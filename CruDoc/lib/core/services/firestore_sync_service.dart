@@ -1365,11 +1365,22 @@ class FirestoreSyncService {
           'oldId': FieldCipher.encrypt(row['oldId'] as String?),
           // Sent only when set: the upload merges, so a device that has not
           // downloaded this patient's ABHA yet cannot blank it on the server.
-          if ((row['abhaNumber'] as String? ?? '').isNotEmpty) ...{
+          // abhaEdited: changed or removed by hand on this device.
+          if ((row['abhaNumber'] as String? ?? '').isNotEmpty ||
+              (row['abhaAddress'] as String? ?? '').isNotEmpty ||
+              row['abhaEdited'] == 1) ...{
             'abhaNumber': FieldCipher.encrypt(row['abhaNumber'] as String?),
             'abhaAddress': FieldCipher.encrypt(row['abhaAddress'] as String?),
             'abhaVerifiedAt': row['abhaVerifiedAt'] is int
                 ? _timestampFromMillis(row['abhaVerifiedAt'])
+                : null,
+          },
+          // NULL: never set here. '': removed, which clears the server's.
+          if (row['aadhaarLast4'] == '' ||
+              Patient.validAadhaarLast4(row['aadhaarLast4']).isNotEmpty) ...{
+            'aadhaarLast4': FieldCipher.encrypt(row['aadhaarLast4'] as String?),
+            'aadhaarConsentAt': row['aadhaarConsentAt'] is int
+                ? _timestampFromMillis(row['aadhaarConsentAt'])
                 : null,
           },
           'packageBalance': (row['packageBalance'] as num?)?.toDouble() ?? 0,

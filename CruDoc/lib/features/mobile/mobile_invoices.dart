@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/pdf/presentation/medical_pdf_preview_screen.dart';
@@ -10,7 +11,10 @@ import 'package:doctor_management_app/features/patients/data/repo/patient_reposi
 import 'package:doctor_management_app/features/revenue/data/invoice_income.dart';
 import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
+import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
+import 'package:doctor_management_app/features/revenue/presentation/online_payment_guard.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -280,7 +284,7 @@ class _TotalTile extends StatelessWidget {
   }
 }
 
-class _InvoiceRow extends StatelessWidget {
+class _InvoiceRow extends ConsumerWidget {
   const _InvoiceRow({required this.invoice, required this.repo});
 
   final InvoiceModel invoice;
@@ -315,9 +319,13 @@ class _InvoiceRow extends StatelessWidget {
       subtitle: '${DashFormat.rupees(due / 100.0)} received',
       selected: last,
     );
-    if (mode == null) return;
+    if (mode == null || !context.mounted) return;
+    // The row can leave the list while we check, so ask from the root.
+    final root = mobileRoot(context);
     try {
-      await markInvoicePaid(invoice, mode, repo);
+      final owed = await billStillOwed(root, invoice);
+      if (owed == null) return;
+      await markInvoicePaid(owed, mode, repo);
       await PaymentModeMemory.save(mode);
     } catch (_) {
       messenger?.showIsland(
@@ -345,8 +353,9 @@ class _InvoiceRow extends StatelessWidget {
     );
   }
 
-  void _sheet(BuildContext context) {
+  void _sheet(BuildContext context, {required bool online}) {
     final i = invoice;
+    final due = online && !i.isPaid && !i.isCancelled ? balancePaise(i) : 0;
     final displayNo = i.invoiceNumber.isNotEmpty ? i.invoiceNumber : i.id;
 
     showMobileActionSheet(
@@ -370,6 +379,18 @@ class _InvoiceRow extends StatelessWidget {
               showDesktopCreateInvoiceDialog(context, initialInvoice: i);
             },
           ),
+          if (due >= 100)
+            MobileSheetAction(
+              label: 'Collect online',
+              icon: CruIcons.rupee,
+              tone: MobileTone.blue,
+              onTap: () => showCollectPaymentSheet(
+                context,
+                amount: due / 100.0,
+                note: 'Invoice $displayNo',
+                invoiceId: i.id,
+              ),
+            ),
           if (!i.isPaid)
             MobileSheetAction(
               label: 'Mark paid',
@@ -425,10 +446,11 @@ class _InvoiceRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
     final i = invoice;
     final displayNo = i.invoiceNumber.isNotEmpty ? i.invoiceNumber : i.id;
+    final online = ref.watch(razorpayConnectedProvider);
 
     return MobileRow(
       leading: MobileIconTile(icon: CruIcons.fileText, tone: _tone),
@@ -450,8 +472,8 @@ class _InvoiceRow extends StatelessWidget {
           MobilePill(i.status, tone: _tone),
         ],
       ),
-      onTap: () => _sheet(context),
-      onLongPress: () => _sheet(context),
+      onTap: () => _sheet(context, online: online),
+      onLongPress: () => _sheet(context, online: online),
     );
   }
 }

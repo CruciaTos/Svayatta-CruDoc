@@ -404,6 +404,24 @@ class PatientPosterHero extends StatelessWidget {
                       ),
                       if (email.isNotEmpty)
                         metaItem(email, onEditEmail, 'email'),
+                      if (p.abhaNumber.trim().isNotEmpty)
+                        metaItem(
+                          'ABHA ${p.abhaNumber.trim()}',
+                          onEditName,
+                          'ABHA number',
+                        ),
+                      if (p.abhaAddress.trim().isNotEmpty)
+                        metaItem(
+                          p.abhaAddress.trim(),
+                          onEditName,
+                          'ABHA address',
+                        ),
+                      if (p.aadhaarLast4.isNotEmpty)
+                        metaItem(
+                          'Aadhaar ····${p.aadhaarLast4}',
+                          onEditName,
+                          'Aadhaar digits',
+                        ),
                       if (pending || a != null) ...[
                         const SizedBox(height: CruSpace.s8),
                         Wrap(

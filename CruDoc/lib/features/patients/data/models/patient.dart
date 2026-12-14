@@ -40,6 +40,12 @@ class Patient {
   final String abhaAddress;
   final DateTime? abhaVerifiedAt;
 
+  /// Only ever the last 4 digits, kept with the patient's consent. A full
+  /// Aadhaar number is never accepted or stored, and this never goes to AI,
+  /// payments or documents.
+  final String aadhaarLast4;
+  final DateTime? aadhaarConsentAt;
+
   final double packageBalance;
   final bool isArchived;
   final DateTime createdAt;
@@ -73,6 +79,8 @@ class Patient {
     this.abhaNumber = '',
     this.abhaAddress = '',
     this.abhaVerifiedAt,
+    this.aadhaarLast4 = '',
+    this.aadhaarConsentAt,
     required this.packageBalance,
     required this.isArchived,
     required this.createdAt,
@@ -86,6 +94,21 @@ class Patient {
   /// Comma-separated diagnoses, for single-line UI contexts (list rows,
   /// cards) that don't have room to render one pill per diagnosis.
   String get diagnosisDisplay => diagnosis.join(', ');
+
+  /// [value] when it is exactly 4 digits, else ''.
+  static String validAadhaarLast4(Object? value) =>
+      value is String && RegExp(r'^\d{4}$').hasMatch(value) ? value : '';
+
+  /// Whether a search for [query] hits this patient's ABHA number (4 or more
+  /// of its digits) or ABHA address.
+  bool matchesAbha(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.length >= 3 && abhaAddress.toLowerCase().contains(q)) return true;
+    if (!RegExp(r'^[\d\s-]+$').hasMatch(q)) return false;
+    final digits = q.replaceAll(RegExp(r'\D'), '');
+    return digits.length >= 4 &&
+        abhaNumber.replaceAll(RegExp(r'\D'), '').contains(digits);
+  }
 
   /// Current age in years, computed from [dateOfBirth].
   int get age {
@@ -122,6 +145,8 @@ class Patient {
       abhaNumber: map['abhaNumber'] as String? ?? '',
       abhaAddress: map['abhaAddress'] as String? ?? '',
       abhaVerifiedAt: _nullableTimestampToDate(map['abhaVerifiedAt']),
+      aadhaarLast4: validAadhaarLast4(map['aadhaarLast4']),
+      aadhaarConsentAt: _nullableTimestampToDate(map['aadhaarConsentAt']),
       packageBalance: (map['packageBalance'] as num?)?.toDouble() ?? 0.0,
       isArchived: map['isArchived'] as bool? ?? false,
       createdAt: _timestampToDate(map['createdAt']),
@@ -181,6 +206,10 @@ class Patient {
       'abhaVerifiedAt': abhaVerifiedAt != null
           ? Timestamp.fromDate(abhaVerifiedAt!)
           : null,
+      'aadhaarLast4': aadhaarLast4,
+      'aadhaarConsentAt': aadhaarConsentAt != null
+          ? Timestamp.fromDate(aadhaarConsentAt!)
+          : null,
       'packageBalance': packageBalance,
       'isArchived': isArchived,
       'createdAt': Timestamp.fromDate(createdAt),
@@ -202,6 +231,8 @@ class Patient {
     String? abhaNumber,
     String? abhaAddress,
     DateTime? abhaVerifiedAt,
+    String? aadhaarLast4,
+    DateTime? aadhaarConsentAt,
     double? packageBalance,
     bool? isArchived,
     DateTime? createdAt,
@@ -224,6 +255,8 @@ class Patient {
       abhaNumber: abhaNumber ?? this.abhaNumber,
       abhaAddress: abhaAddress ?? this.abhaAddress,
       abhaVerifiedAt: abhaVerifiedAt ?? this.abhaVerifiedAt,
+      aadhaarLast4: aadhaarLast4 ?? this.aadhaarLast4,
+      aadhaarConsentAt: aadhaarConsentAt ?? this.aadhaarConsentAt,
       packageBalance: packageBalance ?? this.packageBalance,
       isArchived: isArchived ?? this.isArchived,
       createdAt: createdAt ?? this.createdAt,

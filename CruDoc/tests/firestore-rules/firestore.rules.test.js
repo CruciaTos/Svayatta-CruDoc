@@ -2149,3 +2149,113 @@ describe('printable documents (doc_settings, doc_doctors, doc_templates, doc_cou
     await assertFails(deleteDoc(doc(as(DOC_A), `clinics/${A}/doc_counters/invoice_26-27`)));
   });
 });
+
+describe('online payments', () => {
+  const RECEP = 'recep-pay';
+  const NURSE = 'nurse-pay';
+  const request = `clinics/${A}/payment_requests/p1`;
+
+  beforeEach(async () => {
+    await seed(`clinics/${A}`, { name: 'Clinic A' });
+    await seed(`clinics/${A}/members/${RECEP}`, { active: true, roleId: 'receptionist', perms: ['billing'] });
+    await seed(`clinics/${A}/members/${NURSE}`, { active: true, roleId: 'assistant', perms: ['schedule'] });
+    await seed(`clinics/${A}/private/razorpay`, { keyId: 'rzp_test_x' });
+    await seed(`clinics/${A}/online_payments/razorpay`, { connected: true });
+    await seed(request, { invoiceId: 'i1', amountPaise: 500, status: 'paid' });
+  });
+
+  it('keeps the keys closed and the rest read-only to billing members', async () => {
+    await assertFails(getDoc(doc(as(A), `clinics/${A}/private/razorpay`)));
+    for (const db of [as(A), as(RECEP)]) {
+      await assertSucceeds(getDoc(doc(db, `clinics/${A}/online_payments/razorpay`)));
+      await assertSucceeds(getDoc(doc(db, request)));
+      await assertSucceeds(getDocs(query(
+        collection(db, `clinics/${A}/payment_requests`), where('invoiceId', '==', 'i1'))));
+    }
+    for (const db of [as(NURSE), as(B), admin(), anonymous()]) {
+      await assertFails(getDoc(doc(db, `clinics/${A}/online_payments/razorpay`)));
+      await assertFails(getDoc(doc(db, request)));
+    }
+    await assertFails(setDoc(doc(as(A), `clinics/${A}/online_payments/razorpay`), { connected: true }));
+    await assertFails(setDoc(doc(as(A), `clinics/${A}/payment_requests/p2`), { status: 'paid' }));
+    await assertFails(deleteDoc(doc(as(A), request)));
+  });
+
+  it('lets a paid request be marked applied, once, and nothing else', async () => {
+    const db = as(RECEP);
+    const by = `${RECEP}/run1`;
+    const mark = { applied: true, appliedBy: by, appliedAt: serverTimestamp() };
+    await assertFails(updateDoc(doc(as(NURSE), request), { applied: true }));
+    await assertFails(updateDoc(doc(db, request), { ...mark, amountPaise: 1 }));
+    await assertFails(updateDoc(doc(db, request), { status: 'cancelled' }));
+    await assertFails(updateDoc(doc(db, request), { ...mark, applied: 'yes' }));
+    await assertFails(updateDoc(doc(db, request), { ...mark, paidBefore: 'none' }));
+    // First a claim (who is applying it, and what the bill had), then done.
+    await assertSucceeds(updateDoc(doc(db, request),
+      { appliedBy: by, appliedAt: serverTimestamp(), paidBefore: 0 }));
+    await assertSucceeds(updateDoc(doc(db, request), mark));
+    await assertFails(updateDoc(doc(db, request), mark));
+    await assertFails(updateDoc(doc(db, request), { applied: false }));
+  });
+
+  it('refuses to mark a request that is not paid', async () => {
+    for (const status of ['waiting', 'cancelled', 'expired']) {
+      await seed(request, { invoiceId: 'i1', amountPaise: 500, status });
+      await assertFails(updateDoc(doc(as(A), request), { applied: true }));
+    }
+  });
+});
+
+describe('DigiLocker', () => {
+  const RECEP = 'recep-dl';
+  const RECEP2 = 'recep2-dl';
+  const NURSE = 'nurse-dl';
+  const request = `clinics/${A}/digilocker_requests/s1`;
+  const received = { status: 'received', createdBy: RECEP, profile: { name: 'Asha' } };
+
+  beforeEach(async () => {
+    await seed(`clinics/${A}`, { name: 'Clinic A' });
+    for (const uid of [RECEP, RECEP2]) {
+      await seed(`clinics/${A}/members/${uid}`,
+        { active: true, roleId: 'receptionist', perms: ['patients.view', 'patients.edit'] });
+    }
+    await seed(`clinics/${A}/members/${NURSE}`,
+      { active: true, roleId: 'assistant', perms: ['patients.view'] });
+    await seed(request, received);
+    await seed('server_config/digilocker', { clientSecret: 'x', enabled: true });
+    await seed('app_config/digilocker', { enabled: true });
+    await seed('digilocker_sessions/s1', { clinicId: A, uid: RECEP });
+  });
+
+  it('shows a request only to whoever started it, who may only delete it', async () => {
+    const db = as(RECEP);
+    for (const other of [as(A), as(RECEP2), as(NURSE), as(B), admin(), anonymous()]) {
+      await assertFails(getDoc(doc(other, request)));
+      await assertFails(deleteDoc(doc(other, request)));
+    }
+    await assertSucceeds(getDoc(doc(db, request)));
+    await assertFails(updateDoc(doc(db, request), { status: 'waiting' }));
+    await assertFails(setDoc(doc(db, `clinics/${A}/digilocker_requests/s2`), received));
+    await assertSucceeds(deleteDoc(doc(db, request)));
+    // Gone: still not an error for the desk that was listening.
+    await assertSucceeds(getDoc(doc(db, request)));
+  });
+
+  it('closes a request to its starter once they may not edit patients', async () => {
+    await seed(`clinics/${A}/members/${RECEP}`,
+      { active: true, roleId: 'receptionist', perms: ['patients.view'] });
+    await assertFails(getDoc(doc(as(RECEP), request)));
+    await assertFails(deleteDoc(doc(as(RECEP), request)));
+  });
+
+  it('keeps credentials and sessions closed, and the flag read-only', async () => {
+    for (const db of [as(A), as(RECEP), admin(), anonymous()]) {
+      await assertFails(getDoc(doc(db, 'server_config/digilocker')));
+      await assertFails(setDoc(doc(db, 'server_config/digilocker'), { enabled: false }));
+      await assertFails(getDoc(doc(db, 'digilocker_sessions/s1')));
+      await assertFails(setDoc(doc(db, 'app_config/digilocker'), { enabled: false }));
+    }
+    await assertSucceeds(getDoc(doc(as(RECEP), 'app_config/digilocker')));
+    await assertFails(getDoc(doc(anonymous(), 'app_config/digilocker')));
+  });
+});

@@ -162,7 +162,7 @@ class PatientLocalService {
           canMatchPhone &&
           normalizePhoneDigits(patient.phone).contains(normalizedPhoneQuery);
 
-      if (nameMatch || phoneMatch) {
+      if (nameMatch || phoneMatch || patient.matchesAbha(query)) {
         results[patient.id] = patient;
       }
     }
@@ -235,6 +235,13 @@ class PatientLocalService {
       'abhaVerifiedAt': patient.abhaVerifiedAt != null
           ? _dateTimeToMillis(patient.abhaVerifiedAt!)
           : null,
+      // NULL means never set here, so the upload leaves the server's alone.
+      'aadhaarLast4': patient.aadhaarLast4.isEmpty
+          ? null
+          : patient.aadhaarLast4,
+      'aadhaarConsentAt': patient.aadhaarConsentAt != null
+          ? _dateTimeToMillis(patient.aadhaarConsentAt!)
+          : null,
       'packageBalance': patient.packageBalance,
       'isArchived': patient.isArchived ? 1 : 0,
       'isActive': pendingDelete ? 0 : 1,
@@ -263,6 +270,7 @@ class PatientLocalService {
           }
           break;
         case 'abhaVerifiedAt':
+        case 'aadhaarConsentAt':
           if (entry.value == null) {
             row[entry.key] = null;
           } else if (entry.value is DateTime) {
@@ -286,9 +294,17 @@ class PatientLocalService {
         case 'gender':
         case 'notes':
         case 'oldId':
+          row[entry.key] = entry.value;
+          break;
         case 'abhaNumber':
         case 'abhaAddress':
           row[entry.key] = entry.value;
+          // So a value removed by hand is uploaded too.
+          row['abhaEdited'] = 1;
+          break;
+        case 'aadhaarLast4':
+          // '' is a removal and is uploaded.
+          row[entry.key] = Patient.validAadhaarLast4(entry.value);
           break;
         case 'diagnosis':
           row[entry.key] = entry.value is List
@@ -329,6 +345,10 @@ class PatientLocalService {
       abhaAddress: row['abhaAddress'] as String? ?? '',
       abhaVerifiedAt: row['abhaVerifiedAt'] is int
           ? _millisToDateTime(row['abhaVerifiedAt'])
+          : null,
+      aadhaarLast4: Patient.validAadhaarLast4(row['aadhaarLast4']),
+      aadhaarConsentAt: row['aadhaarConsentAt'] is int
+          ? _millisToDateTime(row['aadhaarConsentAt'])
           : null,
       packageBalance: (row['packageBalance'] as num?)?.toDouble() ?? 0,
       isArchived: row['isArchived'] == 1,

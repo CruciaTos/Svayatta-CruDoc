@@ -17,8 +17,11 @@ import 'package:doctor_management_app/features/voice/presentation/voice_dialog_h
 
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
+import 'package:doctor_management_app/features/patients/data/repo/digilocker_repository.dart';
 import 'package:doctor_management_app/features/patients/domain/duplicate_patient.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/digilocker_fill.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/patient_id_fields.dart';
 import 'package:doctor_management_app/features/messaging/data/providers/reminder_settings_providers.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_voice_fill_bar.dart';
@@ -93,6 +96,7 @@ class _DesktopAddEditPatientDialogState
   late final TextEditingController _email;
   late final TextEditingController _age;
   late final TextEditingController _notes;
+  late final PatientIdInput _ids = PatientIdInput(widget.patient);
 
   String? _sex;
   DateTime? _dateOfBirth;
@@ -161,6 +165,7 @@ class _DesktopAddEditPatientDialogState
     _email.dispose();
     _age.dispose();
     _notes.dispose();
+    _ids.dispose();
     super.dispose();
   }
 
@@ -220,6 +225,8 @@ class _DesktopAddEditPatientDialogState
 
     setState(() {
       _abhaResult = res;
+      _ids.abhaNumber.text = res.profile.abhaNumber;
+      _ids.abhaAddress.text = res.profile.abhaAddress;
       _dirty = true;
       _notice = null;
       _lockName = false;
@@ -245,6 +252,43 @@ class _DesktopAddEditPatientDialogState
         _phone.text = digitsOnly(rawMobile);
       }
     });
+  }
+
+  /// Fills empty fields from DigiLocker; asks before replacing typed ones.
+  /// Fields locked by ABHA stay as they are.
+  Future<void> _applyDigiLocker(DigiLockerProfile profile) async {
+    String plain(String s) =>
+        s.trim().toLowerCase().split(RegExp(r'\s+')).join(' ');
+    final name = plain(_name.text);
+    final phone = digitsOnly(_phone.text);
+    final dob = profile.dateOfBirth;
+    final fill = await pickDigiLockerFields(context, {
+      if (!_lockName &&
+          profile.name.isNotEmpty &&
+          name != plain(profile.name))
+        DigiLockerField.name: name.isNotEmpty,
+      // An exact date that matches the typed age replaces it without asking.
+      if (!_lockDob && dob != null && dob != _dateOfBirth)
+        DigiLockerField.dateOfBirth:
+            _dateOfBirth != null &&
+            !(_dobFromAge && _ageOn(dob) == _ageOn(_dateOfBirth)),
+      if (!_lockSex && profile.gender != null && profile.gender != _sex)
+        DigiLockerField.gender: _sex != null,
+      if (profile.phone.isNotEmpty && !phone.endsWith(profile.phone))
+        DigiLockerField.phone: phone.isNotEmpty,
+    });
+    if (!mounted || fill.isEmpty) return;
+    setState(() {
+      if (fill.contains(DigiLockerField.name)) _name.text = profile.name;
+      if (fill.contains(DigiLockerField.dateOfBirth)) {
+        _dateOfBirth = dob;
+        _dobFromAge = false;
+        _age.text = '${_ageOn(dob)}';
+      }
+      if (fill.contains(DigiLockerField.gender)) _sex = profile.gender;
+      if (fill.contains(DigiLockerField.phone)) _phone.text = profile.phone;
+    });
+    _edited();
   }
 
   void _edited([Object? _]) {
@@ -567,6 +611,9 @@ class _DesktopAddEditPatientDialogState
     final dob =
         _dateOfBirth ?? (_isEditing ? widget.patient!.dateOfBirth : now);
     final phone = _phone.text.trim();
+    final ids = _ids.changes();
+    // A verified ABHA is saved by the link below, not as typed text.
+    final typedAbha = _abhaResult == null;
 
     try {
       if (_isEditing) {
@@ -579,6 +626,7 @@ class _DesktopAddEditPatientDialogState
           'dateOfBirth': dob,
           'diagnosis': List<String>.from(_conditions),
           'notes': _notes.text.trim(),
+          ...ids,
         });
       } else {
         if (phone.isNotEmpty) {
@@ -636,6 +684,10 @@ class _DesktopAddEditPatientDialogState
             dateOfBirth: dob,
             diagnosis: List.unmodifiable(_conditions),
             notes: _notes.text.trim(),
+            abhaNumber: typedAbha ? ids['abhaNumber'] as String? ?? '' : '',
+            abhaAddress: typedAbha ? ids['abhaAddress'] as String? ?? '' : '',
+            aadhaarLast4: ids['aadhaarLast4'] as String? ?? '',
+            aadhaarConsentAt: ids['aadhaarConsentAt'] as DateTime?,
             packageBalance: 0,
             isArchived: false,
             createdAt: now,
@@ -695,15 +747,22 @@ class _DesktopAddEditPatientDialogState
               ),
               Padding(
                 padding: const EdgeInsets.only(bottom: 20),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: CruButton(
-                    label: _abhaResult == null
-                        ? 'Fill from ABHA'
-                        : 'ABHA: ${_abhaResult!.profile.abhaNumber}',
-                    kind: CruButtonKind.secondary,
-                    onPressed: _saving ? null : _fillFromAbha,
-                  ),
+                child: Wrap(
+                  spacing: CruSpace.s8,
+                  runSpacing: CruSpace.s8,
+                  children: [
+                    CruButton(
+                      label: _abhaResult == null
+                          ? 'Fill from ABHA'
+                          : 'ABHA: ${_abhaResult!.profile.abhaNumber}',
+                      kind: CruButtonKind.secondary,
+                      onPressed: _saving ? null : _fillFromAbha,
+                    ),
+                    DigiLockerFillButton(
+                      onProfile: _applyDigiLocker,
+                      enabled: !_saving,
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -806,8 +865,11 @@ class _DesktopAddEditPatientDialogState
                 ),
                 _ReminderNotice(patientId: widget.patient?.id),
                 CruMoreFields(
-                  label: 'Email',
-                  open: _email.text.isNotEmpty || _pendingEmail,
+                  label: 'Email, ABHA, Aadhaar',
+                  open:
+                      _email.text.isNotEmpty ||
+                      _pendingEmail ||
+                      _ids.isNotEmpty,
                   children: [
                     CruTextField(
                       label: 'Email',
@@ -820,6 +882,11 @@ class _DesktopAddEditPatientDialogState
                       aiRevealKey: _revealEmail,
                       aiPending: _pendingEmail,
                       aiStagger: const Duration(milliseconds: 300),
+                    ),
+                    PatientIdFields(
+                      input: _ids,
+                      abhaLocked: _abhaResult != null,
+                      onChanged: _edited,
                     ),
                   ],
                 ),

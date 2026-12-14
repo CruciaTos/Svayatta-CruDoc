@@ -1,8 +1,11 @@
+import 'dart:math';
+
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_billing_provider.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_bill.dart';
+import 'package:doctor_management_app/features/revenue/data/online_payment_apply.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
@@ -338,6 +341,11 @@ List<AiTool> billingTools() => [
       'amount': const AiParam.number('Amount in rupees', min: 0),
       'mode': AiParam.enumOf(_modes, 'Payment mode'),
       'patientName': const AiParam.string('Patient full name', required: false),
+      'recordAnyway': const AiParam.boolean(
+        'True only after the person agrees to record although the online '
+        'payment could not be checked',
+        required: false,
+      ),
     },
     confirmText: (a) {
       final amt = (a['amount'] as num?)?.toDouble() ?? 0;
@@ -347,7 +355,8 @@ List<AiTool> billingTools() => [
           ? ''
           : ' ${PaymentMode.fromValue(mode)?.label ?? mode}';
       return 'Record ${_rupees(amt)}$modeText payment'
-          '${who == null ? '' : ' from $who'}?';
+          '${who == null ? '' : ' from $who'}'
+          '${a['recordAnyway'] == true ? ' without checking online' : ''}?';
     },
     run: (ctx, args) async {
       final visitId = _str(args, 'visitId');
@@ -411,22 +420,45 @@ List<AiTool> billingTools() => [
           }, summary: '${_rupees(amount)} recorded');
         }
         final all = await ctx.read(invoicesStreamProvider.future);
-        final inv = all.where((i) => i.id == invoiceId).firstOrNull;
-        if (inv == null) return AiToolResult.error('No invoice $invoiceId.');
-        if (inv.isCancelled) {
+        final shown = all.where((i) => i.id == invoiceId).firstOrNull;
+        if (shown == null) return AiToolResult.error('No invoice $invoiceId.');
+        if (shown.isCancelled) {
           return AiToolResult.error('That invoice is cancelled.');
         }
-        final before = PatientBill.of(inv);
-        if (before.balance <= 0) {
+        final asked = PatientBill.of(shown);
+        if (asked.balance <= 0) {
           return AiToolResult.error('That invoice has no balance due.');
         }
-        if (amount > before.balance + 0.009) {
+        if (amount > asked.balance + 0.009) {
           return AiToolResult.error(
             'Amount is more than the balance due.',
-            data: {'balance': before.balance, 'currency': _currency},
+            data: {'balance': asked.balance, 'currency': _currency},
           );
         }
-        final newPaidPaise = _paise(before.paid + amount);
+        // Money paid online is taken in first and never counted again.
+        final online = await settleOnlinePayments(shown);
+        if (online.unsure && args['recordAnyway'] != true) {
+          return AiToolResult.error(
+            "Couldn't check the online payment for this invoice, so nothing "
+            'was recorded. Ask whether to record anyway; if yes, call again '
+            'with recordAnyway true.',
+          );
+        }
+        final inv = online.invoice;
+        final before = PatientBill.of(inv);
+        if (online.hasRequests && before.balance <= 0) {
+          final what = online.paidOnline
+              ? 'Already paid online'
+              : 'Already paid';
+          return AiToolResult.ok({
+            'invoiceId': inv.id,
+            'recorded': 0,
+            'balanceAfter': 0,
+            'currency': _currency,
+          }, summary: '$what. Nothing recorded.');
+        }
+        final recorded = min(amount, before.balance);
+        final newPaidPaise = _paise(before.paid + recorded);
         // The bill stores the label, the revenue entry the value.
         final modeLabel = PaymentMode.fromValue(mode)!.label;
         final bill = inv.bill.items.isNotEmpty
@@ -457,7 +489,7 @@ List<AiTool> billingTools() => [
           attendingDoctorUid: inv.attendingDoctorUid,
           invoiceNumber: inv.invoiceNumber,
         );
-        final remaining = before.balance - amount;
+        final remaining = before.balance - recorded;
         if (remaining <= 0.009) {
           await invRepo.updateInvoiceStatus(inv.id, 'Paid');
         }
@@ -471,7 +503,7 @@ List<AiTool> billingTools() => [
                 date: now,
                 description:
                     'Invoice $no · ${inv.service.isNotEmpty ? inv.service : 'Payment'}',
-                amount: amount,
+                amount: recorded,
                 type: RevenueType.visit,
                 payer: inv.patientName.isNotEmpty ? inv.patientName : null,
                 patientId: inv.patientId,
@@ -483,11 +515,11 @@ List<AiTool> billingTools() => [
             );
         return AiToolResult.ok({
           'invoiceId': inv.id,
-          'recorded': amount,
+          'recorded': recorded,
           'mode': mode,
           'balanceAfter': remaining < 0 ? 0 : remaining,
           'currency': _currency,
-        }, summary: '${_rupees(amount)} recorded on invoice $no');
+        }, summary: '${_rupees(recorded)} recorded on invoice $no');
       } catch (e) {
         return AiToolResult.error("Couldn't record the payment: $e");
       }

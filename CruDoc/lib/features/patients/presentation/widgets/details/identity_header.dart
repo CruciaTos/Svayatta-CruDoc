@@ -163,14 +163,23 @@ class PatientDetailsHeader extends StatelessWidget {
         final canEditAbha =
             ClinicSession.instance.access?.can(ClinicPermission.patientsEdit) ??
             true;
-        final hasAbha = p.abhaNumber.trim().isNotEmpty;
+        final number = p.abhaNumber.trim();
+        final address = p.abhaAddress.trim();
+        final hasAbha = number.isNotEmpty || address.isNotEmpty;
+        final verified = p.abhaVerifiedAt != null;
         final Widget? abhaWidget = hasAbha
             ? CruPressable(
-                onTap: () => _onSavedAbhaTap(context, p),
+                // Typed by hand: the tap verifies it.
+                onTap: verified
+                    ? () => _onSavedAbhaTap(context, p)
+                    : canEditAbha
+                    ? () => _onAddAbhaTap(context, p)
+                    : null,
                 builder: (context, hovered) => CruInfoPill(
-                  text: 'ABHA ${p.abhaNumber.trim()}',
-                  icon: CruIcons.check,
+                  text: 'ABHA ${number.isNotEmpty ? number : address}',
+                  icon: verified ? CruIcons.check : null,
                   tone: CruInfoPillTone.outlined,
+                  tabular: true,
                 ),
               )
             : canEditAbha
@@ -183,6 +192,16 @@ class PatientDetailsHeader extends StatelessWidget {
                 ),
               )
             : null;
+        final idPills = <Widget>[
+          if (number.isNotEmpty && address.isNotEmpty)
+            CruInfoPill(text: address, tone: CruInfoPillTone.outlined),
+          if (p.aadhaarLast4.isNotEmpty)
+            CruInfoPill(
+              text: 'Aadhaar ····${p.aadhaarLast4}',
+              tone: CruInfoPillTone.outlined,
+              tabular: true,
+            ),
+        ];
         if (phone) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -208,7 +227,9 @@ class PatientDetailsHeader extends StatelessWidget {
                   ),
                 ],
               ),
-              if (allergyPill != null || abhaWidget != null) ...[
+              if (allergyPill != null ||
+                  abhaWidget != null ||
+                  idPills.isNotEmpty) ...[
                 const SizedBox(height: CruSpace.s10),
                 Wrap(
                   spacing: CruSpace.s8,
@@ -216,6 +237,7 @@ class PatientDetailsHeader extends StatelessWidget {
                   children: [
                     ?allergyPill,
                     ?abhaWidget,
+                    ...idPills,
                   ],
                 ),
               ],
@@ -251,7 +273,9 @@ class PatientDetailsHeader extends StatelessWidget {
                       nameRow,
                       const SizedBox(height: CruSpace.s2),
                       metaText,
-                      if (allergyPill != null || abhaWidget != null) ...[
+                      if (allergyPill != null ||
+                  abhaWidget != null ||
+                  idPills.isNotEmpty) ...[
                         const SizedBox(height: CruSpace.s8),
                         Wrap(
                           spacing: CruSpace.s8,
@@ -259,6 +283,7 @@ class PatientDetailsHeader extends StatelessWidget {
                           children: [
                             ?allergyPill,
                             ?abhaWidget,
+                            ...idPills,
                           ],
                         ),
                       ],
@@ -281,7 +306,8 @@ class PatientDetailsHeader extends StatelessWidget {
     final verify = await showDialog<bool>(
       context: context,
       builder: (dCtx) => PatientDialog(
-        title: 'ABHA ${p.abhaNumber.trim()}',
+        title:
+            'ABHA ${p.abhaNumber.trim().isNotEmpty ? p.abhaNumber.trim() : p.abhaAddress.trim()}',
         body: Text(
           'Verify ABHA to view or download the card.',
           style: CruType.text.tint(dCtx.cru.label2),

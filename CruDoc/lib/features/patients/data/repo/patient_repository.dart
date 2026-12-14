@@ -80,6 +80,14 @@ class PatientRepository {
         out['abhaVerifiedAt'] as DateTime,
       );
     }
+    if (out.containsKey('aadhaarLast4')) {
+      out['aadhaarLast4'] = FieldCipher.encrypt(out['aadhaarLast4'] as String?);
+    }
+    if (out['aadhaarConsentAt'] is DateTime) {
+      out['aadhaarConsentAt'] = Timestamp.fromDate(
+        out['aadhaarConsentAt'] as DateTime,
+      );
+    }
     return out;
   }
 
@@ -113,6 +121,9 @@ class PatientRepository {
     }
     if (out['abhaAddress'] is String) {
       out['abhaAddress'] = FieldCipher.decrypt(out['abhaAddress'] as String);
+    }
+    if (out['aadhaarLast4'] is String) {
+      out['aadhaarLast4'] = FieldCipher.decrypt(out['aadhaarLast4'] as String);
     }
     return out;
   }
@@ -153,6 +164,8 @@ class PatientRepository {
       abhaNumber: patient.abhaNumber,
       abhaAddress: patient.abhaAddress,
       abhaVerifiedAt: patient.abhaVerifiedAt,
+      aadhaarLast4: patient.aadhaarLast4,
+      aadhaarConsentAt: patient.aadhaarConsentAt,
       packageBalance: patient.packageBalance,
       isArchived: patient.isArchived,
       createdAt: now,
@@ -192,6 +205,15 @@ class PatientRepository {
       ..['updatedAt'] = DateTime.now()
       // doctorId is set once at creation and must never change on update.
       ..remove('doctorId');
+    if (localData.containsKey('aadhaarLast4')) {
+      final last4 = localData['aadhaarLast4'] as String? ?? '';
+      if (last4.isEmpty) {
+        localData['aadhaarLast4'] = '';
+        localData['aadhaarConsentAt'] = null;
+      } else {
+        _validateAadhaar(last4, localData['aadhaarConsentAt']);
+      }
+    }
     // Someone without clinical access never sees the real notes and
     // conditions, so whatever their form holds for them would overwrite
     // the patient's (see ClinicSession.holdsClinicalFields).
@@ -393,7 +415,11 @@ class PatientRepository {
               cleanQuery,
             );
             final idMatch = p.id.toLowerCase() == cleanQuery;
-            return nameMatch || phoneMatch || diagMatch || idMatch;
+            return nameMatch ||
+                phoneMatch ||
+                diagMatch ||
+                idMatch ||
+                p.matchesAbha(cleanQuery);
           })
           .toList();
 
@@ -410,6 +436,23 @@ class PatientRepository {
   void _validate(Patient patient) {
     if (patient.firstName.trim().isEmpty) {
       throw const PatientValidationException('First name cannot be empty.');
+    }
+    if (patient.aadhaarLast4.isNotEmpty) {
+      _validateAadhaar(patient.aadhaarLast4, patient.aadhaarConsentAt);
+    }
+  }
+
+  /// The message never repeats the value.
+  void _validateAadhaar(String last4, Object? consentAt) {
+    if (Patient.validAadhaarLast4(last4).isEmpty) {
+      throw const PatientValidationException(
+        'Enter only the last 4 Aadhaar digits.',
+      );
+    }
+    if (consentAt is! DateTime) {
+      throw const PatientValidationException(
+        'Patient consent is needed to store Aadhaar digits.',
+      );
     }
   }
 }

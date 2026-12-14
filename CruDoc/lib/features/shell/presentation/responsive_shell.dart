@@ -13,6 +13,7 @@ import 'package:doctor_management_app/features/dental/referrals/referral_network
 import 'package:doctor_management_app/features/mobile/mobile_shell.dart';
 import 'package:doctor_management_app/features/onboarding/data/loyalty_card.dart';
 import 'package:doctor_management_app/features/onboarding/presentation/onboarding_flow.dart';
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_watcher.dart';
 import 'package:doctor_management_app/features/shell/presentation/desktop_shell.dart';
 import 'package:doctor_management_app/features/support/presentation/support_ticket_watcher.dart';
 import 'package:doctor_management_app/features/team/presentation/clinic_invite_watcher.dart';
@@ -74,8 +75,11 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
           child: StandingNoticeWatcher(
             // Urgent suggestions are announced in the island.
             child: AdviceIslandWatcher(
-              // New GitHub releases are offered on Windows and Android.
-              child: UpdateLauncher(child: _content(context)),
+              // Online payments reach the bill and Revenue from anywhere.
+              child: OnlinePaymentsWatcher(
+                // New GitHub releases are offered on Windows and Android.
+                child: UpdateLauncher(child: _content(context)),
+              ),
             ),
           ),
         ),

@@ -51,3 +51,13 @@ export {
   scheduleFollowUp,
   sendFollowUpSlotRequests,
 } from "./followups/endpoints";
+export {
+  razorpayConnect,
+  razorpayDisconnect,
+  razorpayCreateRequest,
+  razorpayCheckRequest,
+  razorpayCancelRequest,
+} from "./razorpay/endpoints";
+export {razorpayWebhook} from "./razorpay/webhook";
+export {digilockerStart, digilockerCancel} from "./digilocker/endpoints";
+export {digilockerCallback} from "./digilocker/callback";

@@ -83,7 +83,10 @@ final filteredPatientsProvider = Provider<AsyncValue<List<Patient>>>((ref) {
         patient.diagnosisDisplay,
       ).contains(normalizedQuery);
 
-      return nameMatch || phoneMatch || diagnosisMatch;
+      return nameMatch ||
+          phoneMatch ||
+          diagnosisMatch ||
+          patient.matchesAbha(query);
     }).toList();
   });
 });

@@ -22,6 +22,7 @@ class CipherHeal {
       'oldId',
       'abhaNumber',
       'abhaAddress',
+      'aadhaarLast4',
     ],
     'visits': ['address', 'therapistNotes'],
   };

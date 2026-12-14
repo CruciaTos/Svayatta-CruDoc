@@ -1,5 +1,6 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
@@ -19,9 +20,11 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/revenue/data/invoice_income.dart';
+import 'package:doctor_management_app/features/revenue/presentation/online_payment_guard.dart';
 import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_bill.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
+import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
 import 'package:doctor_management_app/features/revenue/data/services/paddle_ocr_service.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
@@ -192,6 +195,10 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
   final _amountReceivedController = TextEditingController();
   final _invoiceNumberController = TextEditingController();
 
+  /// The bill being edited as last read, and the amount received shown then.
+  InvoiceModel? _saved;
+  int _openedPaidPaise = 0;
+
   DateTime _invoiceDate = DateTime.now();
   DateTime? _dueDate;
   String _selectedStatus = 'Paid';
@@ -227,6 +234,7 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
     });
 
     final inv = widget.initialInvoice;
+    _saved = inv;
     if (inv != null) {
       _patientNameController.text = inv.patientName;
       _clinicalNotesController.text = inv.notes;
@@ -286,6 +294,7 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
             ? inv.amount.toStringAsFixed(0)
             : '0';
       }
+      _openedPaidPaise = _paidFieldPaise;
     } else {
       final p = widget.initialPatient;
       if (p != null) {
@@ -325,6 +334,44 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
   }
 
   bool get _gstEnabled => _docSettings?.gstEnabled ?? false;
+
+  int get _paidFieldPaise =>
+      toPaise(double.tryParse(_amountReceivedController.text.trim()) ?? 0.0);
+
+  /// An online payment can land on a saved bill while this form is open. Keep
+  /// it, unless another amount received has been typed.
+  Future<void> _takeOnlinePayments() async {
+    final before = _saved;
+    if (before == null || !mounted) return;
+    final online = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(razorpayConnectedProvider);
+    if (!online) return;
+    try {
+      final fresh = await _invoiceRepository
+          .getInvoice(before.id)
+          .timeout(const Duration(seconds: 4));
+      if (!mounted || fresh == null) return;
+      final paid = receivedPaise(fresh);
+      if (paid == receivedPaise(before)) return;
+      final untouched = _paidFieldPaise == _openedPaidPaise;
+      setState(() {
+        _saved = fresh;
+        if (!untouched) return;
+        _amountReceivedController.text = (paid / 100.0).toStringAsFixed(
+          paid % 100 == 0 ? 0 : 2,
+        );
+        _openedPaidPaise = paid;
+        if (_statuses.contains(fresh.status)) _selectedStatus = fresh.status;
+        if (fresh.bill.paymentMode.isNotEmpty) {
+          _selectedPaymentMode = fresh.bill.paymentMode;
+        }
+      });
+    } catch (_) {
+      // Offline: nothing online can have been applied from here.
+    }
+  }
 
   InvoiceBill get _bill {
     final items = [
@@ -774,13 +821,54 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
         return;
       }
 
+      await _takeOnlinePayments();
+
+      var bill = _bill;
+      // More money typed on a saved bill: the same money may have been asked
+      // for online.
+      final open = _saved;
+      if (open != null && bill.paidPaise > _openedPaidPaise) {
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        final online = await settleBeforeManual(context, open);
+        if (!mounted) return;
+        if (online == null) {
+          setState(() => _isSubmitting = false);
+          return;
+        }
+        if (online.hasRequests) {
+          _saved = online.invoice;
+          final received = receivedPaise(online.invoice);
+          if (received > _openedPaidPaise) {
+            // The field is the total received, online money included.
+            final paid = max(
+              received,
+              min(bill.paidPaise, InvoiceTotals.of(bill).grand),
+            );
+            bill = bill.copyWith(
+              paidPaise: paid,
+              paymentMode: paid == received
+                  ? online.invoice.bill.paymentMode
+                  : null,
+            );
+            if (paid == received && online.paidOnline) {
+              messenger?.showIsland(
+                const SnackBar(
+                  content: Text('Already paid online. Nothing more recorded.'),
+                ),
+              );
+            }
+          }
+        }
+      }
+
       final InvoiceModel savedInvoice;
       if (widget.initialInvoice != null) {
         savedInvoice = await _invoiceRepository.updateBilledInvoice(
-          widget.initialInvoice!,
+          _saved!,
           patientName: patientName,
           patientId: _selectedPatient?.id,
-          bill: _bill,
+          bill: bill,
           date: _invoiceDate,
           dueDate: _dueDate,
           notes: notes,
@@ -791,7 +879,7 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
         savedInvoice = await _invoiceRepository.createBilledInvoice(
           patientName: patientName,
           patientId: _selectedPatient?.id,
-          bill: _bill,
+          bill: bill,
           date: _invoiceDate,
           dueDate: _dueDate,
           notes: notes,
@@ -801,7 +889,7 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
       }
 
       // Only what this save newly received; editing a bill adds no repeat.
-      final before = widget.initialInvoice;
+      final before = _saved;
       final added =
           savedInvoice.bill.paidPaise -
           (before == null ? 0 : receivedPaise(before));
@@ -948,7 +1036,30 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
                                 ref.watch(canCollectProvider)
                                 ? CruCapsuleButton(
                                     label: 'Show QR',
-                                    onPressed: () {
+                                    onPressed: () async {
+                                      // Online only for the bill as saved.
+                                      final saved = _saved;
+                                      final owed =
+                                          saved != null &&
+                                              !_dirty &&
+                                              !saved.isCancelled &&
+                                              !saved.isPaid &&
+                                              ref.read(
+                                                razorpayConnectedProvider,
+                                              )
+                                          ? balancePaise(saved)
+                                          : 0;
+                                      if (owed >= 100) {
+                                        await showCollectPaymentSheet(
+                                          context,
+                                          amount: owed / 100.0,
+                                          note:
+                                              'Invoice ${saved!.invoiceNumber.isNotEmpty ? saved.invoiceNumber : saved.id}',
+                                          invoiceId: saved.id,
+                                        );
+                                        await _takeOnlinePayments();
+                                        return;
+                                      }
                                       final received =
                                           double.tryParse(
                                             _amountReceivedController.text

@@ -29,20 +29,50 @@ PaymentMode? modeFromBillLabel(String label) {
   return label == 'Net banking' ? PaymentMode.bankTransfer : null;
 }
 
+/// The bill of [invoice]; one from before itemised bills becomes one line.
+InvoiceBill billOf(InvoiceModel invoice) {
+  final bill = invoice.bill;
+  if (bill.items.isNotEmpty) return bill;
+  return InvoiceBill(
+    items: [
+      InvoiceBillItem(
+        name: invoice.service.isNotEmpty
+            ? invoice.service
+            : 'Medical Consultation',
+        ratePaise: toPaise(invoice.amount),
+      ),
+    ],
+    templateId: bill.templateId,
+    signedByUid: bill.signedByUid,
+  );
+}
+
+/// What is still owed on [invoice].
+int balancePaise(InvoiceModel invoice) {
+  final due = InvoiceTotals.of(billOf(invoice)).grand - receivedPaise(invoice);
+  return due > 0 ? due : 0;
+}
+
+/// Pass [id] for money that may be recorded more than once (an online
+/// payment): the entry is written only if that id is new.
 Future<void> recordInvoiceIncome(
   InvoiceModel invoice, {
   required int paise,
   PaymentMode? mode,
+  String? id,
+  DateTime? date,
 }) async {
   if (paise <= 0) return;
+  final revenue = RevenueRepository();
+  if (id != null && await revenue.hasRevenueEntry(id)) return;
   final now = DateTime.now();
   final number = invoice.invoiceNumber.isNotEmpty
       ? invoice.invoiceNumber
       : invoice.id;
-  await RevenueRepository().createRevenueEntry(
+  await revenue.createRevenueEntry(
     RevenueEntry(
-      id: '',
-      date: now,
+      id: id ?? '',
+      date: date ?? now,
       description:
           'Invoice $number · ${invoice.service.isNotEmpty ? invoice.service : 'Payment'}',
       amount: paise / 100.0,
@@ -59,27 +89,48 @@ Future<void> recordInvoiceIncome(
   );
 }
 
+/// What the payment gateway kept from money paid on [invoice]: an expense from
+/// the same account the income went to. Written once per [id].
+Future<void> recordGatewayFee(
+  InvoiceModel invoice, {
+  required int paise,
+  required PaymentMode mode,
+  required String id,
+  DateTime? date,
+}) async {
+  if (paise <= 0) return;
+  final revenue = RevenueRepository();
+  if (await revenue.hasRevenueEntry(id)) return;
+  final now = DateTime.now();
+  final number = invoice.invoiceNumber.isNotEmpty
+      ? invoice.invoiceNumber
+      : invoice.id;
+  await revenue.createRevenueEntry(
+    RevenueEntry(
+      id: id,
+      date: date ?? now,
+      description: 'Razorpay fee · Invoice $number',
+      amount: paise / 100.0,
+      type: RevenueType.miscellaneous,
+      kind: TransactionKind.expense,
+      category: ExpenseCategory.other.value,
+      payer: 'Razorpay',
+      paymentMode: mode.value,
+      attendingDoctorUid: invoice.attendingDoctorUid,
+      createdByUid: FirebaseAuth.instance.currentUser?.uid ?? '',
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
+}
+
 /// Settles whatever is left on [invoice], paid by [mode].
 Future<void> markInvoicePaid(
   InvoiceModel invoice,
   PaymentMode mode,
   InvoiceRepository repo,
 ) async {
-  final hasItems = invoice.bill.items.isNotEmpty;
-  final bill = hasItems
-      ? invoice.bill
-      : InvoiceBill(
-          items: [
-            InvoiceBillItem(
-              name: invoice.service.isNotEmpty
-                  ? invoice.service
-                  : 'Medical Consultation',
-              ratePaise: toPaise(invoice.amount),
-            ),
-          ],
-          templateId: invoice.bill.templateId,
-          signedByUid: invoice.bill.signedByUid,
-        );
+  final bill = billOf(invoice);
   final total = InvoiceTotals.of(bill).grand;
   final due = total - receivedPaise(invoice);
   final saved = await repo.updateBilledInvoice(

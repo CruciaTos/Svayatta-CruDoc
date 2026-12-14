@@ -119,6 +119,18 @@ class RevenueLocalService {
     return _revenueEntryFromRow(rows.first);
   }
 
+  /// Whether [entryId] was ever written here, deleted ones included.
+  Future<bool> hasRevenueEntry(String entryId) async {
+    final db = await _databaseService.localDatabase;
+    final rows = await db.query(
+      'revenue_entries',
+      where: 'id = ?',
+      whereArgs: [entryId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
   /// Streams active (non-deleted) revenue entries, most recent first.
   Stream<List<RevenueEntry>> watchRevenueEntries() {
     Future<void>.microtask(_emitRevenueEntries);

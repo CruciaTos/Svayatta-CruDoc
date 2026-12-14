@@ -135,6 +135,59 @@ class InvoiceRepository {
     return DateTime(n.year, n.month, n.day);
   }
 
+  static String _statusFor(InvoiceTotals totals, DateTime? dueDate) {
+    if (totals.balance <= 0) return 'Paid';
+    if (dueDate != null && dueDate.isBefore(_today())) return 'Overdue';
+    return 'Pending';
+  }
+
+  /// The invoice [id] as the server has it now. Null when it is missing, not
+  /// this clinic's, or can't be decrypted yet; throws when offline.
+  Future<InvoiceModel?> getInvoice(String id) async {
+    final doctorId = _currentDoctorId;
+    if (doctorId == 'anonymous' || id.isEmpty) return null;
+    final doc = await _firestore
+        .collection('invoices')
+        .doc(id)
+        .get(const GetOptions(source: Source.server));
+    final raw = doc.data();
+    if (raw == null || raw['doctorId'] != doctorId) return null;
+    final data = _decryptMap(raw)..['id'] = doc.id;
+    // Never build on ciphertext: a write from it would ruin the bill.
+    for (final key in ['patientName', 'service', 'billJson', 'amount']) {
+      final value = raw[key];
+      if (value is String && FieldCipher.decrypt(value).startsWith('enc:')) {
+        return null;
+      }
+    }
+    return InvoiceModel.fromMap(data);
+  }
+
+  /// Puts money received on [inv]: writes only its bill and status, so who
+  /// signed and attended stay as they were.
+  Future<InvoiceModel> setBillReceived(
+    InvoiceModel inv,
+    InvoiceBill bill,
+  ) async {
+    final now = DateTime.now();
+    final updated = inv.copyWith(
+      billJson: bill.toJson(),
+      status: _statusFor(InvoiceTotals.of(bill), inv.dueDate),
+      updatedAt: now,
+    );
+    await _settle(
+      _firestore.collection('invoices').doc(inv.id).update({
+        'billJson': FieldCipher.encrypt(updated.billJson),
+        'status': updated.status,
+        'updatedAt': now.millisecondsSinceEpoch,
+      }),
+    );
+    if (!kIsWeb) {
+      await _localService.upsertInvoice(updated);
+    }
+    return updated;
+  }
+
   /// A Firestore write only completes once the server has it, so offline it
   /// would hold the bill form forever. Firestore keeps the write and sends
   /// it when the connection is back; after a few seconds we stop waiting.

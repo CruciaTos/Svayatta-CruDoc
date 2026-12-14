@@ -52,6 +52,7 @@ import 'package:doctor_management_app/features/settings/presentation/delete_acco
 import 'package:doctor_management_app/features/settings/presentation/documents/documents_settings_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/ai_assistance_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/note_headings_section.dart';
+import 'package:doctor_management_app/features/settings/presentation/online_payments_section.dart';
 import 'package:doctor_management_app/features/advisor/presentation/hours_editor.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -61,6 +62,9 @@ import 'package:doctor_management_app/features/queue/data/provider/queue_provide
 enum SettingsSection {
   profile('Profile', CruIcons.user),
   plan('Plan & billing', CruIcons.wallet),
+
+  /// The clinic's own Razorpay account. Owner only.
+  onlinePayments('Online payments', CruIcons.rupee),
   clinic('Clinic & documents', CruIcons.pen),
 
   /// When the clinic sees patients.
@@ -108,7 +112,8 @@ bool showSettingsSection(WidgetRef ref, SettingsSection s) {
   final access = ref.watch(clinicAccessProvider).value;
   final isOwner = access == null || access.isOwner;
   return switch (s) {
-    SettingsSection.plan => access == null || access.isOwner,
+    SettingsSection.plan ||
+    SettingsSection.onlinePayments => access == null || access.isOwner,
     SettingsSection.radiology => ref.watch(hasDentalRadiologyProvider),
     SettingsSection.dental =>
       ref.watch(isDentalProvider) &&
@@ -166,6 +171,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
     Widget body(SettingsSection section) => switch (section) {
       SettingsSection.profile => _ProfileSection(user: user, profile: profile),
       SettingsSection.plan => const _PlanSection(),
+      SettingsSection.onlinePayments => const OnlinePaymentsSection(),
       SettingsSection.clinic => const DocumentsSettingsSection(),
       SettingsSection.workingHours => const WorkingHoursSettingsSection(),
       SettingsSection.team => const TeamAndInvitesSection(),

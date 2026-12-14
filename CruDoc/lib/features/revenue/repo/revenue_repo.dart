@@ -76,6 +76,23 @@ class RevenueRepository {
 
   // ---------------- revenue entries ----------------
 
+  /// Whether an entry with [entryId] already exists (deleted ones included),
+  /// for writers with a fixed id that must not run twice.
+  Future<bool> hasRevenueEntry(String entryId) async {
+    if (!kIsWeb) return _localService.hasRevenueEntry(entryId);
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('revenue_entries')
+          .doc(entryId)
+          .get();
+      return doc.exists;
+    } on FirebaseException {
+      // The rules refuse a get of a missing entry, and of any entry without
+      // the revenue permission. Writing the same id again adds nothing.
+      return false;
+    }
+  }
+
   /// Records a new payment and returns its newly assigned id.
   Future<String> createRevenueEntry(RevenueEntry entry) async {
     _validateEntry(entry);

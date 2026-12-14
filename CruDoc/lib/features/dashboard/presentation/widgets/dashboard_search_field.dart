@@ -80,7 +80,8 @@ class _DashboardSearchFieldState extends ConsumerState<DashboardSearchField> {
           (p) =>
               normalizeForSearch(p.fullName).contains(q) ||
               (digits.length >= 3 &&
-                  normalizePhoneDigits(p.phone).contains(digits)),
+                  normalizePhoneDigits(p.phone).contains(digits)) ||
+              p.matchesAbha(q),
         )
         .take(5)
         .map<_Option>(_PatientOption.new);

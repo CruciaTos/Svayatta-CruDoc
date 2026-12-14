@@ -15,6 +15,7 @@ import 'package:doctor_management_app/features/shell/components/desktop_page_tab
 import 'package:doctor_management_app/features/shell/components/mobile_feature_disabled_view.dart';
 import 'package:doctor_management_app/features/shell/data/desktop_shell_preferences.dart';
 import 'package:doctor_management_app/features/shell/presentation/desktop_shell_layout.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_preferences.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
@@ -654,7 +655,6 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
         // redesigned screens (Auto by default). Older screens are wrapped
         // in Day above.
         final appearance = ref.watch(resolvedAppearanceProvider);
-        final dayBackgroundColor = ref.watch(dayBackgroundColorProvider);
 
         return InventoryAlertListener(
           child: AnimatedTheme(
@@ -664,15 +664,25 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
             child: Builder(
               builder: (context) => Scaffold(
                 backgroundColor: context.cru.canvas,
-                body: DesktopShellLayout(
-                  dayBackgroundColor: Color(dayBackgroundColor),
-                  sidebar: CruSidebar(
-                    currentTab: shown,
-                    collapsed: collapsed,
-                    canExpand: !forcedCompact,
-                    callbacks: _sidebarCallbacks(context),
+                // Clicks and drags feed the Day dots, as touches do on
+                // the phone; the listener only listens.
+                body: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: MobileDotsFx.instance.down,
+                  onPointerMove: MobileDotsFx.instance.move,
+                  onPointerUp: MobileDotsFx.instance.up,
+                  onPointerCancel: MobileDotsFx.instance.cancel,
+                  child: DesktopShellLayout(
+                    // The same background as the phone, Day and Evening.
+                    background: const MobileBackdrop(),
+                    sidebar: CruSidebar(
+                      currentTab: shown,
+                      collapsed: collapsed,
+                      canExpand: !forcedCompact,
+                      callbacks: _sidebarCallbacks(context),
+                    ),
+                    content: content,
                   ),
-                  content: content,
                 ),
               ),
             ),

@@ -31,6 +31,7 @@ class DesktopShellLayout extends StatelessWidget {
     required this.sidebar,
     required this.content,
     this.overlay,
+    this.background,
     this.dayBackgroundColor = const Color(0xFFEEF1F6),
   });
 
@@ -42,6 +43,9 @@ class DesktopShellLayout extends StatelessWidget {
   /// that don't have the dashboard's search).
   final Widget? overlay;
 
+  /// Painted behind the sidebar and content, over the flat canvas.
+  final Widget? background;
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -50,6 +54,7 @@ class DesktopShellLayout extends StatelessWidget {
       dayBackgroundColor: dayBackgroundColor,
       child: Stack(
         children: [
+          if (background != null) Positioned.fill(child: background!),
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

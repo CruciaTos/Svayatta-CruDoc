@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/curo/data/curo_client.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_controller.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_hint_typer.dart';
@@ -69,6 +71,16 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
     _scroll.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// A suggestion goes into the box, not straight to Curo: the person reads
+  /// it, may change it, and sends it themself.
+  void _fillPrompt(String prompt) {
+    _input.value = TextEditingValue(
+      text: prompt,
+      selection: TextSelection.collapsed(offset: prompt.length),
+    );
+    _focus.requestFocus();
   }
 
   void _send() {
@@ -139,7 +151,7 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
           Expanded(
             child: reveal(
               chat.messages.isEmpty
-                  ? const _Empty()
+                  ? _Empty(onPick: _fillPrompt)
                   : ListView.builder(
                       controller: _scroll,
                       padding: const EdgeInsets.all(CruSpace.s16),
@@ -256,12 +268,27 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _Empty extends StatelessWidget {
-  const _Empty();
+/// The empty chat: what Curo can do, then the clinic's top suggestions as
+/// ready-made prompts.
+class _Empty extends ConsumerWidget {
+  const _Empty({required this.onPick});
+
+  final ValueChanged<String> onPick;
+
+  /// The few most important, as on Home (early guesses left out).
+  static const _shown = 3;
+
+  /// What Curo is asked when a suggestion is picked.
+  static String promptFor(Advice a) =>
+      'Help me with this: ${a.title}. ${a.reason}';
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
+    final top = [
+      for (final a in ref.watch(adviceProvider))
+        if (a.confidenceLevel != ConfidenceLevel.earlyGuess) a,
+    ].take(_shown).toList();
     return ListView(
       padding: const EdgeInsets.all(CruSpace.s20),
       children: [
@@ -270,7 +297,69 @@ class _Empty extends StatelessWidget {
           'lab values, or how to do something in CruDoc.',
           style: CruType.text.tint(c.label2),
         ),
+        if (top.isNotEmpty) ...[
+          const SizedBox(height: CruSpace.s20),
+          Text('Suggestions', style: CruType.caption.w600.tint(c.label3)),
+          const SizedBox(height: CruSpace.s8),
+          for (final a in top) ...[
+            _SuggestionPrompt(advice: a, onTap: () => onPick(promptFor(a))),
+            const SizedBox(height: CruSpace.s8),
+          ],
+        ],
       ],
+    );
+  }
+}
+
+/// One suggestion: its title and reason; a tap puts it in the box.
+class _SuggestionPrompt extends StatelessWidget {
+  const _SuggestionPrompt({required this.advice, required this.onTap});
+
+  final Advice advice;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Material(
+      color: c.aiTint,
+      shape: cruShape(CruRadius.control),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: CruSpace.s12,
+            vertical: CruSpace.s10,
+          ),
+          child: Row(
+            children: [
+              CruIcon(CruIcons.sparkle, size: 16, color: c.ai),
+              const SizedBox(width: CruSpace.s10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      advice.title,
+                      style: CruType.subhead.w600.tint(c.label),
+                    ),
+                    const SizedBox(height: CruSpace.s2),
+                    Text(
+                      advice.reason,
+                      style: CruType.caption.tint(c.label2),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: CruSpace.s8),
+              CruIcon(CruIcons.chevronRight, size: 14, color: c.label3),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -335,9 +424,8 @@ class _Bubble extends ConsumerWidget {
                   : CruButton(
                       label: 'Undo',
                       kind: CruButtonKind.inset,
-                      onPressed: () => ref
-                          .read(curoChatProvider.notifier)
-                          .undo(message),
+                      onPressed: () =>
+                          ref.read(curoChatProvider.notifier).undo(message),
                     ),
             ),
         ],

@@ -118,14 +118,8 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             detail: '${PatientFormat.rupees(s.balance)} due',
             icon: CruIcons.megaphone,
             tone: MobileTone.amber,
-            onTap: () => PatientActions.whatsApp(
-              context,
-              p,
-              message: PatientActions.paymentReminderText(
-                s,
-                clinicName: clinic,
-              ),
-            ),
+            onTap: () =>
+                PatientActions.paymentReminder(context, s, clinicName: clinic),
           ),
         if (canMessage && s.followUpOverdue)
           MobileSheetAction(

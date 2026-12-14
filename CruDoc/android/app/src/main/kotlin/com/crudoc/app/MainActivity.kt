@@ -96,6 +96,22 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // Payment reminder with the UPI QR picture
+        // (lib/features/patients/presentation/patient_actions.dart).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "crudoc/whatsapp_share")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "shareImageToChat" -> result.success(
+                        WhatsAppShare.shareImageToChat(
+                            this,
+                            call.argument<String>("path") ?: "",
+                            call.argument<String>("phone") ?: "",
+                            call.argument<String>("text") ?: "",
+                        ),
+                    )
+                    else -> result.notImplemented()
+                }
+            }
         // In-app updates (lib/core/update/platform/android_update_installer.dart).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "crudoc/update_installer")
             .setMethodCallHandler { call, result ->

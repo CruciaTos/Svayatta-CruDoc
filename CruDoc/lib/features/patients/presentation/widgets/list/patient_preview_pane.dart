@@ -407,13 +407,10 @@ class _BalanceBlock extends ConsumerWidget {
             Center(
               child: CruLink(
                 label: 'Send a payment reminder',
-                onPressed: () => PatientActions.whatsApp(
+                onPressed: () => PatientActions.paymentReminder(
                   context,
-                  s.patient,
-                  message: PatientActions.paymentReminderText(
-                    s,
-                    clinicName: clinicName,
-                  ),
+                  s,
+                  clinicName: clinicName,
                 ),
               ),
             ),

@@ -36,6 +36,16 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_file_paths" />
         </provider>
+        <!-- Payment QR pictures sent to a WhatsApp chat (WhatsAppShare.kt). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.waqr"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/waqr_file_paths" />
+        </provider>
         <!-- The system DownloadManager reports the update APK finishing. -->
         <receiver android:name=".UpdateDownloadReceiver" android:exported="true">
             <intent-filter>
@@ -117,6 +127,9 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- WhatsAppShare.kt checks these are installed (Android 11+). -->
+        <package android:name="com.whatsapp"/>
+        <package android:name="com.whatsapp.w4b"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

@@ -188,19 +188,20 @@ class _ReminderRow extends StatelessWidget {
             icon: CruIcons.whatsapp,
             onPressed: !hasPhone
                 ? null
-                : () => PatientActions.whatsApp(
-                    context,
-                    s.patient,
-                    message: kind == RemindersKind.payment
-                        ? PatientActions.paymentReminderText(
-                            s,
-                            clinicName: clinicName,
-                          )
-                        : PatientActions.followUpReminderText(
-                            s,
-                            clinicName: clinicName,
-                          ),
-                  ),
+                : () => kind == RemindersKind.payment
+                    ? PatientActions.paymentReminder(
+                        context,
+                        s,
+                        clinicName: clinicName,
+                      )
+                    : PatientActions.whatsApp(
+                        context,
+                        s.patient,
+                        message: PatientActions.followUpReminderText(
+                          s,
+                          clinicName: clinicName,
+                        ),
+                      ),
           ),
         ],
       ),

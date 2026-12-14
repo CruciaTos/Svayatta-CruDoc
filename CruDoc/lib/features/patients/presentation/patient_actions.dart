@@ -1,7 +1,15 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'dart:io' as io;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
+import 'package:doctor_management_app/core/utils/upi_payment.dart';
+import 'package:doctor_management_app/features/revenue/data/upi_qr_image.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -212,6 +220,85 @@ abstract final class PatientActions {
       if (PatientsBuilder.daysSince(v.scheduledStart, now) == 0) return v;
     }
     return null;
+  }
+
+  static const _shareChannel = MethodChannel('crudoc/whatsapp_share');
+
+  /// Sends the payment reminder. With a clinic UPI ID and a balance due the
+  /// reminder carries the UPI QR (with the amount) as a picture; otherwise it
+  /// is the plain text reminder.
+  static Future<void> paymentReminder(
+    BuildContext context,
+    PatientSummary s, {
+    String? clinicName,
+  }) => paymentReminderWithQr(
+    context,
+    s.patient,
+    amount: s.balance,
+    text: paymentReminderText(s, clinicName: clinicName),
+    clinicName: clinicName,
+  );
+
+  /// [paymentReminder] for any message and amount (Revenue's pending
+  /// payments use their own wording).
+  static Future<void> paymentReminderWithQr(
+    BuildContext context,
+    Patient p, {
+    required double amount,
+    required String text,
+    String? clinicName,
+  }) async {
+    if (kIsWeb || amount <= 0) {
+      return whatsApp(context, p, message: text);
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    try {
+      final settings = await container.read(clinicDocSettingsProvider.future);
+      final ids = settings.upiIds;
+      if (ids.isEmpty) {
+        if (context.mounted) await whatsApp(context, p, message: text);
+        return;
+      }
+      final payee = settings.upiName.trim().isNotEmpty
+          ? settings.upiName
+          : (clinicName?.trim().isNotEmpty ?? false)
+          ? clinicName!
+          : 'Clinic';
+      final uri = buildUpiUri(
+        upiId: ids.first,
+        payeeName: payee,
+        note: 'Payment',
+        amount: amount,
+      );
+      final png = await upiQrPng(uri);
+      final dir = await getTemporaryDirectory();
+      final file = io.File('${dir.path}/payment_qr_${p.id}.png');
+      await file.writeAsBytes(png, flush: true);
+      final full =
+          '$text\nScan the QR in any UPI app, or pay to UPI ID: ${ids.first}';
+      if (io.Platform.isAndroid) {
+        final phone = WhatsAppTemplateService.normalizePhone(p.phone);
+        if (phone != null) {
+          try {
+            final ok = await _shareChannel.invokeMethod<bool>(
+              'shareImageToChat',
+              {'path': file.path, 'phone': phone, 'text': full},
+            );
+            if (ok == true) return;
+          } catch (_) {}
+        }
+      }
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path, mimeType: 'image/png')], text: full),
+      );
+    } catch (_) {
+      if (context.mounted) {
+        await whatsApp(context, p, message: text);
+      } else {
+        _say(messenger, "Couldn't prepare the payment QR.");
+      }
+    }
   }
 
   static String paymentReminderText(PatientSummary s, {String? clinicName}) =>

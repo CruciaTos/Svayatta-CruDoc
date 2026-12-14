@@ -293,10 +293,13 @@ class _ReminderRow extends StatelessWidget {
           CruCapsuleButton(
             label: 'WhatsApp',
             icon: CruIcons.whatsapp,
-            onPressed: () => PatientActions.whatsApp(
+            // With the clinic's UPI QR for the amount due, as a picture.
+            onPressed: () => PatientActions.paymentReminderWithQr(
               context,
               g.patient!,
-              message: pendingReminderMessage(g, clinicName, settings),
+              amount: g.total,
+              text: pendingReminderMessage(g, clinicName, settings),
+              clinicName: clinicName,
             ),
           ),
         ],

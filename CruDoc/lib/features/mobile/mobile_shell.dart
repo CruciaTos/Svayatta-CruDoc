@@ -309,8 +309,10 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                               child: TutorialAnchor(
                                 target: TutorialTarget.voiceNav,
                                 shape: TutorialShape.stadium,
+                                // Last and from below: it is the
+                                // bottom of the screen.
                                 child: MobileEntranceItem(
-                                  order: 0,
+                                  order: 6,
                                   child: MobileNavBar(
                                     controller: _pages,
                                     items: _items,

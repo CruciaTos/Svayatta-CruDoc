@@ -623,8 +623,10 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     // below it, so they never cover a field.
     return PopScope(
       canPop: !_saving,
+      // heightFactor 1: the sheet is only as tall as the form, not the screen.
       child: Align(
         alignment: Alignment.bottomCenter,
+        heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: CruSize.remindersDialog),
           child: Padding(

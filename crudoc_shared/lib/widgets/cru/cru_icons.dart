@@ -30,6 +30,10 @@ class CruIconData {
 
 abstract final class CruIcons {
   static const plus = CruIconData('M12 5v14M5 12h14');
+  static const copy = CruIconData(
+    'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z'
+    'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
+  );
   static const chevronsUpDown = CruIconData('m8 9 4-4 4 4M8 15l4 4 4-4');
   static const chevronDown = CruIconData('m6 9.5 6 6 6-6');
   static const chevronLeft = CruIconData('m14.5 6-6 6 6 6');

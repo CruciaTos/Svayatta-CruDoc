@@ -31,8 +31,9 @@ const double _pinSize = 40;
 /// The map moves under a fixed centre pin. The address sits on the map as a
 /// small chip and "Use this location" as a small pill: the map itself is the
 /// point. The map starts at [start], else where this device is, else
-/// [fallback]. When [target] changes the camera flies there (a place chosen
-/// from the suggestions).
+/// [fallback]. When [target] is set the camera flies there, animated (a place
+/// chosen from the suggestions, or a pasted Maps link), and the chip shows
+/// [targetLabel] for it.
 class MapPickerPanel extends StatefulWidget {
   const MapPickerPanel({
     super.key,
@@ -40,12 +41,14 @@ class MapPickerPanel extends StatefulWidget {
     this.start,
     this.fallback,
     this.target,
+    this.targetLabel,
   });
 
   final ValueChanged<MapPick> onUse;
   final MapPoint? start;
   final MapPoint? fallback;
   final MapPoint? target;
+  final String? targetLabel;
 
   @override
   State<MapPickerPanel> createState() => _MapPickerPanelState();
@@ -72,24 +75,42 @@ class _MapPickerPanelState extends State<MapPickerPanel> {
 
   Timer? _debounce;
 
+  /// A place to fly to once the map exists.
+  LatLng? _pendingFly;
+
+  /// The chosen place and its name: kept in the chip while the map rests
+  /// there, instead of a looked-up address.
+  LatLng? _namedAt;
+  String? _namedLabel;
+
   @override
   void initState() {
     super.initState();
     unawaited(_locate());
   }
 
+  void _flyTo(MapPoint t, String? label) {
+    final at = LatLng(t.latitude, t.longitude);
+    _moved = true;
+    _namedAt = at;
+    _namedLabel = label;
+    final controller = _controller;
+    if (controller == null) {
+      _pendingFly = at;
+      return;
+    }
+    unawaited(controller.animateCamera(CameraUpdate.newLatLngZoom(at, 17)));
+  }
+
+  static bool _near(LatLng a, LatLng b) =>
+      (a.latitude - b.latitude).abs() < 1e-4 &&
+      (a.longitude - b.longitude).abs() < 1e-4;
+
   @override
   void didUpdateWidget(MapPickerPanel old) {
     super.didUpdateWidget(old);
     final t = widget.target;
-    if (t != null && t != old.target) {
-      _moved = true;
-      unawaited(
-        _controller?.animateCamera(
-          CameraUpdate.newLatLngZoom(LatLng(t.latitude, t.longitude), 17),
-        ),
-      );
-    }
+    if (t != null && t != old.target) _flyTo(t, widget.targetLabel);
   }
 
   @override
@@ -102,7 +123,13 @@ class _MapPickerPanelState extends State<MapPickerPanel> {
   Future<void> _locate() async {
     final here = await DeviceLocationService.instance.current();
     if (!mounted) return;
-    final from = widget.target ?? widget.start ?? here ?? widget.fallback;
+    final target = widget.target;
+    // With a place to go to, start from where the doctor is and fly there,
+    // so the move is seen.
+    final from = target != null
+        ? here ?? widget.fallback ?? widget.start
+        : widget.start ?? here ?? widget.fallback;
+    if (target != null) _flyTo(target, widget.targetLabel);
     setState(() {
       _located = true;
       _hasHere = here != null;
@@ -116,6 +143,19 @@ class _MapPickerPanelState extends State<MapPickerPanel> {
     setState(() => _moving = false);
     if (centre == null || (_initial == null && !_moved)) return;
     _debounce?.cancel();
+    final namedAt = _namedAt;
+    if (namedAt != null && _namedLabel != null && _near(centre, namedAt)) {
+      setState(() {
+        _address = _namedLabel;
+        _looking = false;
+      });
+      return;
+    }
+    // Moved away from the chosen place (not on the way to it): look it up.
+    if (namedAt != null && _pendingFly == null && !_near(centre, namedAt)) {
+      _namedAt = null;
+      _namedLabel = null;
+    }
     setState(() => _looking = true);
     _debounce = Timer(const Duration(milliseconds: 350), () async {
       final address = await GooglePlacesService.instance.reverseGeocode(
@@ -267,7 +307,19 @@ class _MapPickerPanelState extends State<MapPickerPanel> {
         target: _initial ?? _india,
         zoom: _initial == null ? 4 : 17,
       ),
-      onMapCreated: (controller) => _controller = controller,
+      onMapCreated: (controller) {
+        _controller = controller;
+        final fly = _pendingFly;
+        if (fly == null) return;
+        // Let the first frame land, then fly, so the move shows.
+        Future<void>.delayed(const Duration(milliseconds: 250), () {
+          if (!mounted || _controller != controller) return;
+          _pendingFly = null;
+          unawaited(
+            controller.animateCamera(CameraUpdate.newLatLngZoom(fly, 17)),
+          );
+        });
+      },
       onCameraMoveStarted: () => setState(() {
         _debounce?.cancel();
         _moving = true;

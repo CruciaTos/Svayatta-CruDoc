@@ -114,6 +114,9 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
   /// A place chosen from the suggestions: the open map flies to it.
   MapPoint? _mapTarget;
 
+  /// The chosen place's name, shown on the map while it rests there.
+  String? _mapTargetLabel;
+
   // Live voice: a mentioned field waits in fog (pending), then its value
   // comes in out of a blur (reveal), as on the PC form.
   int _revealDate = 0;
@@ -434,14 +437,18 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     setState(() {
       _resolvedLat = point?.latitude;
       _resolvedLng = point?.longitude;
-      if (point != null) _mapTarget = point;
+      // A typed place is not known yet; a link that names one is.
+      _mapTarget = point;
+      _mapTargetLabel = null;
     });
   }
 
   void _onPlaceChosen(PlaceSelection selection) {
     _setHome(selection.latitude, selection.longitude);
-    // An open map flies to the place.
+    // The map opens (or stays open) and flies to the place, its name on it.
     setState(() {
+      if (supportsMapPicker) _mapOpen = true;
+      _mapTargetLabel = selection.address;
       _mapTarget = (
         latitude: selection.latitude,
         longitude: selection.longitude,
@@ -526,9 +533,13 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
                         child: MapPickerPanel(
                           start: _resolvedLat == null || _resolvedLng == null
                               ? null
-                              : (latitude: _resolvedLat!, longitude: _resolvedLng!),
+                              : (
+                                  latitude: _resolvedLat!,
+                                  longitude: _resolvedLng!,
+                                ),
                           fallback: ref.read(clinicLocationProvider).value,
                           target: _mapTarget,
+                          targetLabel: _mapTargetLabel,
                           onUse: _onMapUse,
                         ),
                       ),
@@ -547,7 +558,9 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
                 child: CruFieldFrame(
                   label: 'Home address or Maps link',
                   optional: true,
-                  help: isLink ? 'Maps link — directions will open from it' : null,
+                  help: isLink
+                      ? 'Maps link — directions will open from it'
+                      : null,
                   child: AiBlurReveal(
                     revealKey: _revealAddress,
                     isPending: _pendingAddress,

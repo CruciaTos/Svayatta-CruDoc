@@ -17,6 +17,7 @@ import aiohttp
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.gateway import GatewayError, call_gateway, gateway_enabled
 from app.providers.factory import KNOWN_PROVIDERS, missing_config_keys
 from app.voice.voices import DEFAULT_SARVAM_SPEAKER, resolve_speaker
 
@@ -24,7 +25,6 @@ logger = get_logger(component="voice_preflight")
 
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 
-# TODO: route check_sarvam_tts through /v1/sarvam/tts once added to the gateway contract (not in api_gateway_contract.md yet).
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -33,10 +33,22 @@ def _result(ok: bool, detail: str, fix: str | None = None) -> dict:
     return {"ok": ok, "detail": detail, "fix": fix}
 
 
+def _sarvam_tts_failure(status: int, message: str, model: str) -> dict:
+    fix = "Check SARVAM_API_KEY."
+    if "deprecated" in message:
+        fix = f"SARVAM_TTS_MODEL={model} is retired; set the model Sarvam names in this error."
+    elif "not recognized" in message or "not compatible" in message:
+        fix = "Set the clinic's config.voice_id to one of the speakers named in this error, or clear it to use the default."
+    elif status in (401, 403):
+        fix = "SARVAM_API_KEY is invalid or lacks TTS access."
+    return _result(False, f"HTTP {status}: {message}", fix)
+
+
 async def check_sarvam_tts(session: aiohttp.ClientSession, speaker: str | None = None) -> dict:
     """Synthesize one word to prove key, model and speaker all work together."""
     settings = get_settings()
-    if not settings.sarvam_api_key:
+    use_gateway = gateway_enabled()
+    if not use_gateway and not settings.sarvam_api_key:
         return _result(False, "SARVAM_API_KEY is not set", "Add SARVAM_API_KEY to .env")
 
     speaker = speaker or DEFAULT_SARVAM_SPEAKER
@@ -47,6 +59,16 @@ async def check_sarvam_tts(session: aiohttp.ClientSession, speaker: str | None =
         "model": settings.sarvam_tts_model,
     }
     try:
+        if use_gateway:
+            data = await call_gateway("/v1/sarvam/tts", payload)
+            if data.get("audios") or []:
+                return _result(
+                    True, f"synthesized with model={settings.sarvam_tts_model} speaker={speaker}"
+                )
+            return _sarvam_tts_failure(
+                200, json.dumps(data)[:300], settings.sarvam_tts_model
+            )
+
         async with session.post(
             SARVAM_TTS_URL,
             json=payload,
@@ -57,15 +79,11 @@ async def check_sarvam_tts(session: aiohttp.ClientSession, speaker: str | None =
                 return _result(
                     True, f"synthesized with model={settings.sarvam_tts_model} speaker={speaker}"
                 )
-            message = body[:300]
-            fix = "Check SARVAM_API_KEY."
-            if "deprecated" in message:
-                fix = f"SARVAM_TTS_MODEL={settings.sarvam_tts_model} is retired; set the model Sarvam names in this error."
-            elif "not recognized" in message or "not compatible" in message:
-                fix = "Set the clinic's config.voice_id to one of the speakers named in this error, or clear it to use the default."
-            elif response.status in (401, 403):
-                fix = "SARVAM_API_KEY is invalid or lacks TTS access."
-            return _result(False, f"HTTP {response.status}: {message}", fix)
+            return _sarvam_tts_failure(
+                response.status, body[:300], settings.sarvam_tts_model
+            )
+    except GatewayError as exc:
+        return _sarvam_tts_failure(exc.status, exc.message[:300], settings.sarvam_tts_model)
     except asyncio.TimeoutError:
         return _result(False, "timed out contacting Sarvam", "Check network access to api.sarvam.ai")
     except Exception as exc:  # noqa: BLE001 -- a diagnostic must never raise

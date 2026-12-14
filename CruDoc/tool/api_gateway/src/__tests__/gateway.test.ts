@@ -10,6 +10,13 @@ import type { HttpClient, HttpResponseData, HttpStreamResponse } from "../http";
 import { IdempotencyStore } from "../idempotency";
 import { RateLimiter } from "../limits";
 import { MaskVault, StreamUnmasker } from "../mask";
+import {
+  SECRET_NAMES,
+  getSecret,
+  loadSecrets,
+  resetSecretsForTest,
+  type SecretManagerClientLike,
+} from "../secrets";
 import { UsageRecorder } from "../usage";
 
 function makeFakeJwt(iss: string): string {
@@ -83,9 +90,14 @@ function assertErrorShape(body: unknown, expectedCode: string): void {
   assert.equal(typeof obj.retryable, "boolean");
 }
 
-function createHarness(opts?: { nowFn?: () => number; isMember?: boolean }) {
+function createHarness(opts?: {
+  nowFn?: () => number;
+  isMember?: boolean;
+  db?: GatewayDeps["db"];
+}) {
   const nowFn = opts?.nowFn ?? (() => Date.now());
-  const config = new ConfigStore(null);
+  const db = opts?.db ?? null;
+  const config = new ConfigStore(db);
   const limits = new RateLimiter(nowFn);
   const usage = new UsageRecorder(null);
   const idem = new IdempotencyStore(null, nowFn);
@@ -122,7 +134,7 @@ function createHarness(opts?: { nowFn?: () => number; isMember?: boolean }) {
     usage,
     idem,
     http,
-    db: null,
+    db,
     verifyFirebaseToken: authDeps.verifyFirebaseIdToken,
     mintIdToken: async (targetUrl: string) => {
       mintedAudiences.push(targetUrl);
@@ -158,6 +170,7 @@ const TEST_ENV: Record<string, string> = {
 
 describe("Svayatta API Gateway", () => {
   beforeEach(() => {
+    resetSecretsForTest();
     for (const [k, v] of Object.entries(TEST_ENV)) {
       ENV_BACKUP[k] = process.env[k];
       process.env[k] = v;
@@ -165,6 +178,7 @@ describe("Svayatta API Gateway", () => {
   });
 
   afterEach(() => {
+    resetSecretsForTest();
     for (const k of Object.keys(TEST_ENV)) {
       if (ENV_BACKUP[k] === undefined) delete process.env[k];
       else process.env[k] = ENV_BACKUP[k];
@@ -1211,6 +1225,320 @@ describe("Svayatta API Gateway", () => {
     const vbReq = http.requests[http.requests.length - 1];
     assert.equal(vbReq.origin, "https://voice.example.com");
     assert.equal(vbReq.path, "/api/admin/calls?clinic_external_id=c1&days=7&limit=20");
+
+    await app.close();
+  });
+
+  it("loads secrets from Secret Manager, reloads on secretsUpdatedAt change, and falls back to env only when unreachable", async () => {
+    assert.equal((SECRET_NAMES as readonly string[]).includes("PLACES_API_KEY"), false);
+
+    // 1) Unreachable Secret Manager falls back to process.env
+    const unreachableClient: SecretManagerClientLike = {
+      async accessSecretVersion() {
+        throw Object.assign(new Error("14 UNAVAILABLE: metadata unreachable"), { code: 14 });
+      },
+    };
+    await loadSecrets({
+      client: unreachableClient,
+      projectId: "proj-test",
+    });
+    assert.equal(getSecret("GEMINI_API_KEY"), TEST_ENV.GEMINI_API_KEY);
+
+    // 2) Reachable Secret Manager loads secrets, treats missing/disabled as empty (not env fallback)
+    let versionTag = "v1";
+    let sarvamDisabled = false;
+    const accessedNames: string[] = [];
+    const mockClient: SecretManagerClientLike = {
+      async accessSecretVersion({ name }) {
+        accessedNames.push(name);
+        if (name.endsWith("/secrets/SARVAM_API_KEY/versions/latest") && sarvamDisabled) {
+          throw Object.assign(new Error("9 FAILED_PRECONDITION: no enabled version"), { code: 9 });
+        }
+        if (name.endsWith("/secrets/GEMINI_API_KEY/versions/latest")) {
+          return [{ payload: { data: Buffer.from(`gem-${versionTag}`, "utf8") } }];
+        }
+        if (name.endsWith("/secrets/SARVAM_API_KEY/versions/latest")) {
+          return [{ payload: { data: Buffer.from(`sarvam-${versionTag}`, "utf8") } }];
+        }
+        throw Object.assign(new Error("5 NOT_FOUND"), { code: 5 });
+      },
+    };
+
+    let snapshotCb:
+      | ((snap: { docs: Array<{ id: string; exists?: boolean; data(): Record<string, unknown> }> }) => void)
+      | undefined;
+    const emitSnapshot = (
+      docs: Array<{ id: string; exists?: boolean; data(): Record<string, unknown> }>,
+    ): void => {
+      if (!snapshotCb) throw new Error("onSnapshot callback not registered");
+      snapshotCb({ docs });
+    };
+    const mockDb = {
+      collection(col: string) {
+        assert.equal(col, "gatewayConfig");
+        return {
+          onSnapshot(
+            onNext: (snap: { docs: Array<{ id: string; exists?: boolean; data(): Record<string, unknown> }> }) => void,
+          ) {
+            snapshotCb = onNext;
+            return () => {};
+          },
+          async get() {
+            return { docs: [] };
+          },
+        };
+      },
+    } as unknown as GatewayDeps["db"];
+
+    const { app, config, http } = createHarness({ db: mockDb });
+    http.nextResponse = () => ({
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: Buffer.from(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] })),
+    });
+
+    await loadSecrets({
+      client: mockClient,
+      googleAuth: {
+        async getProjectId() {
+          return "proj-from-meta";
+        },
+      },
+    });
+
+    assert.ok(accessedNames.includes("projects/proj-from-meta/secrets/GEMINI_API_KEY/versions/latest"));
+    assert.equal(getSecret("GEMINI_API_KEY"), "gem-v1");
+    // Missing secret in SM does not fall back to process.env.YOUPI_API_KEY
+    assert.equal(getSecret("YOUPI_API_KEY"), "");
+
+    let reloadCount = 0;
+    const reloadPromiseChain: Promise<void>[] = [];
+    config.onSecretsUpdated(() => {
+      reloadCount += 1;
+      const p = loadSecrets({ client: mockClient, projectId: "proj-from-meta" });
+      reloadPromiseChain.push(p);
+      return p;
+    });
+    config.start();
+    assert.ok(snapshotCb, "onSnapshot should be registered");
+
+    // Initial snapshot sets baseline without double-reloading
+    emitSnapshot([
+      {
+        id: "global",
+        data: () => ({ enforceAppCheck: false, maskingEnabled: true, secretsUpdatedAt: { seconds: 100, nanoseconds: 0 } }),
+      },
+    ]);
+    assert.equal(reloadCount, 0);
+
+    // Updating another field with identical secretsUpdatedAt does NOT reload
+    emitSnapshot([
+      {
+        id: "global",
+        data: () => ({ enforceAppCheck: true, maskingEnabled: true, secretsUpdatedAt: { seconds: 100, nanoseconds: 0 } }),
+      },
+    ]);
+    assert.equal(reloadCount, 0);
+
+    // Changing secretsUpdatedAt triggers reload
+    versionTag = "v2";
+    sarvamDisabled = true;
+    emitSnapshot([
+      {
+        id: "global",
+        data: () => ({ enforceAppCheck: false, maskingEnabled: true, secretsUpdatedAt: { seconds: 200, nanoseconds: 0 } }),
+      },
+    ]);
+    assert.equal(reloadCount, 1);
+    await Promise.all(reloadPromiseChain);
+
+    assert.equal(getSecret("GEMINI_API_KEY"), "gem-v2");
+    assert.equal(getSecret("SARVAM_API_KEY"), "");
+
+    // Verify route uses reloaded GEMINI_API_KEY and disabled SARVAM_API_KEY returns 503
+    const gemRes = await app.inject({
+      method: "POST",
+      url: "/v1/gemini/generate",
+      headers: { authorization: `Bearer ${USER_TOKEN}` },
+      payload: {
+        model: "gemini-3.5-flash",
+        contents: [{ role: "user", parts: [{ text: "hello" }] }],
+      },
+    });
+    assert.equal(gemRes.statusCode, 200);
+    assert.equal(http.requests[0].headers?.["x-goog-api-key"], "gem-v2");
+
+    const sarvamRes = await app.inject({
+      method: "POST",
+      url: "/v1/sarvam/tts",
+      headers: { authorization: `Bearer ${USER_TOKEN}` },
+      payload: { text: "hello" },
+    });
+    assert.equal(sarvamRes.statusCode, 503);
+    assertErrorShape(sarvamRes.json(), "disabled");
+
+    await app.close();
+  });
+
+  it("places/maps reads googleMapsApiKey from Firestore system_config/client_keys and caches it 5 minutes", async () => {
+    let now = 1_700_000_000_000;
+    let firestoreReads = 0;
+    let currentKey = "maps-key-1";
+
+    const mockDb = {
+      collection(col: string) {
+        if (col === "system_config") {
+          return {
+            doc(docId: string) {
+              assert.equal(docId, "client_keys");
+              return {
+                async get() {
+                  firestoreReads += 1;
+                  return {
+                    exists: Boolean(currentKey),
+                    data: () => (currentKey ? { googleMapsApiKey: currentKey } : {}),
+                  };
+                },
+              };
+            },
+          };
+        }
+        return {
+          onSnapshot() {
+            return () => {};
+          },
+          async get() {
+            return { docs: [] };
+          },
+        };
+      },
+    } as unknown as GatewayDeps["db"];
+
+    // Set PLACES_API_KEY in env to prove it is ignored completely
+    process.env.PLACES_API_KEY = "stale-env-places-key";
+    try {
+      const { app, http } = createHarness({ nowFn: () => now, db: mockDb });
+      http.nextResponse = () => ({
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: Buffer.from(JSON.stringify({ suggestions: [] })),
+      });
+
+      const r1 = await app.inject({
+        method: "POST",
+        url: "/v1/places/autocomplete",
+        headers: { authorization: `Bearer ${USER_TOKEN}` },
+        payload: { input: "Pune" },
+      });
+      assert.equal(r1.statusCode, 200);
+      assert.equal(firestoreReads, 1);
+      assert.equal(http.requests[0].headers?.["X-Goog-Api-Key"], "maps-key-1");
+
+      // Within 5 minutes: served from cache
+      now += 4 * 60 * 1000;
+      currentKey = "maps-key-2";
+      const r2 = await app.inject({
+        method: "POST",
+        url: "/v1/places/details",
+        headers: { authorization: `Bearer ${USER_TOKEN}` },
+        payload: { placeId: "ChIJARFGVuR6wjsR" },
+      });
+      assert.equal(r2.statusCode, 200);
+      assert.equal(firestoreReads, 1);
+      assert.equal(http.requests[1].headers?.["X-Goog-Api-Key"], "maps-key-1");
+
+      // After 5 minutes: refreshes from Firestore
+      now += 2 * 60 * 1000;
+      const r3 = await app.inject({
+        method: "POST",
+        url: "/v1/maps/geocode",
+        headers: { authorization: `Bearer ${USER_TOKEN}` },
+        payload: { address: "Pune, India" },
+      });
+      assert.equal(r3.statusCode, 200);
+      assert.equal(firestoreReads, 2);
+      assert.ok(http.requests[2].path.includes("key=maps-key-2"));
+
+      await app.close();
+
+      // Missing key (db: null) returns 503 disabled
+      const noDbHarness = createHarness({ nowFn: () => now, db: null });
+      const rMissing = await noDbHarness.app.inject({
+        method: "POST",
+        url: "/v1/places/autocomplete",
+        headers: { authorization: `Bearer ${USER_TOKEN}` },
+        payload: { input: "Pune" },
+      });
+      assert.equal(rMissing.statusCode, 503);
+      assertErrorShape(rMissing.json(), "disabled");
+      await noDbHarness.app.close();
+    } finally {
+      delete process.env.PLACES_API_KEY;
+    }
+  });
+
+  it("sarvam tts builds the expected vendor request, allows user and backend, enforces 2500 char cap, and is never masked", async () => {
+    const { app, http } = createHarness();
+    http.nextResponse = () => ({
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: Buffer.from(JSON.stringify({ request_id: "tts_1", audios: ["UklGRg=="] })),
+    });
+
+    const piiText = "Namaste Ravi Kumar, please call 9876543210 or email ravi@example.com.";
+    const userRes = await app.inject({
+      method: "POST",
+      url: "/v1/sarvam/tts",
+      headers: { authorization: `Bearer ${USER_TOKEN}` },
+      payload: {
+        text: piiText,
+        target_language_code: "hi-IN",
+        speaker: "priya",
+        model: "bulbul:v3",
+        mask: { names: ["Ravi Kumar"] },
+      },
+    });
+    assert.equal(userRes.statusCode, 200);
+    assert.deepEqual(userRes.json(), { request_id: "tts_1", audios: ["UklGRg=="] });
+
+    assert.equal(http.requests.length, 1);
+    const reqSent = http.requests[0];
+    assert.equal(reqSent.origin, "https://api.sarvam.ai");
+    assert.equal(reqSent.path, "/text-to-speech");
+    assert.equal(reqSent.method, "POST");
+    assert.equal(reqSent.headers?.["api-subscription-key"], TEST_ENV.SARVAM_API_KEY);
+    assert.equal(reqSent.headers?.["Content-Type"], "application/json");
+    assert.deepEqual(JSON.parse(String(reqSent.body)), {
+      text: piiText,
+      target_language_code: "hi-IN",
+      speaker: "priya",
+      model: "bulbul:v3",
+    });
+
+    // Backend caller with defaults
+    const backendRes = await app.inject({
+      method: "POST",
+      url: "/v1/sarvam/tts",
+      headers: { authorization: `Bearer ${BACKEND_TOKEN}` },
+      payload: { text: "a".repeat(2500) },
+    });
+    assert.equal(backendRes.statusCode, 200);
+    assert.deepEqual(JSON.parse(String(http.requests[1].body)), {
+      text: "a".repeat(2500),
+      target_language_code: "en-IN",
+      speaker: "priya",
+      model: "bulbul:v3",
+    });
+
+    // Text over 2500 chars -> 413 too_large
+    const tooLongRes = await app.inject({
+      method: "POST",
+      url: "/v1/sarvam/tts",
+      headers: { authorization: `Bearer ${USER_TOKEN}` },
+      payload: { text: "a".repeat(2501) },
+    });
+    assert.equal(tooLongRes.statusCode, 413);
+    assertErrorShape(tooLongRes.json(), "too_large");
 
     await app.close();
   });

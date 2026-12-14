@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import * as crypto from "crypto";
 import {Readable} from "stream";
+import {assertSuperAdmin} from "./super-admin-guard";
 import type * as Archiver from "archiver";
 import {decryptField, getPepper} from "./crypto/patientCipher";
 import {ensureCrudocId, formatCrudocId, spend} from "./crudoc-id";
@@ -40,13 +41,9 @@ function requireUid(request: CallableRequest): string {
   return uid;
 }
 
-function requireSuperAdmin(request: CallableRequest): string {
-  const uid = requireUid(request);
-  const token = request.auth?.token;
-  if (token?.role !== "superAdmin" || token?.isTwoFAVerified !== true) {
-    throw new HttpsError("permission-denied", "Super Admin access required.");
-  }
-  return uid;
+async function requireSuperAdmin(request: CallableRequest): Promise<string> {
+  requireUid(request);
+  return assertSuperAdmin(request.auth as any);
 }
 
 export interface BlockState {
@@ -582,7 +579,7 @@ export async function reportReferrer(request: CallableRequest) {
 
 /** reportDownload {reportId}: signed URL for Super Admin only. */
 export async function reportDownload(request: CallableRequest) {
-  const uid = requireSuperAdmin(request);
+  const uid = await requireSuperAdmin(request);
   const reportId = typeof request.data?.reportId === "string" ?
     request.data.reportId.trim() : "";
   if (!reportId) throw new HttpsError("invalid-argument", "reportId is required.");
@@ -620,7 +617,7 @@ export async function reportDownload(request: CallableRequest) {
 
 /** reportResolve {reportId, outcome, note}: resolve an open report (Super Admin only). */
 export async function reportResolve(request: CallableRequest) {
-  const uid = requireSuperAdmin(request);
+  const uid = await requireSuperAdmin(request);
   const data = request.data || {};
   const reportId = typeof data.reportId === "string" ? data.reportId.trim() : "";
   if (!reportId) throw new HttpsError("invalid-argument", "reportId is required.");

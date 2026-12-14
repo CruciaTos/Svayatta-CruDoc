@@ -17,9 +17,11 @@ let db;
 beforeEach(() => {
   db = new NestedFakeDb();
   installNestedFake(db);
+  db.seed('superAdminAllowlist/a@svayatta.in', {note: 'test'});
 });
 
-const SA = {auth: {uid: 'sa1', token: {role: 'superAdmin', email: 'a@svayatta.in'}}};
+const SA = {auth: {uid: 'sa1', token: {role: 'superAdmin', email: 'a@svayatta.in', isTwoFAVerified: true,
+  mfaAt: Math.floor(Date.now() / 1000), mfaExp: Math.floor(Date.now() / 1000) + 3600}}};
 const grant = (data, auth = SA.auth) => grantScanCredits.run({auth, data});
 
 describe('priceScanPages', () => {

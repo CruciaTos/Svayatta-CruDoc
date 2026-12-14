@@ -426,7 +426,9 @@ test('refused without Super Admin + 2FA claims; works with them', async () => {
   await rejects('permission-denied', call('sa', {action: 'reportDownload', reportId: 'rep_0000000001'}, {role: 'superAdmin'}));
   await rejects('permission-denied', call('sa', {action: 'reportResolve', reportId: 'rep_0000000001', outcome: 'valid'}));
 
-  const saToken = {role: 'superAdmin', isTwoFAVerified: true};
+  const saToken = {role: 'superAdmin', isTwoFAVerified: true, email: 'sa@svayatta.in',
+    mfaAt: Math.floor(Date.now() / 1000), mfaExp: Math.floor(Date.now() / 1000) + 3600};
+  db.seed('superAdminAllowlist/sa@svayatta.in', {note: 'test'});
   const {url} = await call('sa', {action: 'reportDownload', reportId: 'rep_0000000001'}, saToken);
   assert.ok(url.includes('report-rep_0000000001.zip'));
 

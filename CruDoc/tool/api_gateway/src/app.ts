@@ -67,7 +67,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerWhatsAppRoutes(app, deps);
   registerGmailRoutes(app, deps);
   registerGoogleRoutes(app, deps);
-  registerPlacesRoutes(app, deps);
+  registerPlacesRoutes(app, deps, options.nowFn);
   registerAbdmRoutes(app, deps);
   registerVoicebotRoutes(app, deps);
   registerYoupiRoutes(app, deps);

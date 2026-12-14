@@ -1,6 +1,7 @@
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {defineSecret, defineString} from "firebase-functions/params";
 import * as admin from "firebase-admin";
+import {logAlert, requireSuperAdmin} from "./admin-guard";
 
 /**
  * Super Admin control plane for the premium AI phone receptionist.
@@ -154,11 +155,12 @@ export const manageReceptionistLines = onCall(
     region: "asia-south1",
     maxInstances: 5,
     secrets: [voiceServiceAdminKey, voiceBotApiKeySecret],
+    enforceAppCheck: process.env.ADMIN_ENFORCE_APP_CHECK === "true",
   },
   async (request) => {
-    if (!request.auth || request.auth.token.role !== "superAdmin") {
-      throw new HttpsError("permission-denied", "Only Super Admin can manage receptionist lines");
-    }
+    const {uid, email} = await requireSuperAdmin(request, {
+      freshMfaSeconds: 300,
+    });
     const data = (request.data || {}) as Json;
     const action = str(data.action, "action");
 
@@ -196,6 +198,7 @@ export const manageReceptionistLines = onCall(
       const result = await callVoiceService(
         "DELETE", `/api/admin/receptionist-lines/${encodeURIComponent(twilioNumber)}`);
       await audit(request, "deactivatedReceptionistLine", {twilioNumber});
+      await logAlert("receptionist_line_deactivated", {uid, email}, {twilioNumber});
       return result;
     }
 
@@ -205,6 +208,10 @@ export const manageReceptionistLines = onCall(
       const result = await callVoiceService(
         "PUT", `/api/admin/clinics/${encodeURIComponent(clinicId)}/entitlement`, {enabled});
       await audit(request, "setReceptionistEntitlement", {clinicId, enabled});
+      await logAlert("receptionist_entitlement_updated", {uid, email}, {
+        clinicId,
+        enabled,
+      });
       return result;
     }
 
@@ -274,6 +281,11 @@ export const manageReceptionistLines = onCall(
       const result = await callVoiceService(
         "PUT", `/api/admin/receptionist-lines/${encodeURIComponent(twilioNumber)}`, line);
       await audit(request, "upsertedReceptionistLine", {twilioNumber, clinicId, doctorIds});
+      await logAlert("receptionist_line_upserted", {uid, email}, {
+        twilioNumber,
+        clinicId,
+        doctorCount: doctorIds.length,
+      });
       return result;
     }
 

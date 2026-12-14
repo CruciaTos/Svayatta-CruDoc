@@ -25,6 +25,7 @@ import 'package:doctor_management_app/features/dental/dental_features.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
 import 'package:doctor_management_app/core/services/account_server_check.dart';
+import 'package:doctor_management_app/core/services/app_check_setup.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
 import 'package:doctor_management_app/core/services/cipher_heal.dart';
 import 'package:doctor_management_app/core/services/encryption_key_manager.dart';
@@ -88,6 +89,8 @@ Future<void> main() async {
     // its options differ from ours, keep the native one rather than crash.
     if (e.code != 'duplicate-app') rethrow;
   }
+
+  await setupAppCheck();
 
   if (_useFirebaseEmulators) {
     await FirebaseAuth.instance.useAuthEmulator(_emulatorHost, 9099);

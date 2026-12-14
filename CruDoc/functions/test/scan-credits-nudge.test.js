@@ -18,7 +18,8 @@ const {SCAN_CREDITS_LOW, buildMessageComponents} = require('../lib/whatsapp/temp
 
 const CLINIC = 'c1';
 const CONFIG = {token: 't', phoneNumberId: 'platform-number', graphVersion: 'v23.0', templateName: 'x', mode: 'live'};
-const SA = {auth: {uid: 'sa1', token: {role: 'superAdmin', email: 'a@svayatta.in'}}};
+const SA = {auth: {uid: 'sa1', token: {role: 'superAdmin', email: 'a@svayatta.in', isTwoFAVerified: true,
+  mfaAt: Math.floor(Date.now() / 1000), mfaExp: Math.floor(Date.now() / 1000) + 3600}}};
 
 let db;
 let sent;
@@ -36,6 +37,7 @@ const deps = {
 beforeEach(() => {
   db = new NestedFakeDb();
   installNestedFake(db);
+  db.seed('superAdminAllowlist/a@svayatta.in', {note: 'test'});
   sent = [];
   config = CONFIG;
   sendError = null;

@@ -2,6 +2,7 @@ import * as functions from "firebase-functions/v1";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
+import {assertSuperAdmin} from "./super-admin-guard";
 import {grantScanCredits as grantCredits, MAX_GRANT_PAGES} from "./scan-credits";
 
 function getDb() {
@@ -32,6 +33,7 @@ const auth: admin.auth.Auth = new Proxy({} as admin.auth.Auth, {
 
 export const logAdminAction = functions.region("asia-south1").https.onCall(async (data: any, context: functions.https.CallableContext) => {
   // Verify Super Admin
+  await assertSuperAdmin(context.auth as any, {});
   if (!context.auth || context.auth.token.role !== "superAdmin") {
     throw new functions.https.HttpsError(
       "permission-denied",
@@ -84,6 +86,7 @@ export const logAdminAction = functions.region("asia-south1").https.onCall(async
 export const createDoctor = functions.region("asia-south1").https.onCall(
   async (data: any, context: functions.https.CallableContext) => {
   // Verify Super Admin
+    await assertSuperAdmin(context.auth as any, {freshMfaSeconds: 300, action: "create_doctor"});
     if (!context.auth || context.auth.token.role !== "superAdmin") {
       throw new functions.https.HttpsError(
         "permission-denied",
@@ -285,6 +288,7 @@ function encryptDoctorValue(value: string, doctorId: string): string {
 // ============================================================
 
 export const changeDoctorPlan = functions.region("asia-south1").https.onCall(async (data: any, context: functions.https.CallableContext) => {
+  await assertSuperAdmin(context.auth as any, {});
   if (!context.auth || context.auth.token.role !== "superAdmin") {
     throw new functions.https.HttpsError("permission-denied", "Unauthorized");
   }
@@ -433,6 +437,7 @@ export const calculateDashboardStats = functions.region("asia-south1").pubsub
 // ============================================================
 
 export const extendTrial = functions.region("asia-south1").https.onCall(async (data: any, context: functions.https.CallableContext) => {
+  await assertSuperAdmin(context.auth as any, {});
   if (!context.auth || context.auth.token.role !== "superAdmin") {
     throw new functions.https.HttpsError("permission-denied", "Unauthorized");
   }
@@ -478,6 +483,7 @@ export const extendTrial = functions.region("asia-south1").https.onCall(async (d
 // ============================================================
 
 export const sendAnnouncement = functions.region("asia-south1").https.onCall(async (data: any, context: functions.https.CallableContext) => {
+  await assertSuperAdmin(context.auth as any, {});
   if (!context.auth || context.auth.token.role !== "superAdmin") {
     throw new functions.https.HttpsError("permission-denied", "Unauthorized");
   }
@@ -557,6 +563,7 @@ export const manageDoctorAccount = onCall(
   {region: "asia-south1", maxInstances: 5},
   async (request) => {
     const caller = request.auth;
+    await assertSuperAdmin(caller as any, {freshMfaSeconds: 300, action: "manage_doctor_account"});
     if (!caller || caller.token.role !== "superAdmin") {
       throw new HttpsError("permission-denied", "Unauthorized");
     }
@@ -625,6 +632,7 @@ export const grantScanCredits = onCall(
   {region: "asia-south1", maxInstances: 5},
   async (request) => {
     const caller = request.auth;
+    await assertSuperAdmin(caller as any, {});
     if (!caller || caller.token.role !== "superAdmin") {
       throw new HttpsError("permission-denied", "Unauthorized");
     }

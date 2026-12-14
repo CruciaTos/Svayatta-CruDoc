@@ -25,7 +25,13 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isAuthenticated()
         && request.auth.token.role == 'superAdmin'
-        && request.auth.token.isTwoFAVerified == true;
+        && request.auth.token.isTwoFAVerified == true
+        && 'mfaExp' in request.auth.token
+        && (request.auth.token.mfaExp is int || request.auth.token.mfaExp is float)
+        && request.auth.token.mfaExp > request.time.toMillis() / 1000
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/superAdminAllowlist/$(request.auth.token.email.lower()));
     }
 
     function isSelf(userId) {
@@ -1126,7 +1132,9 @@ service cloud.firestore {
       // Delete/suspend markers are written only by the deleteDoctor /
       // toggleDoctorStatus functions, so a deleted or suspended doctor
       // can't switch their own account back on.
-      allow create: if isSuperAdmin()
+      allow create: if (isSuperAdmin()
+          && request.resource.data.get('role', '') != 'superAdmin'
+          && !('twoFASecret' in request.resource.data))
         || (isSelf(userId)
           && (!('role' in request.resource.data)
             || request.resource.data.role == 'doctor')
@@ -1139,7 +1147,10 @@ service cloud.firestore {
             'lastPaymentAmount', 'lastPaymentMethod', 'trialStartedAt', 'crudocId',
             'deletedAt', 'deletedBy', 'suspendedAt', 'suspendedBy',
             'suspensionReason']));
-      allow update: if isSuperAdmin()
+      allow update: if (isSuperAdmin()
+          && !(request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
+            && request.resource.data.get('role', '') == 'superAdmin')
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['twoFASecret']))
         || (isSelf(userId)
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
               || (request.resource.data.role == 'doctor' && (!('role' in resource.data) || resource.data.role == 'doctor')))
@@ -1356,7 +1367,8 @@ service cloud.firestore {
     // limits; the gateway writes usage, health and idempotency records with
     // its service account (Admin SDK, bypasses rules). No client access.
     match /gatewayConfig/{docId} {
-      allow read, write: if isSuperAdmin();
+      allow read: if isSuperAdmin();
+      allow write: if false;
     }
     match /gatewayUsage/{docId} {
       allow read: if isSuperAdmin();
@@ -1381,6 +1393,32 @@ service cloud.firestore {
 
     match /app_config/digilocker {
       allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // ============================================================
+    // SUPER ADMIN HARDENING COLLECTIONS
+    // ============================================================
+
+    match /superAdminAllowlist/{email} {
+      allow read, write: if false;
+    }
+
+    match /superAdminMfa/{uid} {
+      allow read, write: if false;
+    }
+
+    match /adminRate/{uid} {
+      allow read, write: if false;
+    }
+
+    match /pendingSecretChanges/{changeId} {
+      allow read: if isSuperAdmin();
+      allow write: if false;
+    }
+
+    match /adminEvents/{eventId} {
+      allow read: if isSuperAdmin();
       allow write: if false;
     }
 

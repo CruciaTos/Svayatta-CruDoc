@@ -68,13 +68,24 @@ export function defaultVendorConfig(vendor: Vendor): VendorGatewayConfig {
 
 const CACHE_TTL_MS = 15_000;
 
+export type SecretsUpdatedCallback = () => void | Promise<void>;
+
 export class ConfigStore {
   private globalConfig: GlobalGatewayConfig = { ...DEFAULT_GLOBAL_CONFIG };
   private vendorConfigs = new Map<Vendor, VendorGatewayConfig>();
   private unsubscribe: (() => void) | null = null;
   private lastRefreshMs = 0;
+  private lastSecretsUpdatedAt: string | null | undefined = undefined;
+  private secretsUpdatedCallbacks = new Set<SecretsUpdatedCallback>();
 
   constructor(private readonly db: Firestore | null = null) {}
+
+  onSecretsUpdated(cb: SecretsUpdatedCallback): () => void {
+    this.secretsUpdatedCallbacks.add(cb);
+    return () => {
+      this.secretsUpdatedCallbacks.delete(cb);
+    };
+  }
 
   /** Starts the Firestore `gatewayConfig` snapshot listener (15 s cache fallback). */
   start(): void {
@@ -158,6 +169,14 @@ export class ConfigStore {
           enforceAppCheck: data.enforceAppCheck === true,
           maskingEnabled: data.maskingEnabled !== false,
         };
+        const nextSecretsUpdatedAt = serializeTimestamp(data.secretsUpdatedAt);
+        const changed =
+          this.lastSecretsUpdatedAt !== undefined &&
+          nextSecretsUpdatedAt !== this.lastSecretsUpdatedAt;
+        this.lastSecretsUpdatedAt = nextSecretsUpdatedAt;
+        if (changed) {
+          this.notifySecretsUpdated();
+        }
         continue;
       }
       if ((VENDORS as readonly string[]).includes(doc.id)) {
@@ -185,6 +204,7 @@ export class ConfigStore {
 
     if (!seenGlobal) {
       this.globalConfig = { ...DEFAULT_GLOBAL_CONFIG };
+      this.lastSecretsUpdatedAt = null;
     }
     for (const v of VENDORS) {
       if (!seenVendors.has(v)) {
@@ -192,6 +212,37 @@ export class ConfigStore {
       }
     }
   }
+
+  private notifySecretsUpdated(): void {
+    for (const cb of this.secretsUpdatedCallbacks) {
+      try {
+        const res = cb();
+        if (res && typeof (res as Promise<void>).catch === "function") {
+          void (res as Promise<void>).catch((err) => {
+            console.warn("[config] secretsUpdated callback failed:", (err as Error).message);
+          });
+        }
+      } catch (err) {
+        console.warn("[config] secretsUpdated callback failed:", (err as Error).message);
+      }
+    }
+  }
+}
+
+function serializeTimestamp(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === "number" || typeof raw === "string") return String(raw);
+  if (raw instanceof Date) return String(raw.getTime());
+  if (typeof raw === "object") {
+    const obj = raw as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof obj.toMillis === "function") {
+      return String(obj.toMillis());
+    }
+    if (typeof obj.seconds === "number") {
+      return `${obj.seconds}:${obj.nanoseconds ?? 0}`;
+    }
+  }
+  return String(raw);
 }
 
 function positiveIntOr(raw: unknown, fallback: number): number {

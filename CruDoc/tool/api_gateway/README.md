@@ -13,6 +13,7 @@ Cloud Run middle layer (`api-gateway`, `asia-south1`, `https://api.svayatta.in`)
 | `POST /v1/sarvam/stt` | user, backend | Multipart audio (`wav/mp3/ogg`, ≤ 1 MB) → Sarvam `/speech-to-text` |
 | `WS /v1/sarvam/stt-stream` | user | Exact `tool/voice_relay` protocol → Sarvam realtime STT WS |
 | `POST /v1/sarvam/translate` | user, backend | Sarvam `/translate` (PII masked/unmasked) |
+| `POST /v1/sarvam/tts` | user, backend | Sarvam `/text-to-speech` (not masked, text ≤ 2500 chars) → Sarvam JSON reply |
 | `POST /v1/sarvam/doc-ocr` | user, backend | Multipart file (≤ 10 MB) → Sarvam `/doc-ai/v1/job/extract` (+ polling) |
 | `POST /v1/whatsapp/send` | backend | `{ phoneNumberId, payload, idempotencyKey }` → Graph `/messages` (24 h idempotency) |
 | `POST /v1/whatsapp/media` | backend | `{ mediaId }` → Graph media bytes |
@@ -31,10 +32,17 @@ Cloud Run middle layer (`api-gateway`, `asia-south1`, `https://api.svayatta.in`)
 | `GET /v1/github/latest-release` | user | Latest release `{ tag, url, assets }` (cached 10 min) |
 | `POST\|GET /hooks/{vendor}` | vendor | Inbound webhook signature + replay check → forwarded with SA ID token to `HOOK_TARGET_<VENDOR>` (`whatsapp`, `sarvam`, `youpi`, `abdm`, `voicebot`, `razorpay`) |
 
+## Keys
+
+Vendor keys are entered only in the **Super Admin** console (`functions-admin` writes new versions to Google Secret Manager and updates `gatewayConfig/global.secretsUpdatedAt`). On start, the gateway reads every secret below via Secret Manager (`accessSecretVersion .../versions/latest`) and reloads all secrets automatically whenever `gatewayConfig/global.secretsUpdatedAt` changes — no redeploy or `--set-secrets` mount is needed. Environment variables are used only as a fallback when Secret Manager is unreachable (local runs).
+
+The one exception is the **Google Maps key**, which the app also needs on the device: it stays in Firestore `system_config/client_keys.googleMapsApiKey` (cached 5 minutes by the gateway's Places/Maps routes; `PLACES_API_KEY` is not used).
+
 ## Environment Variables
 
 ### Runtime Config
 - `PORT` — Listening port (default `8080`)
+- `GOOGLE_CLOUD_PROJECT` — Optional project ID override for local runs (on Cloud Run, resolved automatically via `google-auth-library` `getProjectId()`)
 - `GATEWAY_AUDIENCE` — Expected audience for backend Google SA ID tokens (default `https://api.svayatta.in`)
 - `BACKEND_SERVICE_ACCOUNTS` — Comma-separated allowlist of backend service account emails
 - `ABDM_ENV` — `sandbox` (default) or `production`
@@ -45,17 +53,21 @@ Cloud Run middle layer (`api-gateway`, `asia-south1`, `https://api.svayatta.in`)
 - `PATIENT_KEK_PEPPER` — Required only if `gmail/send` unseals `clinics/{id}/private/gmail` directly
 - `GITHUB_RELEASE_REPO` — GitHub `owner/repo` slug (default `CruciaTos/crudoc-releases`)
 - `SARVAM_STT_MODEL` / `SARVAM_LANGUAGE` — Defaults `saaras:v4` / `en-IN`
-- `SECRET_VERSIONS_JSON` — Optional JSON map `{ "SECRET_NAME": "version" }` synced to `gatewayConfig/global.secretVersions` on start
 - `HOOK_TARGET_WHATSAPP`, `HOOK_TARGET_SARVAM`, `HOOK_TARGET_YOUPI`, `HOOK_TARGET_ABDM`, `HOOK_TARGET_VOICEBOT`, `HOOK_TARGET_RAZORPAY` — Internal Cloud Function URLs for relayed webhooks
 
 ### Secret Manager Secrets
-`GEMINI_API_KEY`, `SARVAM_API_KEY`, `SARVAM_WEBHOOK_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GOOGLE_DESKTOP_CLIENT_ID`, `GOOGLE_DESKTOP_CLIENT_SECRET`, `PLACES_API_KEY`, `ABDM_CLIENT_ID`, `ABDM_CLIENT_SECRET`, `ABDM_CALLBACK_KEY`, `VOICE_BOT_API_KEY`, `VOICE_SERVICE_ADMIN_KEY`, `YOUPI_API_KEY`, `YOUPI_WEBHOOK_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `DIGILOCKER_CLIENT_ID`, `DIGILOCKER_CLIENT_SECRET`.
+`GEMINI_API_KEY`, `SARVAM_API_KEY`, `SARVAM_WEBHOOK_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GOOGLE_DESKTOP_CLIENT_ID`, `GOOGLE_DESKTOP_CLIENT_SECRET`, `ABDM_CLIENT_ID`, `ABDM_CLIENT_SECRET`, `ABDM_CALLBACK_KEY`, `VOICE_BOT_API_KEY`, `VOICE_SERVICE_ADMIN_KEY`, `YOUPI_API_KEY`, `YOUPI_WEBHOOK_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `DIGILOCKER_CLIENT_ID`, `DIGILOCKER_CLIENT_SECRET`.
+
+## IAM (Gateway Service Account)
+
+The Cloud Run service account for `api-gateway` needs:
+- `roles/secretmanager.secretAccessor` — to read vendor secrets from Secret Manager on start and on `gatewayConfig/global.secretsUpdatedAt` updates.
+- Firestore access (e.g., `roles/datastore.user`) — to read `gatewayConfig/*`, `system_config/client_keys`, and `clinics/{id}/members/{uid}`, and to write `gatewayUsage/*`, `gatewayHealth/*`, and `gatewayIdem/*`.
 
 ## Deploy
 
 ```bash
-gcloud run deploy api-gateway --source . --region asia-south1 --min-instances 1 --timeout 3600 \
-  --set-secrets GEMINI_API_KEY=GEMINI_API_KEY:latest,SARVAM_API_KEY=SARVAM_API_KEY:latest,SARVAM_WEBHOOK_SECRET=SARVAM_WEBHOOK_SECRET:latest,WHATSAPP_ACCESS_TOKEN=WHATSAPP_ACCESS_TOKEN:latest,WHATSAPP_APP_SECRET=WHATSAPP_APP_SECRET:latest,WHATSAPP_WEBHOOK_VERIFY_TOKEN=WHATSAPP_WEBHOOK_VERIFY_TOKEN:latest,GMAIL_OAUTH_CLIENT_ID=GMAIL_OAUTH_CLIENT_ID:latest,GMAIL_OAUTH_CLIENT_SECRET=GMAIL_OAUTH_CLIENT_SECRET:latest,GOOGLE_DESKTOP_CLIENT_ID=GOOGLE_DESKTOP_CLIENT_ID:latest,GOOGLE_DESKTOP_CLIENT_SECRET=GOOGLE_DESKTOP_CLIENT_SECRET:latest,PLACES_API_KEY=PLACES_API_KEY:latest,ABDM_CLIENT_ID=ABDM_CLIENT_ID:latest,ABDM_CLIENT_SECRET=ABDM_CLIENT_SECRET:latest,ABDM_CALLBACK_KEY=ABDM_CALLBACK_KEY:latest,VOICE_BOT_API_KEY=VOICE_BOT_API_KEY:latest,VOICE_SERVICE_ADMIN_KEY=VOICE_SERVICE_ADMIN_KEY:latest,YOUPI_API_KEY=YOUPI_API_KEY:latest,YOUPI_WEBHOOK_SECRET=YOUPI_WEBHOOK_SECRET:latest,RAZORPAY_WEBHOOK_SECRET=RAZORPAY_WEBHOOK_SECRET:latest,DIGILOCKER_CLIENT_ID=DIGILOCKER_CLIENT_ID:latest,DIGILOCKER_CLIENT_SECRET=DIGILOCKER_CLIENT_SECRET:latest
+gcloud run deploy api-gateway --source . --region asia-south1 --min-instances 1 --timeout 3600
 ```
 
 ## Cloud Logging 180-Day Retention (CERT-In)

@@ -7,7 +7,7 @@ import type { GatewayDeps } from "./context";
 import { PooledHttpClient } from "./http";
 import { IdempotencyStore } from "./idempotency";
 import { RateLimiter } from "./limits";
-import { syncSecretVersions } from "./secrets";
+import { loadSecrets } from "./secrets";
 import { UsageRecorder } from "./usage";
 
 const PORT = Number(process.env.PORT || 8080);
@@ -22,10 +22,9 @@ async function main(): Promise<void> {
   const appCheck = admin.appCheck();
 
   const config = new ConfigStore(db);
+  config.onSecretsUpdated(() => loadSecrets());
   config.start();
-  await syncSecretVersions(db).catch((err) => {
-    console.warn("[server] syncSecretVersions failed:", (err as Error).message);
-  });
+  await loadSecrets();
 
   const limits = new RateLimiter();
   const usage = new UsageRecorder(db);

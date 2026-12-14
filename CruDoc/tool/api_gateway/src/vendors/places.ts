@@ -7,15 +7,43 @@ import {
   type GatewayDeps,
 } from "../context";
 import { GatewayError } from "../errors";
-import { requireSecret } from "../secrets";
 
 const PLACES_ORIGIN = "https://places.googleapis.com";
 const MAPS_ORIGIN = "https://maps.googleapis.com";
+const MAPS_KEY_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const PLACE_ID_RE = /^[A-Za-z0-9_-]{3,256}$/;
 const FIELD_MASK_RE = /^[A-Za-z0-9_.,*]+$/;
 
-export function registerPlacesRoutes(app: FastifyInstance, deps: GatewayDeps): void {
+export function registerPlacesRoutes(
+  app: FastifyInstance,
+  deps: GatewayDeps,
+  nowFn: () => number = () => Date.now(),
+): void {
+  let cachedMapsKey = "";
+  let cachedMapsKeyExpiresAt = 0;
+
+  async function requireGoogleMapsApiKey(): Promise<string> {
+    const now = nowFn();
+    if (cachedMapsKey && now < cachedMapsKeyExpiresAt) {
+      return cachedMapsKey;
+    }
+    if (!deps.db) {
+      throw new GatewayError("disabled", "Google Maps API key is not configured.", false);
+    }
+    const snap = await deps.db.collection("system_config").doc("client_keys").get();
+    const raw = snap.exists ? snap.data()?.googleMapsApiKey : undefined;
+    const key = typeof raw === "string" ? raw.trim() : "";
+    if (!key) {
+      cachedMapsKey = "";
+      cachedMapsKeyExpiresAt = 0;
+      throw new GatewayError("disabled", "Google Maps API key is not configured.", false);
+    }
+    cachedMapsKey = key;
+    cachedMapsKeyExpiresAt = now + MAPS_KEY_CACHE_TTL_MS;
+    return key;
+  }
+
   // POST /v1/places/autocomplete (user)
   app.post("/v1/places/autocomplete", async (req, reply) => {
     await runRoute(
@@ -24,7 +52,7 @@ export function registerPlacesRoutes(app: FastifyInstance, deps: GatewayDeps): v
       reply,
       { vendor: "places", op: "autocomplete", allow: ["user"] },
       async ({ cfg }) => {
-        const apiKey = requireSecret("PLACES_API_KEY");
+        const apiKey = await requireGoogleMapsApiKey();
         const body = asPlainObject(req.body);
         assertNoCallerUrlFields(body, new Set(["origin"]));
 
@@ -64,7 +92,7 @@ export function registerPlacesRoutes(app: FastifyInstance, deps: GatewayDeps): v
       reply,
       { vendor: "places", op: "details", allow: ["user"] },
       async ({ cfg }) => {
-        const apiKey = requireSecret("PLACES_API_KEY");
+        const apiKey = await requireGoogleMapsApiKey();
         const body = asPlainObject(req.body);
         assertNoCallerUrlFields(body);
 
@@ -106,7 +134,7 @@ export function registerPlacesRoutes(app: FastifyInstance, deps: GatewayDeps): v
       reply,
       { vendor: "places", op: "geocode", allow: ["user"] },
       async ({ cfg }) => {
-        const apiKey = requireSecret("PLACES_API_KEY");
+        const apiKey = await requireGoogleMapsApiKey();
         const body = asPlainObject(req.body);
         assertNoCallerUrlFields(body);
 
@@ -144,7 +172,7 @@ export function registerPlacesRoutes(app: FastifyInstance, deps: GatewayDeps): v
       reply,
       { vendor: "places", op: "static", allow: ["user"] },
       async ({ cfg }) => {
-        const apiKey = requireSecret("PLACES_API_KEY");
+        const apiKey = await requireGoogleMapsApiKey();
         const body = asPlainObject(req.body);
         assertNoCallerUrlFields(body);
 

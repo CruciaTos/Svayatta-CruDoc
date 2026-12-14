@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -79,12 +80,23 @@ class GatewayClient {
       token = await FirebaseAuth.instance.currentUser?.getIdToken();
     } catch (_) {}
     final resolvedClinicId = _resolveClinicId(clinicId);
-    // App Check skipped: firebase_app_check is not in pubspec.yaml.
+    String? appCheckToken;
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.windows &&
+            defaultTargetPlatform != TargetPlatform.linux)) {
+      try {
+        final raw = await FirebaseAppCheck.instance.getToken();
+        if (raw != null && raw.isNotEmpty) {
+          appCheckToken = raw;
+        }
+      } catch (_) {}
+    }
     return {
       'Content-Type': ?contentType,
       'Accept': ?accept,
       'Authorization': ?(token == null ? null : 'Bearer $token'),
       'X-Clinic-Id': ?resolvedClinicId,
+      'X-Firebase-AppCheck': ?appCheckToken,
     };
   }
 

@@ -15,6 +15,7 @@ import { requireSecret } from "../secrets";
 const SARVAM_ORIGIN = "https://api.sarvam.ai";
 const STT_MAX_BYTES = 1024 * 1024; // 1 MB
 const DOC_OCR_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+const TTS_MAX_TEXT_CHARS = 2500;
 const POLL_INTERVAL_MS = 2000;
 const DOC_OCR_DEADLINE_MS = 55_000;
 
@@ -306,6 +307,74 @@ export function registerSarvamRoutes(app: FastifyInstance, deps: GatewayDeps): v
         }
 
         throw new GatewayError("timeout", "Sarvam doc-ocr timed out waiting for results.", true);
+      },
+    );
+  });
+
+  // POST /v1/sarvam/tts (user, backend; not masked, text <= 2500 chars)
+  app.post("/v1/sarvam/tts", async (req, reply) => {
+    await runRoute(
+      deps,
+      req,
+      reply,
+      { vendor: "sarvam", op: "tts", allow: ["user", "backend"] },
+      async ({ cfg }) => {
+        const apiKey = requireSecret("SARVAM_API_KEY");
+        const body = asPlainObject(req.body);
+        assertNoCallerUrlFields(body);
+
+        if (typeof body.text !== "string" || !body.text.trim()) {
+          throw new GatewayError("bad_request", "text is required.", false);
+        }
+        if (body.text.length > TTS_MAX_TEXT_CHARS) {
+          throw new GatewayError(
+            "too_large",
+            `text exceeds ${TTS_MAX_TEXT_CHARS} characters limit.`,
+            false,
+          );
+        }
+
+        const upstreamBody: Record<string, unknown> = {
+          text: body.text,
+          target_language_code:
+            typeof body.target_language_code === "string" && body.target_language_code.trim()
+              ? body.target_language_code.trim()
+              : "en-IN",
+          speaker:
+            typeof body.speaker === "string" && body.speaker.trim()
+              ? body.speaker.trim()
+              : "priya",
+          model:
+            typeof body.model === "string" && body.model.trim()
+              ? body.model.trim()
+              : "bulbul:v3",
+        };
+        for (const opt of [
+          "pace",
+          "pitch",
+          "loudness",
+          "speech_sample_rate",
+          "enable_preprocessing",
+          "output_audio_codec",
+          "temperature",
+        ]) {
+          if (body[opt] !== undefined) upstreamBody[opt] = body[opt];
+        }
+
+        const res = await deps.http.request({
+          origin: SARVAM_ORIGIN,
+          path: "/text-to-speech",
+          method: "POST",
+          headers: {
+            "api-subscription-key": apiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(upstreamBody),
+          timeoutMs: cfg.timeoutMs,
+          idempotent: true,
+        });
+
+        return { body: vendorResponseOrThrow("sarvam", res) };
       },
     );
   });

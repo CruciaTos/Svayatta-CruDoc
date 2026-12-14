@@ -289,7 +289,8 @@ async function run() {
   );
 
   // Stale MFA when freshMfaSeconds is required -> failed-precondition 'mfa_required'
-  await assert.rejects(
+  // (only while 2FA is switched on).
+  if (require('../lib/admin-guard').SUPER_ADMIN_MFA_REQUIRED) await assert.rejects(
     () =>
       requireSuperAdmin(
         {auth: {uid: 'u1', token: {...validToken, mfaAt: nowSec - 301}}},

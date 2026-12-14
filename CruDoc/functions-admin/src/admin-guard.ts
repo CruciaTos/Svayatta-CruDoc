@@ -2,6 +2,15 @@ import * as admin from "firebase-admin";
 import {FieldValue} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 
+/**
+ * Whether Super Admins must pass the authenticator-code 2FA. Off for now (at
+ * the owner's request, 14 Dec 2026): `claimSuperAdmin` grants the session
+ * right after the allowlist check, and no action asks for a fresh code.
+ * Turn back on here, in functions/src/super-admin-guard.ts and in the
+ * console (`kSuperAdminMfaRequired`) together.
+ */
+export const SUPER_ADMIN_MFA_REQUIRED = false;
+
 /** Maximum sensitive callable invocations allowed per Super Admin uid in the window. */
 export const ADMIN_RATE_LIMIT_MAX_CALLS = 30;
 
@@ -331,7 +340,7 @@ export async function requireSuperAdmin(
     );
   }
 
-  if (options.freshMfaSeconds !== undefined) {
+  if (options.freshMfaSeconds !== undefined && SUPER_ADMIN_MFA_REQUIRED) {
     const mfaAt = typeof token.mfaAt === "number" ? token.mfaAt : NaN;
     if (
       !Number.isFinite(mfaAt) ||

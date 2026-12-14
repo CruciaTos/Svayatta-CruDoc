@@ -14,6 +14,9 @@ import * as admin from "firebase-admin";
  * otherwise it throws failed-precondition "mfa_required" and the console asks
  * for a code and retries.
  */
+/** Matches SUPER_ADMIN_MFA_REQUIRED in functions-admin/src/admin-guard.ts. */
+const SUPER_ADMIN_MFA_REQUIRED = false;
+
 export async function assertSuperAdmin(
   auth: {uid: string; token: Record<string, unknown>} | undefined | null,
   opts: {freshMfaSeconds?: number; action?: string} = {},
@@ -37,7 +40,10 @@ export async function assertSuperAdmin(
   if (!allowed.exists) {
     throw new HttpsError("permission-denied", "Super Admin access required.");
   }
-  if (opts.freshMfaSeconds !== undefined && now - mfaAt > opts.freshMfaSeconds) {
+  if (
+    SUPER_ADMIN_MFA_REQUIRED &&
+    opts.freshMfaSeconds !== undefined &&
+    now - mfaAt > opts.freshMfaSeconds) {
     throw new HttpsError("failed-precondition", "mfa_required");
   }
   if (opts.action) {

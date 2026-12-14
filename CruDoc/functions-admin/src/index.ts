@@ -8,7 +8,9 @@ import {
   logAlert,
   normalizeAdminEmail,
   revokeSuperAdminAccess,
+  SUPER_ADMIN_MFA_REQUIRED,
 } from "./admin-guard";
+import {MFA_SESSION_TTL_SECONDS} from "./superadmin-mfa";
 
 admin.initializeApp();
 setGlobalOptions({region: "asia-south1", maxInstances: 10});
@@ -78,9 +80,16 @@ export const claimSuperAdmin = onCall(
       );
     }
 
+    // With 2FA off the allowlist check is the whole sign-in: grant the
+    // session claims now (the same ones a verified code would give).
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const session = SUPER_ADMIN_MFA_REQUIRED
+      ? null
+      : {mfaAt: nowSeconds, mfaExp: nowSeconds + MFA_SESSION_TTL_SECONDS};
     await admin.auth().setCustomUserClaims(uid, {
       role: "superAdmin",
-      isTwoFAVerified: false,
+      isTwoFAVerified: session !== null,
+      ...(session ?? {}),
     });
 
     const db = admin.firestore();
@@ -97,7 +106,7 @@ export const claimSuperAdmin = onCall(
         isActive: true,
         twoFASecret: FieldValue.delete(),
         isTwoFAEnabled: FieldValue.delete(),
-        isTwoFAVerified: false,
+        isTwoFAVerified: session !== null,
         failedLoginAttempts: 0,
         lockedUntil: null,
         lastLogin: now,
@@ -115,6 +124,10 @@ export const claimSuperAdmin = onCall(
     const mfaSnap = await db.collection("superAdminMfa").doc(uid).get();
     const mfaEnrolled = mfaSnap.exists && mfaSnap.get("enrolledAt") != null;
 
+    if (session !== null) {
+      await logAlert("session_granted_without_mfa", {uid, email});
+      return {granted: true, mfaEnrolled, mfaSkipped: true, ...session};
+    }
     return {granted: true, mfaEnrolled};
   },
 );

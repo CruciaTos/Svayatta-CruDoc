@@ -13,7 +13,7 @@ const {
 } = require('../lib/gateway-secrets');
 
 // --- Secret name allowlist ---
-assert.strictEqual(GATEWAY_SECRET_NAMES.length, 22);
+assert.strictEqual(GATEWAY_SECRET_NAMES.length, 20);
 assert.ok(!GATEWAY_SECRET_NAMES.includes('PLACES_API_KEY'));
 
 for (const name of GATEWAY_SECRET_NAMES) {

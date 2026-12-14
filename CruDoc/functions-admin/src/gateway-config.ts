@@ -18,7 +18,6 @@ export const GATEWAY_VENDORS = [
   "places",
   "abdm",
   "voicebot",
-  "youpi",
   "razorpay",
   "digilocker",
   "github",

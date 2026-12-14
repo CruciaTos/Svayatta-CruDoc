@@ -130,6 +130,10 @@ abstract final class CruIcons {
   static const pen = CruIconData(
     'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zm9.5-13.5 4 4',
   );
+  /// A bank front (net banking).
+  static const bank = CruIconData(
+    'M3.5 9.5 12 4l8.5 5.5zM6 12.5v5M10 12.5v5M14 12.5v5M18 12.5v5M4 20h16',
+  );
   static const wallet = CruIconData(
     'M3.5 10h17M15.5 14.5h2',
     rects: [(3.5, 6, 17, 13, 3)],

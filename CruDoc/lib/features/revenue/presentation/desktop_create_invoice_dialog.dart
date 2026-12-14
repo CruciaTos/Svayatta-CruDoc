@@ -25,7 +25,6 @@ import 'package:doctor_management_app/features/revenue/presentation/online_payme
 import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_bill.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
-import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
 import 'package:doctor_management_app/features/revenue/data/services/paddle_ocr_service.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
@@ -339,16 +338,12 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
   int get _paidFieldPaise =>
       toPaise(double.tryParse(_amountReceivedController.text.trim()) ?? 0.0);
 
-  /// An online payment can land on a saved bill while this form is open. Keep
+  /// A payment (online, or cash from the collect sheet) can land on a saved bill
+  /// while this form is open. Keep
   /// it, unless another amount received has been typed.
   Future<void> _takeOnlinePayments() async {
     final before = _saved;
     if (before == null || !mounted) return;
-    final online = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(razorpayConnectedProvider);
-    if (!online) return;
     try {
       final fresh = await _invoiceRepository
           .getInvoice(before.id)
@@ -370,7 +365,7 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
         }
       });
     } catch (_) {
-      // Offline: nothing online can have been applied from here.
+      // Offline: nothing can have been applied from here.
     }
   }
 
@@ -1038,19 +1033,16 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
                                 ? CruCapsuleButton(
                                     label: 'Show QR',
                                     onPressed: () async {
-                                      // Online only for the bill as saved.
+                                      // Tied to the bill only as saved.
                                       final saved = _saved;
                                       final owed =
                                           saved != null &&
                                               !_dirty &&
                                               !saved.isCancelled &&
-                                              !saved.isPaid &&
-                                              ref.read(
-                                                razorpayConnectedProvider,
-                                              )
+                                              !saved.isPaid
                                           ? balancePaise(saved)
                                           : 0;
-                                      if (owed >= 100) {
+                                      if (owed > 0) {
                                         await showCollectPaymentSheet(
                                           context,
                                           amount: owed / 100.0,

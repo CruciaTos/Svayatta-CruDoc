@@ -168,6 +168,7 @@ class CollectCapsule extends StatelessWidget {
       context,
       amount: group.total,
       note: 'Pending dues',
+      pendingIds: [for (final row in group.rows) row.id],
     ),
   );
 }

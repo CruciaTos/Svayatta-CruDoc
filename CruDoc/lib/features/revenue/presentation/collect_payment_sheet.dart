@@ -11,10 +11,16 @@ import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
 import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/core/utils/upi_payment.dart';
+import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
+import 'package:doctor_management_app/features/revenue/data/invoice_income.dart';
 import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_collect_view.dart';
+import 'package:doctor_management_app/features/revenue/presentation/online_payment_guard.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
+import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 List<(String, String)> _bankRows(ClinicDocSettings s) => bankTransferRows(
@@ -36,13 +42,22 @@ final canCollectProvider = Provider<bool>((ref) {
 /// Collect from a patient across the desk: a sheet on a phone, a dialog on a
 /// PC. With a saved bill's [invoiceId] and Razorpay connected it raises a
 /// payment for [amount]; otherwise the clinic's UPI QR and bank details.
+///
+/// Cash is offered when there is something to mark paid: the bill at
+/// [invoiceId], or the pending rows in [pendingIds].
 Future<void> showCollectPaymentSheet(
   BuildContext context, {
   double? amount,
   String? note,
   String? invoiceId,
+  List<String> pendingIds = const [],
 }) {
-  final body = _CollectBody(amount: amount, note: note, invoiceId: invoiceId);
+  final body = _CollectBody(
+    amount: amount,
+    note: note,
+    invoiceId: invoiceId,
+    pendingIds: pendingIds,
+  );
   if (cruIsPhone(context)) {
     return showModalBottomSheet<void>(
       context: mobileRoot(context),
@@ -102,12 +117,21 @@ Future<void> showCollectPaymentSheet(
   );
 }
 
+/// How the patient is paying. Card is listed but can't be taken yet.
+enum _Method { upi, card, bank, cash }
+
 class _CollectBody extends ConsumerStatefulWidget {
-  const _CollectBody({this.amount, this.note, this.invoiceId});
+  const _CollectBody({
+    this.amount,
+    this.note,
+    this.invoiceId,
+    this.pendingIds = const [],
+  });
 
   final double? amount;
   final String? note;
   final String? invoiceId;
+  final List<String> pendingIds;
 
   @override
   ConsumerState<_CollectBody> createState() => _CollectBodyState();
@@ -118,6 +142,64 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
 
   /// The clinic's own QR was asked for in place of Razorpay.
   bool _own = false;
+
+  /// Null until the desk picks one.
+  _Method? _picked;
+
+  bool _savingCash = false;
+  bool _cashTaken = false;
+  String? _cashError;
+
+  /// Pending rows already marked, so a retry only does the rest.
+  final _settled = <String>{};
+
+  Future<void> _takeCash() async {
+    if (_savingCash) return;
+    setState(() {
+      _savingCash = true;
+      _cashError = null;
+    });
+    // The sheet can be closed while this runs, so ask from the root.
+    final root = Navigator.of(context, rootNavigator: true).context;
+    final visits = ref.read(visitRepositoryProvider);
+    var taken = false;
+    String? error;
+    try {
+      final invoiceId = widget.invoiceId;
+      if (invoiceId != null) {
+        final repo = InvoiceRepository();
+        final bill = await repo.getInvoice(invoiceId);
+        if (bill == null) {
+          error = "Couldn't open the bill.";
+        } else if (bill.isPaid || bill.isCancelled || balancePaise(bill) <= 0) {
+          error = 'Nothing is due on this bill.';
+        } else if (root.mounted) {
+          final owed = await billStillOwed(root, bill);
+          if (owed != null) {
+            await markInvoicePaid(owed, PaymentMode.cash, repo);
+            taken = true;
+          }
+        }
+      } else {
+        for (final id in widget.pendingIds) {
+          if (_settled.contains(id)) continue;
+          await visits.markVisitationPaymentPaid(id, mode: PaymentMode.cash);
+          _settled.add(id);
+        }
+        taken = true;
+      }
+      if (taken) await PaymentModeMemory.save(PaymentMode.cash);
+    } catch (e) {
+      debugPrint('cash payment failed: $e');
+      error = "Couldn't record the payment. Check Revenue.";
+    }
+    if (!mounted) return;
+    setState(() {
+      _savingCash = false;
+      _cashTaken = taken;
+      _cashError = error;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -145,6 +227,15 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
     final showOwn = !loading && (!online || _own);
     final hasOwn = upiId.isNotEmpty || bank.isNotEmpty;
     final needsSetup = ref.watch(needsOnlinePaymentsSetupProvider);
+    // A clinic with bank details only starts on them, not on an empty UPI tab.
+    final method =
+        _picked ??
+        (!loading && !online && upiId.isEmpty && bank.isNotEmpty
+            ? _Method.bank
+            : _Method.upi);
+    final upi = method == _Method.upi;
+    final canCash =
+        due != null && (invoiceId != null || widget.pendingIds.isNotEmpty);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(CruSpace.s20),
@@ -180,11 +271,26 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
               style: CruType.largeTitle.tabular.tint(c.label),
             ),
           ],
-          if (loading) ...[
+          if (!_cashTaken) ...[
+            const SizedBox(height: CruSpace.s16),
+            CruSegmentedControl<_Method>(
+              expand: true,
+              semanticLabel: 'Payment method',
+              segments: [
+                const CruSegment(_Method.upi, 'UPI'),
+                const CruSegment(_Method.card, 'Card'),
+                const CruSegment(_Method.bank, 'Bank'),
+                if (canCash) const CruSegment(_Method.cash, 'Cash'),
+              ],
+              selected: method,
+              onChanged: (value) => setState(() => _picked = value),
+            ),
+          ],
+          if (upi && loading) ...[
             const SizedBox(height: CruSpace.s16),
             const Center(child: CircularProgressIndicator()),
           ],
-          if (online && !_own)
+          if (upi && online && !_own)
             OnlineCollectView(
               invoiceId: invoiceId,
               amountPaise: toPaise(due),
@@ -192,7 +298,7 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
               testMode: razorpay!.isTest,
               onOwnQr: hasOwn ? () => setState(() => _own = true) : null,
             ),
-          if (online && _own) ...[
+          if (upi && online && _own) ...[
             const SizedBox(height: CruSpace.s12),
             Center(
               child: CruCapsuleButton(
@@ -201,15 +307,14 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
               ),
             ),
           ],
-          if (showOwn && !hasOwn) ...[
-            const SizedBox(height: CruSpace.s16),
-            Text(
-              'To collect online, open the bill in Invoices.',
-              textAlign: TextAlign.center,
-              style: CruType.subhead.tint(c.label2),
+          if (upi && showOwn && upiId.isEmpty)
+            _note(
+              c,
+              hasOwn
+                  ? 'Add your UPI ID in Settings to show a QR here.'
+                  : 'To collect online, open the bill in Invoices.',
             ),
-          ],
-          if (showOwn && upiId.isNotEmpty) ...[
+          if (upi && showOwn && upiId.isNotEmpty) ...[
             const SizedBox(height: CruSpace.s16),
             Center(
               child: PaymentQr(
@@ -232,16 +337,44 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
             const SizedBox(height: CruSpace.s16),
             _CopyRow(label: 'UPI ID', value: upiId),
           ],
-          if (showOwn && bank.isNotEmpty) ...[
+          if (method == _Method.card)
+            _note(c, 'Card payments are not available yet.'),
+          if (method == _Method.bank && bank.isEmpty)
+            _note(c, 'Add your bank details in Settings to show them here.'),
+          if (method == _Method.bank && bank.isNotEmpty) ...[
             const SizedBox(height: CruSpace.s16),
-            const CruSeparator(),
-            const SizedBox(height: CruSpace.s16),
-            Text('Bank transfer', style: CruType.headline.tint(c.label)),
-            const SizedBox(height: CruSpace.s8),
             for (final (label, value) in bank)
               _CopyRow(label: label, value: value),
           ],
-          if (needsSetup) ...[
+          if (method == _Method.cash && !_cashTaken) ...[
+            if (_cashError case final error?) _note(c, error),
+            const SizedBox(height: CruSpace.s16),
+            CruButton(
+              label: _savingCash
+                  ? 'Saving…'
+                  : 'Mark ${DashFormat.rupees(due ?? 0)} received',
+              expand: true,
+              large: true,
+              onPressed: _savingCash ? null : _takeCash,
+            ),
+          ],
+          if (_cashTaken) ...[
+            const SizedBox(height: CruSpace.s16),
+            Center(
+              child: CruPill(
+                text: 'Paid in cash',
+                background: c.greenTint,
+                foreground: c.greenText,
+              ),
+            ),
+            const SizedBox(height: CruSpace.s24),
+            CruButton(
+              label: 'Done',
+              expand: true,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
+          if (needsSetup && method != _Method.cash) ...[
             const SizedBox(height: CruSpace.s16),
             const Center(child: OnlinePaymentsSetupCapsule()),
           ],
@@ -249,6 +382,15 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
       ),
     );
   }
+
+  Widget _note(CruColors c, String text) => Padding(
+    padding: const EdgeInsets.only(top: CruSpace.s16),
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: CruType.subhead.tint(c.label2),
+    ),
+  );
 }
 
 /// A label, its value and a Copy capsule that reads "Copied" once tapped.

@@ -6,10 +6,25 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:doctor_management_app/features/subscription/data/doctor_subscription_service.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// Checkout for a month of paid modules, paid by UPI on CruDoc's own payment
-/// gateway.
+/// The ways to pay the checkout lists. Only UPI is connected to the gateway;
+/// the others are shown, and can't be paid with yet.
+enum _PayMethod {
+  upi('UPI', 'Google Pay, PhonePe, Paytm, BHIM', CruIcons.rupee),
+  card('Debit or credit card', 'Visa, Mastercard, RuPay', CruIcons.wallet),
+  netBanking('Net banking', 'Pay from your bank account', CruIcons.bank);
+
+  const _PayMethod(this.title, this.subtitle, this.icon);
+
+  final String title;
+  final String subtitle;
+  final CruIconData icon;
+
+  bool get connected => this == upi;
+}
+
+/// Checkout for a month of paid modules or a pack of page credits.
 ///
-/// Opens the gateway's payment page (QR code and UPI app links) and follows
+/// The doctor picks how to pay. For UPI it opens the gateway's payment page (QR code and UPI app links) and follows
 /// `plan_payments/{orderId}`, which only the server writes. Features unlock
 /// when the bank confirms the payment, not when this sheet says so; closing
 /// the sheet early loses nothing.
@@ -58,6 +73,7 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
   final DoctorSubscriptionService _subscriptionService =
       DoctorSubscriptionService();
 
+  _PayMethod _method = _PayMethod.upi;
   bool _opening = false;
   bool _cancelling = false;
   bool _mockPaying = false;
@@ -271,7 +287,10 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
                     children: [
                       _orderSummary(c),
                       const SizedBox(height: CruSpace.s16),
-                      _statusPanel(c, status),
+                      if (status == null)
+                        _methodPicker(c)
+                      else
+                        _statusPanel(c, status),
                       if (_error case final error?) ...[
                         const SizedBox(height: CruSpace.s12),
                         _errorPanel(c, error),
@@ -311,10 +330,10 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Pay by UPI', style: CruType.title2.tint(c.label)),
+                Text('Payment', style: CruType.title2.tint(c.label)),
                 const SizedBox(height: CruSpace.s2),
                 Text(
-                  'Google Pay, PhonePe, Paytm, BHIM or any UPI app',
+                  _status == null ? 'Choose how to pay' : 'Paying by UPI',
                   style: CruType.caption.tint(c.label2),
                 ),
               ],
@@ -403,23 +422,112 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
     );
   }
 
+  Widget _methodPicker(CruColors c) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Pay with', style: CruType.callout.w600.tint(c.label)),
+        const SizedBox(height: CruSpace.s8),
+        for (final method in _PayMethod.values) ...[
+          _methodRow(c, method),
+          const SizedBox(height: CruSpace.s8),
+        ],
+        Text(
+          _method.connected
+              ? "We open CruDoc's secure payment page. Scan the QR code or "
+                    'pick your UPI app there. $_switchOn as soon as your bank '
+                    'confirms, usually within a minute.'
+              : '${_method.title} is not available yet. Please pay by UPI '
+                    'for now.',
+          style: CruType.caption.tint(c.label2),
+        ),
+      ],
+    );
+  }
+
+  Widget _methodRow(CruColors c, _PayMethod method) {
+    final selected = _method == method;
+    final radius = BorderRadius.circular(CruRadius.control);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: _opening
+            ? null
+            : () => setState(() {
+                _method = method;
+                _error = null;
+              }),
+        child: Container(
+          padding: const EdgeInsets.all(CruSpace.s14),
+          decoration: BoxDecoration(
+            color: selected ? c.accentTint : null,
+            borderRadius: radius,
+            border: Border.all(color: selected ? c.accent : c.separator),
+          ),
+          child: Row(
+            children: [
+              CruIcon(method.icon, color: c.label2),
+              const SizedBox(width: CruSpace.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(method.title, style: CruType.text.w600.tint(c.label)),
+                    const SizedBox(height: CruSpace.s2),
+                    Text(
+                      method.subtitle,
+                      style: CruType.caption.tint(c.label2),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: CruSpace.s8),
+              if (!method.connected) ...[
+                CruPill(
+                  text: 'Soon',
+                  background: c.track,
+                  foreground: c.label2,
+                ),
+                const SizedBox(width: CruSpace.s8),
+              ],
+              Container(
+                width: CruSpace.s20,
+                height: CruSpace.s20,
+                padding: const EdgeInsets.all(CruSpace.s4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected ? c.accent : c.label3,
+                    width: CruSpace.s2,
+                  ),
+                ),
+                child: selected
+                    ? DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: c.accent,
+                        ),
+                      )
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// What is happening now, in a sentence or two. Amber while we wait on
   /// the bank or a manual check; everything else stays neutral.
-  Widget _statusPanel(CruColors c, PlanPaymentStatus? status) {
+  Widget _statusPanel(CruColors c, PlanPaymentStatus status) {
     final (
       CruIconData icon,
       bool waiting,
       String title,
       String body,
     ) = switch (status) {
-      null => (
-        CruIcons.wallet,
-        false,
-        'How it works',
-        "We open CruDoc's secure payment page. Scan the QR code or pick "
-            'your UPI app there, and pay. $_switchOn as soon as your bank '
-            'confirms, usually within a minute.',
-      ),
       PlanPaymentStatus.starting ||
       PlanPaymentStatus.pending when _checkout?.mock == true => (
         CruIcons.wallet,
@@ -510,10 +618,12 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
         CruButton(
           label: _opening
               ? 'Opening the payment page…'
-              : 'Pay ${_currency.format(_amountInr)} by UPI',
+              : _method.connected
+              ? 'Pay ${_currency.format(_amountInr)} by UPI'
+              : 'Not available yet',
           expand: true,
           large: true,
-          onPressed: _opening ? null : _startCheckout,
+          onPressed: _opening || !_method.connected ? null : _startCheckout,
         ),
       ],
       PlanPaymentStatus.starting ||

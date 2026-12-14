@@ -72,6 +72,7 @@ class RevenueOverviewBody extends ConsumerWidget {
                     context,
                     amount: g.total,
                     note: 'Pending dues',
+                    pendingIds: [for (final row in g.rows) row.id],
                   )
                 : null,
           );

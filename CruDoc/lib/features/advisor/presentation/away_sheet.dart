@@ -272,7 +272,7 @@ class _AwayBodyState extends ConsumerState<_AwayBody> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Away', style: CruType.title2.tint(c.label)),
+            Text('Change of plans', style: CruType.title2.tint(c.label)),
             const SizedBox(height: CruSpace.s16),
             if (doctors.length > 1) ...[
               CruDropdownField<String>(

@@ -9,7 +9,6 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/advisor/presentation/away_sheet.dart';
-import 'package:doctor_management_app/features/queue/presentation/check_in_dialog.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
@@ -302,13 +301,6 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     _weekDrag = _weeks.position.drag(details, () => _weekDrag = null);
   }
 
-  Future<void> _urgent() async {
-    if (!PlanModules.instance.require(context, 'queue', 'Walk-in Queue')) {
-      return;
-    }
-    await CheckInDialog.show(mobileRoot(context), walkIn: true, urgent: true);
-  }
-
   Future<void> _book(DateTime day) async {
     if (!PlanModules.instance.require(
       context,
@@ -378,17 +370,13 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
             spacing: CruSpace.s8,
             children: [
               if (canAway)
+                // As tall as the + beside it.
                 CruCapsuleButton(
-                  label: 'Away',
+                  label: 'Change of plans',
                   kind: CruCapsuleKind.surface,
+                  height: 44,
+                  semanticLabel: 'Change of plans: a doctor will not be in',
                   onPressed: () => showAwaySheet(context),
-                ),
-              if (queueOn && isToday)
-                CruCapsuleButton(
-                  label: 'Urgent',
-                  kind: CruCapsuleKind.surface,
-                  semanticLabel: 'Urgent walk-in, next in line',
-                  onPressed: () => _urgent(),
                 ),
               if (apptsOn)
                 MobileCircleButton(

@@ -15,9 +15,8 @@ import 'package:doctor_management_app/features/appointments/domain/appointments_
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
 import 'package:doctor_management_app/features/inventory/presentation/desktop_add_edit_medicine_dialog.dart';
-import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
-import 'package:doctor_management_app/features/revenue/presentation/desktop_add_transaction_dialog.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
+import 'package:doctor_management_app/features/revenue/presentation/session_collect_screen.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
 import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -1117,15 +1116,13 @@ class _QuickActions extends ConsumerWidget {
         (ctx, _) => DashboardActions.addPatient(ctx),
       ),
       if (on('revenue')) ...[
-        _Action(
-          'Payment',
-          CruIcons.rupee,
-          MobileTone.green,
-          (ctx, _) => showDesktopAddTransactionDialog(
-            mobileRoot(ctx),
-            initialKind: TransactionKind.income,
+        if (ref.watch(clinicCanProvider(ClinicPermission.billing)))
+          _Action(
+            'Payment',
+            CruIcons.rupee,
+            MobileTone.green,
+            (ctx, _) => openSessionCollect(ctx),
           ),
-        ),
         _Action(
           'Invoice',
           CruIcons.fileText,

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:doctor_management_app/core/config/money_tracking.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
@@ -42,8 +43,7 @@ void main() {
     return h.queue.checkInVisit(v);
   }
 
-  Future<QueueStatus> statusOf(String id) async =>
-      (await h.entry(id)).status;
+  Future<QueueStatus> statusOf(String id) async => (await h.entry(id)).status;
 
   group('check-in', () {
     test('needs exactly one of a patient or a walk-in name', () async {
@@ -80,8 +80,10 @@ void main() {
       expect([t1.tokenNumber, t2.tokenNumber], [1, 2]);
       final todays = await h.today();
       expect(todays.map((e) => e.tokenNumber), [1, 2]);
-      expect(todays.every((e) => e.queueDate == queueDateKeyFor(DateTime.now())),
-          isTrue);
+      expect(
+        todays.every((e) => e.queueDate == queueDateKeyFor(DateTime.now())),
+        isTrue,
+      );
     });
   });
 
@@ -115,13 +117,15 @@ void main() {
       expect(called.id, w.id);
     });
 
-    test('a pre-booked token whose slot has passed is called by its token',
-        () async {
-      final early = await booked('vearly', earlyToday());
-      await walkIn('Walk');
-      final called = await h.queue.callNext();
-      expect(called.id, early.id);
-    });
+    test(
+      'a pre-booked token whose slot has passed is called by its token',
+      () async {
+        final early = await booked('vearly', earlyToday());
+        await walkIn('Walk');
+        final called = await h.queue.callNext();
+        expect(called.id, early.id);
+      },
+    );
 
     test('marking the patient arrived makes a future slot callable', () async {
       final later = await booked('vlate', lateToday());
@@ -134,18 +138,20 @@ void main() {
       expect(called.id, later.id);
     });
 
-    test('markArrived moves the check-in time to now, not before the slot',
-        () async {
-      final later = await booked('vlate', lateToday());
-      final before = DateTime.now();
-      await h.queue.markArrived(later.id);
-      final moved = await h.entry(later.id);
-      expect(moved.checkedInAt.isBefore(before), isFalse);
-      expect(moved.checkedInAt.isBefore(later.checkedInAt), isTrue);
-      // A second tap, or one after the slot, changes nothing.
-      await h.queue.markArrived(later.id);
-      expect((await h.entry(later.id)).checkedInAt, moved.checkedInAt);
-    });
+    test(
+      'markArrived moves the check-in time to now, not before the slot',
+      () async {
+        final later = await booked('vlate', lateToday());
+        final before = DateTime.now();
+        await h.queue.markArrived(later.id);
+        final moved = await h.entry(later.id);
+        expect(moved.checkedInAt.isBefore(before), isFalse);
+        expect(moved.checkedInAt.isBefore(later.checkedInAt), isTrue);
+        // A second tap, or one after the slot, changes nothing.
+        await h.queue.markArrived(later.id);
+        expect((await h.entry(later.id)).checkedInAt, moved.checkedInAt);
+      },
+    );
 
     test('markArrived refuses a token that is no longer waiting', () async {
       final a = await walkIn('A');
@@ -156,22 +162,24 @@ void main() {
       );
     });
 
-    test('throws QueueAlreadyServingException while someone is called',
-        () async {
-      final a = await walkIn('A');
-      await walkIn('B');
-      await h.queue.callNext();
-      await expectLater(
-        h.queue.callNext(),
-        throwsA(
-          isA<QueueAlreadyServingException>().having(
-            (e) => e.activeEntry.id,
-            'activeEntry',
-            a.id,
+    test(
+      'throws QueueAlreadyServingException while someone is called',
+      () async {
+        final a = await walkIn('A');
+        await walkIn('B');
+        await h.queue.callNext();
+        await expectLater(
+          h.queue.callNext(),
+          throwsA(
+            isA<QueueAlreadyServingException>().having(
+              (e) => e.activeEntry.id,
+              'activeEntry',
+              a.id,
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
 
     test('and while someone is in consultation', () async {
       final a = await walkIn('A');
@@ -261,8 +269,7 @@ void main() {
   });
 
   group('callAndStart', () {
-    test('success: in consultation, calledAt and start set together',
-        () async {
+    test('success: in consultation, calledAt and start set together', () async {
       final a = await walkIn('A');
       final heard = <QueueEntry>[];
       final sub = QueueRepository.consultationStarts.listen(heard.add);
@@ -286,32 +293,34 @@ void main() {
       expect(started.id, u.id);
     });
 
-    test('an entry that is no longer waiting is refused and left untouched',
-        () async {
-      final completed = await walkIn('Done');
-      await h.queue.callAndStart(entryId: completed.id);
-      await h.queue.complete(completed.id);
+    test(
+      'an entry that is no longer waiting is refused and left untouched',
+      () async {
+        final completed = await walkIn('Done');
+        await h.queue.callAndStart(entryId: completed.id);
+        await h.queue.complete(completed.id);
 
-      final cancelled = await walkIn('Gone');
-      await h.queue.cancel(cancelled.id);
+        final cancelled = await walkIn('Gone');
+        await h.queue.cancel(cancelled.id);
 
-      final called = await walkIn('Called');
-      await h.queue.callEntry(called.id);
+        final called = await walkIn('Called');
+        await h.queue.callEntry(called.id);
 
-      for (final e in [completed, cancelled, called]) {
-        final before = await h.entry(e.id);
-        await expectLater(
-          h.queue.callAndStart(entryId: e.id, allowConcurrent: true),
-          throwsA(isA<QueueInvalidTransitionException>()),
-          reason: before.status.value,
-        );
-        final after = await h.entry(e.id);
-        expect(after.status, before.status);
-        expect(after.calledAt, before.calledAt);
-        expect(after.consultationStartedAt, before.consultationStartedAt);
-        expect(after.completedAt, before.completedAt);
-      }
-    });
+        for (final e in [completed, cancelled, called]) {
+          final before = await h.entry(e.id);
+          await expectLater(
+            h.queue.callAndStart(entryId: e.id, allowConcurrent: true),
+            throwsA(isA<QueueInvalidTransitionException>()),
+            reason: before.status.value,
+          );
+          final after = await h.entry(e.id);
+          expect(after.status, before.status);
+          expect(after.calledAt, before.calledAt);
+          expect(after.consultationStartedAt, before.consultationStartedAt);
+          expect(after.completedAt, before.completedAt);
+        }
+      },
+    );
 
     test('an unknown id is a validation error', () async {
       await expectLater(
@@ -340,39 +349,48 @@ void main() {
       expect(await statusOf(b.id), QueueStatus.inConsultation);
     });
 
-    test('a failing write leaves the token waiting, not stuck as called',
-        () async {
-      final flaky = FlakyQueueLocal();
-      final fh = await QueueHarness.create(queueLocal: flaky);
-      final a = await fh.queue.checkIn(walkInName: 'A');
-      flaky.failUpdates = true;
-      await expectLater(
-        fh.queue.callAndStart(entryId: a.id),
-        throwsA(isA<StateError>()),
-      );
-      flaky.failUpdates = false;
-      final after = await fh.entry(a.id);
-      expect(after.status, QueueStatus.waiting);
-      expect(after.calledAt, isNull);
-      expect(after.consultationStartedAt, isNull);
-      // Nothing is blocking the next try.
-      final retry = await fh.queue.callAndStart(entryId: a.id);
-      expect(retry.status, QueueStatus.inConsultation);
-    });
+    test(
+      'a failing write leaves the token waiting, not stuck as called',
+      () async {
+        final flaky = FlakyQueueLocal();
+        final fh = await QueueHarness.create(queueLocal: flaky);
+        final a = await fh.queue.checkIn(walkInName: 'A');
+        flaky.failUpdates = true;
+        await expectLater(
+          fh.queue.callAndStart(entryId: a.id),
+          throwsA(isA<StateError>()),
+        );
+        flaky.failUpdates = false;
+        final after = await fh.entry(a.id);
+        expect(after.status, QueueStatus.waiting);
+        expect(after.calledAt, isNull);
+        expect(after.consultationStartedAt, isNull);
+        // Nothing is blocking the next try.
+        final retry = await fh.queue.callAndStart(entryId: a.id);
+        expect(retry.status, QueueStatus.inConsultation);
+      },
+    );
 
-    test('a booked patient who came early is pulled to now and started',
-        () async {
-      final later = await booked('vlate', lateToday());
-      final started = await h.queue.callAndStart(entryId: later.id);
-      expect(started.status, QueueStatus.inConsultation);
-      final stored = await h.entry(later.id);
-      expect(stored.checkedInAt.isBefore(later.checkedInAt), isTrue);
-      expect(stored.consultationStartedAt, isNotNull);
-    });
+    test(
+      'a booked patient who came early is pulled to now and started',
+      () async {
+        final later = await booked('vlate', lateToday());
+        final started = await h.queue.callAndStart(entryId: later.id);
+        expect(started.status, QueueStatus.inConsultation);
+        final stored = await h.entry(later.id);
+        expect(stored.checkedInAt.isBefore(later.checkedInAt), isTrue);
+        expect(stored.consultationStartedAt, isNotNull);
+      },
+    );
 
     test('moves only the mates still waiting on a shared token', () async {
       final lead = await booked('g1', earlyToday(), groupId: 'grp');
-      final mate = await booked('g2', earlyToday(), patientId: 'p2', groupId: 'grp');
+      final mate = await booked(
+        'g2',
+        earlyToday(),
+        patientId: 'p2',
+        groupId: 'grp',
+      );
       expect(mate.tokenNumber, lead.tokenNumber);
       await h.queue.callAndStart(entryId: lead.id);
       expect(await statusOf(lead.id), QueueStatus.inConsultation);
@@ -420,7 +438,12 @@ void main() {
 
     test('mates called together are released together', () async {
       final lead = await booked('g1', earlyToday(), groupId: 'grp');
-      final mate = await booked('g2', earlyToday(), patientId: 'p2', groupId: 'grp');
+      final mate = await booked(
+        'g2',
+        earlyToday(),
+        patientId: 'p2',
+        groupId: 'grp',
+      );
       await h.queue.callEntry(lead.id);
       expect(await statusOf(mate.id), QueueStatus.called);
       await h.queue.releaseCalled(lead.id);
@@ -447,20 +470,22 @@ void main() {
       );
     });
 
-    test('complete works from consultation and from called, stamps completedAt',
-        () async {
-      final a = await walkIn('A');
-      final b = await walkIn('B');
-      await h.queue.callAndStart(entryId: a.id);
-      await h.queue.complete(a.id);
-      await h.queue.callEntry(b.id);
-      await h.queue.complete(b.id);
-      for (final e in [a, b]) {
-        final stored = await h.entry(e.id);
-        expect(stored.status, QueueStatus.completed);
-        expect(stored.completedAt, isNotNull);
-      }
-    });
+    test(
+      'complete works from consultation and from called, stamps completedAt',
+      () async {
+        final a = await walkIn('A');
+        final b = await walkIn('B');
+        await h.queue.callAndStart(entryId: a.id);
+        await h.queue.complete(a.id);
+        await h.queue.callEntry(b.id);
+        await h.queue.complete(b.id);
+        for (final e in [a, b]) {
+          final stored = await h.entry(e.id);
+          expect(stored.status, QueueStatus.completed);
+          expect(stored.completedAt, isNotNull);
+        }
+      },
+    );
 
     test('complete refuses waiting, skipped and cancelled tokens', () async {
       final w = await walkIn('W');
@@ -479,54 +504,60 @@ void main() {
       expect(await statusOf(c.id), QueueStatus.cancelled);
     });
 
-    test('completing twice is harmless and keeps the first completedAt',
-        () async {
-      final a = await walkIn('A');
-      await h.queue.callAndStart(entryId: a.id);
-      await h.queue.complete(a.id);
-      final first = (await h.entry(a.id)).completedAt;
-      final again = await h.queue.complete(a.id);
-      expect(again.status, QueueStatus.completed);
-      expect((await h.entry(a.id)).completedAt, first);
-    });
+    test(
+      'completing twice is harmless and keeps the first completedAt',
+      () async {
+        final a = await walkIn('A');
+        await h.queue.callAndStart(entryId: a.id);
+        await h.queue.complete(a.id);
+        final first = (await h.entry(a.id)).completedAt;
+        final again = await h.queue.complete(a.id);
+        expect(again.status, QueueStatus.completed);
+        expect((await h.entry(a.id)).completedAt, first);
+      },
+    );
 
-    test('skip works from waiting and called, not from consultation or done',
-        () async {
-      final w = await walkIn('W');
-      final c = await walkIn('C');
-      final i = await walkIn('I');
-      final d = await walkIn('D');
-      await h.queue.skip(w.id);
-      await h.queue.callEntry(c.id);
-      await h.queue.skip(c.id);
-      await h.queue.callAndStart(entryId: i.id);
-      await h.queue.callAndStart(entryId: d.id, allowConcurrent: true);
-      await h.queue.complete(d.id);
-      expect(await statusOf(w.id), QueueStatus.skipped);
-      expect(await statusOf(c.id), QueueStatus.skipped);
-      for (final e in [i, d]) {
-        await expectLater(
-          h.queue.skip(e.id),
-          throwsA(isA<QueueInvalidTransitionException>()),
-        );
-      }
-      expect(await statusOf(i.id), QueueStatus.inConsultation);
-      expect(await statusOf(d.id), QueueStatus.completed);
-    });
+    test(
+      'skip works from waiting and called, not from consultation or done',
+      () async {
+        final w = await walkIn('W');
+        final c = await walkIn('C');
+        final i = await walkIn('I');
+        final d = await walkIn('D');
+        await h.queue.skip(w.id);
+        await h.queue.callEntry(c.id);
+        await h.queue.skip(c.id);
+        await h.queue.callAndStart(entryId: i.id);
+        await h.queue.callAndStart(entryId: d.id, allowConcurrent: true);
+        await h.queue.complete(d.id);
+        expect(await statusOf(w.id), QueueStatus.skipped);
+        expect(await statusOf(c.id), QueueStatus.skipped);
+        for (final e in [i, d]) {
+          await expectLater(
+            h.queue.skip(e.id),
+            throwsA(isA<QueueInvalidTransitionException>()),
+          );
+        }
+        expect(await statusOf(i.id), QueueStatus.inConsultation);
+        expect(await statusOf(d.id), QueueStatus.completed);
+      },
+    );
 
-    test('requeue brings a skipped token back in its old numeric place',
-        () async {
-      final a = await walkIn('A');
-      final b = await walkIn('B');
-      await h.queue.skip(a.id);
-      expect((await h.queue.callNext()).id, b.id);
-      await h.queue.releaseCalled(b.id);
-      await h.queue.requeue(a.id);
-      final back = await h.entry(a.id);
-      expect(back.status, QueueStatus.waiting);
-      expect(back.tokenNumber, a.tokenNumber);
-      expect(callOrder(await h.today(), DateTime.now()).first.id, a.id);
-    });
+    test(
+      'requeue brings a skipped token back in its old numeric place',
+      () async {
+        final a = await walkIn('A');
+        final b = await walkIn('B');
+        await h.queue.skip(a.id);
+        expect((await h.queue.callNext()).id, b.id);
+        await h.queue.releaseCalled(b.id);
+        await h.queue.requeue(a.id);
+        final back = await h.entry(a.id);
+        expect(back.status, QueueStatus.waiting);
+        expect(back.tokenNumber, a.tokenNumber);
+        expect(callOrder(await h.today(), DateTime.now()).first.id, a.id);
+      },
+    );
 
     test('requeue refuses anything that is not skipped', () async {
       final w = await walkIn('W');
@@ -553,57 +584,76 @@ void main() {
       );
     });
 
-    test('cancel works from waiting, called, consultation and skipped',
-        () async {
-      final ids = <String>[];
-      for (final n in ['a', 'b', 'c', 'd']) {
-        ids.add((await walkIn(n)).id);
-      }
-      await h.queue.callEntry(ids[1]);
-      await h.queue.callAndStart(entryId: ids[2], allowConcurrent: true);
-      await h.queue.skip(ids[3]);
-      for (final id in ids) {
-        await h.queue.cancel(id);
-        expect(await statusOf(id), QueueStatus.cancelled);
-      }
-    });
+    test(
+      'cancel works from waiting, called, consultation and skipped',
+      () async {
+        final ids = <String>[];
+        for (final n in ['a', 'b', 'c', 'd']) {
+          ids.add((await walkIn(n)).id);
+        }
+        await h.queue.callEntry(ids[1]);
+        await h.queue.callAndStart(entryId: ids[2], allowConcurrent: true);
+        await h.queue.skip(ids[3]);
+        for (final id in ids) {
+          await h.queue.cancel(id);
+          expect(await statusOf(id), QueueStatus.cancelled);
+        }
+      },
+    );
 
-    test('cancelling a completed token is refused, the visit stays done',
-        () async {
-      final e = await booked('vdone', earlyToday());
-      await h.queue.callAndStart(entryId: e.id);
-      await h.queue.complete(e.id);
-      await expectLater(
-        h.queue.cancel(e.id),
-        throwsA(isA<QueueInvalidTransitionException>()),
-      );
-      expect(await statusOf(e.id), QueueStatus.completed);
-      expect((await h.visit('vdone')).status, VisitStatus.completed);
-    });
+    test(
+      'cancelling a completed token is refused, the visit stays done',
+      () async {
+        final e = await booked('vdone', earlyToday());
+        await h.queue.callAndStart(entryId: e.id);
+        await h.queue.complete(e.id);
+        await expectLater(
+          h.queue.cancel(e.id),
+          throwsA(isA<QueueInvalidTransitionException>()),
+        );
+        expect(await statusOf(e.id), QueueStatus.completed);
+        expect((await h.visit('vdone')).status, VisitStatus.completed);
+      },
+    );
 
-    test('an unknown id is a validation error, never a raw exception',
-        () async {
-      for (final act in <Future<Object?> Function()>[
-        () => h.queue.complete('nope'),
-        () => h.queue.skip('nope'),
-        () => h.queue.requeue('nope'),
-        () => h.queue.cancel('nope'),
-        () => h.queue.releaseCalled('nope'),
-        () => h.queue.startConsultation('nope'),
-        () => h.queue.callEntry('nope'),
-        () => h.queue.markArrived('nope'),
-        () => h.queue.leaveToken('nope'),
-      ]) {
-        await expectLater(act(), throwsA(isA<QueueValidationException>()));
-      }
-    });
+    test(
+      'an unknown id is a validation error, never a raw exception',
+      () async {
+        for (final act in <Future<Object?> Function()>[
+          () => h.queue.complete('nope'),
+          () => h.queue.skip('nope'),
+          () => h.queue.requeue('nope'),
+          () => h.queue.cancel('nope'),
+          () => h.queue.releaseCalled('nope'),
+          () => h.queue.startConsultation('nope'),
+          () => h.queue.callEntry('nope'),
+          () => h.queue.markArrived('nope'),
+          () => h.queue.leaveToken('nope'),
+        ]) {
+          await expectLater(act(), throwsA(isA<QueueValidationException>()));
+        }
+      },
+    );
   });
 
   group('shared tokens (same groupId)', () {
+    setUp(() => autoMoneyTracking = true);
+    tearDown(() => autoMoneyTracking = false);
+
     Future<List<QueueEntry>> trio() async {
       final lead = await booked('g1', earlyToday(), groupId: 'grp');
-      final m2 = await booked('g2', earlyToday(), patientId: 'p2', groupId: 'grp');
-      final m3 = await booked('g3', earlyToday(), patientId: 'p3', groupId: 'grp');
+      final m2 = await booked(
+        'g2',
+        earlyToday(),
+        patientId: 'p2',
+        groupId: 'grp',
+      );
+      final m3 = await booked(
+        'g3',
+        earlyToday(),
+        patientId: 'p3',
+        groupId: 'grp',
+      );
       return [lead, m2, m3];
     }
 
@@ -625,8 +675,11 @@ void main() {
       await h.queue.complete(t[0].id);
       expect(await statusOf(t[0].id), QueueStatus.completed);
       expect(await statusOf(t[1].id), QueueStatus.completed);
-      expect(await statusOf(t[2].id), QueueStatus.skipped,
-          reason: 'an already skipped mate stays skipped');
+      expect(
+        await statusOf(t[2].id),
+        QueueStatus.skipped,
+        reason: 'an already skipped mate stays skipped',
+      );
       for (final id in ['g1', 'g2']) {
         expect((await h.visit(id)).status, VisitStatus.completed);
         expect(await h.revenueEntryCount(id), 1);
@@ -647,19 +700,24 @@ void main() {
       }
     });
 
-    test('cancel leaves the visit of a mate who already finished alone',
-        () async {
-      final t = await trio();
-      await h.queue.callAndStart(entryId: t[1].id);
-      await h.queue.complete(t[1].id); // the whole token is finished
-      // The lead is put back as open (a mistake being undone), then cancelled.
-      await h.queueLocal.updateEntry(t[0].id, {'status': 'waiting'});
-      await h.queue.cancel(t[0].id);
-      expect(await statusOf(t[1].id), QueueStatus.completed);
-      expect((await h.visit('g2')).status, VisitStatus.completed,
-          reason: 'a finished, paid visit is never cancelled afterwards');
-      expect((await h.visit('g1')).status, VisitStatus.cancelled);
-    });
+    test(
+      'cancel leaves the visit of a mate who already finished alone',
+      () async {
+        final t = await trio();
+        await h.queue.callAndStart(entryId: t[1].id);
+        await h.queue.complete(t[1].id); // the whole token is finished
+        // The lead is put back as open (a mistake being undone), then cancelled.
+        await h.queueLocal.updateEntry(t[0].id, {'status': 'waiting'});
+        await h.queue.cancel(t[0].id);
+        expect(await statusOf(t[1].id), QueueStatus.completed);
+        expect(
+          (await h.visit('g2')).status,
+          VisitStatus.completed,
+          reason: 'a finished, paid visit is never cancelled afterwards',
+        );
+        expect((await h.visit('g1')).status, VisitStatus.cancelled);
+      },
+    );
 
     test('skip takes every open mate but not a finished one', () async {
       final t = await trio();
@@ -684,20 +742,25 @@ void main() {
       expect(await statusOf(t[1].id), QueueStatus.skipped);
     });
 
-    test('leaving takes one off, the others carry on, a pair splits up',
-        () async {
-      final t = await trio();
-      await h.queue.leaveToken(t[2].id);
-      expect(await statusOf(t[2].id), QueueStatus.cancelled);
-      expect((await h.entry(t[2].id)).groupId, isNull);
-      expect((await h.visit('g3')).status, VisitStatus.cancelled);
-      expect(await statusOf(t[0].id), QueueStatus.waiting);
-      expect((await h.entry(t[0].id)).groupId, 'grp');
-      await h.queue.leaveTokenForVisit('g2');
-      expect((await h.entry(t[0].id)).groupId, isNull,
-          reason: 'a lone patient is a single token again');
-      expect(await statusOf(t[0].id), QueueStatus.waiting);
-    });
+    test(
+      'leaving takes one off, the others carry on, a pair splits up',
+      () async {
+        final t = await trio();
+        await h.queue.leaveToken(t[2].id);
+        expect(await statusOf(t[2].id), QueueStatus.cancelled);
+        expect((await h.entry(t[2].id)).groupId, isNull);
+        expect((await h.visit('g3')).status, VisitStatus.cancelled);
+        expect(await statusOf(t[0].id), QueueStatus.waiting);
+        expect((await h.entry(t[0].id)).groupId, 'grp');
+        await h.queue.leaveTokenForVisit('g2');
+        expect(
+          (await h.entry(t[0].id)).groupId,
+          isNull,
+          reason: 'a lone patient is a single token again',
+        );
+        expect(await statusOf(t[0].id), QueueStatus.waiting);
+      },
+    );
 
     test('adding a patient to a token shares number and stage', () async {
       final a = await walkIn('A');
@@ -709,6 +772,9 @@ void main() {
   });
 
   group('completing a booked visit pays exactly once', () {
+    setUp(() => autoMoneyTracking = true);
+    tearDown(() => autoMoneyTracking = false);
+
     test('clinic visit: completed, paid, one revenue entry', () async {
       final e = await booked('v1', earlyToday());
       await h.queue.callAndStart(entryId: e.id);
@@ -729,39 +795,45 @@ void main() {
       expect(await h.revenueEntryCount('v1'), 1);
     });
 
-    test('finished from the Schedule first, then the Queue: still one',
-        () async {
-      final e = await booked('v1', earlyToday());
-      await h.queue.callAndStart(entryId: e.id);
-      await h.visits.updateStatus('v1', VisitStatus.completed);
-      await h.queue.complete(e.id);
-      expect(await h.revenueEntryCount('v1'), 1);
-      expect((await h.visit('v1')).status, VisitStatus.completed);
-      expect(await statusOf(e.id), QueueStatus.completed);
-    });
+    test(
+      'finished from the Schedule first, then the Queue: still one',
+      () async {
+        final e = await booked('v1', earlyToday());
+        await h.queue.callAndStart(entryId: e.id);
+        await h.visits.updateStatus('v1', VisitStatus.completed);
+        await h.queue.complete(e.id);
+        expect(await h.revenueEntryCount('v1'), 1);
+        expect((await h.visit('v1')).status, VisitStatus.completed);
+        expect(await statusOf(e.id), QueueStatus.completed);
+      },
+    );
 
-    test('a home visit gets a pending payment, not a paid revenue entry',
-        () async {
-      final e = await booked('hv', earlyToday(), type: VisitType.home);
-      await h.queue.callAndStart(entryId: e.id);
-      await h.queue.complete(e.id);
-      await h.queue.complete(e.id);
-      final v = await h.visit('hv');
-      expect(v.status, VisitStatus.completed);
-      expect(v.isPaid, isFalse);
-      expect(await h.pendingPaymentCount('hv'), 1);
-      expect(await h.revenueEntryCount('hv'), 0);
-    });
+    test(
+      'a home visit gets a pending payment, not a paid revenue entry',
+      () async {
+        final e = await booked('hv', earlyToday(), type: VisitType.home);
+        await h.queue.callAndStart(entryId: e.id);
+        await h.queue.complete(e.id);
+        await h.queue.complete(e.id);
+        final v = await h.visit('hv');
+        expect(v.status, VisitStatus.completed);
+        expect(v.isPaid, isFalse);
+        expect(await h.pendingPaymentCount('hv'), 1);
+        expect(await h.revenueEntryCount('hv'), 0);
+      },
+    );
 
-    test('a shared token completes and pays each patient\'s own visit once',
-        () async {
-      final a = await booked('g1', earlyToday(), groupId: 'grp');
-      await booked('g2', earlyToday(), patientId: 'p2', groupId: 'grp');
-      await h.queue.callAndStart(entryId: a.id);
-      await h.queue.complete(a.id);
-      expect(await h.revenueEntryCount('g1'), 1);
-      expect(await h.revenueEntryCount('g2'), 1);
-    });
+    test(
+      'a shared token completes and pays each patient\'s own visit once',
+      () async {
+        final a = await booked('g1', earlyToday(), groupId: 'grp');
+        await booked('g2', earlyToday(), patientId: 'p2', groupId: 'grp');
+        await h.queue.callAndStart(entryId: a.id);
+        await h.queue.complete(a.id);
+        expect(await h.revenueEntryCount('g1'), 1);
+        expect(await h.revenueEntryCount('g2'), 1);
+      },
+    );
 
     test('a visit that cannot be updated never blocks the queue', () async {
       final ghost = await h.queueLocal.checkIn(
@@ -783,13 +855,15 @@ void main() {
       expect(await h.revenueEntryCount('no-such-visit'), 0);
     });
 
-    test('cancelling the token cancels the visit and takes no payment',
-        () async {
-      final e = await booked('v1', earlyToday());
-      await h.queue.cancel(e.id);
-      expect((await h.visit('v1')).status, VisitStatus.cancelled);
-      expect(await h.revenueEntryCount('v1'), 0);
-    });
+    test(
+      'cancelling the token cancels the visit and takes no payment',
+      () async {
+        final e = await booked('v1', earlyToday());
+        await h.queue.cancel(e.id);
+        expect((await h.visit('v1')).status, VisitStatus.cancelled);
+        expect(await h.revenueEntryCount('v1'), 0);
+      },
+    );
 
     test('leaving the token cancels that visit', () async {
       final e = await booked('v1', earlyToday());
@@ -818,22 +892,29 @@ void main() {
       expect(a.tokenNumber, isNot(b.tokenNumber));
     });
 
-    test('checking in again returns the same token, even after it finished',
-        () async {
-      final v = await h.seedVisit('vc', earlyToday());
-      final first = await h.queue.checkInVisit(v);
-      await h.queue.callAndStart(entryId: first.id);
-      await h.queue.complete(first.id);
-      final again = await h.queue.checkInVisit(v);
-      expect(again.id, first.id);
-      expect(again.tokenNumber, first.tokenNumber);
-      expect(again.status, QueueStatus.completed);
-      expect(await h.today(), hasLength(1));
-    });
+    test(
+      'checking in again returns the same token, even after it finished',
+      () async {
+        final v = await h.seedVisit('vc', earlyToday());
+        final first = await h.queue.checkInVisit(v);
+        await h.queue.callAndStart(entryId: first.id);
+        await h.queue.complete(first.id);
+        final again = await h.queue.checkInVisit(v);
+        expect(again.id, first.id);
+        expect(again.tokenNumber, first.tokenNumber);
+        expect(again.status, QueueStatus.completed);
+        expect(await h.today(), hasLength(1));
+      },
+    );
 
     test('a visit booked together shares the token of its group', () async {
       final a = await booked('g1', earlyToday(), groupId: 'grp');
-      final b = await booked('g2', earlyToday(), patientId: 'p2', groupId: 'grp');
+      final b = await booked(
+        'g2',
+        earlyToday(),
+        patientId: 'p2',
+        groupId: 'grp',
+      );
       final c = await booked('v3', earlyToday(), patientId: 'p3');
       expect(b.tokenNumber, a.tokenNumber);
       expect(c.tokenNumber, isNot(a.tokenNumber));
@@ -841,16 +922,21 @@ void main() {
   });
 
   group('sync of a released token', () {
-    test('a released token keeps calledAt null all the way to the row',
-        () async {
-      final a = await walkIn('A');
-      await h.queue.callNext();
-      expect((await h.rawQueueRow(a.id))['calledAt'], isNotNull);
-      await h.queue.releaseCalled(a.id);
-      final row = await h.rawQueueRow(a.id);
-      expect(row['calledAt'], isNull);
-      expect(row['syncStatus'], 'pending',
-          reason: 'the release is queued to upload');
-    });
+    test(
+      'a released token keeps calledAt null all the way to the row',
+      () async {
+        final a = await walkIn('A');
+        await h.queue.callNext();
+        expect((await h.rawQueueRow(a.id))['calledAt'], isNotNull);
+        await h.queue.releaseCalled(a.id);
+        final row = await h.rawQueueRow(a.id);
+        expect(row['calledAt'], isNull);
+        expect(
+          row['syncStatus'],
+          'pending',
+          reason: 'the release is queued to upload',
+        );
+      },
+    );
   });
 }

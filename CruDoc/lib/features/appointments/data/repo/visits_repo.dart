@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import 'package:doctor_management_app/core/config/money_tracking.dart';
 import 'package:doctor_management_app/core/services/field_cipher.dart';
 import 'package:doctor_management_app/core/services/firestore_sync_service.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
@@ -678,8 +679,8 @@ class VisitRepository {
   /// Updates only the [VisitStatus] — the enum is the only way to move
   /// a visit between states, so a free-text status can never slip in.
   ///
-  /// Marking a visit [VisitStatus.completed] also runs that type's
-  /// completion workflow:
+  /// With [autoMoneyTracking] on, marking a visit [VisitStatus.completed]
+  /// also runs that type's completion workflow:
   /// - Appointments ([VisitType.clinic]): stamped [Visit.isPaid] at the
   ///   standard [kAppointmentCompletionFee] rate and a matching
   ///   [RevenueEntry] ([RevenueType.visit], income) is created in the
@@ -726,6 +727,8 @@ class VisitRepository {
     if (status != VisitStatus.completed) return;
     if (before == null) return;
     if (before.isPaid) return;
+    // Manual by default: the clinic records what it was actually paid.
+    if (!autoMoneyTracking) return;
 
     if (before.visitType == VisitType.clinic) {
       await updateVisit(visitId, {
@@ -870,6 +873,7 @@ class VisitRepository {
   Future<String> markVisitationPaymentPaid(
     String pendingPaymentId, {
     PaymentMode? mode,
+    String? note,
   }) async {
     final pending = await _revenueRepository.getPendingPayment(
       pendingPaymentId,
@@ -878,6 +882,7 @@ class VisitRepository {
     final entryId = await _revenueRepository.markPendingPaymentAsPaid(
       pendingPaymentId,
       mode: mode,
+      note: note,
     );
 
     if (pending?.visitId != null) {
@@ -960,6 +965,7 @@ class VisitRepository {
     String visitId, {
     required double amount,
     PaymentMode? mode,
+    String? note,
   }) async {
     final visit = await _localService.getVisit(visitId);
     if (visit == null) {
@@ -981,23 +987,35 @@ class VisitRepository {
 
     await updateVisit(visitId, {'isPaid': true, 'amountCharged': amount});
 
-    return _revenueRepository.createRevenueEntry(
-      RevenueEntry(
-        id: '',
-        date: now,
-        description: patient != null
-            ? 'Session with ${patient.fullName}'
-            : 'Session payment',
-        amount: amount,
-        type: RevenueType.visit,
-        payer: patient?.fullName,
-        paymentMode: mode?.value,
-        patientId: visit.patientId,
-        visitId: visit.id,
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
+    final base = patient != null
+        ? 'Session with ${patient.fullName}'
+        : 'Session payment';
+    final extra = note?.trim() ?? '';
+
+    try {
+      return await _revenueRepository.createRevenueEntry(
+        RevenueEntry(
+          id: '',
+          date: now,
+          description: extra.isEmpty ? base : '$base · $extra',
+          amount: amount,
+          type: RevenueType.visit,
+          payer: patient?.fullName,
+          paymentMode: mode?.value,
+          patientId: visit.patientId,
+          visitId: visit.id,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    } catch (_) {
+      // No ledger entry, so not paid: a retry must be able to record it.
+      await updateVisit(visitId, {
+        'isPaid': false,
+        'amountCharged': visit.amountCharged,
+      });
+      rethrow;
+    }
   }
 
   /// Fetches a single visit by id, or null if it doesn't exist.

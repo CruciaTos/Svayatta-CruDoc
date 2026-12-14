@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/config/money_tracking.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
@@ -326,7 +327,9 @@ final razorpayStatusProvider = StreamProvider<RazorpayStatus?>((ref) {
 });
 
 final razorpayConnectedProvider = Provider<bool>(
-  (ref) => ref.watch(razorpayStatusProvider).value?.connected ?? false,
+  (ref) =>
+      autoMoneyTracking &&
+      (ref.watch(razorpayStatusProvider).value?.connected ?? false),
 );
 
 final recentPaymentRequestsProvider =

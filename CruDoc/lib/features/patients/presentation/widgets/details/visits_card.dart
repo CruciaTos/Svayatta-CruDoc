@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
@@ -10,6 +13,7 @@ import 'package:doctor_management_app/features/patients/domain/patients_builder.
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/identity_header.dart';
+import 'package:doctor_management_app/features/revenue/presentation/session_collect_screen.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
@@ -206,6 +210,27 @@ class VisitsList extends ConsumerStatefulWidget {
 class _VisitsListState extends ConsumerState<VisitsList> {
   _VisitFilter _filter = _VisitFilter.all;
 
+  /// Sessions picked for payment; a long press starts picking.
+  final _picked = <String>{};
+
+  static bool _owes(Visit v) =>
+      !v.isPaid &&
+      v.status != VisitStatus.cancelled &&
+      v.status != VisitStatus.missed;
+
+  void _toggle(Visit v) => setState(() {
+    if (!_picked.remove(v.id)) _picked.add(v.id);
+  });
+
+  Future<void> _collect(List<Visit> visits) async {
+    await openSessionCollect(
+      context,
+      patientName: widget.summary.name,
+      visits: visits,
+    );
+    if (mounted) setState(_picked.clear);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -214,6 +239,12 @@ class _VisitsListState extends ConsumerState<VisitsList> {
     final upcoming = widget.summary.upcoming(now);
     final past = widget.summary.past(now);
     final total = upcoming.length + past.length;
+    final canCollect = ref.watch(clinicCanProvider(ClinicPermission.billing));
+    final chosen = [
+      for (final v in [...upcoming, ...past])
+        if (_picked.contains(v.id) && _owes(v)) v,
+    ]..sort((a, b) => a.scheduledStart.compareTo(b.scheduledStart));
+    final picking = chosen.isNotEmpty;
     final files = clinical
         ? ref.watch(sessionFilesProvider(widget.summary.id))
         : SessionFiles.empty;
@@ -259,15 +290,52 @@ class _VisitsListState extends ConsumerState<VisitsList> {
             indent: CruSize.visitTextInset,
             endIndent: CruSpace.s12,
           ),
-        MorphTag(
-          id: 'visit:${visits[i].id}',
-          child: VisitRow(
-            visit: visits[i],
-            now: now,
-            upcoming: upcomingSection,
-            showClinical: clinical,
-            fileCount: files.forVisit(visits[i]).length,
-            onOpen: () => widget.onOpen(visits[i]),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: canCollect && _owes(visits[i])
+              ? () {
+                  HapticFeedback.selectionClick();
+                  _toggle(visits[i]);
+                }
+              : null,
+          // While picking, a tap picks instead of opening.
+          onTap: picking && _owes(visits[i]) ? () => _toggle(visits[i]) : null,
+          child: Row(
+            children: [
+              if (picking)
+                Padding(
+                  padding: const EdgeInsets.only(left: CruSpace.s12),
+                  child: CruIcon(
+                    _picked.contains(visits[i].id)
+                        ? CruIcons.check
+                        : CruIcons.plus,
+                    size: 18,
+                    color: _picked.contains(visits[i].id)
+                        ? c.accent
+                        : _owes(visits[i])
+                        ? c.label3
+                        : c.label3.withValues(alpha: 0),
+                  ),
+                ),
+              Expanded(
+                child: AbsorbPointer(
+                  absorbing: picking,
+                  // Around the row alone, as on the Overview, so the two
+                  // ends of the same-box transition look alike.
+                  child: MorphTag(
+                    id: 'visit:${visits[i].id}',
+                    child: VisitRow(
+                      visit: visits[i],
+                      now: now,
+                      upcoming: upcomingSection,
+                      showClinical: clinical,
+                      fileCount: files.forVisit(visits[i]).length,
+                      onOpen: () => widget.onOpen(visits[i]),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -307,6 +375,28 @@ class _VisitsListState extends ConsumerState<VisitsList> {
               selected: filter,
               onChanged: (f) => setState(() => _filter = f),
             ),
+          ),
+          const SizedBox(height: CruSpace.s12),
+        ],
+        if (picking) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${chosen.length} selected',
+                  style: CruType.headline.tabular.tint(c.label),
+                ),
+              ),
+              CruLink(
+                label: 'Cancel',
+                onPressed: () => setState(_picked.clear),
+              ),
+              const SizedBox(width: CruSpace.s12),
+              CruButton(
+                label: 'Get payment',
+                onPressed: () => _collect(chosen),
+              ),
+            ],
           ),
           const SizedBox(height: CruSpace.s12),
         ],
@@ -357,6 +447,17 @@ class _VisitsListState extends ConsumerState<VisitsList> {
                 ),
                 ...rows(sections[i].$2, upcomingSection: sections[i].$3),
               ],
+              // The same button where a long list ends.
+              if (picking)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                  child: CruButton(
+                    label: 'Get payment for ${chosen.length}',
+                    kind: CruButtonKind.inset,
+                    expand: true,
+                    onPressed: () => _collect(chosen),
+                  ),
+                ),
             ],
           ),
         ),

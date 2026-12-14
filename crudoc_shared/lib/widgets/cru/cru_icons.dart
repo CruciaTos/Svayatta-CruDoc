@@ -130,6 +130,11 @@ abstract final class CruIcons {
   static const pen = CruIconData(
     'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zm9.5-13.5 4 4',
   );
+  static const qrCode = CruIconData(
+    'M14 14h2v2h-2zM18 14h2M14 20h2M18 18h2v2h-2z',
+    rects: [(4, 4, 6, 6, 1.5), (14, 4, 6, 6, 1.5), (4, 14, 6, 6, 1.5)],
+  );
+
   /// A bank front (net banking).
   static const bank = CruIconData(
     'M3.5 9.5 12 4l8.5 5.5zM6 12.5v5M10 12.5v5M14 12.5v5M18 12.5v5M4 20h16',

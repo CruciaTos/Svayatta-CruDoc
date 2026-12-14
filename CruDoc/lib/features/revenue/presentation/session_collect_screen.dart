@@ -1,0 +1,1042 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
+import 'package:doctor_management_app/core/utils/upi_payment.dart';
+import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
+import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
+import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
+import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
+import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
+import 'package:doctor_management_app/features/revenue/data/own_qr_store.dart';
+import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collected_tick.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+
+/// Collect payment from one patient. With [visits] those sessions arrive
+/// ticked under their patient; with none, the patient is chosen here.
+Future<void> openSessionCollect(
+  BuildContext context, {
+  String? patientName,
+  List<Visit> visits = const [],
+}) {
+  return Navigator.of(context, rootNavigator: true).push(
+    MaterialPageRoute<void>(
+      builder: (_) => MobileHostPage(
+        child: SessionCollectScreen(patientName: patientName, visits: visits),
+      ),
+    ),
+  );
+}
+
+/// The ways of receiving money that open under their row.
+enum _Way { upi, qr, bank, apps }
+
+/// Other payment apps, by the scheme that opens each.
+const _apps = [
+  ('Google Pay', 'tez://upi/'),
+  ('PhonePe', 'phonepe://'),
+  ('Paytm', 'paytmmp://'),
+  ('BHIM', 'bhim://'),
+];
+
+class SessionCollectScreen extends ConsumerStatefulWidget {
+  const SessionCollectScreen({
+    super.key,
+    this.patientName,
+    this.visits = const [],
+  });
+
+  /// Null with no [visits]: the patient is chosen on this screen.
+  final String? patientName;
+  final List<Visit> visits;
+
+  @override
+  ConsumerState<SessionCollectScreen> createState() =>
+      _SessionCollectScreenState();
+}
+
+class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
+  static const _motion = Duration(milliseconds: 220);
+  static const _rowsShown = 4;
+  static const _rowHeight = CruSpace.s32 + CruSpace.s24;
+
+  final _rowsScroll = ScrollController();
+
+  String? _patientId;
+  late String _patientName = widget.patientName ?? '';
+
+  /// The patient's unpaid sessions, newest first.
+  List<Visit> _sessions = const [];
+  final _ticked = <String>{};
+  final _amounts = <String, TextEditingController>{};
+
+  /// The one amount when there is no unpaid session.
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+
+  /// Whether [_sessions] is everything the patient owes for.
+  bool _loading = false;
+  bool _loaded = false;
+
+  /// Moves on with each patient, so a late answer for the last one is dropped.
+  int _generation = 0;
+
+  _Way? _open;
+  bool _saving = false;
+  String? _error;
+
+  /// The error came from one of the ways below, so it shows there.
+  bool _errorBelow = false;
+  List<File> _qrs = const [];
+  File? _shownQr;
+
+  /// Sessions already recorded, so a retry only does the rest.
+  final _done = <String>{};
+
+  /// What this screen has recorded, over every try.
+  var _recorded = 0.0;
+  var _recordedCount = 0;
+
+  static String _plain(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+
+  static String _charged(Visit v) =>
+      (v.amountCharged ?? 0) > 0 ? _plain(v.amountCharged!) : '';
+
+  static bool _owes(Visit v) =>
+      !v.isPaid &&
+      v.status != VisitStatus.cancelled &&
+      v.status != VisitStatus.missed;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadQrs();
+    if (widget.visits.isNotEmpty) {
+      _patientId = widget.visits.first.patientId;
+      _addSessions(widget.visits);
+      _ticked.addAll([for (final v in widget.visits) v.id]);
+      _fillFromDues(widget.visits);
+      _loadSessions();
+    }
+  }
+
+  @override
+  void dispose() {
+    _rowsScroll.dispose();
+    for (final c in _amounts.values) {
+      c.dispose();
+    }
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _addSessions(List<Visit> more) {
+    for (final v in more) {
+      _amounts[v.id] = TextEditingController(text: _charged(v));
+    }
+    _sessions = [..._sessions, ...more]
+      ..sort((a, b) => b.scheduledStart.compareTo(a.scheduledStart));
+  }
+
+  Future<void> _loadSessions() async {
+    final id = _patientId!;
+    final generation = _generation;
+    _loading = true;
+    try {
+      final all = await ref
+          .read(visitRepositoryProvider)
+          .watchVisitsForPatient(id)
+          .first
+          .timeout(const Duration(seconds: 10));
+      if (!mounted || generation != _generation) return;
+      final more = [
+        for (final v in all)
+          if (_owes(v) && !_amounts.containsKey(v.id)) v,
+      ];
+      setState(() {
+        _addSessions(more);
+        _loading = false;
+        _loaded = true;
+      });
+      await _fillFromDues(more);
+    } catch (e) {
+      debugPrint('unpaid sessions load failed: $e');
+      if (!mounted || generation != _generation) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  void _reload() {
+    _loadSessions(); // Marks itself loading before it first waits.
+    setState(() {});
+  }
+
+  /// A session with a pending due starts on that amount.
+  Future<void> _fillFromDues(List<Visit> visits) async {
+    final revenue = ref.read(revenueRepositoryProvider);
+    final generation = _generation;
+    for (final v in visits) {
+      final due = await revenue.getPendingPaymentForVisit(v.id);
+      if (!mounted || generation != _generation) return;
+      final field = _amounts[v.id]!;
+      // The due wins over the visit's own figure, never over typing.
+      if (due != null && field.text == _charged(v)) {
+        setState(() => field.text = _plain(due.amount));
+      }
+    }
+  }
+
+  Future<void> _choosePatient() async {
+    if (_saving) return;
+    final patient = await showPatientPickerDialog(
+      context,
+      title: 'Collect from',
+    );
+    if (patient == null || !mounted || _saving || patient.id == _patientId) {
+      return;
+    }
+    for (final c in _amounts.values) {
+      c.dispose();
+    }
+    setState(() {
+      _generation++;
+      _patientId = patient.id;
+      _patientName = patient.fullName;
+      _sessions = const [];
+      _amounts.clear();
+      _ticked.clear();
+      _done.clear();
+      _amount.clear();
+      _note.clear();
+      _recorded = 0;
+      _recordedCount = 0;
+      _loaded = false;
+      _shownQr = null;
+      _error = null;
+    });
+    _reload();
+  }
+
+  static double _value(TextEditingController field) =>
+      double.tryParse(field.text.trim()) ?? 0;
+
+  /// Nothing owed for: one amount, one ordinary income entry.
+  bool get _single => _loaded && _sessions.isEmpty;
+
+  /// Ticked sessions still to be recorded.
+  List<Visit> get _chosen => [
+    for (final v in _sessions)
+      if (_ticked.contains(v.id) && !_done.contains(v.id)) v,
+  ];
+
+  double get _total => _single
+      ? _value(_amount)
+      : _chosen.fold(0, (sum, v) => sum + _value(_amounts[v.id]!));
+
+  bool get _ready => _single
+      ? _value(_amount) > 0
+      : _chosen.isNotEmpty && _chosen.every((v) => _value(_amounts[v.id]!) > 0);
+
+  Future<void> _loadQrs() async {
+    try {
+      final files = await OwnQrStore.load();
+      if (mounted) setState(() => _qrs = files);
+    } catch (e) {
+      debugPrint('own QR load failed: $e');
+    }
+  }
+
+  void _fail(String? message, {bool below = true}) => setState(() {
+    _error = message;
+    _errorBelow = below;
+  });
+
+  Future<void> _addQr() async {
+    try {
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (picked == null) return;
+      await OwnQrStore.add(picked.path);
+      await _loadQrs();
+    } catch (e) {
+      debugPrint('own QR add failed: $e');
+      if (mounted) _fail("Couldn't save that picture.");
+    }
+  }
+
+  Future<void> _removeQr(File file) async {
+    await OwnQrStore.remove(file);
+    if (!mounted) return;
+    setState(() => _shownQr = null);
+    await _loadQrs();
+  }
+
+  Future<void> _editUpi(ClinicDocSettings settings) async {
+    final upi = await showDialog<String>(
+      context: context,
+      builder: (_) => _UpiDialog(initial: settings.upiId),
+    );
+    if (upi == null || !mounted) return;
+    try {
+      await DocRepository.instance.saveUpiId(upi);
+      if (mounted) setState(() => _open = _Way.upi);
+    } catch (e) {
+      debugPrint('UPI ID save failed: $e');
+      if (mounted) _fail("Couldn't save. Ask the clinic owner to.");
+    }
+  }
+
+  Future<void> _openApp(String name, String scheme) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        Uri.parse(scheme),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (mounted) _fail(opened ? null : "$name isn't on this phone.");
+  }
+
+  /// Records what came in by [mode], then celebrates.
+  Future<void> _collect(PaymentMode mode, {bool below = true}) async {
+    if (_saving || !_ready) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    // Exactly what was on screen, whatever the fields do later.
+    final single = _single;
+    final chosen = _chosen;
+    final amounts = {for (final v in chosen) v.id: _value(_amounts[v.id]!)};
+    final singleAmount = _value(_amount);
+    final note = _note.text.trim();
+    final patientId = _patientId!;
+    final patientName = _patientName;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final visits = ref.read(visitRepositoryProvider);
+    final revenue = ref.read(revenueRepositoryProvider);
+    try {
+      if (single) {
+        final now = DateTime.now();
+        await revenue.createRevenueEntry(
+          RevenueEntry(
+            id: '',
+            date: now,
+            description: note.isEmpty ? 'Payment' : 'Payment · $note',
+            amount: singleAmount,
+            type: RevenueType.miscellaneous,
+            payer: patientName,
+            paymentMode: mode.value,
+            patientId: patientId,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+        _recorded = singleAmount;
+      }
+      for (final v in chosen) {
+        var amount = amounts[v.id]!;
+        // Paid or removed elsewhere since this screen opened.
+        final now = await visits.getVisit(v.id);
+        if (now == null || now.isPaid) {
+          _done.add(v.id);
+          continue;
+        }
+        final due = await revenue.getPendingPaymentForVisit(v.id);
+        if (due != null && due.isPaid) {
+          // The money is in the ledger already; only the visit lags behind.
+          amount = due.amount;
+          await visits.updateVisit(v.id, {
+            'isPaid': true,
+            'amountCharged': amount,
+          });
+        } else if (due != null) {
+          // Settle the due rather than add a second entry beside it.
+          if (due.amount != amount) {
+            await revenue.updatePendingPayment(due.id, {'amount': amount});
+          }
+          await visits.markVisitationPaymentPaid(
+            due.id,
+            mode: mode,
+            note: note,
+          );
+        } else {
+          await visits.recordPayment(
+            v.id,
+            amount: amount,
+            mode: mode,
+            note: note,
+          );
+        }
+        _done.add(v.id);
+        _recorded += amount;
+        _recordedCount++;
+      }
+      await PaymentModeMemory.save(mode);
+    } catch (e) {
+      debugPrint('session collect failed: $e');
+      if (mounted) {
+        final all = _done.length + _chosen.length;
+        setState(() => _saving = false);
+        _fail(
+          _done.isEmpty
+              ? "Couldn't record the payment. Try again."
+              : 'Recorded ${_done.length} of $all. Try the rest again.',
+          below: below,
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    final count = _recordedCount;
+    if (!single && count == 0) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('Already marked as paid.')));
+    } else {
+      await showCollectedTick(
+        context,
+        amount: DashFormat.rupees(_recorded),
+        detail: single
+            ? 'Collected from $patientName'
+            : 'Collected from $patientName · '
+                  '$count ${count == 1 ? 'session' : 'sessions'}',
+      );
+    }
+    if (!mounted || route == null) return;
+    // This screen only, whatever may have opened above it.
+    route.isCurrent ? navigator.pop() : navigator.removeRoute(route);
+  }
+
+  void _toggle(_Way way) => setState(() {
+    _open = _open == way ? null : way;
+    _shownQr = null;
+    _error = null;
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final settings = ref.watch(clinicDocSettingsProvider).value;
+    final upiId = settings?.upiId.trim() ?? '';
+    final bank = settings == null
+        ? const <(String, String)>[]
+        : bankTransferRows(
+            accountName: settings.bankAccountName,
+            accountNumber: settings.bankAccountNumber,
+            ifsc: settings.bankIfsc,
+            bankName: settings.bankName,
+          );
+    final phoneApps =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+
+    final ways = <Widget>[
+      _WayRow(
+        icon: CruIcons.rupee,
+        title: 'UPI ID',
+        detail: upiId.isEmpty ? 'Add your UPI ID' : upiId,
+        open: _open == _Way.upi,
+        onTap: settings == null
+            ? null
+            : upiId.isEmpty
+            ? () => _editUpi(settings)
+            : () => _toggle(_Way.upi),
+        child: settings == null || upiId.isEmpty
+            ? null
+            : _upiQr(c, settings, upiId),
+      ),
+      _WayRow(
+        icon: CruIcons.qrCode,
+        title: 'My QR codes',
+        detail: '${_qrs.length} of ${OwnQrStore.max} saved',
+        open: _open == _Way.qr,
+        onTap: () => _toggle(_Way.qr),
+        child: _ownQrs(c),
+      ),
+      if (bank.isNotEmpty)
+        _WayRow(
+          icon: CruIcons.bank,
+          title: 'Bank account',
+          detail: 'Account number and IFSC',
+          open: _open == _Way.bank,
+          onTap: () => _toggle(_Way.bank),
+          child: _bankDetails(c, bank),
+        ),
+      if (phoneApps)
+        _WayRow(
+          icon: CruIcons.wallet,
+          title: 'Other payment apps',
+          detail: 'Open the app and show its QR',
+          open: _open == _Way.apps,
+          onTap: () => _toggle(_Way.apps),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: CruSpace.s8,
+                runSpacing: CruSpace.s8,
+                children: [
+                  for (final (name, scheme) in _apps)
+                    CruCapsuleButton(
+                      label: name,
+                      onPressed: () => _openApp(name, scheme),
+                    ),
+                ],
+              ),
+              const SizedBox(height: CruSpace.s12),
+              _received(PaymentMode.upi),
+            ],
+          ),
+        ),
+    ];
+
+    // No backing out while the money is being written.
+    return PopScope(
+      canPop: !_saving,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: CruSize.remindersDialog),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s16,
+              CruSpace.s8,
+              CruSpace.s16,
+              CruSpace.s32,
+            ),
+            children: [
+              Text('Collect payment', style: CruType.title2.tint(c.label)),
+              const SizedBox(height: CruSpace.s12),
+              if (widget.visits.isEmpty)
+                CruPickerField(
+                  label: 'Patient',
+                  icon: CruIcons.search,
+                  value: _patientId == null ? null : _patientName,
+                  placeholder: 'Search by name or phone',
+                  onTap: _choosePatient,
+                )
+              else
+                Text(_patientName, style: CruType.text.tint(c.label2)),
+              const SizedBox(height: CruSpace.s16),
+              AnimatedSize(
+                duration: _motion,
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _sessions.isEmpty && !_single
+                    ? const SizedBox(width: double.infinity)
+                    : TweenAnimationBuilder<double>(
+                        key: ValueKey(_patientId),
+                        // Already there when they came picked.
+                        tween: Tween(
+                          begin: widget.visits.isEmpty ? 0 : 1,
+                          end: 1,
+                        ),
+                        duration: _motion,
+                        curve: Curves.easeOutCubic,
+                        builder: (context, t, child) => Opacity(
+                          opacity: t,
+                          child: Transform.translate(
+                            offset: Offset(0, (1 - t) * CruSpace.s16),
+                            child: child,
+                          ),
+                        ),
+                        child: _owed(c),
+                      ),
+              ),
+              if (_patientId != null && !_loaded) ...[
+                if (_loading)
+                  Center(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: c.accent,
+                    ),
+                  )
+                else ...[
+                  Text(
+                    "Couldn't load sessions.",
+                    style: CruType.subhead.tint(c.redText),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: CruLink(
+                      label: 'Try again',
+                      onPressed: () => _reload(),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: CruSpace.s16),
+              ],
+              CruTextField(
+                label: 'Note',
+                optional: true,
+                controller: _note,
+                enabled: !_saving,
+                textCapitalization: TextCapitalization.sentences,
+              ),
+              const SizedBox(height: CruSpace.s20),
+              CruButton(
+                label: _saving
+                    ? 'Saving…'
+                    : _total > 0
+                    ? 'Received ${DashFormat.rupees(_total)} in cash'
+                    : 'Received in cash',
+                icon: CruIcons.check,
+                expand: true,
+                large: true,
+                onPressed: _saving || !_ready
+                    ? null
+                    : () => _collect(PaymentMode.cash, below: false),
+              ),
+              if (_error case final error? when !_errorBelow) ...[
+                const SizedBox(height: CruSpace.s12),
+                Text(error, style: CruType.subhead.tint(c.redText)),
+              ],
+              const SizedBox(height: CruSpace.s20),
+              Text('Or receive it by', style: CruType.headline.tint(c.label)),
+              const SizedBox(height: CruSpace.s8),
+              CruCard(
+                padding: const EdgeInsets.symmetric(vertical: CruSpace.s4),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < ways.length; i++) ...[
+                      if (i > 0) const _Dashes(),
+                      ways[i],
+                    ],
+                  ],
+                ),
+              ),
+              if (_error case final error? when _errorBelow) ...[
+                const SizedBox(height: CruSpace.s12),
+                Text(error, style: CruType.subhead.tint(c.redText)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static final _money = <TextInputFormatter>[
+    // A pasted "1,500" would otherwise be cut to 1.
+    FilteringTextInputFormatter.deny(','),
+    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+  ];
+
+  /// What the patient owes for: their sessions, or one amount.
+  Widget _owed(CruColors c) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_sessions.isNotEmpty) ...[
+        _sessionsCard(c),
+        const SizedBox(height: CruSpace.s16),
+      ] else if (_single) ...[
+        Text('No unpaid sessions', style: CruType.subhead.tint(c.label2)),
+        const SizedBox(height: CruSpace.s12),
+        CruTextField(
+          label: 'Amount',
+          controller: _amount,
+          prefix: '₹',
+          hint: '0',
+          tabular: true,
+          enabled: !_saving,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: _money,
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: CruSpace.s16),
+      ],
+    ],
+  );
+
+  Widget _sessionsCard(CruColors c) => CruCard(
+    padding: const EdgeInsets.all(CruSpace.s16),
+    child: Column(
+      children: [
+        _sessionList(c),
+        const SizedBox(height: CruSpace.s8),
+        const CruSeparator(),
+        const SizedBox(height: CruSpace.s12),
+        Row(
+          children: [
+            Expanded(
+              child: Text('Total', style: CruType.callout.w600.tint(c.label)),
+            ),
+            Text(
+              DashFormat.rupees(_total),
+              style: CruType.amount.tabular.tint(c.label),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _sessionList(CruColors c) {
+    final rows = [
+      for (final v in _sessions)
+        if (!_done.contains(v.id)) v,
+    ];
+    final height = MediaQuery.textScalerOf(context).scale(_rowHeight);
+    final scrolls = rows.length > _rowsShown;
+    return SizedBox(
+      height: height * (scrolls ? _rowsShown : rows.length),
+      child: Scrollbar(
+        controller: _rowsScroll,
+        thumbVisibility: scrolls,
+        child: ListView.builder(
+          controller: _rowsScroll,
+          padding: EdgeInsets.only(right: scrolls ? CruSpace.s12 : 0),
+          // A short list leaves the drag to the page.
+          physics: scrolls
+              ? const ClampingScrollPhysics()
+              : const NeverScrollableScrollPhysics(),
+          itemExtent: height,
+          itemCount: rows.length,
+          itemBuilder: (context, i) => _sessionRow(c, rows[i]),
+        ),
+      ),
+    );
+  }
+
+  void _tick(String id, bool on) => setState(() {
+    on ? _ticked.add(id) : _ticked.remove(id);
+    _error = null;
+  });
+
+  Widget _sessionRow(CruColors c, Visit v) {
+    final ticked = _ticked.contains(v.id);
+    final date = DateFormat('EEE, d MMM · h:mm a').format(v.scheduledStart);
+    return Row(
+      children: [
+        Checkbox(
+          value: ticked,
+          activeColor: c.accent,
+          semanticLabel: 'Collect for $date',
+          onChanged: _saving ? null : (on) => _tick(v.id, on == true),
+        ),
+        const SizedBox(width: CruSpace.s8),
+        Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _saving ? null : () => _tick(v.id, !ticked),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
+              child: Text(date, style: CruType.text.tabular.tint(c.label)),
+            ),
+          ),
+        ),
+        if (ticked) ...[
+          const SizedBox(width: CruSpace.s12),
+          SizedBox(
+            width: CruSpace.s32 * 3,
+            child: TextField(
+              controller: _amounts[v.id],
+              enabled: !_saving,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              inputFormatters: _money,
+              textAlign: TextAlign.end,
+              style: CruType.callout.tabular.tint(c.label),
+              decoration: const InputDecoration(
+                prefixText: '₹ ',
+                hintText: '0',
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _received(PaymentMode mode) => CruButton(
+    label: 'Received, mark collected',
+    kind: CruButtonKind.inset,
+    expand: true,
+    onPressed: _saving || !_ready ? null : () => _collect(mode),
+  );
+
+  Widget _upiQr(CruColors c, ClinicDocSettings s, String upiId) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_ready) ...[
+        Center(
+          child: PaymentQr(
+            data: buildUpiUri(
+              upiId: upiId,
+              payeeName: s.upiName.trim().isNotEmpty ? s.upiName : s.name,
+              amount: _total,
+              note: _single ? 'Payment' : 'Sessions',
+            ),
+            size: 220,
+            label: 'UPI payment QR code',
+          ),
+        ),
+        const SizedBox(height: CruSpace.s8),
+        Text(
+          'Scan with any UPI app',
+          textAlign: TextAlign.center,
+          style: CruType.subhead.tint(c.label2),
+        ),
+        const SizedBox(height: CruSpace.s12),
+        _received(PaymentMode.upi),
+      ] else
+        Text(
+          'Enter what to collect to show the QR.',
+          style: CruType.subhead.tint(c.label2),
+        ),
+      Center(
+        child: CruLink(label: 'Change UPI ID', onPressed: () => _editUpi(s)),
+      ),
+    ],
+  );
+
+  Widget _ownQrs(CruColors c) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Wrap(
+        spacing: CruSpace.s8,
+        runSpacing: CruSpace.s8,
+        children: [
+          for (var i = 0; i < _qrs.length; i++)
+            CruCapsuleButton(
+              label: 'QR ${i + 1}',
+              onPressed: () => setState(() => _shownQr = _qrs[i]),
+            ),
+          if (_qrs.length < OwnQrStore.max)
+            CruCapsuleButton(
+              label: 'Add QR picture',
+              icon: CruIcons.plus,
+              onPressed: _addQr,
+            ),
+        ],
+      ),
+      if (_shownQr case final file?) ...[
+        const SizedBox(height: CruSpace.s12),
+        Center(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(CruRadius.control),
+            child: Image.file(
+              file,
+              height: 320,
+              fit: BoxFit.contain,
+              semanticLabel: 'My payment QR code',
+              errorBuilder: (context, _, _) => Text(
+                "Couldn't show that picture.",
+                style: CruType.subhead.tint(c.label2),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: CruSpace.s12),
+        _received(PaymentMode.upi),
+        Center(
+          child: CruLink(
+            label: 'Remove this QR',
+            onPressed: () => _removeQr(file),
+          ),
+        ),
+      ],
+    ],
+  );
+
+  Widget _bankDetails(CruColors c, List<(String, String)> rows) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (label, value) in rows)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: CruSpace.s4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: CruType.caption.tint(c.label2)),
+                    Text(value, style: CruType.callout.tabular.tint(c.label)),
+                  ],
+                ),
+              ),
+              CruCapsuleButton(
+                label: 'Copy',
+                semanticLabel: 'Copy $label',
+                onPressed: () => Clipboard.setData(ClipboardData(text: value)),
+              ),
+            ],
+          ),
+        ),
+      const SizedBox(height: CruSpace.s8),
+      _received(PaymentMode.bankTransfer),
+    ],
+  );
+}
+
+/// One way of receiving: its row, and what opens under it.
+class _WayRow extends StatelessWidget {
+  const _WayRow({
+    required this.icon,
+    required this.title,
+    required this.detail,
+    required this.open,
+    required this.onTap,
+    required this.child,
+  });
+
+  final CruIconData icon;
+  final String title;
+  final String detail;
+  final bool open;
+  final VoidCallback? onTap;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(CruSpace.s16),
+              child: Row(
+                children: [
+                  CruIcon(icon, color: c.label2),
+                  const SizedBox(width: CruSpace.s16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: CruType.text.w600.tint(c.label)),
+                        Text(
+                          detail,
+                          style: CruType.caption.tint(c.label2),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  CruIcon(
+                    open ? CruIcons.chevronDown : CruIcons.chevronRight,
+                    size: 18,
+                    color: c.label3,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (open && child != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s16,
+              0,
+              CruSpace.s16,
+              CruSpace.s16,
+            ),
+            child: child,
+          ),
+      ],
+    );
+  }
+}
+
+class _Dashes extends StatelessWidget {
+  const _Dashes();
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(double.infinity, 1),
+    painter: _DashPainter(context.cru.separator),
+  );
+}
+
+class _DashPainter extends CustomPainter {
+  const _DashPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1;
+    for (var x = 0.0; x < size.width; x += 10) {
+      canvas.drawLine(Offset(x, 0.5), Offset(x + 6, 0.5), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashPainter old) => old.color != color;
+}
+
+class _UpiDialog extends StatefulWidget {
+  const _UpiDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_UpiDialog> createState() => _UpiDialogState();
+}
+
+class _UpiDialogState extends State<_UpiDialog> {
+  late final _field = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  String get _value => _field.text.trim();
+
+  bool get _ok => RegExp(r'^[\w.\-]{2,}@[\w.\-]{2,}$').hasMatch(_value);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Your UPI ID'),
+      content: TextField(
+        controller: _field,
+        autofocus: true,
+        keyboardType: TextInputType.emailAddress,
+        decoration: InputDecoration(
+          hintText: 'name@bank',
+          errorText: _value.isEmpty || _ok ? null : 'Looks like name@bank',
+        ),
+        onChanged: (_) => setState(() {}),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _ok ? () => Navigator.pop(context, _value) : null,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}

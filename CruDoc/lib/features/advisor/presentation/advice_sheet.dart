@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/config/money_tracking.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
@@ -522,19 +523,39 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
             case AdviceTarget.reminders:
               container.read(campaignRemindersViewProvider.notifier).state =
                   true;
-              _openDesktopOrMobileTab(root, container, desktop, DesktopTab.campaigns);
+              _openDesktopOrMobileTab(
+                root,
+                container,
+                desktop,
+                DesktopTab.campaigns,
+              );
             case AdviceTarget.storage:
               container.read(settingsSectionProvider.notifier).state =
                   SettingsSection.storage;
-              _openDesktopOrMobileTab(root, container, desktop, DesktopTab.settings);
+              _openDesktopOrMobileTab(
+                root,
+                container,
+                desktop,
+                DesktopTab.settings,
+              );
             case AdviceTarget.subscription:
               container.read(settingsSectionProvider.notifier).state =
                   SettingsSection.plan;
-              _openDesktopOrMobileTab(root, container, desktop, DesktopTab.settings);
+              _openDesktopOrMobileTab(
+                root,
+                container,
+                desktop,
+                DesktopTab.settings,
+              );
             case AdviceTarget.documents:
               container.read(settingsSectionProvider.notifier).state =
                   SettingsSection.clinic;
-              _openDesktopOrMobileTab(root, container, desktop, DesktopTab.settings);
+              _openDesktopOrMobileTab(
+                root,
+                container,
+                desktop,
+                DesktopTab.settings,
+              );
             case AdviceTarget.sterilization:
               _openDesktopOrMobileTab(
                 root,
@@ -551,9 +572,7 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
               );
             case AdviceTarget.queue:
               if (desktop) {
-                container
-                    .read(shellNavigatorProvider)
-                    ?.call(DesktopTab.queue);
+                container.read(shellNavigatorProvider)?.call(DesktopTab.queue);
               } else {
                 container
                     .read(mobileTabSwitcherProvider)
@@ -566,15 +585,11 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
                     ?.call(DesktopTab.revenue);
               } else {
                 container.read(mobileRevenueOpenProvider.notifier).state = true;
-                container
-                    .read(mobileTabSwitcherProvider)
-                    ?.call(MobileTab.more);
+                container.read(mobileTabSwitcherProvider)?.call(MobileTab.more);
               }
             case AdviceTarget.todos:
               if (desktop) {
-                container
-                    .read(shellNavigatorProvider)
-                    ?.call(DesktopTab.todos);
+                container.read(shellNavigatorProvider)?.call(DesktopTab.todos);
               } else {
                 container
                     .read(mobileTabSwitcherProvider)
@@ -659,7 +674,7 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       setState(() => _notice = '${row.title}: this visit is already closed.');
       return;
     }
-    if (!visit.isPaid) {
+    if (autoMoneyTracking && !visit.isPaid) {
       final money = visit.visitType == VisitType.clinic
           ? '₹${kAppointmentCompletionFee.round()} is recorded as paid.'
           : '₹${kVisitationPendingPaymentAmount.round()} is added as a '

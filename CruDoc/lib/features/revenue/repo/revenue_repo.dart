@@ -381,6 +381,7 @@ class RevenueRepository {
   Future<String> markPendingPaymentAsPaid(
     String pendingPaymentId, {
     PaymentMode? mode,
+    String? note,
   }) async {
     final pending = await _localService.getPendingPayment(pendingPaymentId);
     if (pending == null || pending.isPaid) {
@@ -393,27 +394,38 @@ class RevenueRepository {
       'updatedAt': now,
     });
 
-    final entryId = await createRevenueEntry(
-      RevenueEntry(
-        id: '',
-        date: pending.date,
-        description: pending.description,
-        amount: pending.amount,
-        type: pending.visitId != null
-            ? RevenueType.visit
-            : RevenueType.miscellaneous,
-        payer: pending.payer,
-        paymentMode: mode?.value,
-        patientId: pending.patientId,
-        visitId: pending.visitId,
-        attendingDoctorUid: pending.attendingDoctorUid,
-        createdByUid: FirebaseAuth.instance.currentUser?.uid ?? '',
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
+    final extra = note?.trim() ?? '';
 
-    return entryId;
+    try {
+      return await createRevenueEntry(
+        RevenueEntry(
+          id: '',
+          date: pending.date,
+          description: extra.isEmpty
+              ? pending.description
+              : '${pending.description} · $extra',
+          amount: pending.amount,
+          type: pending.visitId != null
+              ? RevenueType.visit
+              : RevenueType.miscellaneous,
+          payer: pending.payer,
+          paymentMode: mode?.value,
+          patientId: pending.patientId,
+          visitId: pending.visitId,
+          attendingDoctorUid: pending.attendingDoctorUid,
+          createdByUid: FirebaseAuth.instance.currentUser?.uid ?? '',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    } catch (_) {
+      // Still owed while there is no ledger entry for it.
+      await _localService.updatePendingPayment(pendingPaymentId, {
+        'isPaid': false,
+        'updatedAt': DateTime.now(),
+      });
+      rethrow;
+    }
   }
 
   /// Fetches a single pending payment by id.

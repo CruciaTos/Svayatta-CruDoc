@@ -117,8 +117,8 @@ Future<void> showCollectPaymentSheet(
   );
 }
 
-/// How the patient is paying. Card is listed but can't be taken yet.
-enum _Method { upi, card, bank, cash }
+/// How the patient is paying.
+enum _Method { upi, bank, cash }
 
 class _CollectBody extends ConsumerStatefulWidget {
   const _CollectBody({
@@ -278,7 +278,6 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
               semanticLabel: 'Payment method',
               segments: [
                 const CruSegment(_Method.upi, 'UPI'),
-                const CruSegment(_Method.card, 'Card'),
                 const CruSegment(_Method.bank, 'Bank'),
                 if (canCash) const CruSegment(_Method.cash, 'Cash'),
               ],
@@ -308,12 +307,7 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
             ),
           ],
           if (upi && showOwn && upiId.isEmpty)
-            _note(
-              c,
-              hasOwn
-                  ? 'Add your UPI ID in Settings to show a QR here.'
-                  : 'To collect online, open the bill in Invoices.',
-            ),
+            _note(c, 'Add your UPI ID in Settings to show a QR here.'),
           if (upi && showOwn && upiId.isNotEmpty) ...[
             const SizedBox(height: CruSpace.s16),
             Center(
@@ -337,8 +331,6 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
             const SizedBox(height: CruSpace.s16),
             _CopyRow(label: 'UPI ID', value: upiId),
           ],
-          if (method == _Method.card)
-            _note(c, 'Card payments are not available yet.'),
           if (method == _Method.bank && bank.isEmpty)
             _note(c, 'Add your bank details in Settings to show them here.'),
           if (method == _Method.bank && bank.isNotEmpty) ...[

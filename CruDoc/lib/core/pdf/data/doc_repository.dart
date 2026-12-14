@@ -241,6 +241,18 @@ class DocRepository {
         .set(map, SetOptions(merge: false));
   }
 
+  /// Writes the UPI ID alone: a full save from settings that had not loaded
+  /// yet would blank every other field.
+  Future<void> saveUpiId(String upiId) async {
+    final t = _tenant;
+    if (t == null) return;
+    await _clinic(t).collection('doc_settings').doc('clinic').set({
+      'upiId': upiId,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      'updatedByUid': _me ?? '',
+    }, SetOptions(merge: true));
+  }
+
   Future<void> saveMyProfile(DoctorDocProfile p) async {
     final t = _tenant;
     final me = _me;

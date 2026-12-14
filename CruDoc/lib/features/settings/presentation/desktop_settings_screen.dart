@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/config/money_tracking.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -112,8 +113,9 @@ bool showSettingsSection(WidgetRef ref, SettingsSection s) {
   final access = ref.watch(clinicAccessProvider).value;
   final isOwner = access == null || access.isOwner;
   return switch (s) {
-    SettingsSection.plan ||
-    SettingsSection.onlinePayments => access == null || access.isOwner,
+    SettingsSection.plan => access == null || access.isOwner,
+    SettingsSection.onlinePayments =>
+      autoMoneyTracking && (access == null || access.isOwner),
     SettingsSection.radiology => ref.watch(hasDentalRadiologyProvider),
     SettingsSection.dental =>
       ref.watch(isDentalProvider) &&

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/config/money_tracking.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/pdf/presentation/medical_pdf_preview_screen.dart';
@@ -33,6 +34,7 @@ void openOnlinePaymentsSettings(BuildContext context) => pushAccountsPage(
 
 /// The owner of a cloud clinic that has not connected Razorpay.
 final needsOnlinePaymentsSetupProvider = Provider.autoDispose<bool>((ref) {
+  if (!autoMoneyTracking) return false;
   final access = ref.watch(clinicAccessProvider).value;
   if (access != null && !access.isOwner) return false;
   if (OnlinePaymentsRepository.instance.tenantOrNull == null) return false;
@@ -128,7 +130,7 @@ class CollectBillButton extends ConsumerWidget {
             const SizedBox(height: CruSpace.s8),
           ],
           CruButton(
-            label: online ? 'Collect online' : 'Show QR',
+            label: online ? 'Collect online' : 'Collect payment',
             kind: CruButtonKind.inset,
             icon: CruIcons.rupee,
             expand: true,

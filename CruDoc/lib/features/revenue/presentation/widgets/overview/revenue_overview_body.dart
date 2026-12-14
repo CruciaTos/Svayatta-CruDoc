@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
@@ -130,6 +131,9 @@ class RevenueOverviewBody extends ConsumerWidget {
           RevenueGlance(overview: overview, pending: pending),
           const SizedBox(height: CruSpace.cardGap),
           const AccountsEntry(
+            padding: EdgeInsets.only(bottom: CruSpace.cardGap),
+          ),
+          const PaymentRequestsEntry(
             padding: EdgeInsets.only(bottom: CruSpace.cardGap),
           ),
           columns,

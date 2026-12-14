@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:math';
@@ -1082,6 +1083,8 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
                                       );
                                     },
                                   )
+                                : ref.watch(needsOnlinePaymentsSetupProvider)
+                                ? const OnlinePaymentsSetupCapsule()
                                 : const SizedBox.shrink(),
                           ),
                         ],

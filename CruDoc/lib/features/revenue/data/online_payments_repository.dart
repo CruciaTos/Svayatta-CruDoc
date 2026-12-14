@@ -336,6 +336,18 @@ final recentPaymentRequestsProvider =
       return OnlinePaymentsRepository.instance.watchRecent(tenant);
     });
 
+/// Bills with an online request still waiting, read off the recent requests
+/// (no read per bill). Empty until Razorpay is connected.
+final waitingPaymentInvoicesProvider = Provider.autoDispose<Set<String>>((ref) {
+  if (!ref.watch(razorpayConnectedProvider)) return const {};
+  final list = ref.watch(recentPaymentRequestsProvider).value ?? const [];
+  final now = DateTime.now();
+  return {
+    for (final r in list)
+      if (r.statusAt(now) == 'waiting') r.invoiceId,
+  };
+});
+
 final paymentRequestProvider = StreamProvider.autoDispose
     .family<PaymentRequest?, String>((ref, id) {
       final tenant = _billingTenant(ref);

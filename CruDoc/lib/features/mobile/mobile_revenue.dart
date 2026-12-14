@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
@@ -418,6 +419,14 @@ class _SectionBody extends ConsumerWidget {
               ],
               if (overview) ...[
                 const AccountsEntry(
+                  padding: EdgeInsets.fromLTRB(
+                    CruSpace.s16,
+                    CruSpace.s16,
+                    CruSpace.s16,
+                    0,
+                  ),
+                ),
+                const PaymentRequestsEntry(
                   padding: EdgeInsets.fromLTRB(
                     CruSpace.s16,
                     CruSpace.s16,

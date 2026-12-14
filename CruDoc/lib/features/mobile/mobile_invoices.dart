@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/pdf/presentation/medical_pdf_preview_screen.dart';
 import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
@@ -102,6 +103,15 @@ class _MobileInvoicesScreenState extends State<MobileInvoicesScreen> {
               ),
             ),
             const SizedBox(height: CruSpace.s16),
+            const PaymentRequestsEntry(
+              onlyWithoutRevenue: true,
+              padding: EdgeInsets.fromLTRB(
+                MobileMetrics.gutter,
+                0,
+                MobileMetrics.gutter,
+                CruSpace.s16,
+              ),
+            ),
             if (all == null)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
@@ -353,7 +363,11 @@ class _InvoiceRow extends ConsumerWidget {
     );
   }
 
-  void _sheet(BuildContext context, {required bool online}) {
+  void _sheet(
+    BuildContext context, {
+    required bool online,
+    required bool waiting,
+  }) {
     final i = invoice;
     final due = online && !i.isPaid && !i.isCancelled ? balancePaise(i) : 0;
     final displayNo = i.invoiceNumber.isNotEmpty ? i.invoiceNumber : i.id;
@@ -381,9 +395,11 @@ class _InvoiceRow extends ConsumerWidget {
           ),
           if (due >= 100)
             MobileSheetAction(
-              label: 'Collect online',
-              icon: CruIcons.rupee,
-              tone: MobileTone.blue,
+              label: waiting
+                  ? 'Waiting for online payment'
+                  : 'Collect online',
+              icon: waiting ? CruIcons.clock : CruIcons.rupee,
+              tone: waiting ? MobileTone.amber : MobileTone.blue,
               onTap: () => showCollectPaymentSheet(
                 context,
                 amount: due / 100.0,
@@ -451,6 +467,10 @@ class _InvoiceRow extends ConsumerWidget {
     final i = invoice;
     final displayNo = i.invoiceNumber.isNotEmpty ? i.invoiceNumber : i.id;
     final online = ref.watch(razorpayConnectedProvider);
+    final waiting =
+        !i.isPaid &&
+        !i.isCancelled &&
+        ref.watch(waitingPaymentInvoicesProvider).contains(i.id);
 
     return MobileRow(
       leading: MobileIconTile(icon: CruIcons.fileText, tone: _tone),
@@ -469,11 +489,14 @@ class _InvoiceRow extends ConsumerWidget {
             style: MobileType.callout.tabular.tint(c.label),
           ),
           const SizedBox(height: CruSpace.s4),
-          MobilePill(i.status, tone: _tone),
+          if (waiting)
+            const MobilePill('Waiting online', tone: MobileTone.amber)
+          else
+            MobilePill(i.status, tone: _tone),
         ],
       ),
-      onTap: () => _sheet(context, online: online),
-      onLongPress: () => _sheet(context, online: online),
+      onTap: () => _sheet(context, online: online, waiting: waiting),
+      onLongPress: () => _sheet(context, online: online, waiting: waiting),
     );
   }
 }

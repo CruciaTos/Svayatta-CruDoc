@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide showDialog;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
@@ -143,6 +144,7 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
         toPaise(due) >= 100;
     final showOwn = !loading && (!online || _own);
     final hasOwn = upiId.isNotEmpty || bank.isNotEmpty;
+    final needsSetup = ref.watch(needsOnlinePaymentsSetupProvider);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(CruSpace.s20),
@@ -238,6 +240,10 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
             const SizedBox(height: CruSpace.s8),
             for (final (label, value) in bank)
               _CopyRow(label: label, value: value),
+          ],
+          if (needsSetup) ...[
+            const SizedBox(height: CruSpace.s16),
+            const Center(child: OnlinePaymentsSetupCapsule()),
           ],
         ],
       ),

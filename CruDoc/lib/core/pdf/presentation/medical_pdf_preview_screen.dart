@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:io' as io;
@@ -618,35 +619,54 @@ class _MedicalPdfPreviewScreenState
               color: c.surface,
               border: Border(top: BorderSide(color: c.hairline)),
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                CruCapsuleButton(
-                  label: selected.name,
-                  onPressed: () => _openMobileTemplateSheet(
-                    context,
-                    visibleTemplates: visibleTemplates,
-                    selected: selected,
+                if (widget.invoice != null)
+                  CollectBillButton(
+                    invoice: widget.invoice!,
+                    padding: const EdgeInsets.only(bottom: CruSpace.s8),
                   ),
-                ),
-                const SizedBox(width: CruSpace.s8),
-                Expanded(
-                  child: CruButton(
-                    label: 'Print',
-                    expand: true,
-                    onPressed: rendered == null ? null : () => _print(rendered),
-                  ),
-                ),
-                const SizedBox(width: CruSpace.s8),
-                IconButton(
-                  icon: Icon(Icons.share_outlined, size: 20, color: c.label),
-                  onPressed: rendered == null ? null : () => _share(rendered),
-                ),
-                CruIconButton(
-                  icon: CruIcons.more,
-                  semanticLabel: 'More actions',
-                  onPressed: rendered == null
-                      ? null
-                      : () => _openMobileMoreSheet(context, rendered),
+                Row(
+                  children: [
+                    CruCapsuleButton(
+                      label: selected.name,
+                      onPressed: () => _openMobileTemplateSheet(
+                        context,
+                        visibleTemplates: visibleTemplates,
+                        selected: selected,
+                      ),
+                    ),
+                    const SizedBox(width: CruSpace.s8),
+                    Expanded(
+                      child: CruButton(
+                        label: 'Print',
+                        expand: true,
+                        onPressed: rendered == null
+                            ? null
+                            : () => _print(rendered),
+                      ),
+                    ),
+                    const SizedBox(width: CruSpace.s8),
+                    IconButton(
+                      icon: Icon(
+                        Icons.share_outlined,
+                        size: 20,
+                        color: c.label,
+                      ),
+                      onPressed: rendered == null
+                          ? null
+                          : () => _share(rendered),
+                    ),
+                    CruIconButton(
+                      icon: CruIcons.more,
+                      semanticLabel: 'More actions',
+                      onPressed: rendered == null
+                          ? null
+                          : () => _openMobileMoreSheet(context, rendered),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -794,6 +814,11 @@ class _MedicalPdfPreviewScreenState
           onPressed: rendered == null ? null : () => _print(rendered),
         ),
         const SizedBox(height: CruSpace.s8),
+        if (widget.invoice != null)
+          CollectBillButton(
+            invoice: widget.invoice!,
+            padding: const EdgeInsets.only(bottom: CruSpace.s8),
+          ),
         CruButton(
           label: 'Share PDF',
           kind: CruButtonKind.inset,

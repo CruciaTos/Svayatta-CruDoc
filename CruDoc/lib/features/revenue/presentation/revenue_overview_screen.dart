@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
@@ -55,6 +56,10 @@ class _RevenueOverviewScreenState extends ConsumerState<RevenueOverviewScreen> {
             onRecordPayment: () => _record(TransactionKind.income),
           ),
           const SizedBox(height: CruSpace.cardGap),
+          const PaymentRequestsEntry(
+            onlyWithoutRevenue: true,
+            padding: EdgeInsets.only(bottom: CruSpace.cardGap),
+          ),
           if (seesRevenue) ...[
             RevenueControls(
               tab: view.tab,

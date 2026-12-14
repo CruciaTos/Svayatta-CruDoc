@@ -230,15 +230,18 @@ class PatientDialog extends StatelessWidget {
               const SizedBox(height: CruSpace.s12),
               Flexible(child: SingleChildScrollView(child: body)),
               const SizedBox(height: CruSpace.s24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              // Stacks when long labels don't fit a narrow phone.
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                spacing: CruSpace.s10,
+                overflowSpacing: CruSpace.s8,
                 children: [
                   CruButton(
                     label: cancelLabel,
                     kind: CruButtonKind.secondary,
                     onPressed: () => Navigator.of(context).pop(),
                   ),
-                  const SizedBox(width: CruSpace.s10),
                   CruButton(label: confirmLabel, onPressed: onConfirm),
                 ],
               ),

@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:math';
 
@@ -679,13 +680,16 @@ String _patient(InvoiceModel i) =>
 String _date(DateTime d) => DateFormat('d MMM yyyy').format(d);
 
 /// The status pill: green once paid, amber while it waits, grey for cancelled.
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.invoice});
+class _StatusPill extends ConsumerWidget {
+  const _StatusPill({required this.invoice, this.full = false});
 
   final InvoiceModel invoice;
 
+  /// The opened bill has room for the whole waiting line.
+  final bool full;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
     if (invoice.isCancelled) {
       return CruPill(
@@ -695,6 +699,16 @@ class _StatusPill extends StatelessWidget {
       );
     }
     final paid = invoice.isPaid;
+    if (!paid &&
+        ref.watch(waitingPaymentInvoicesProvider).contains(invoice.id)) {
+      return full
+          ? const WaitingOnlinePill()
+          : CruPill(
+              text: 'Waiting online',
+              background: c.amberTint,
+              foreground: c.amberText,
+            );
+    }
     return CruPill(
       text: invoice.isOverdue
           ? 'Overdue'
@@ -1017,14 +1031,16 @@ class _InvoiceDetails extends StatelessWidget {
             ],
           ),
           const SizedBox(height: CruSpace.s8),
-          Row(
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: CruSpace.s12,
+            runSpacing: CruSpace.s8,
             children: [
               Text(
                 DashFormat.rupees(invoice.amount),
                 style: CruType.amount.tabular.tint(c.label),
               ),
-              const SizedBox(width: CruSpace.s12),
-              _StatusPill(invoice: invoice),
+              _StatusPill(invoice: invoice, full: true),
             ],
           ),
           const SizedBox(height: CruSpace.s20),

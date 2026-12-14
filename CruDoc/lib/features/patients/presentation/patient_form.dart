@@ -1,3 +1,10 @@
+import 'package:doctor_management_app/features/abdm/domain/abha_input.dart';
+import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
+import 'package:doctor_management_app/features/abdm/presentation/abha_flow_dialog.dart';
+import 'package:doctor_management_app/features/abdm/presentation/abha_linked_dialog.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
+import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
+import 'package:doctor_management_app/features/patients/presentation/patient_details_view.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +47,9 @@ class PatientFormResult {
   /// The changed ABHA and Aadhaar fields (see [PatientIdInput.changes]).
   final Map<String, dynamic> ids;
 
+  /// A verified ABHA, to be linked once the patient is saved.
+  final AbhaResult? abha;
+
   const PatientFormResult({
     required this.firstName,
     required this.lastName,
@@ -50,6 +60,7 @@ class PatientFormResult {
     required this.diagnosis,
     required this.packageBalance,
     this.ids = const {},
+    this.abha,
   });
 }
 
@@ -78,7 +89,12 @@ class PatientForm extends StatefulWidget {
     this.showDiagnosis = true,
     this.editing = false,
     this.patient,
+    this.onOpenExisting,
   });
+
+  /// The verified ABHA already belongs to this patient and they asked to see
+  /// them.
+  final ValueChanged<String>? onOpenExisting;
 
   /// The patient being edited, for the ABHA and Aadhaar fields.
   final Patient? patient;
@@ -133,6 +149,12 @@ class PatientFormState extends State<PatientForm>
 
   late String _gender;
   DateTime? _dateOfBirth;
+
+  /// A verified ABHA and the fields it filled, which stay as it gave them.
+  AbhaResult? _abha;
+  bool _lockName = false;
+  bool _lockGender = false;
+  bool _lockDob = false;
 
   /// False while [_gender] is only the preselected default.
   late bool _genderChosen = widget.initialGender != null;
@@ -262,7 +284,7 @@ class PatientFormState extends State<PatientForm>
           f.conditions.isNotEmpty ||
           f.notes != null ||
           VoiceFieldMentions.movedPastName(raw);
-      if (movedPastName) {
+      if (movedPastName && !_lockName) {
         final spokenName = [f.firstName, f.lastName]
             .where((s) => s != null && s.trim().isNotEmpty)
             .map((s) => s!.trim())
@@ -286,7 +308,9 @@ class PatientFormState extends State<PatientForm>
         _revealEmail++;
       }
       // Gender toggles directly, with no blur.
-      if (f.gender != null && _genderOptions.contains(f.gender)) {
+      if (!_lockGender &&
+          f.gender != null &&
+          _genderOptions.contains(f.gender)) {
         _gender = f.gender!;
         _genderChosen = true;
       }
@@ -296,7 +320,7 @@ class PatientFormState extends State<PatientForm>
           (f.age == null
               ? null
               : DateTime(now.year - f.age!, now.month, now.day));
-      if (heardDob != null && heardDob != _dateOfBirth) {
+      if (!_lockDob && heardDob != null && heardDob != _dateOfBirth) {
         _dateOfBirth = heardDob;
         _pendingDob = false;
         _revealDob++;
@@ -335,11 +359,11 @@ class PatientFormState extends State<PatientForm>
     final phone = _phoneController.text.replaceAll(RegExp(r'\D'), '');
     final dob = profile.dateOfBirth;
     final fill = await pickDigiLockerFields(context, {
-      if (profile.name.isNotEmpty && name != plain(profile.name))
+      if (!_lockName && profile.name.isNotEmpty && name != plain(profile.name))
         DigiLockerField.name: name.isNotEmpty,
-      if (dob != null && dob != _dateOfBirth)
+      if (!_lockDob && dob != null && dob != _dateOfBirth)
         DigiLockerField.dateOfBirth: _dateOfBirth != null,
-      if (profile.gender != null && profile.gender != _gender)
+      if (!_lockGender && profile.gender != null && profile.gender != _gender)
         DigiLockerField.gender: _genderChosen,
       if (profile.phone.isNotEmpty && !phone.endsWith(profile.phone))
         DigiLockerField.phone: phone.isNotEmpty,
@@ -356,6 +380,45 @@ class PatientFormState extends State<PatientForm>
       }
       if (fill.contains(DigiLockerField.phone)) {
         _phoneController.text = profile.phone;
+      }
+    });
+  }
+
+  Future<void> _fillFromAbha() async {
+    final res = await showAbhaFlowDialog(context);
+    if (res == null || !mounted) return;
+
+    final existingId = res.existingPatientId;
+    if (existingId != null && existingId.isNotEmpty) {
+      final openExisting = await showAbhaLinkedDialog(
+        context,
+        profile: res.profile,
+        patientId: existingId,
+      );
+      if (openExisting == true && mounted) {
+        widget.onOpenExisting?.call(existingId);
+      }
+      return;
+    }
+
+    final profile = res.profile;
+    setState(() {
+      _abha = res;
+      _ids.abhaNumber.text = profile.abhaNumber;
+      _ids.abhaAddress.text = profile.abhaAddress;
+      _lockName = profile.name.isNotEmpty;
+      if (_lockName) _nameController.text = profile.name;
+      final gender = abdmGender(profile.gender);
+      _lockGender = gender != null;
+      if (gender != null) {
+        _gender = gender;
+        _genderChosen = true;
+      }
+      _lockDob = profile.dateOfBirth != null;
+      if (_lockDob) _dateOfBirth = profile.dateOfBirth;
+      final mobile = res.unmaskedMobile ?? profile.mobile;
+      if (!mobile.contains('*') && isValidMobile(mobile)) {
+        _phoneController.text = digitsOnly(mobile);
       }
     });
   }
@@ -402,6 +465,7 @@ class PatientFormState extends State<PatientForm>
             : List.of(widget.initialDiagnoses ?? const <String>[]),
         packageBalance: widget.initialPackageBalance ?? 0.0,
         ids: _ids.changes(),
+        abha: _abha,
       ),
     );
     return true;
@@ -434,14 +498,27 @@ class PatientFormState extends State<PatientForm>
             ),
             const SizedBox(height: 18),
           ],
-          if (!widget.editing)
+          if (!widget.editing) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: CruSpace.s16),
+              child: CruButton(
+                label: _abha == null
+                    ? 'Fill from ABHA'
+                    : 'ABHA: ${_abha!.profile.abhaNumber}',
+                kind: CruButtonKind.secondary,
+                expand: true,
+                onPressed: _fillFromAbha,
+              ),
+            ),
             DigiLockerFillButton(
               onProfile: _applyDigiLocker,
               expand: true,
               padding: const EdgeInsets.only(bottom: CruSpace.s16),
             ),
+          ],
           _FormField(
             label: 'Name',
+            enabled: !_lockName,
             controller: _nameController,
             revealKey: _revealName,
             pending: _pendingName,
@@ -469,17 +546,22 @@ class PatientFormState extends State<PatientForm>
           _GenderSelector(
             options: _genderOptions,
             selected: _gender,
-            onChanged: (value) => setState(() {
-              _gender = value;
-              _genderChosen = true;
-            }),
+            onChanged: (value) {
+              if (_lockGender) return;
+              setState(() {
+                _gender = value;
+                _genderChosen = true;
+              });
+            },
           ),
           const SizedBox(height: 16),
           const _SectionLabel(text: 'Date of Birth (optional)'),
           const SizedBox(height: 8),
           _DateOfBirthField(
             date: _dateOfBirth,
-            onTap: _pickDateOfBirth,
+            onTap: () {
+              if (!_lockDob) _pickDateOfBirth();
+            },
             revealKey: _revealDob,
             pending: _pendingDob,
           ),
@@ -543,7 +625,7 @@ class PatientFormState extends State<PatientForm>
                     ],
                   ],
                 ),
-              PatientIdFields(input: _ids),
+              PatientIdFields(input: _ids, abhaLocked: _abha != null),
             ],
           ),
         ],
@@ -573,6 +655,7 @@ class _FormField extends StatelessWidget {
   final bool tabular;
   final Object? revealKey;
   final bool pending;
+  final bool enabled;
 
   const _FormField({
     required this.label,
@@ -582,11 +665,13 @@ class _FormField extends StatelessWidget {
     this.tabular = false,
     this.revealKey,
     this.pending = false,
+    this.enabled = true,
   });
 
   @override
   Widget build(BuildContext context) {
     return CruTextField(
+      enabled: enabled,
       aiRevealKey: revealKey,
       aiPending: pending,
       label: label,
@@ -811,7 +896,8 @@ Future<bool?> showAddPatientSheet(
     shape: const RoundedSuperellipseBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(CruRadius.card)),
     ),
-    builder: (_) => AddPatientSheet(repository: repository),
+    builder: (_) =>
+        AddPatientSheet(repository: repository, onCreated: onCreated),
   );
 }
 
@@ -845,8 +931,13 @@ Future<bool?> showEditPatientSheet(
 // ==============================================================================
 
 class AddPatientSheet extends StatefulWidget {
-  const AddPatientSheet({super.key, PatientRepository? repository})
-    : _repository = repository;
+  const AddPatientSheet({
+    super.key,
+    PatientRepository? repository,
+    this.onCreated,
+  }) : _repository = repository;
+
+  final ValueChanged<String>? onCreated;
 
   final PatientRepository? _repository;
 
@@ -867,6 +958,7 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
     setState(() => _isSaving = true);
 
     final now = DateTime.now();
+    final abha = result.abha;
     final patient = Patient(
       id: '',
       firstName: result.firstName,
@@ -877,8 +969,11 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
       dateOfBirth: result.dateOfBirth,
       diagnosis: result.diagnosis,
       notes: '',
-      abhaNumber: result.ids['abhaNumber'] as String? ?? '',
-      abhaAddress: result.ids['abhaAddress'] as String? ?? '',
+      // A verified ABHA is saved by the link below, not as typed text.
+      abhaNumber: abha == null ? result.ids['abhaNumber'] as String? ?? '' : '',
+      abhaAddress: abha == null
+          ? result.ids['abhaAddress'] as String? ?? ''
+          : '',
       aadhaarLast4: result.ids['aadhaarLast4'] as String? ?? '',
       aadhaarConsentAt: result.ids['aadhaarConsentAt'] as DateTime?,
       packageBalance: result.packageBalance,
@@ -888,14 +983,24 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
     );
 
     try {
-      await _repository.createPatient(patient);
+      final id = await _repository.createPatient(patient);
+      final problem = abha == null
+          ? null
+          : await linkAbhaToPatient(_repository, id, abha);
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(
-        context,
-      ).showIsland(const SnackBar(content: Text('Patient added successfully')));
-      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showIsland(
+        SnackBar(
+          content: Text(
+            problem == null
+                ? 'Patient added successfully'
+                : 'Patient saved. $problem',
+          ),
+        ),
+      );
+      widget.onCreated?.call(id);
+      Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -908,6 +1013,21 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
 
   void _onSavePressed() {
     _formStateKey.currentState?.submit();
+  }
+
+  void _openExisting(String patientId) {
+    final navigator = Navigator.of(context);
+    final onCreated = widget.onCreated;
+    if (onCreated != null) {
+      onCreated(patientId);
+      navigator.pop(true);
+      return;
+    }
+    navigator.pop();
+    pushMobile(
+      navigator.context,
+      MobileBackdropPage(child: PatientDetailsScreen(patientId: patientId)),
+    );
   }
 
   @override
@@ -963,6 +1083,7 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
                           key: _formStateKey,
                           formKey: _formKey,
                           onSubmit: _handleSubmit,
+                          onOpenExisting: _openExisting,
                         ),
                       ),
                     ),

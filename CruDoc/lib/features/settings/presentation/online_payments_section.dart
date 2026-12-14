@@ -1,16 +1,11 @@
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
-import 'package:doctor_management_app/core/pdf/presentation/medical_pdf_preview_screen.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
-import 'package:doctor_management_app/core/utils/app_notice.dart';
-import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
-import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.dart';
 import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_collect_view.dart';
-import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
+import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings → Online payments (owner only): connects the clinic's own
@@ -254,7 +249,7 @@ class _OnlinePaymentsSectionState extends ConsumerState<OnlinePaymentsSection> {
                 Text(
                   razorpay.lastWebhookAt == null
                       ? 'No webhook received yet'
-                      : 'Last webhook ${_when(razorpay.lastWebhookAt!)}',
+                      : 'Last webhook ${paymentTime(razorpay.lastWebhookAt!)}',
                   style: CruType.caption.tabular.tint(c.label2),
                 ),
                 if (error != null) ...[
@@ -279,104 +274,19 @@ class _OnlinePaymentsSectionState extends ConsumerState<OnlinePaymentsSection> {
   }
 }
 
-String _when(DateTime t) => DateFormat('d MMM, h:mm a').format(t);
-
 /// The latest payment requests; hidden until there is one.
 class _Requests extends ConsumerWidget {
   const _Requests();
-
-  Future<void> _openBill(BuildContext context, PaymentRequest r) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    try {
-      final invoice = await InvoiceRepository().getInvoice(r.invoiceId);
-      if (invoice != null && context.mounted) {
-        await MedicalPdfPreviewScreen.open(
-          context,
-          documentData: invoicePdfData(invoice),
-          invoice: invoice,
-        );
-        return;
-      }
-    } catch (_) {}
-    messenger?.showIsland(
-      const SnackBar(content: Text("Couldn't open the bill.")),
-    );
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final list = ref.watch(recentPaymentRequestsProvider).value ?? const [];
     if (list.isEmpty) return const SizedBox.shrink();
-    final c = context.cru;
-    final now = DateTime.now();
-
     return Padding(
       padding: const EdgeInsets.only(top: CruSpace.cardGap),
       child: _Card(
         title: 'Payment requests',
-        child: Column(
-          children: [
-            for (var i = 0; i < list.length; i++) ...[
-              if (i > 0) const CruSeparator(),
-              _row(context, c, list[i], list[i].statusAt(now)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _row(
-    BuildContext context,
-    CruColors c,
-    PaymentRequest r,
-    String status,
-  ) {
-    final (label, background, foreground) = switch (status) {
-      'paid' => ('Paid', c.greenTint, c.greenText),
-      'waiting' => ('Waiting', c.amberTint, c.amberText),
-      'cancelled' => ('Cancelled', c.track, c.label2),
-      _ => ('Expired', c.track, c.label2),
-    };
-    final amount = DashFormat.rupees(r.amountPaise / 100.0);
-    final detail = [
-      if (r.createdAt != null) _when(r.createdAt!),
-      if (r.note.isNotEmpty) r.note,
-    ].join(' · ');
-
-    return CruPressable(
-      onTap: () => _openBill(context, r),
-      scaleOnPress: false,
-      semanticLabel: '$amount, $label, open the bill',
-      builder: (context, hovered) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(amount, style: CruType.callout.tabular.tint(c.label)),
-                  if (detail.isNotEmpty) ...[
-                    const SizedBox(height: CruSpace.s4),
-                    Text(
-                      detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: CruType.caption.tabular.tint(c.label2),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: CruSpace.s12),
-            CruPill(
-              text: label,
-              background: background,
-              foreground: foreground,
-            ),
-          ],
-        ),
+        child: PaymentRequestRows(requests: list),
       ),
     );
   }

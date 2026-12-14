@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
@@ -646,21 +647,24 @@ class _BillsCard extends StatelessWidget {
   }
 }
 
-class _BillRow extends StatelessWidget {
+class _BillRow extends ConsumerWidget {
   const _BillRow({required this.bill});
 
   final PatientBill bill;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
     final inv = bill.invoice;
+    final waiting = ref.watch(waitingPaymentInvoicesProvider).contains(inv.id);
     final number = inv.invoiceNumber.trim();
     final service = inv.service.trim();
     final (String status, Color color) = inv.isCancelled
         ? ('Cancelled', c.label3)
         : bill.balance <= 0
         ? ('Paid', c.greenText)
+        : waiting
+        ? ('Waiting online', c.amberText)
         : bill.partPaid
         ? ('${PatientFormat.rupees(bill.balance)} due', c.amberText)
         : (inv.isOverdue ? 'Overdue' : 'Not paid', c.amberText);

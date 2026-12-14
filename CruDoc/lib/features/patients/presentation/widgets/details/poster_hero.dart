@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/missing_details_dot.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
@@ -306,6 +307,8 @@ class PatientPosterHero extends StatelessWidget {
       ],
     ];
 
+    final abhaPill = patientAbhaPill(context, p);
+
     // The photo takes the top half; the note card has the rest.
     final posterH = heightFor(MediaQuery.sizeOf(context).height);
     final email = p.email.trim();
@@ -404,13 +407,9 @@ class PatientPosterHero extends StatelessWidget {
                       ),
                       if (email.isNotEmpty)
                         metaItem(email, onEditEmail, 'email'),
-                      if (p.abhaNumber.trim().isNotEmpty)
-                        metaItem(
-                          'ABHA ${p.abhaNumber.trim()}',
-                          onEditName,
-                          'ABHA number',
-                        ),
-                      if (p.abhaAddress.trim().isNotEmpty)
+                      // The pill below carries the number.
+                      if (p.abhaNumber.trim().isNotEmpty &&
+                          p.abhaAddress.trim().isNotEmpty)
                         metaItem(
                           p.abhaAddress.trim(),
                           onEditName,
@@ -422,7 +421,7 @@ class PatientPosterHero extends StatelessWidget {
                           onEditName,
                           'Aadhaar digits',
                         ),
-                      if (pending || a != null) ...[
+                      if (pending || a != null || abhaPill != null) ...[
                         const SizedBox(height: CruSpace.s8),
                         Wrap(
                           spacing: CruSpace.s8,
@@ -430,6 +429,7 @@ class PatientPosterHero extends StatelessWidget {
                           children: [
                             if (pending)
                               DetailsPendingPill(onTap: onEditPending),
+                            ?abhaPill,
                             if (a != null)
                               a.none
                                   ? const CruInfoPill(

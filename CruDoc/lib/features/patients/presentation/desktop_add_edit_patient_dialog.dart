@@ -7,8 +7,8 @@ import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
-import 'package:doctor_management_app/features/abdm/data/abdm_api.dart';
 import 'package:doctor_management_app/features/abdm/domain/abha_input.dart';
+import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_flow_dialog.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_linked_dialog.dart';
 import 'package:doctor_management_app/features/voice/domain/medical_conditions.dart';
@@ -182,23 +182,6 @@ class _DesktopAddEditPatientDialogState
 
   String get _fullName => _name.text.trim();
 
-  static String? _mapAbdmGender(String raw) {
-    switch (raw.trim().toUpperCase()) {
-      case 'M':
-      case 'MALE':
-        return 'Male';
-      case 'F':
-      case 'FEMALE':
-        return 'Female';
-      case 'O':
-      case 'OTHER':
-      case 'T':
-        return 'Other';
-      default:
-        return null;
-    }
-  }
-
   Future<void> _fillFromAbha() async {
     final res = await showAbhaFlowDialog(context);
     if (res == null || !mounted) return;
@@ -236,7 +219,7 @@ class _DesktopAddEditPatientDialogState
         _name.text = res.profile.name;
         _lockName = true;
       }
-      final mappedSex = _mapAbdmGender(res.profile.gender);
+      final mappedSex = abdmGender(res.profile.gender);
       if (mappedSex != null) {
         _sex = mappedSex;
         _lockSex = true;
@@ -569,23 +552,7 @@ class _DesktopAddEditPatientDialogState
   /// Never throws: the patient is already saved, so a failed link must not
   /// make Save create them twice.
   Future<void> _linkAbha(String id, AbhaResult abha) async {
-    String? problem;
-    try {
-      final r = await AbdmApi.instance.link(flowId: abha.flowId, patientId: id);
-      if (r.linked) {
-        await _repository.updatePatient(id, {
-          'abhaNumber': abha.profile.abhaNumber,
-          'abhaAddress': abha.profile.abhaAddress,
-          'abhaVerifiedAt': DateTime.now(),
-        });
-      } else {
-        problem = 'This ABHA is already linked to another patient.';
-      }
-    } on AbdmException catch (e) {
-      problem = e.message;
-    } catch (_) {
-      problem = "Couldn't link the ABHA.";
-    }
+    final problem = await linkAbhaToPatient(_repository, id, abha);
     if (problem != null && mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text('Patient saved. $problem')),

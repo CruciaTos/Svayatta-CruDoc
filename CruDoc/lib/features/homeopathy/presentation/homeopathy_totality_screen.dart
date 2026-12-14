@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_form_helpers.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
@@ -105,106 +106,108 @@ class _HomeopathyTotalityScreenState
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop && _dirty) await _save();
       },
-      child: Scaffold(
-        backgroundColor: c.canvas,
-        body: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CruSpace.s12,
-                  vertical: CruSpace.s8,
-                ),
-                child: Row(
-                  children: [
-                    CruIconButton(
-                      icon: CruIcons.chevronLeft,
-                      onPressed: () => Navigator.pop(context),
-                      semanticLabel: 'Back',
-                    ),
-                    const SizedBox(width: CruSpace.s4),
-                    Expanded(
-                      child: Text(
-                        'Totality',
-                        style: CruType.title2.tint(c.label),
+      child: MobileBackdropPage(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CruSpace.s12,
+                    vertical: CruSpace.s8,
+                  ),
+                  child: Row(
+                    children: [
+                      CruIconButton(
+                        icon: CruIcons.chevronLeft,
+                        onPressed: () => Navigator.pop(context),
+                        semanticLabel: 'Back',
                       ),
-                    ),
-                    CruCapsuleButton(
-                      label: 'Copy totality',
-                      onPressed: totality.isEmpty ? null : _copy,
-                    ),
-                  ],
+                      const SizedBox(width: CruSpace.s4),
+                      Expanded(
+                        child: Text(
+                          'Totality',
+                          style: CruType.title2.tint(c.label),
+                        ),
+                      ),
+                      CruCapsuleButton(
+                        label: 'Copy totality',
+                        onPressed: totality.isEmpty ? null : _copy,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: items == null
-                    ? const SizedBox.shrink()
-                    : ListView(
-                        padding: CruSpace.mainPaddingPhone,
-                        children: [
-                          _SummaryCard(totality: totality, dominant: dom),
-                          const SizedBox(height: CruSpace.cardGap),
-                          _MiasmCaseCard(
-                            selected: _miasmCase,
-                            dominant: dom,
-                            onToggle: (m) => setState(() {
-                              _miasmCase = _miasmCase.contains(m)
-                                  ? (_miasmCase.where((x) => x != m).toList())
-                                  : [..._miasmCase, m];
-                              _dirty = true;
-                            }),
-                          ),
-                          const SizedBox(height: CruSpace.cardGap),
-                          if (items.isEmpty)
-                            CruCard(
-                              padding: const EdgeInsets.all(CruSpace.s16),
-                              child: Text(
-                                'The case sheet has no symptoms to list yet.',
-                                style: CruType.text.tint(c.label2),
-                              ),
-                            )
-                          else
-                            CruCard(
-                              padding: const EdgeInsets.all(CruSpace.s16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Symptoms',
-                                    style: CruType.headline.tint(c.label),
-                                  ),
-                                  const SizedBox(height: CruSpace.s4),
-                                  Text(
-                                    'Tap a symptom to set its tier and miasm.',
-                                    style: CruType.caption.tint(c.label2),
-                                  ),
-                                  const SizedBox(height: CruSpace.s8),
-                                  for (var i = 0; i < items.length; i++)
-                                    _SymptomRow(
-                                      item: items[i],
-                                      open: _open == i,
-                                      last: i == items.length - 1,
-                                      onTap: () => setState(
-                                        () => _open = _open == i ? null : i,
-                                      ),
-                                      onChanged: (n) => _update(i, n),
-                                    ),
-                                ],
-                              ),
+                Expanded(
+                  child: items == null
+                      ? const SizedBox.shrink()
+                      : ListView(
+                          padding: CruSpace.mainPaddingPhone,
+                          children: [
+                            _SummaryCard(totality: totality, dominant: dom),
+                            const SizedBox(height: CruSpace.cardGap),
+                            _MiasmCaseCard(
+                              selected: _miasmCase,
+                              dominant: dom,
+                              onToggle: (m) => setState(() {
+                                _miasmCase = _miasmCase.contains(m)
+                                    ? (_miasmCase.where((x) => x != m).toList())
+                                    : [..._miasmCase, m];
+                                _dirty = true;
+                              }),
                             ),
-                          const SizedBox(height: CruSpace.s16),
-                          CruButton(
-                            label: 'Save',
-                            expand: true,
-                            onPressed: () async {
-                              await _save();
-                              if (context.mounted) Navigator.pop(context);
-                            },
-                          ),
-                        ],
-                      ),
-              ),
-            ],
+                            const SizedBox(height: CruSpace.cardGap),
+                            if (items.isEmpty)
+                              CruCard(
+                                padding: const EdgeInsets.all(CruSpace.s16),
+                                child: Text(
+                                  'The case sheet has no symptoms to list yet.',
+                                  style: CruType.text.tint(c.label2),
+                                ),
+                              )
+                            else
+                              CruCard(
+                                padding: const EdgeInsets.all(CruSpace.s16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Symptoms',
+                                      style: CruType.headline.tint(c.label),
+                                    ),
+                                    const SizedBox(height: CruSpace.s4),
+                                    Text(
+                                      'Tap a symptom to set its tier and miasm.',
+                                      style: CruType.caption.tint(c.label2),
+                                    ),
+                                    const SizedBox(height: CruSpace.s8),
+                                    for (var i = 0; i < items.length; i++)
+                                      _SymptomRow(
+                                        item: items[i],
+                                        open: _open == i,
+                                        last: i == items.length - 1,
+                                        onTap: () => setState(
+                                          () => _open = _open == i ? null : i,
+                                        ),
+                                        onChanged: (n) => _update(i, n),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: CruSpace.s16),
+                            CruButton(
+                              label: 'Save',
+                              expand: true,
+                              onPressed: () async {
+                                await _save();
+                                if (context.mounted) Navigator.pop(context);
+                              },
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

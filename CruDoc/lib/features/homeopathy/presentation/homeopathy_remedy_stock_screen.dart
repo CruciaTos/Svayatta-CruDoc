@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/homeopathy/presentation/widgets/h
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_remedy_field.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_remedy_inputs.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Widest the list grows on desktop.
 const double _maxWidth = 760;
@@ -55,96 +56,100 @@ class _HomeopathyRemedyStockScreenState
       borderSide: BorderSide(color: color, width: 1.5),
     );
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            centred(
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CruSpace.s12,
-                  vertical: CruSpace.s8,
-                ),
-                child: Row(
-                  children: [
-                    CruIconButton(
-                      icon: CruIcons.chevronLeft,
-                      onPressed: () => Navigator.pop(context),
-                      semanticLabel: 'Back',
-                    ),
-                    const SizedBox(width: CruSpace.s4),
-                    Expanded(
-                      child: Text(
-                        'Remedy stock',
-                        style: CruType.title2.tint(c.label),
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              centred(
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CruSpace.s12,
+                    vertical: CruSpace.s8,
+                  ),
+                  child: Row(
+                    children: [
+                      CruIconButton(
+                        icon: CruIcons.chevronLeft,
+                        onPressed: () => Navigator.pop(context),
+                        semanticLabel: 'Back',
                       ),
-                    ),
-                    CruButton(
-                      label: 'Add stock',
-                      icon: CruIcons.plus,
-                      onPressed: () => showHomeoSheet<void>(
-                        context,
-                        (_) => const _AddStockSheet(),
+                      const SizedBox(width: CruSpace.s4),
+                      Expanded(
+                        child: Text(
+                          'Remedy stock',
+                          style: CruType.title2.tint(c.label),
+                        ),
+                      ),
+                      CruButton(
+                        label: 'Add stock',
+                        icon: CruIcons.plus,
+                        onPressed: () => showHomeoSheet<void>(
+                          context,
+                          (_) => const _AddStockSheet(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    CruSpace.s20,
+                    CruSpace.s8,
+                    CruSpace.s20,
+                    CruSpace.s32,
+                  ),
+                  physics: const ClampingScrollPhysics(),
+                  children: [
+                    centred(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (all.isNotEmpty) ...[
+                            TextField(
+                              controller: _search,
+                              onChanged: (_) => setState(() {}),
+                              style: CruType.input.tint(c.label),
+                              cursorColor: c.accent,
+                              decoration: InputDecoration(
+                                hintText: 'Search remedies',
+                                hintStyle: CruType.input.tint(c.label3),
+                                prefixIcon: Padding(
+                                  padding: const EdgeInsets.all(CruSpace.s12),
+                                  child: CruIcon(
+                                    CruIcons.search,
+                                    size: CruSpace.s16,
+                                    color: c.label3,
+                                  ),
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: CruSpace.s12,
+                                  vertical: CruSpace.s12,
+                                ),
+                                filled: true,
+                                fillColor: c.inset,
+                                border: ring(c.inset.withValues(alpha: 0)),
+                                enabledBorder: ring(
+                                  c.inset.withValues(alpha: 0),
+                                ),
+                                focusedBorder: ring(c.accent),
+                              ),
+                            ),
+                            const SizedBox(height: CruSpace.cardGap),
+                          ],
+                          _list(context, all),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  CruSpace.s20,
-                  CruSpace.s8,
-                  CruSpace.s20,
-                  CruSpace.s32,
-                ),
-                physics: const ClampingScrollPhysics(),
-                children: [
-                  centred(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (all.isNotEmpty) ...[
-                          TextField(
-                            controller: _search,
-                            onChanged: (_) => setState(() {}),
-                            style: CruType.input.tint(c.label),
-                            cursorColor: c.accent,
-                            decoration: InputDecoration(
-                              hintText: 'Search remedies',
-                              hintStyle: CruType.input.tint(c.label3),
-                              prefixIcon: Padding(
-                                padding: const EdgeInsets.all(CruSpace.s12),
-                                child: CruIcon(
-                                  CruIcons.search,
-                                  size: CruSpace.s16,
-                                  color: c.label3,
-                                ),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: CruSpace.s12,
-                                vertical: CruSpace.s12,
-                              ),
-                              filled: true,
-                              fillColor: c.inset,
-                              border: ring(c.inset.withValues(alpha: 0)),
-                              enabledBorder: ring(c.inset.withValues(alpha: 0)),
-                              focusedBorder: ring(c.accent),
-                            ),
-                          ),
-                          const SizedBox(height: CruSpace.cardGap),
-                        ],
-                        _list(context, all),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

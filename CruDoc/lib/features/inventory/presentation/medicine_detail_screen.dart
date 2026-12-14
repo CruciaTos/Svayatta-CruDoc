@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/inventory/data/providers/inventor
 import 'package:doctor_management_app/features/inventory/presentation/desktop_add_edit_medicine_dialog.dart';
 import 'package:doctor_management_app/features/inventory/presentation/stock_adjustment_dialog.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 final _rupees = NumberFormat.currency(
   locale: 'en_IN',
@@ -60,67 +61,69 @@ class MedicineDetailScreen extends ConsumerWidget {
       medicine.unit,
     ].join(' · ');
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        child: Padding(
-          padding: phone
-              ? CruSpace.mainPaddingPhone
-              : const EdgeInsets.all(CruSpace.s32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: CruSize.formDialog + CruSize.rightColumn,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: CruLink(
-                      label: 'Inventory',
-                      leading: CruIcon(
-                        CruIcons.chevronLeft,
-                        size: 16,
-                        color: c.accentText,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Padding(
+            padding: phone
+                ? CruSpace.mainPaddingPhone
+                : const EdgeInsets.all(CruSpace.s32),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: CruSize.formDialog + CruSize.rightColumn,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: CruLink(
+                        label: 'Inventory',
+                        leading: CruIcon(
+                          CruIcons.chevronLeft,
+                          size: 16,
+                          color: c.accentText,
+                        ),
+                        onPressed: () => Navigator.pop(context),
                       ),
-                      onPressed: () => Navigator.pop(context),
                     ),
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-                  DentalPageHeader(
-                    title: medicine.name,
-                    subtitle: subtitle,
-                    actions: [
-                      CruButton(
-                        label: 'Delete',
-                        kind: CruButtonKind.inset,
-                        onPressed: () => _delete(context, ref),
-                      ),
-                      CruButton(
-                        label: 'Edit',
-                        kind: CruButtonKind.secondary,
-                        icon: CruIcons.pen,
-                        onPressed: () => showDesktopAddEditMedicineDialog(
-                          context,
-                          medicine: medicine,
+                    const SizedBox(height: CruSpace.s12),
+                    DentalPageHeader(
+                      title: medicine.name,
+                      subtitle: subtitle,
+                      actions: [
+                        CruButton(
+                          label: 'Delete',
+                          kind: CruButtonKind.inset,
+                          onPressed: () => _delete(context, ref),
                         ),
-                      ),
-                      CruButton(
-                        label: 'Adjust stock',
-                        icon: CruIcons.importExport,
-                        onPressed: () => showStockAdjustmentDialog(
-                          context,
-                          medicine: medicine,
+                        CruButton(
+                          label: 'Edit',
+                          kind: CruButtonKind.secondary,
+                          icon: CruIcons.pen,
+                          onPressed: () => showDesktopAddEditMedicineDialog(
+                            context,
+                            medicine: medicine,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: CruSpace.cardGap),
-                  _Summary(medicine: medicine),
-                  const SizedBox(height: CruSpace.cardGap),
-                  Expanded(child: _History(history: history)),
-                ],
+                        CruButton(
+                          label: 'Adjust stock',
+                          icon: CruIcons.importExport,
+                          onPressed: () => showStockAdjustmentDialog(
+                            context,
+                            medicine: medicine,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: CruSpace.cardGap),
+                    _Summary(medicine: medicine),
+                    const SizedBox(height: CruSpace.cardGap),
+                    Expanded(child: _History(history: history)),
+                  ],
+                ),
               ),
             ),
           ),

@@ -18,6 +18,7 @@ import 'package:doctor_management_app/features/homeopathy/presentation/widgets/r
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/repertory_grid.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/repertory_suggest_sheet.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Widest the page grows on desktop; it reads as a column.
 const double _maxWidth = 760;
@@ -285,11 +286,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
       if (mounted) _notice('Case sheet updated: prescribed remedy $name.');
     } catch (e) {
       if (mounted) {
-        AppNotice.error(
-          context,
-          "Couldn't update the case sheet.",
-          error: e,
-        );
+        AppNotice.error(context, "Couldn't update the case sheet.", error: e);
       }
     }
   }
@@ -304,131 +301,137 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
     final c = context.cru;
     final showBar = _tab != _Tab.saved;
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _maxWidth),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s12,
-                    vertical: CruSpace.s8,
-                  ),
-                  child: Row(
-                    children: [
-                      CruIconButton(
-                        icon: CruIcons.chevronLeft,
-                        onPressed: () => Navigator.pop(context),
-                        semanticLabel: 'Back',
-                      ),
-                      const SizedBox(width: CruSpace.s4),
-                      Expanded(
-                        child: Text(
-                          'Repertory',
-                          style: CruType.title2.tint(c.label),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      _disclaimer,
-                      style: CruType.caption.tint(c.label3),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
-                  child: CruSegmentedControl<_Tab>(
-                    expand: true,
-                    semanticLabel: 'Repertory view',
-                    selected: _tab,
-                    onChanged: (t) => setState(() => _tab = t),
-                    segments: [
-                      const CruSegment(_Tab.rubrics, 'Rubrics'),
-                      CruSegment(
-                        _Tab.result,
-                        _selected.isEmpty
-                            ? 'Result'
-                            : 'Result (${_selected.length})',
-                      ),
-                      const CruSegment(_Tab.saved, 'Saved'),
-                    ],
-                  ),
-                ),
-                if (_editing != null)
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxWidth),
+              child: Column(
+                children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      CruSpace.s20,
-                      CruSpace.s8,
-                      CruSpace.s20,
-                      0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s12,
+                      vertical: CruSpace.s8,
                     ),
                     child: Row(
                       children: [
+                        CruIconButton(
+                          icon: CruIcons.chevronLeft,
+                          onPressed: () => Navigator.pop(context),
+                          semanticLabel: 'Back',
+                        ),
+                        const SizedBox(width: CruSpace.s4),
                         Expanded(
                           child: Text(
-                            'Editing the repertorization of '
-                            '${DateFormat('d MMM yyyy').format(_editing!.date)}',
-                            style: CruType.caption.tabular.tint(c.label2),
+                            'Repertory',
+                            style: CruType.title2.tint(c.label),
                           ),
                         ),
-                        CruLink(label: 'Start new', onPressed: _startNew),
                       ],
                     ),
                   ),
-                const SizedBox(height: CruSpace.s12),
-                Expanded(
-                  child: switch (_tab) {
-                    _Tab.rubrics => _rubricsTab(context),
-                    _Tab.result => _resultTab(context),
-                    _Tab.saved => _savedTab(context),
-                  },
-                ),
-                if (showBar)
-                  Container(
-                    padding: EdgeInsets.fromLTRB(
-                      CruSpace.s20,
-                      CruSpace.s12,
-                      CruSpace.s20,
-                      CruSpace.s12 + MediaQuery.of(context).padding.bottom,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s20,
                     ),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      border: Border(top: BorderSide(color: c.hairline)),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _disclaimer,
+                        style: CruType.caption.tint(c.label3),
+                      ),
                     ),
-                    child: _tab == _Tab.rubrics
-                        ? CruButton(
-                            label: _selected.isEmpty
-                                ? 'Show result'
-                                : 'Show result (${_selected.length} rubrics)',
-                            expand: true,
-                            onPressed: _selected.isEmpty
-                                ? null
-                                : () => setState(() => _tab = _Tab.result),
-                          )
-                        : CruButton(
-                            label: _saving
-                                ? 'Saving...'
-                                : (_editing == null
-                                      ? 'Save repertorization'
-                                      : 'Save changes'),
-                            expand: true,
-                            onPressed: _selected.isEmpty || _saving
-                                ? null
-                                : _save,
-                          ),
                   ),
-              ],
+                  const SizedBox(height: CruSpace.s12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s20,
+                    ),
+                    child: CruSegmentedControl<_Tab>(
+                      expand: true,
+                      semanticLabel: 'Repertory view',
+                      selected: _tab,
+                      onChanged: (t) => setState(() => _tab = t),
+                      segments: [
+                        const CruSegment(_Tab.rubrics, 'Rubrics'),
+                        CruSegment(
+                          _Tab.result,
+                          _selected.isEmpty
+                              ? 'Result'
+                              : 'Result (${_selected.length})',
+                        ),
+                        const CruSegment(_Tab.saved, 'Saved'),
+                      ],
+                    ),
+                  ),
+                  if (_editing != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        CruSpace.s20,
+                        CruSpace.s8,
+                        CruSpace.s20,
+                        0,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Editing the repertorization of '
+                              '${DateFormat('d MMM yyyy').format(_editing!.date)}',
+                              style: CruType.caption.tabular.tint(c.label2),
+                            ),
+                          ),
+                          CruLink(label: 'Start new', onPressed: _startNew),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: CruSpace.s12),
+                  Expanded(
+                    child: switch (_tab) {
+                      _Tab.rubrics => _rubricsTab(context),
+                      _Tab.result => _resultTab(context),
+                      _Tab.saved => _savedTab(context),
+                    },
+                  ),
+                  if (showBar)
+                    Container(
+                      padding: EdgeInsets.fromLTRB(
+                        CruSpace.s20,
+                        CruSpace.s12,
+                        CruSpace.s20,
+                        CruSpace.s12 + MediaQuery.of(context).padding.bottom,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        border: Border(top: BorderSide(color: c.hairline)),
+                      ),
+                      child: _tab == _Tab.rubrics
+                          ? CruButton(
+                              label: _selected.isEmpty
+                                  ? 'Show result'
+                                  : 'Show result (${_selected.length} rubrics)',
+                              expand: true,
+                              onPressed: _selected.isEmpty
+                                  ? null
+                                  : () => setState(() => _tab = _Tab.result),
+                            )
+                          : CruButton(
+                              label: _saving
+                                  ? 'Saving...'
+                                  : (_editing == null
+                                        ? 'Save repertorization'
+                                        : 'Save changes'),
+                              expand: true,
+                              onPressed: _selected.isEmpty || _saving
+                                  ? null
+                                  : _save,
+                            ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

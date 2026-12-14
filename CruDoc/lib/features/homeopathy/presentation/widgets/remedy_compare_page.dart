@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/homeopathy/data/materia_medica_data.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Widest the page grows on desktop; it reads as a column.
 const double _maxWidth = 760;
@@ -99,137 +100,141 @@ class RemedyComparePage extends StatelessWidget {
       ('Antidotes', a.antidotes, b.antidotes),
     ];
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _maxWidth),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s12,
-                    vertical: CruSpace.s8,
-                  ),
-                  child: Row(
-                    children: [
-                      CruIconButton(
-                        icon: CruIcons.chevronLeft,
-                        onPressed: () => Navigator.pop(context),
-                        semanticLabel: 'Back',
-                      ),
-                      const SizedBox(width: CruSpace.s4),
-                      Expanded(
-                        child: Text(
-                          'Compare remedies',
-                          style: CruType.title2.tint(c.label),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(
-                      CruSpace.s20,
-                      CruSpace.s4,
-                      CruSpace.s20,
-                      CruSpace.s32,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxWidth),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s12,
+                      vertical: CruSpace.s8,
                     ),
-                    children: [
-                      CruCard(
-                        padding: const EdgeInsets.all(CruSpace.s16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (final e in [a, b]) ...[
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          e.name,
-                                          style: CruType.callout.w600.tint(
-                                            c.label,
-                                          ),
-                                        ),
-                                        const SizedBox(height: CruSpace.s2),
-                                        Text(
-                                          e.abbr,
-                                          style: CruType.caption.tint(c.label2),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (e == a)
-                                    const SizedBox(width: CruSpace.s16),
-                                ],
-                              ],
-                            ),
-                            row(
-                              'Source',
-                              differs: a.group != b.group,
-                              left: plain(a.group.label),
-                              right: plain(b.group.label),
-                            ),
-                            row(
-                              'Thermal',
-                              differs: a.thermal != b.thermal,
-                              left: plain(a.thermal.label),
-                              right: plain(b.thermal.label),
-                            ),
-                            row(
-                              'Keynotes',
-                              differs: !_sameList(a.keynotes, b.keynotes),
-                              left: bullets(a.keynotes),
-                              right: bullets(b.keynotes),
-                            ),
-                            row(
-                              'Mind',
-                              differs: !_sameText(a.mind, b.mind),
-                              left: plain(a.mind),
-                              right: plain(b.mind),
-                            ),
-                            row(
-                              'Worse',
-                              differs: !_sameText(a.worse, b.worse),
-                              left: plain(a.worse),
-                              right: plain(b.worse),
-                            ),
-                            row(
-                              'Better',
-                              differs: !_sameText(a.better, b.better),
-                              left: plain(a.better),
-                              right: plain(b.better),
-                            ),
-                            for (final (title, x, y) in relationships)
-                              row(
-                                title,
-                                differs: !_sameList(x, y),
-                                left: bullets(x),
-                                right: bullets(y),
-                              ),
-                          ],
+                    child: Row(
+                      children: [
+                        CruIconButton(
+                          icon: CruIcons.chevronLeft,
+                          onPressed: () => Navigator.pop(context),
+                          semanticLabel: 'Back',
                         ),
-                      ),
-                      const SizedBox(height: CruSpace.s16),
-                      Text(
-                        'Quick reference — check your Materia Medica for the '
-                        'full picture',
-                        style: CruType.caption.tint(c.label3),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
+                        const SizedBox(width: CruSpace.s4),
+                        Expanded(
+                          child: Text(
+                            'Compare remedies',
+                            style: CruType.title2.tint(c.label),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                        CruSpace.s20,
+                        CruSpace.s4,
+                        CruSpace.s20,
+                        CruSpace.s32,
+                      ),
+                      children: [
+                        CruCard(
+                          padding: const EdgeInsets.all(CruSpace.s16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (final e in [a, b]) ...[
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            e.name,
+                                            style: CruType.callout.w600.tint(
+                                              c.label,
+                                            ),
+                                          ),
+                                          const SizedBox(height: CruSpace.s2),
+                                          Text(
+                                            e.abbr,
+                                            style: CruType.caption.tint(
+                                              c.label2,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (e == a)
+                                      const SizedBox(width: CruSpace.s16),
+                                  ],
+                                ],
+                              ),
+                              row(
+                                'Source',
+                                differs: a.group != b.group,
+                                left: plain(a.group.label),
+                                right: plain(b.group.label),
+                              ),
+                              row(
+                                'Thermal',
+                                differs: a.thermal != b.thermal,
+                                left: plain(a.thermal.label),
+                                right: plain(b.thermal.label),
+                              ),
+                              row(
+                                'Keynotes',
+                                differs: !_sameList(a.keynotes, b.keynotes),
+                                left: bullets(a.keynotes),
+                                right: bullets(b.keynotes),
+                              ),
+                              row(
+                                'Mind',
+                                differs: !_sameText(a.mind, b.mind),
+                                left: plain(a.mind),
+                                right: plain(b.mind),
+                              ),
+                              row(
+                                'Worse',
+                                differs: !_sameText(a.worse, b.worse),
+                                left: plain(a.worse),
+                                right: plain(b.worse),
+                              ),
+                              row(
+                                'Better',
+                                differs: !_sameText(a.better, b.better),
+                                left: plain(a.better),
+                                right: plain(b.better),
+                              ),
+                              for (final (title, x, y) in relationships)
+                                row(
+                                  title,
+                                  differs: !_sameList(x, y),
+                                  left: bullets(x),
+                                  right: bullets(y),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: CruSpace.s16),
+                        Text(
+                          'Quick reference — check your Materia Medica for the '
+                          'full picture',
+                          style: CruType.caption.tint(c.label3),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

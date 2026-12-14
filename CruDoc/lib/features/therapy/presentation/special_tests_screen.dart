@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/therapy/data/special_tests.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Opens the detail page of one special test for [patient].
 void openSpecialTest(BuildContext context, Patient patient, SpecialTest t) =>
@@ -59,95 +60,103 @@ class _SpecialTestsScreenState extends ConsumerState<SpecialTestsScreen> {
           t,
     ];
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(title: const Text('Special tests')),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              CruSpace.s16,
-              CruSpace.s8,
-              CruSpace.s16,
-              CruSpace.s8,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          title: const Text('Special tests'),
+        ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CruSpace.s16,
+                CruSpace.s8,
+                CruSpace.s16,
+                CruSpace.s8,
+              ),
+              child: CruTextField(
+                label: 'Search',
+                controller: _search,
+                hint: 'Test or what it assesses',
+                icon: CruIcons.search,
+                onChanged: (_) => setState(() {}),
+              ),
             ),
-            child: CruTextField(
-              label: 'Search',
-              controller: _search,
-              hint: 'Test or what it assesses',
-              icon: CruIcons.search,
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
-              children: [
-                DentalChoiceChip(
-                  label: 'All',
-                  selected: _region == null,
-                  onTap: () => setState(() => _region = null),
-                ),
-                for (final r in TestRegion.values) ...[
-                  const SizedBox(width: CruSpace.s8),
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
+                children: [
                   DentalChoiceChip(
-                    label: r.label,
-                    selected: _region == r,
-                    onTap: () => setState(() => _region = r),
+                    label: 'All',
+                    selected: _region == null,
+                    onTap: () => setState(() => _region = null),
                   ),
-                ],
-              ],
-            ),
-          ),
-          Expanded(
-            child: shown.isEmpty
-                ? Center(
-                    child: Text(
-                      'No tests match.',
-                      style: CruType.caption.tint(c.label3),
+                  for (final r in TestRegion.values) ...[
+                    const SizedBox(width: CruSpace.s8),
+                    DentalChoiceChip(
+                      label: r.label,
+                      selected: _region == r,
+                      onTap: () => setState(() => _region = r),
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(CruSpace.s16),
-                    itemCount: shown.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: CruSpace.s8),
-                    itemBuilder: (_, i) {
-                      final t = shown[i];
-                      return CruCard(
-                        child: InkWell(
-                          onTap: () =>
-                              openSpecialTest(context, widget.patient, t),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      t.name,
-                                      style: CruType.body.w600.tint(c.label),
-                                    ),
-                                    const SizedBox(height: CruSpace.s2),
-                                    Text(
-                                      t.region.label,
-                                      style: CruType.caption.tint(c.label2),
-                                    ),
-                                  ],
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: shown.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No tests match.',
+                        style: CruType.caption.tint(c.label3),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(CruSpace.s16),
+                      itemCount: shown.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: CruSpace.s8),
+                      itemBuilder: (_, i) {
+                        final t = shown[i];
+                        return CruCard(
+                          child: InkWell(
+                            onTap: () =>
+                                openSpecialTest(context, widget.patient, t),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        t.name,
+                                        style: CruType.body.w600.tint(c.label),
+                                      ),
+                                      const SizedBox(height: CruSpace.s2),
+                                      Text(
+                                        t.region.label,
+                                        style: CruType.caption.tint(c.label2),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              if (done.contains(t.id))
-                                CruIcon(CruIcons.check, color: c.label2),
-                            ],
+                                if (done.contains(t.id))
+                                  CruIcon(CruIcons.check, color: c.label2),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -212,120 +221,132 @@ class SpecialTestDetailScreen extends ConsumerWidget {
       child: Text(text, style: CruType.micro.w600.tint(c.label2)),
     );
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(title: Text(test.name)),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(CruSpace.s16),
-              children: [
-                Text(test.region.label, style: CruType.caption.tint(c.label2)),
-                const SizedBox(height: CruSpace.s4),
-                Text(test.assesses, style: CruType.body.tint(c.label)),
-                heading('HOW TO DO IT'),
-                for (var i = 0; i < test.steps.length; i++) ...[
-                  CruCard(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 24,
-                          height: 24,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: c.inset,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Text(
-                            '${i + 1}',
-                            style: CruType.caption.w600.tabular.tint(c.label),
-                          ),
-                        ),
-                        const SizedBox(width: CruSpace.s12),
-                        Expanded(
-                          child: Text(
-                            test.steps[i],
-                            style: CruType.body.tint(c.label),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: CruSpace.s8),
-                ],
-                heading('POSITIVE WHEN'),
-                Text(test.positive, style: CruType.body.tint(c.label)),
-                heading('WHAT IT MAY SUGGEST'),
-                Text(test.suggests, style: CruType.body.tint(c.label)),
-                heading('THIS PATIENT'),
-                if (history.isEmpty)
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          title: Text(test.name),
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(CruSpace.s16),
+                children: [
                   Text(
-                    'No result recorded yet.',
-                    style: CruType.caption.tint(c.label3),
+                    test.region.label,
+                    style: CruType.caption.tint(c.label2),
                   ),
-                for (final r in history)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                    child: CruCard(
-                      padding: const EdgeInsets.fromLTRB(
-                        CruSpace.s16,
-                        CruSpace.s12,
-                        CruSpace.s4,
-                        CruSpace.s12,
-                      ),
+                  const SizedBox(height: CruSpace.s4),
+                  Text(test.assesses, style: CruType.body.tint(c.label)),
+                  heading('HOW TO DO IT'),
+                  for (var i = 0; i < test.steps.length; i++) ...[
+                    CruCard(
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  DentalFormat.date(r.date),
-                                  style: CruType.caption.tabular.tint(c.label2),
-                                ),
-                                const SizedBox(height: CruSpace.s2),
-                                Text(
-                                  '${TestResult.resultLabel(r.result)} · ${TestResult.sideLabel(r.side)}',
-                                  style: CruType.body.w600.tint(c.label),
-                                ),
-                                if (r.note.isNotEmpty)
-                                  Text(
-                                    r.note,
-                                    style: CruType.caption.tint(c.label2),
-                                  ),
-                              ],
+                          Container(
+                            width: 24,
+                            height: 24,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: c.inset,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text(
+                              '${i + 1}',
+                              style: CruType.caption.w600.tabular.tint(c.label),
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Delete',
-                            icon: Icon(
-                              Icons.delete_outline,
-                              size: 20,
-                              color: c.label2,
+                          const SizedBox(width: CruSpace.s12),
+                          Expanded(
+                            child: Text(
+                              test.steps[i],
+                              style: CruType.body.tint(c.label),
                             ),
-                            onPressed: () => _delete(context, ref, r),
                           ),
                         ],
                       ),
                     ),
-                  ),
-              ],
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(CruSpace.s16),
-              child: CruButton(
-                label: 'Record result',
-                expand: true,
-                onPressed: () => _record(context, ref),
+                    const SizedBox(height: CruSpace.s8),
+                  ],
+                  heading('POSITIVE WHEN'),
+                  Text(test.positive, style: CruType.body.tint(c.label)),
+                  heading('WHAT IT MAY SUGGEST'),
+                  Text(test.suggests, style: CruType.body.tint(c.label)),
+                  heading('THIS PATIENT'),
+                  if (history.isEmpty)
+                    Text(
+                      'No result recorded yet.',
+                      style: CruType.caption.tint(c.label3),
+                    ),
+                  for (final r in history)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                      child: CruCard(
+                        padding: const EdgeInsets.fromLTRB(
+                          CruSpace.s16,
+                          CruSpace.s12,
+                          CruSpace.s4,
+                          CruSpace.s12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    DentalFormat.date(r.date),
+                                    style: CruType.caption.tabular.tint(
+                                      c.label2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: CruSpace.s2),
+                                  Text(
+                                    '${TestResult.resultLabel(r.result)} · ${TestResult.sideLabel(r.side)}',
+                                    style: CruType.body.w600.tint(c.label),
+                                  ),
+                                  if (r.note.isNotEmpty)
+                                    Text(
+                                      r.note,
+                                      style: CruType.caption.tint(c.label2),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              icon: Icon(
+                                Icons.delete_outline,
+                                size: 20,
+                                color: c.label2,
+                              ),
+                              onPressed: () => _delete(context, ref, r),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
-        ],
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(CruSpace.s16),
+                child: CruButton(
+                  label: 'Record result',
+                  expand: true,
+                  onPressed: () => _record(context, ref),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

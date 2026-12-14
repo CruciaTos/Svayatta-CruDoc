@@ -837,7 +837,14 @@ class _Hero extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: CruSpace.s14),
+                    // The cash part, under the total like a second balance.
+                    Text(
+                      'Cash  ${DashFormat.rupees(o.cashCollected)}',
+                      style: MobileType.headline.tabular.tint(
+                        CruColors.evening.greenText,
+                      ),
+                    ),
+                    const SizedBox(height: CruSpace.s8),
                     // The card's height is fixed, so the bars take what the
                     // text leaves them and the footer never spills out.
                     Expanded(child: _Bars(chart: o.chart, onCard: true)),

@@ -6,6 +6,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 
 /// Pure maths behind the Revenue Overview: period ranges, the
 /// same-days comparison, chart buckets, the expense caption, pending
@@ -478,6 +479,13 @@ abstract final class RevenueBuilder {
       window: w,
       subtitle: subtitle(w),
       collected: collected,
+      cashCollected: sum(
+        entries.where(
+          (e) => PaymentMode.fromValue(e.paymentMode) == PaymentMode.cash,
+        ),
+        w.toDate,
+        TransactionKind.income,
+      ),
       expenses: expenses,
       comparison: Comparison(current: collected, previous: previous),
       comparisonLabel: comparisonLabel(w),

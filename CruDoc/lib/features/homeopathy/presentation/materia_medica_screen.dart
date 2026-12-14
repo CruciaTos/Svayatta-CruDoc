@@ -4,6 +4,7 @@ import 'package:doctor_management_app/features/homeopathy/presentation/tissue_sa
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_form_helpers.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/remedy_compare_page.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Widest the page grows on desktop; it reads as a column.
 const double _maxWidth = 760;
@@ -66,187 +67,189 @@ class _MateriaMedicaScreenState extends State<MateriaMedicaScreen> {
         if ((_group == null || e.group == _group) && _matches(e, q)) e,
     ];
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _maxWidth),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s12,
-                    vertical: CruSpace.s8,
-                  ),
-                  child: Row(
-                    children: [
-                      CruIconButton(
-                        icon: CruIcons.chevronLeft,
-                        onPressed: () => Navigator.pop(context),
-                        semanticLabel: 'Back',
-                      ),
-                      const SizedBox(width: CruSpace.s4),
-                      Expanded(
-                        child: Text(
-                          'Materia medica',
-                          style: CruType.title2.tint(c.label),
-                        ),
-                      ),
-                      // The biochemic salts are reference material too, and
-                      // a different system rather than more remedies, so
-                      // they sit beside this list instead of inside it.
-                      CruCapsuleButton(
-                        label: 'Tissue salts',
-                        onPressed: () => TissueSaltsScreen.open(context),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    CruSpace.s20,
-                    CruSpace.s4,
-                    CruSpace.s20,
-                    CruSpace.s12,
-                  ),
-                  child: TextField(
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
-                    style: CruType.input.tint(c.label),
-                    cursorColor: c.accent,
-                    decoration: InputDecoration(
-                      hintText: 'Search name, abbreviation or keynote',
-                      hintStyle: CruType.input.tint(c.label3),
-                      prefixIcon: Padding(
-                        padding: const EdgeInsets.all(CruSpace.s12),
-                        child: CruIcon(
-                          CruIcons.search,
-                          size: CruSpace.s16,
-                          color: c.label3,
-                        ),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: CruSpace.s12,
-                        vertical: CruSpace.s12,
-                      ),
-                      filled: true,
-                      fillColor: c.inset,
-                      border: ring(c.inset.withValues(alpha: 0)),
-                      enabledBorder: ring(c.inset.withValues(alpha: 0)),
-                      focusedBorder: ring(c.accent),
-                    ),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxWidth),
+              child: Column(
+                children: [
+                  Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s20,
-                    ),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        HomeopathyChoiceChip(
-                          label: 'All',
-                          selected: _group == null,
-                          onSelected: (_) => setState(() => _group = null),
-                        ),
-                        for (final g in RemedyGroup.values)
-                          HomeopathyChoiceChip(
-                            label: g.label,
-                            selected: _group == g,
-                            onSelected: (sel) =>
-                                setState(() => _group = sel ? g : null),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(
-                      CruSpace.s20,
-                      0,
-                      CruSpace.s20,
-                      CruSpace.s32,
-                    ),
-                    children: [
-                      if (shown.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: CruSpace.s24,
-                          ),
-                          child: Text(
-                            'No remedy matches.',
-                            style: CruType.text.tint(c.label2),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      for (final e in shown)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                          child: _EntryRow(
-                            entry: e,
-                            compared: _compare.contains(e),
-                            canCompare:
-                                _compare.length < 2 || _compare.contains(e),
-                            onCompare: () => _toggleCompare(e),
-                            onTap: () =>
-                                MateriaMedicaDetailScreen.open(context, e),
-                          ),
-                        ),
-                      const SizedBox(height: CruSpace.s12),
-                      Text(
-                        _footer,
-                        style: CruType.caption.tint(c.label3),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-                if (_compare.isNotEmpty)
-                  Container(
-                    padding: EdgeInsets.fromLTRB(
-                      CruSpace.s20,
-                      CruSpace.s12,
-                      CruSpace.s20,
-                      CruSpace.s12 + MediaQuery.of(context).padding.bottom,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      border: Border(top: BorderSide(color: c.hairline)),
+                      horizontal: CruSpace.s12,
+                      vertical: CruSpace.s8,
                     ),
                     child: Row(
                       children: [
+                        CruIconButton(
+                          icon: CruIcons.chevronLeft,
+                          onPressed: () => Navigator.pop(context),
+                          semanticLabel: 'Back',
+                        ),
+                        const SizedBox(width: CruSpace.s4),
                         Expanded(
-                          child: CruButton(
-                            label: _compare.length == 2
-                                ? 'Compare ${_compare[0].abbr} and '
-                                      '${_compare[1].abbr}'
-                                : 'Pick one more remedy to compare',
-                            onPressed: _compare.length == 2
-                                ? () => RemedyComparePage.open(
-                                    context,
-                                    _compare[0],
-                                    _compare[1],
-                                  )
-                                : null,
+                          child: Text(
+                            'Materia medica',
+                            style: CruType.title2.tint(c.label),
                           ),
                         ),
-                        const SizedBox(width: CruSpace.s8),
-                        CruIconButton(
-                          icon: CruIcons.close,
-                          onPressed: () => setState(_compare.clear),
-                          semanticLabel: 'Clear compare selection',
+                        // The biochemic salts are reference material too, and
+                        // a different system rather than more remedies, so
+                        // they sit beside this list instead of inside it.
+                        CruCapsuleButton(
+                          label: 'Tissue salts',
+                          onPressed: () => TissueSaltsScreen.open(context),
                         ),
                       ],
                     ),
                   ),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      CruSpace.s20,
+                      CruSpace.s4,
+                      CruSpace.s20,
+                      CruSpace.s12,
+                    ),
+                    child: TextField(
+                      controller: _search,
+                      onChanged: (_) => setState(() {}),
+                      style: CruType.input.tint(c.label),
+                      cursorColor: c.accent,
+                      decoration: InputDecoration(
+                        hintText: 'Search name, abbreviation or keynote',
+                        hintStyle: CruType.input.tint(c.label3),
+                        prefixIcon: Padding(
+                          padding: const EdgeInsets.all(CruSpace.s12),
+                          child: CruIcon(
+                            CruIcons.search,
+                            size: CruSpace.s16,
+                            color: c.label3,
+                          ),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: CruSpace.s12,
+                          vertical: CruSpace.s12,
+                        ),
+                        filled: true,
+                        fillColor: c.inset,
+                        border: ring(c.inset.withValues(alpha: 0)),
+                        enabledBorder: ring(c.inset.withValues(alpha: 0)),
+                        focusedBorder: ring(c.accent),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CruSpace.s20,
+                      ),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          HomeopathyChoiceChip(
+                            label: 'All',
+                            selected: _group == null,
+                            onSelected: (_) => setState(() => _group = null),
+                          ),
+                          for (final g in RemedyGroup.values)
+                            HomeopathyChoiceChip(
+                              label: g.label,
+                              selected: _group == g,
+                              onSelected: (sel) =>
+                                  setState(() => _group = sel ? g : null),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                        CruSpace.s20,
+                        0,
+                        CruSpace.s20,
+                        CruSpace.s32,
+                      ),
+                      children: [
+                        if (shown.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: CruSpace.s24,
+                            ),
+                            child: Text(
+                              'No remedy matches.',
+                              style: CruType.text.tint(c.label2),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        for (final e in shown)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                            child: _EntryRow(
+                              entry: e,
+                              compared: _compare.contains(e),
+                              canCompare:
+                                  _compare.length < 2 || _compare.contains(e),
+                              onCompare: () => _toggleCompare(e),
+                              onTap: () =>
+                                  MateriaMedicaDetailScreen.open(context, e),
+                            ),
+                          ),
+                        const SizedBox(height: CruSpace.s12),
+                        Text(
+                          _footer,
+                          style: CruType.caption.tint(c.label3),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_compare.isNotEmpty)
+                    Container(
+                      padding: EdgeInsets.fromLTRB(
+                        CruSpace.s20,
+                        CruSpace.s12,
+                        CruSpace.s20,
+                        CruSpace.s12 + MediaQuery.of(context).padding.bottom,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        border: Border(top: BorderSide(color: c.hairline)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: CruButton(
+                              label: _compare.length == 2
+                                  ? 'Compare ${_compare[0].abbr} and '
+                                        '${_compare[1].abbr}'
+                                  : 'Pick one more remedy to compare',
+                              onPressed: _compare.length == 2
+                                  ? () => RemedyComparePage.open(
+                                      context,
+                                      _compare[0],
+                                      _compare[1],
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(width: CruSpace.s8),
+                          CruIconButton(
+                            icon: CruIcons.close,
+                            onPressed: () => setState(_compare.clear),
+                            semanticLabel: 'Clear compare selection',
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -424,132 +427,138 @@ class MateriaMedicaDetailScreen extends StatelessWidget {
       );
     }
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _maxWidth),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s12,
-                    vertical: CruSpace.s8,
-                  ),
-                  child: Row(
-                    children: [
-                      CruIconButton(
-                        icon: CruIcons.chevronLeft,
-                        onPressed: () => Navigator.pop(context),
-                        semanticLabel: 'Back',
-                      ),
-                      const SizedBox(width: CruSpace.s4),
-                      Expanded(
-                        child: Text(
-                          entry.name,
-                          style: CruType.title2.tint(c.label),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(
-                      CruSpace.s20,
-                      CruSpace.s4,
-                      CruSpace.s20,
-                      CruSpace.s32,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxWidth),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s12,
+                      vertical: CruSpace.s8,
                     ),
-                    children: [
-                      CruCard(
-                        padding: const EdgeInsets.all(CruSpace.s16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: CruSpace.s6,
-                              runSpacing: CruSpace.s4,
-                              children: [
-                                for (final t in [
-                                  entry.abbr,
-                                  entry.group.label,
-                                  entry.thermal.label,
-                                ])
-                                  CruPill(
-                                    text: t,
-                                    background: c.inset,
-                                    foreground: c.label2,
-                                  ),
-                              ],
-                            ),
-                            section(
-                              'Keynotes',
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Row(
+                      children: [
+                        CruIconButton(
+                          icon: CruIcons.chevronLeft,
+                          onPressed: () => Navigator.pop(context),
+                          semanticLabel: 'Back',
+                        ),
+                        const SizedBox(width: CruSpace.s4),
+                        Expanded(
+                          child: Text(
+                            entry.name,
+                            style: CruType.title2.tint(c.label),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                        CruSpace.s20,
+                        CruSpace.s4,
+                        CruSpace.s20,
+                        CruSpace.s32,
+                      ),
+                      children: [
+                        CruCard(
+                          padding: const EdgeInsets.all(CruSpace.s16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: CruSpace.s6,
+                                runSpacing: CruSpace.s4,
                                 children: [
-                                  for (final k in entry.keynotes)
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: CruSpace.s6,
-                                      ),
-                                      child: Text(
-                                        '•  $k',
-                                        style: CruType.text.tint(c.label),
-                                      ),
+                                  for (final t in [
+                                    entry.abbr,
+                                    entry.group.label,
+                                    entry.thermal.label,
+                                  ])
+                                    CruPill(
+                                      text: t,
+                                      background: c.inset,
+                                      foreground: c.label2,
                                     ),
                                 ],
                               ),
-                            ),
-                            section(
-                              'Mind',
-                              Text(
-                                entry.mind,
-                                style: CruType.text.tint(c.label),
-                              ),
-                            ),
-                            section(
-                              'Modalities',
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  line('Worse', entry.worse),
-                                  line('Better', entry.better),
-                                ],
-                              ),
-                            ),
-                            if (entry.hasRelationships)
                               section(
-                                'Relationships',
+                                'Keynotes',
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    related(
-                                      'Complementary',
-                                      entry.complementary,
-                                    ),
-                                    related('Follows well', entry.followsWell),
-                                    related('Inimical', entry.inimical),
-                                    related('Antidotes', entry.antidotes),
+                                    for (final k in entry.keynotes)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: CruSpace.s6,
+                                        ),
+                                        child: Text(
+                                          '•  $k',
+                                          style: CruType.text.tint(c.label),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
-                          ],
+                              section(
+                                'Mind',
+                                Text(
+                                  entry.mind,
+                                  style: CruType.text.tint(c.label),
+                                ),
+                              ),
+                              section(
+                                'Modalities',
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    line('Worse', entry.worse),
+                                    line('Better', entry.better),
+                                  ],
+                                ),
+                              ),
+                              if (entry.hasRelationships)
+                                section(
+                                  'Relationships',
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      related(
+                                        'Complementary',
+                                        entry.complementary,
+                                      ),
+                                      related(
+                                        'Follows well',
+                                        entry.followsWell,
+                                      ),
+                                      related('Inimical', entry.inimical),
+                                      related('Antidotes', entry.antidotes),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: CruSpace.s16),
-                      Text(
-                        _footer,
-                        style: CruType.caption.tint(c.label3),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
+                        const SizedBox(height: CruSpace.s16),
+                        Text(
+                          _footer,
+                          style: CruType.caption.tint(c.label3),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

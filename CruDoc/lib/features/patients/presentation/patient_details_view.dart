@@ -139,7 +139,13 @@ class PatientDetailsScreen extends ConsumerWidget {
             body: Stack(
               children: [
                 // Phones: the same background as the main screens.
-                if (phone) const Positioned.fill(child: MobileBackdrop()),
+                if (phone &&
+                    context
+                            .findAncestorWidgetOfExactType<
+                              MobileBackdropPage
+                            >() ==
+                        null)
+                  const Positioned.fill(child: MobileBackdrop()),
                 SafeArea(
                   // Phone: the poster runs under the status bar, and the
                   // floating action bar handles the bottom inset itself.

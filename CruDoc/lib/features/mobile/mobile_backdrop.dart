@@ -40,16 +40,6 @@ enum MobileDayLook {
 /// The Day background in use.
 const MobileDayLook kMobileDayLook = MobileDayLook.dots;
 
-/// Phone background colours for pushed pages.
-abstract final class MobileCanvas {
-  /// Pushed pages keep their own dark headers, so they sit on the same
-  /// off-white the tabs fade into.
-  static Color wash(bool eve) =>
-      eve ? const Color(0xFF111214) : const Color(0xFFE6ECFB);
-  static Color bottom(bool eve) =>
-      eve ? const Color(0xFF111214) : const Color(0xFFEFF2F8);
-}
-
 /// The background behind the tabs: in light mode the Day look above; in
 /// dark mode the deep blue across the top fading into the canvas.
 class MobileBackdrop extends StatelessWidget {
@@ -858,8 +848,7 @@ class _AuroraPainter extends CustomPainter {
   bool shouldRepaint(_AuroraPainter old) => false;
 }
 
-/// A pushed phone page: in light mode a pale periwinkle wash at the top
-/// fading into porcelain (its text stays dark); in dark mode the canvas.
+/// A pushed page on the same background as the main screens.
 class MobileBackdropPage extends StatelessWidget {
   const MobileBackdropPage({super.key, required this.child});
 
@@ -881,20 +870,7 @@ class MobileBackdropPage extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    MobileCanvas.wash(eve),
-                    MobileCanvas.bottom(eve),
-                    MobileCanvas.bottom(eve),
-                  ],
-                  stops: const [0, 0.4, 1],
-                ),
-              ),
-            ),
+            const Positioned.fill(child: MobileBackdrop()),
             child,
           ],
         ),

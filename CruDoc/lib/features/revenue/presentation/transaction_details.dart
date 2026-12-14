@@ -6,6 +6,7 @@ import 'package:doctor_management_app/features/revenue/data/models/revenue_entry
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/revenue_icons.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Read-only details screen for a single [RevenueEntry].
 ///
@@ -21,67 +22,71 @@ class TransactionDetailsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // ----- Top bar -----
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                CruSpace.s16,
-                CruSpace.s12,
-                CruSpace.s16,
-                CruSpace.s4,
-              ),
-              child: Row(
-                children: [
-                  CruSquareButton(
-                    icon: CruIcons.chevronLeft,
-                    semanticLabel: 'Back',
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  const SizedBox(width: CruSpace.s12),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'Transaction details',
-                        style: CruType.title2.tint(c.label),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // ----- Top bar -----
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CruSpace.s16,
+                  CruSpace.s12,
+                  CruSpace.s16,
+                  CruSpace.s4,
+                ),
+                child: Row(
+                  children: [
+                    CruSquareButton(
+                      icon: CruIcons.chevronLeft,
+                      semanticLabel: 'Back',
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    const SizedBox(width: CruSpace.s12),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'Transaction details',
+                          style: CruType.title2.tint(c.label),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            // ----- Content -----
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(
-                      CruSpace.s16,
-                      CruSpace.s12,
-                      CruSpace.s16,
-                      CruSpace.s24,
+              // ----- Content -----
+              Expanded(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: _maxContentWidth,
                     ),
-                    physics: const ClampingScrollPhysics(),
-                    children: [
-                      _TransactionHeader(entry: entry),
-                      const SizedBox(height: CruSpace.s20),
-                      _TransactionInfoCard(entry: entry),
-                    ],
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                        CruSpace.s16,
+                        CruSpace.s12,
+                        CruSpace.s16,
+                        CruSpace.s24,
+                      ),
+                      physics: const ClampingScrollPhysics(),
+                      children: [
+                        _TransactionHeader(entry: entry),
+                        const SizedBox(height: CruSpace.s20),
+                        _TransactionInfoCard(entry: entry),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/homeopathy/data/tissue_salts.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// The twelve biochemic tissue salts, looked up by number, by name or by
 /// what they are for.
@@ -44,136 +45,140 @@ class _TissueSaltsScreenState extends State<TissueSaltsScreen> {
       borderSide: BorderSide(color: color, width: 1.5),
     );
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: TissueSaltsScreen._maxWidth,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    CruSpace.s16,
-                    CruSpace.s12,
-                    CruSpace.s16,
-                    CruSpace.s8,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: TissueSaltsScreen._maxWidth,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      CruSpace.s16,
+                      CruSpace.s12,
+                      CruSpace.s16,
+                      CruSpace.s8,
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: CruIcon(
+                            CruIcons.chevronLeft,
+                            size: 20,
+                            color: c.label2,
+                          ),
+                          tooltip: 'Back',
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Tissue salts',
+                                style: CruType.title2.tint(c.label),
+                              ),
+                              Text(
+                                'The twelve biochemic salts, as Schuessler '
+                                'numbered them',
+                                style: CruType.caption.tint(c.label2),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: CruIcon(
-                          CruIcons.chevronLeft,
-                          size: 20,
-                          color: c.label2,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s16,
+                    ),
+                    child: TextField(
+                      controller: _search,
+                      onChanged: (_) => setState(() {}),
+                      style: CruType.body.tint(c.label),
+                      decoration: InputDecoration(
+                        hintText: 'Number, name, or what it is for',
+                        hintStyle: CruType.body.tint(c.label3),
+                        filled: true,
+                        fillColor: c.surface,
+                        prefixIcon: Padding(
+                          padding: const EdgeInsets.all(CruSpace.s12),
+                          child: CruIcon(
+                            CruIcons.search,
+                            size: 18,
+                            color: c.label3,
+                          ),
                         ),
-                        tooltip: 'Back',
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Tissue salts',
-                              style: CruType.title2.tint(c.label),
-                            ),
-                            Text(
-                              'The twelve biochemic salts, as Schuessler '
-                              'numbered them',
-                              style: CruType.caption.tint(c.label2),
-                            ),
-                          ],
+                        border: ring(c.hairline),
+                        enabledBorder: ring(c.hairline),
+                        focusedBorder: ring(c.accent),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: CruSpace.s12,
+                          vertical: CruSpace.s12,
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
-                  child: TextField(
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
-                    style: CruType.body.tint(c.label),
-                    decoration: InputDecoration(
-                      hintText: 'Number, name, or what it is for',
-                      hintStyle: CruType.body.tint(c.label3),
-                      filled: true,
-                      fillColor: c.surface,
-                      prefixIcon: Padding(
-                        padding: const EdgeInsets.all(CruSpace.s12),
-                        child: CruIcon(
-                          CruIcons.search,
-                          size: 18,
-                          color: c.label3,
-                        ),
-                      ),
-                      border: ring(c.hairline),
-                      enabledBorder: ring(c.hairline),
-                      focusedBorder: ring(c.accent),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: CruSpace.s12,
-                        vertical: CruSpace.s12,
                       ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: shown.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(CruSpace.s24),
-                            child: Text(
-                              'No salt matches that.',
-                              style: CruType.callout.tint(c.label2),
-                            ),
-                          ),
-                        )
-                      : ListView(
-                          padding: const EdgeInsets.fromLTRB(
-                            CruSpace.s16,
-                            CruSpace.s12,
-                            CruSpace.s16,
-                            CruSpace.s24,
-                          ),
-                          children: [
-                            for (final s in shown) ...[
-                              _SaltCard(salt: s),
-                              const SizedBox(height: CruSpace.cardGap),
-                            ],
-                            // How they are given, once, under the list.
-                            // Repeating a schedule on every salt would
-                            // suggest the salts differ in dosing, and they
-                            // do not.
-                            CruCard(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'HOW THEY ARE GIVEN',
-                                    style: CruType.groupLabel.tint(c.label2),
-                                  ),
-                                  const SizedBox(height: CruSpace.s8),
-                                  Text(
-                                    kTissueSaltDosing,
-                                    style: CruType.subhead.tint(c.label),
-                                  ),
-                                  const SizedBox(height: CruSpace.s8),
-                                  Text(
-                                    'Quick reference — the dose is still '
-                                    'the prescriber\'s.',
-                                    style: CruType.caption.tint(c.label3),
-                                  ),
-                                ],
+                  Expanded(
+                    child: shown.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(CruSpace.s24),
+                              child: Text(
+                                'No salt matches that.',
+                                style: CruType.callout.tint(c.label2),
                               ),
                             ),
-                          ],
-                        ),
-                ),
-              ],
+                          )
+                        : ListView(
+                            padding: const EdgeInsets.fromLTRB(
+                              CruSpace.s16,
+                              CruSpace.s12,
+                              CruSpace.s16,
+                              CruSpace.s24,
+                            ),
+                            children: [
+                              for (final s in shown) ...[
+                                _SaltCard(salt: s),
+                                const SizedBox(height: CruSpace.cardGap),
+                              ],
+                              // How they are given, once, under the list.
+                              // Repeating a schedule on every salt would
+                              // suggest the salts differ in dosing, and they
+                              // do not.
+                              CruCard(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'HOW THEY ARE GIVEN',
+                                      style: CruType.groupLabel.tint(c.label2),
+                                    ),
+                                    const SizedBox(height: CruSpace.s8),
+                                    Text(
+                                      kTissueSaltDosing,
+                                      style: CruType.subhead.tint(c.label),
+                                    ),
+                                    const SizedBox(height: CruSpace.s8),
+                                    Text(
+                                      'Quick reference — the dose is still '
+                                      'the prescriber\'s.',
+                                      style: CruType.caption.tint(c.label3),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

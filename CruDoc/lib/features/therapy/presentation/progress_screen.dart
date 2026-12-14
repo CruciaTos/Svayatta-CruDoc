@@ -6,6 +6,7 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_assess_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Quick entry sheet for a pain and function score.
 Future<void> showProgressEntrySheet(
@@ -322,89 +323,98 @@ class ProgressScreen extends ConsumerWidget {
       )),
     );
     final entries = progressEntries(recs.value ?? const <DentalRecord>[]);
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        title: Text(patient.fullName),
-        actions: [
-          CruCapsuleButton(
-            label: 'Add',
-            icon: CruIcons.plus,
-            onPressed: () => showProgressEntrySheet(context, ref, patient),
-          ),
-          const SizedBox(width: CruSpace.s12),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(CruSpace.s16),
-        children: [
-          if (entries.length > 1) ...[
-            CruCard(child: ProgressTrend(entries: entries, height: 120)),
-            const SizedBox(height: CruSpace.s12),
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+
+          title: Text(patient.fullName),
+          actions: [
+            CruCapsuleButton(
+              label: 'Add',
+              icon: CruIcons.plus,
+              onPressed: () => showProgressEntrySheet(context, ref, patient),
+            ),
+            const SizedBox(width: CruSpace.s12),
           ],
-          if (entries.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: CruSpace.s24),
-              child: Center(
-                child: Text(
-                  'No scores yet.',
-                  style: CruType.caption.tint(c.label3),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(CruSpace.s16),
+          children: [
+            if (entries.length > 1) ...[
+              CruCard(child: ProgressTrend(entries: entries, height: 120)),
+              const SizedBox(height: CruSpace.s12),
+            ],
+            if (entries.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: CruSpace.s24),
+                child: Center(
+                  child: Text(
+                    'No scores yet.',
+                    style: CruType.caption.tint(c.label3),
+                  ),
                 ),
               ),
-            ),
-          for (final e in entries.reversed)
-            Padding(
-              padding: const EdgeInsets.only(bottom: CruSpace.s8),
-              child: CruCard(
-                padding: const EdgeInsets.fromLTRB(
-                  CruSpace.s16,
-                  CruSpace.s12,
-                  CruSpace.s4,
-                  CruSpace.s12,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            DentalFormat.date(e.date),
-                            style: CruType.caption.tint(c.label2),
-                          ),
-                          const SizedBox(height: CruSpace.s2),
-                          Text(
-                            'Pain ${e.pain} · Worst ${e.worst} · Function ${e.function}',
-                            style: CruType.body.w600.tint(c.label),
-                          ),
-                          if (e.note.isNotEmpty)
-                            Text(e.note, style: CruType.caption.tint(c.label2)),
-                        ],
+            for (final e in entries.reversed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                child: CruCard(
+                  padding: const EdgeInsets.fromLTRB(
+                    CruSpace.s16,
+                    CruSpace.s12,
+                    CruSpace.s4,
+                    CruSpace.s12,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              DentalFormat.date(e.date),
+                              style: CruType.caption.tint(c.label2),
+                            ),
+                            const SizedBox(height: CruSpace.s2),
+                            Text(
+                              'Pain ${e.pain} · Worst ${e.worst} · Function ${e.function}',
+                              style: CruType.body.w600.tint(c.label),
+                            ),
+                            if (e.note.isNotEmpty)
+                              Text(
+                                e.note,
+                                style: CruType.caption.tint(c.label2),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Delete',
-                      icon: Icon(
-                        Icons.delete_outline,
-                        size: 20,
-                        color: c.label2,
+                      IconButton(
+                        tooltip: 'Delete',
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 20,
+                          color: c.label2,
+                        ),
+                        onPressed: () async {
+                          final ok = await confirmDental(
+                            context,
+                            title: 'Delete this score?',
+                            body:
+                                'The score from ${DentalFormat.date(e.date)} will be removed.',
+                            action: 'Delete',
+                          );
+                          if (ok) await deleteDentalRecord(ref, e.record);
+                        },
                       ),
-                      onPressed: () async {
-                        final ok = await confirmDental(
-                          context,
-                          title: 'Delete this score?',
-                          body:
-                              'The score from ${DentalFormat.date(e.date)} will be removed.',
-                          action: 'Delete',
-                        );
-                        if (ok) await deleteDentalRecord(ref, e.record);
-                      },
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

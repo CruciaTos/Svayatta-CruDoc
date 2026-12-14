@@ -13,6 +13,7 @@ import 'package:doctor_management_app/features/homeopathy/presentation/widgets/h
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_extended_form_sections.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_voice_scribe_modal.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Same column width as the case sheet page this opens from.
 const double _maxWidth = 760;
@@ -1012,1678 +1013,1686 @@ class _HomeopathyCaseTakingSheetState
       if (patient.gender.trim().isNotEmpty) patient.gender,
     ].join(' · ');
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      // Same header as the case sheet page this opens from.
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(_headerHeight),
-        child: SafeArea(
-          bottom: false,
-          child: _centred(
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                CruSpace.s12,
-                CruSpace.s8,
-                CruSpace.s12,
-                0,
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      CruIconButton(
-                        icon: CruIcons.chevronLeft,
-                        onPressed: () => Navigator.pop(context),
-                        semanticLabel: 'Back',
-                      ),
-                      const SizedBox(width: CruSpace.s4),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Case taking',
-                              style: CruType.title2.tint(c.label),
-                            ),
-                            Text(
-                              patientLine,
-                              style: CruType.subhead.tint(c.label2).tabular,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      _VoiceScribeButton(onPressed: _launchVoiceScribe),
-                    ],
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s8,
-                    ),
-                    child: Row(
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        // Same header as the case sheet page this opens from.
+        appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(_headerHeight),
+          child: SafeArea(
+            bottom: false,
+            child: _centred(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CruSpace.s12,
+                  CruSpace.s8,
+                  CruSpace.s12,
+                  0,
+                ),
+                child: Column(
+                  children: [
+                    Row(
                       children: [
+                        CruIconButton(
+                          icon: CruIcons.chevronLeft,
+                          onPressed: () => Navigator.pop(context),
+                          semanticLabel: 'Back',
+                        ),
+                        const SizedBox(width: CruSpace.s4),
                         Expanded(
-                          child: CruProgressBar(
-                            value: totalCount > 0
-                                ? completedCount / totalCount
-                                : 0.0,
-                            semanticLabel: 'Sections complete',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Case taking',
+                                style: CruType.title2.tint(c.label),
+                              ),
+                              Text(
+                                patientLine,
+                                style: CruType.subhead.tint(c.label2).tabular,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: CruSpace.s12),
-                        Text(
-                          '$completedCount of $totalCount sections',
-                          style: CruType.caption.w600.tint(c.label2).tabular,
-                        ),
+                        _VoiceScribeButton(onPressed: _launchVoiceScribe),
                       ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: CruSpace.s12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CruSpace.s8,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: CruProgressBar(
+                              value: totalCount > 0
+                                  ? completedCount / totalCount
+                                  : 0.0,
+                              semanticLabel: 'Sections complete',
+                            ),
+                          ),
+                          const SizedBox(width: CruSpace.s12),
+                          Text(
+                            '$completedCount of $totalCount sections',
+                            style: CruType.caption.w600.tint(c.label2).tabular,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
-      body: ListView(
-        padding: _bodyPadding(context),
-        children: [
-          // Category Selector: General, Children, Female & Endocrine, Acute
-          HomeopathyCategorySelector(
-            selectedCategory: _category,
-            patientAge: widget.patient.age,
-            isFemale: _isPatientFemale,
-            onCategoryChanged: (cat) {
-              setState(() {
-                _category = cat;
-                if (cat == HomeopathyCaseSheetCategory.acute &&
-                    _sheet.overview.caseType != HomeopathyCaseType.acute) {
-                  _sheet = _sheet.copyWith(
-                    overview: _sheet.overview.copyWith(
-                      caseType: HomeopathyCaseType.acute,
-                    ),
-                  );
-                }
-              });
-            },
-          ),
+        body: ListView(
+          padding: _bodyPadding(context),
+          children: [
+            // Category Selector: General, Children, Female & Endocrine, Acute
+            HomeopathyCategorySelector(
+              selectedCategory: _category,
+              patientAge: widget.patient.age,
+              isFemale: _isPatientFemale,
+              onCategoryChanged: (cat) {
+                setState(() {
+                  _category = cat;
+                  if (cat == HomeopathyCaseSheetCategory.acute &&
+                      _sheet.overview.caseType != HomeopathyCaseType.acute) {
+                    _sheet = _sheet.copyWith(
+                      overview: _sheet.overview.copyWith(
+                        caseType: HomeopathyCaseType.acute,
+                      ),
+                    );
+                  }
+                });
+              },
+            ),
 
-          // Section A: Case Overview
-          _buildAccordionCard(
-            title: 'A. Case overview',
-            subtitle: _sheet.overview.caseType.label,
-            isComplete: _sheet.overview.isCompleted,
-            icon: HomeopathyIcons.clipboard,
-            children: [
-              // Acute vs Chronic toggle
-              CruSegmentedControl<HomeopathyCaseType>(
-                semanticLabel: 'Case type',
-                segments: const [
-                  CruSegment(HomeopathyCaseType.chronic, 'Chronic case'),
-                  CruSegment(HomeopathyCaseType.acute, 'Acute case'),
-                ],
-                selected: _sheet.overview.caseType == HomeopathyCaseType.acute
-                    ? HomeopathyCaseType.acute
-                    : HomeopathyCaseType.chronic,
-                onChanged: (type) => setState(() {
-                  _sheet = _sheet.copyWith(
-                    overview: _sheet.overview.copyWith(caseType: type),
-                  );
-                }),
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _chiefProblemCtrl,
-                label: 'Chief problem / presenting issue *',
-                hint: 'e.g. Recurrent migraine headaches, skin eczema',
-                maxLines: 2,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _consultationReasonCtrl,
-                label: 'Reason for consultation / expectations',
-                hint:
-                    'Why patient is seeking homeopathic constitutional treatment',
-                maxLines: 2,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _perceivedCauseCtrl,
-                label: 'Patient\'s perceived cause (physical or emotional)',
-                hint:
-                    'What caused the complaint according to the patient? (e.g. Grief, cold wind, injury, work stress)',
-                maxLines: 2,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              Row(
+            // Section A: Case Overview
+            _buildAccordionCard(
+              title: 'A. Case overview',
+              subtitle: _sheet.overview.caseType.label,
+              isComplete: _sheet.overview.isCompleted,
+              icon: HomeopathyIcons.clipboard,
+              children: [
+                // Acute vs Chronic toggle
+                CruSegmentedControl<HomeopathyCaseType>(
+                  semanticLabel: 'Case type',
+                  segments: const [
+                    CruSegment(HomeopathyCaseType.chronic, 'Chronic case'),
+                    CruSegment(HomeopathyCaseType.acute, 'Acute case'),
+                  ],
+                  selected: _sheet.overview.caseType == HomeopathyCaseType.acute
+                      ? HomeopathyCaseType.acute
+                      : HomeopathyCaseType.chronic,
+                  onChanged: (type) => setState(() {
+                    _sheet = _sheet.copyWith(
+                      overview: _sheet.overview.copyWith(caseType: type),
+                    );
+                  }),
+                ),
+                const SizedBox(height: CruSpace.s12),
+                _buildTextField(
+                  controller: _chiefProblemCtrl,
+                  label: 'Chief problem / presenting issue *',
+                  hint: 'e.g. Recurrent migraine headaches, skin eczema',
+                  maxLines: 2,
+                ),
+                const SizedBox(height: CruSpace.s12),
+                _buildTextField(
+                  controller: _consultationReasonCtrl,
+                  label: 'Reason for consultation / expectations',
+                  hint:
+                      'Why patient is seeking homeopathic constitutional treatment',
+                  maxLines: 2,
+                ),
+                const SizedBox(height: CruSpace.s12),
+                _buildTextField(
+                  controller: _perceivedCauseCtrl,
+                  label: 'Patient\'s perceived cause (physical or emotional)',
+                  hint:
+                      'What caused the complaint according to the patient? (e.g. Grief, cold wind, injury, work stress)',
+                  maxLines: 2,
+                ),
+                const SizedBox(height: CruSpace.s12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildTextField(
+                        controller: _priorHomeoExpCtrl,
+                        label: 'Prior homeopathy use',
+                        hint: 'Past remedies / reactions / suppressions',
+                      ),
+                    ),
+                    const SizedBox(width: CruSpace.s10),
+                    Expanded(
+                      child: _buildTextField(
+                        controller: _referralSourceCtrl,
+                        label: 'How known about us',
+                        hint: 'Referral, Google, Family, Social',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+
+            // Specialized Questionnaires (Children, Female & Endocrine, Acute)
+            if (_category == HomeopathyCaseSheetCategory.children)
+              _buildChildrenPediatricCard(),
+
+            if (_category == HomeopathyCaseSheetCategory.femaleEndocrine)
+              _buildFemaleEndocrineCard(),
+
+            if (_category == HomeopathyCaseSheetCategory.acute)
+              _buildAcuteCaseSheetCard(),
+
+            // Section B: Chief Complaint
+            if (_category == HomeopathyCaseSheetCategory.general ||
+                _category == HomeopathyCaseSheetCategory.femaleEndocrine)
+              _buildAccordionCard(
+                title: 'B. Chief complaint & description',
+                isComplete: _sheet.chiefComplaint.isCompleted,
+                icon: HomeopathyIcons.target,
                 children: [
-                  Expanded(
-                    child: _buildTextField(
-                      controller: _priorHomeoExpCtrl,
-                      label: 'Prior homeopathy use',
-                      hint: 'Past remedies / reactions / suppressions',
-                    ),
+                  _buildTextField(
+                    controller: _complaintCtrl,
+                    label: 'Detailed complaint',
+                    hint:
+                        'Describe patient\'s chief complaint in their own words',
+                    maxLines: 3,
                   ),
-                  const SizedBox(width: CruSpace.s10),
-                  Expanded(
-                    child: _buildTextField(
-                      controller: _referralSourceCtrl,
-                      label: 'How known about us',
-                      hint: 'Referral, Google, Family, Social',
-                    ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _locationCtrl,
+                          label: 'Location / side',
+                          hint: 'e.g. Right hypochondrium, forehead',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _sensationCtrl,
+                          label: 'Sensation',
+                          hint: 'e.g. Burning, stitching, throbbing',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _onsetCtrl,
+                          label: 'Onset',
+                          hint: 'Sudden or gradual',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _durationCtrl,
+                          label: 'Duration',
+                          hint: 'e.g. 6 months, 3 weeks',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _frequencyCtrl,
+                          label: 'Frequency',
+                          hint: 'e.g. Daily, periodic, seasonal',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _progressionCtrl,
+                          label: 'Progression',
+                          hint: 'Improving, worsening, constant',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _triggeringCausesCtrl,
+                    label: 'Triggering causes / aetiology',
+                    hint:
+                        'After grief, exposure to cold wind, wet weather, anger, bad food',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _associatedSymptomsCtrl,
+                    label: 'Associated symptoms',
+                    hint: 'Accompanying complaints occurring with main problem',
                   ),
                 ],
               ),
-            ],
-          ),
 
-          // Specialized Questionnaires (Children, Female & Endocrine, Acute)
-          if (_category == HomeopathyCaseSheetCategory.children)
-            _buildChildrenPediatricCard(),
+            // Section C: Modalities (< Aggravations & > Ameliorations)
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildAccordionCard(
+                title: 'C. Modalities (< aggravations & > ameliorations)',
+                isComplete: _sheet.modalities.isCompleted,
+                icon: HomeopathyIcons.sliders,
+                children: [
+                  _buildTextField(
+                    controller: _aggravatingCtrl,
+                    label: '< aggravating factors (worse from)',
+                    hint:
+                        'e.g. Cold air, motion, night (3 AM), fatty foods, dampness',
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _amelioratingCtrl,
+                    label: '> ameliorating factors (better from)',
+                    hint:
+                        'e.g. Warm applications, resting, open air, hard pressure, eating',
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _timePatternsCtrl,
+                          label: 'Time modality',
+                          hint: 'Morning, evening, midnight, periodically',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _positionCtrl,
+                          label: 'Position modality',
+                          hint: 'Lying, sitting, bending double',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _motionCtrl,
+                          label: 'Motion / rest',
+                          hint: 'Continued motion, initial motion, rest',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _temperatureWeatherCtrl,
+                          label: 'Weather & temperature',
+                          hint: 'Rainy, stormy, heat of sun, draft of air',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _foodDrinkModalitiesCtrl,
+                    label: 'Food & drink modalities',
+                    hint:
+                        'Aggravation from milk, tea, coffee, sweets, spicy food',
+                  ),
+                ],
+              ),
 
-          if (_category == HomeopathyCaseSheetCategory.femaleEndocrine)
-            _buildFemaleEndocrineCard(),
-
-          if (_category == HomeopathyCaseSheetCategory.acute)
-            _buildAcuteCaseSheetCard(),
-
-          // Section B: Chief Complaint
-          if (_category == HomeopathyCaseSheetCategory.general ||
-              _category == HomeopathyCaseSheetCategory.femaleEndocrine)
-            _buildAccordionCard(
-              title: 'B. Chief complaint & description',
-              isComplete: _sheet.chiefComplaint.isCompleted,
-              icon: HomeopathyIcons.target,
-              children: [
-                _buildTextField(
-                  controller: _complaintCtrl,
-                  label: 'Detailed complaint',
-                  hint:
-                      'Describe patient\'s chief complaint in their own words',
-                  maxLines: 3,
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _locationCtrl,
-                        label: 'Location / side',
-                        hint: 'e.g. Right hypochondrium, forehead',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _sensationCtrl,
-                        label: 'Sensation',
-                        hint: 'e.g. Burning, stitching, throbbing',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _onsetCtrl,
-                        label: 'Onset',
-                        hint: 'Sudden or gradual',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _durationCtrl,
-                        label: 'Duration',
-                        hint: 'e.g. 6 months, 3 weeks',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _frequencyCtrl,
-                        label: 'Frequency',
-                        hint: 'e.g. Daily, periodic, seasonal',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _progressionCtrl,
-                        label: 'Progression',
-                        hint: 'Improving, worsening, constant',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _triggeringCausesCtrl,
-                  label: 'Triggering causes / aetiology',
-                  hint:
-                      'After grief, exposure to cold wind, wet weather, anger, bad food',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _associatedSymptomsCtrl,
-                  label: 'Associated symptoms',
-                  hint: 'Accompanying complaints occurring with main problem',
-                ),
-              ],
-            ),
-
-          // Section C: Modalities (< Aggravations & > Ameliorations)
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildAccordionCard(
-              title: 'C. Modalities (< aggravations & > ameliorations)',
-              isComplete: _sheet.modalities.isCompleted,
-              icon: HomeopathyIcons.sliders,
-              children: [
-                _buildTextField(
-                  controller: _aggravatingCtrl,
-                  label: '< aggravating factors (worse from)',
-                  hint:
-                      'e.g. Cold air, motion, night (3 AM), fatty foods, dampness',
-                  maxLines: 2,
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _amelioratingCtrl,
-                  label: '> ameliorating factors (better from)',
-                  hint:
-                      'e.g. Warm applications, resting, open air, hard pressure, eating',
-                  maxLines: 2,
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _timePatternsCtrl,
-                        label: 'Time modality',
-                        hint: 'Morning, evening, midnight, periodically',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _positionCtrl,
-                        label: 'Position modality',
-                        hint: 'Lying, sitting, bending double',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _motionCtrl,
-                        label: 'Motion / rest',
-                        hint: 'Continued motion, initial motion, rest',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _temperatureWeatherCtrl,
-                        label: 'Weather & temperature',
-                        hint: 'Rainy, stormy, heat of sun, draft of air',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _foodDrinkModalitiesCtrl,
-                  label: 'Food & drink modalities',
-                  hint:
-                      'Aggravation from milk, tea, coffee, sweets, spicy food',
-                ),
-              ],
-            ),
-
-          // Section D: General Symptoms & Thermal State
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildAccordionCard(
-              title: 'D. General symptoms & thermal state',
-              isComplete: _sheet.generalSymptoms.isCompleted,
-              icon: HomeopathyIcons.thermometer,
-              children: [
-                Text(
-                  'Thermal state (crucial keynote) *',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Wrap(
-                  spacing: CruSpace.s8,
-                  children: [
-                    HomeopathyChoiceChip(
-                      label: 'Chilly',
-                      selected:
-                          _sheet.generalSymptoms.thermalState ==
-                          HomeopathyThermalState.chilly,
-                      onSelected: (val) {
-                        setState(() {
-                          _sheet = _sheet.copyWith(
-                            generalSymptoms: _sheet.generalSymptoms.copyWith(
-                              thermalState: val
-                                  ? HomeopathyThermalState.chilly
-                                  : HomeopathyThermalState.unspecified,
-                            ),
-                          );
-                        });
-                      },
-                    ),
-                    HomeopathyChoiceChip(
-                      label: 'Hot',
-                      selected:
-                          _sheet.generalSymptoms.thermalState ==
-                          HomeopathyThermalState.hot,
-                      onSelected: (val) {
-                        setState(() {
-                          _sheet = _sheet.copyWith(
-                            generalSymptoms: _sheet.generalSymptoms.copyWith(
-                              thermalState: val
-                                  ? HomeopathyThermalState.hot
-                                  : HomeopathyThermalState.unspecified,
-                            ),
-                          );
-                        });
-                      },
-                    ),
-                    HomeopathyChoiceChip(
-                      label: 'Ambithermal',
-                      selected:
-                          _sheet.generalSymptoms.thermalState ==
-                          HomeopathyThermalState.ambithermal,
-                      onSelected: (val) {
-                        setState(() {
-                          _sheet = _sheet.copyWith(
-                            generalSymptoms: _sheet.generalSymptoms.copyWith(
-                              thermalState: val
-                                  ? HomeopathyThermalState.ambithermal
-                                  : HomeopathyThermalState.unspecified,
-                            ),
-                          );
-                        });
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s16),
-                // Thirst Quick-chips
-                Text(
-                  'Thirst pattern',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Wrap(
-                  spacing: CruSpace.s6,
-                  runSpacing: CruSpace.s6,
-                  children:
-                      [
-                        'Thirsty - large quantities',
-                        'Thirsty - small sips frequently',
-                        'Thirstless even with fever',
-                        'Craves cold ice water',
-                        'Craves warm drinks',
-                      ].map((thirstPreset) {
-                        final isSelected = _thirstCtrl.text == thirstPreset;
-                        return HomeopathyChoiceChip(
-                          label: thirstPreset,
-                          selected: isSelected,
-                          onSelected: (sel) {
-                            setState(() {
-                              _thirstCtrl.text = sel ? thirstPreset : '';
-                            });
-                          },
-                        );
-                      }).toList(),
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _thirstCtrl,
-                  label: 'Thirst details',
-                  hint: 'Quantity, frequency, temperature preference',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _thirstStyleCtrl,
-                  label: 'Manner of drinking water',
-                  hint:
-                      'e.g. Sips frequently (Ars), large gulps at long intervals (Bry), gulps rapidly',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _extCtrl.thirstTimeCtrl,
-                        label: 'Thirst time / modal hour',
-                        hint: 'Night, morning, during chill/heat',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _extCtrl.tasteChangesCtrl,
-                        label: 'Taste in mouth / changes',
-                        hint: 'Bitter, metallic, salty, sour, sweet, lost',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s14),
-                // Food Cravings & Aversions
-                Text(
-                  'Common food desires / cravings',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Wrap(
-                  spacing: CruSpace.s6,
-                  runSpacing: CruSpace.s6,
-                  children:
-                      [
-                        'Sweets / Sugar',
-                        'Salty items',
-                        'Sour / Pickles',
-                        'Spicy / Pungent',
-                        'Fried / Fatty food',
-                        'Ice / Cold food',
-                        'Eggs',
-                        'Warm milk',
-                      ].map((item) {
-                        final list = _sheet.generalSymptoms.cravingsDesires;
-                        final isPresent = list.contains(item);
-                        return HomeopathyChoiceChip(
-                          label: item,
-                          selected: isPresent,
-                          onSelected: (sel) {
-                            final updated = List<String>.from(list);
-                            if (sel) {
-                              updated.add(item);
-                            } else {
-                              updated.remove(item);
-                            }
-                            setState(() {
-                              _sheet = _sheet.copyWith(
-                                generalSymptoms: _sheet.generalSymptoms
-                                    .copyWith(cravingsDesires: updated),
-                              );
-                            });
-                          },
-                        );
-                      }).toList(),
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _appetiteCtrl,
-                        label: 'Appetite',
-                        hint: 'Ravenous, decreased, easily satisfied',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _perspirationCtrl,
-                        label: 'Perspiration / sweat',
-                        hint: 'Profuse, offensive, stains yellow, head only',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _extCtrl.hungerTimeCtrl,
-                        label: 'Hunger time & fasting effect',
-                        hint: 'Aggravation from fasting, 11 AM hunger (Sulph)',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _extCtrl.eatingSpeedCtrl,
-                        label: 'Eating speed',
-                        hint: 'Eats hastily/in hurry, slow eater',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _extCtrl.hungerReactionCtrl,
-                  label: 'Reaction if meal delayed',
-                  hint:
-                      'Headache, trembling, irritability, faintness (Lyc, Sulph)',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _perspLocationCtrl,
-                        label: 'Perspiration location',
-                        hint: 'Head/occiput, palms, soles, chest, axillae',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _perspOdourCtrl,
-                        label: 'Perspiration odour / staining',
-                        hint: 'Sour, offensive, sweet, stains yellow, oily',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _stoolsCtrl,
-                        label: 'Stool & bowels',
-                        hint: 'Constipation, ineffectual urging, diarrhea',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _urineCtrl,
-                        label: 'Urine',
-                        hint: 'Frequency, burning, strong odor',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _skinCtrl,
-                        label: 'Skin conditions',
-                        hint: 'Dry, unhealthy, eruptions, itching',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _energyCtrl,
-                        label: 'Energy & weakness',
-                        hint: 'Fatigue time, prostration',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-
-          // Section E: Physical Symptoms
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildAccordionCard(
-              title: 'E. Physical symptoms by systems',
-              isComplete: _sheet.physicalSymptoms.isCompleted,
-              icon: HomeopathyIcons.pulse,
-              children: [
-                _buildTextField(
-                  controller: _rheumatologyCtrl,
-                  label: 'Musculoskeletal & joints',
-                  hint: 'Stiffness on waking, gouty swellings, cracking joints',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _faceEntCtrl,
-                        label: 'Face & ENT',
-                        hint: 'Sinus congestion, epistaxis, polyps, tinnitus',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _headVertigoCtrl,
-                        label: 'Head & vertigo symptoms',
-                        hint: 'Headache location, sidedness, dizziness',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _respiratoryCtrl,
-                  label: 'Respiratory (chest, dyspnea, asthma)',
-                  hint:
-                      'Breathing difficulty, chest oppression, asthmatic wheeze',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _coughTypeCtrl,
-                        label: 'Cough type',
-                        hint: 'Dry, loose, paroxysmal, barking, rattling',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _sputumDetailsCtrl,
-                        label: 'Sputum / expectoration',
-                        hint:
-                            'Yellow/green/rusty, thick, frothy, blood-streaked',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _coughTasteCtrl,
-                  label: 'Taste in mouth during cough / illness',
-                  hint: 'Metallic, bitter, salty, sour, sweet, putrid',
-                ),
-                const SizedBox(height: CruSpace.s14),
-                Text(
-                  'Acute fever stages',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _feverChillCtrl,
-                        label: 'Chill stage',
-                        hint: 'Onset direction, shivering, thirst',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _feverHeatCtrl,
-                        label: 'Heat / flush stage',
-                        hint: 'Burning dry heat, thirst during heat',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _feverSweatCtrl,
-                        label: 'Sweat stage',
-                        hint: 'Profuse/scanty, relief after sweat',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _feverPeriodicityCtrl,
-                        label: 'Fever periodicity / spike time',
-                        hint: 'Alternate days, 3 PM-8 PM, night rise',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _digestiveStoolCtrl,
-                  label:
-                      'Gastrointestinal & bowels (diarrhea / dysentery / tenesmus)',
-                  hint:
-                      'Stool consistency, color, ineffectual urging, relief or aggravation after stool',
-                  maxLines: 2,
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _cnsCtrl,
-                  label: 'Central nervous system',
-                  hint: 'Trembling, numbness, twitching, sensory changes',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _painCharCtrl,
-                        label: 'Pain characteristics',
-                        hint: 'Stitching, burning, throbbing, shooting',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _painLocCtrl,
-                        label: 'Pain location',
-                        hint: 'Exact site & radiation',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-
-          // Section F: Female / Reproductive History (Conditional / Adaptive)
-          if (_isPatientFemale &&
-              (_category == HomeopathyCaseSheetCategory.general ||
-                  _category == HomeopathyCaseSheetCategory.femaleEndocrine))
-            _buildAccordionCard(
-              title: 'F. Female / reproductive history',
-              isComplete: _sheet.femaleReproductive.isCompleted,
-              icon: HomeopathyIcons.female,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _mensesCycleCtrl,
-                        label: 'Menstrual cycle',
-                        hint: 'Regular, early, delayed (e.g. 28 days)',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _mensesDurationCtrl,
-                        label: 'Duration',
-                        hint: 'e.g. 3-5 days',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _flowCharCtrl,
-                        label: 'Flow character',
-                        hint: 'Profuse, scanty, dark, clotted, acrid',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _leucorrhoeaCtrl,
-                        label: 'Leucorrhoea',
-                        hint: 'Color, consistency, itching, stains',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _suppressionCtrl,
-                  label: 'Menstrual suppression & consequences',
-                  hint:
-                      'Suppression from getting feet wet, grief, anger; resulting ailments',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _menopauseCtrl,
-                        label: 'Menopause details',
-                        hint: 'Hot flushes, palpitations',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _obstetricCtrl,
-                        label: 'Obstetric history',
-                        hint: 'Gravida, Para, abortions',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-
-          // Section G: Mental & Emotional State
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildAccordionCard(
-              title: 'G. Mental & emotional state',
-              isComplete: _sheet.mentalEmotional.isCompleted,
-              icon: HomeopathyIcons.heart,
-              children: [
-                _buildTextField(
-                  controller: _dispositionCtrl,
-                  label: 'General disposition',
-                  hint:
-                      'Mild, irritable, hurried, weeping, fastidious, reserved, stubborn',
-                ),
-                const SizedBox(height: CruSpace.s14),
-                // Common Fears Quick-chips
-                Text(
-                  'Fears & phobias',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Wrap(
-                  spacing: CruSpace.s6,
-                  runSpacing: CruSpace.s6,
-                  children:
-                      [
-                        'Fear of Dark',
-                        'Fear of Being Alone',
-                        'Fear of Death',
-                        'Fear of Disease / Illness',
-                        'Fear of Heights',
-                        'Fear of Dogs / Animals',
-                        'Fear of Thunderstorm',
-                        'Fear of Crowd',
-                        'Fear of Narrow spaces',
-                        'Fear of Failure',
-                      ].map((fear) {
-                        final list = _sheet.mentalEmotional.fears;
-                        final isPresent = list.contains(fear);
-                        return HomeopathyChoiceChip(
-                          label: fear,
-                          selected: isPresent,
-                          onSelected: (sel) {
-                            final updated = List<String>.from(list);
-                            if (sel) {
-                              updated.add(fear);
-                            } else {
-                              updated.remove(fear);
-                            }
-                            setState(() {
-                              _sheet = _sheet.copyWith(
-                                mentalEmotional: _sheet.mentalEmotional
-                                    .copyWith(fears: updated),
-                              );
-                            });
-                          },
-                        );
-                      }).toList(),
-                ),
-                const SizedBox(height: CruSpace.s14),
-                Text(
-                  'Reaction to disease & illness',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Wrap(
-                  spacing: CruSpace.s6,
-                  runSpacing: CruSpace.s6,
-                  children:
-                      [
-                        'Fears death / Fatalistic',
-                        'Despair of recovery',
-                        'Indifferent / Apathetic to illness',
-                        'Hypochondriac / High anxiety',
-                        'Demanding, complaining & irritable',
-                        'Calm & resigned',
-                      ].map((item) {
-                        final isSelected = _reactionToDiseaseCtrl.text == item;
-                        return HomeopathyChoiceChip(
-                          label: item,
-                          selected: isSelected,
-                          onSelected: (sel) {
-                            setState(() {
-                              _reactionToDiseaseCtrl.text = sel ? item : '';
-                            });
-                          },
-                        );
-                      }).toList(),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                _buildTextField(
-                  controller: _reactionToDiseaseCtrl,
-                  label: 'Reaction to disease details',
-                  hint: 'Patient\'s attitude towards illness and suffering',
-                ),
-                const SizedBox(height: CruSpace.s14),
-                Text(
-                  'Demeanor / sensorium during illness',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Wrap(
-                  spacing: CruSpace.s6,
-                  runSpacing: CruSpace.s6,
-                  children:
-                      [
-                        'Dullness, drowsiness & apathy',
-                        'Restless tossing in bed',
-                        'Quiet stupor / Desires silence',
-                        'Hurried, agitated & impatient',
-                      ].map((item) {
-                        final isSelected = _dullnessRestlessCtrl.text == item;
-                        return HomeopathyChoiceChip(
-                          label: item,
-                          selected: isSelected,
-                          onSelected: (sel) {
-                            setState(() {
-                              _dullnessRestlessCtrl.text = sel ? item : '';
-                            });
-                          },
-                        );
-                      }).toList(),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                _buildTextField(
-                  controller: _dullnessRestlessCtrl,
-                  label: 'Demeanor details',
-                  hint: 'Restlessness vs dullness behavior in illness',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _facialExpressionCtrl,
-                        label: 'Facial expression & demeanor',
-                        hint: 'Anxious, pale, flushed, sunken, glassy',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _mentalShiftCtrl,
-                        label: 'Mental shift since illness',
-                        hint: 'How mood changed since disease began',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s14),
-                // Consolation Reaction Quick-chips
-                Text(
-                  'Reaction to consolation',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Wrap(
-                  spacing: CruSpace.s6,
-                  runSpacing: CruSpace.s6,
-                  children:
-                      [
-                        'Aggravates from consolation (Angered)',
-                        'Ameliorates from consolation (Soothed)',
-                        'Indifferent to consolation',
-                      ].map((cons) {
-                        final isSelected = _consolationCtrl.text == cons;
-                        return HomeopathyChoiceChip(
-                          label: cons,
-                          selected: isSelected,
-                          onSelected: (sel) {
-                            setState(() {
-                              _consolationCtrl.text = sel ? cons : '';
-                            });
-                          },
-                        );
-                      }).toList(),
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _anxietyCtrl,
-                        label: 'Anxiety & worries',
-                        hint: 'Health, family, financial',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _companySolitudeCtrl,
-                        label: 'Company vs alone',
-                        hint: 'Craves company or desires solitude',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _emotionalTriggersCtrl,
-                  label: 'Emotional aetiology (causes)',
-                  hint:
-                      'Ailments from grief, mortification, suppressed anger, fright, shock',
-                ),
-                const SizedBox(height: CruSpace.s14),
-                Text(
-                  'Family & Interpersonal Dynamics (Relationships & Stressors)',
-                  style: CruType.subhead.w700.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _familyDynamicsCtrl,
-                        label: 'Family atmosphere',
-                        hint: 'Domestic environment, harmony',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _spouseRelCtrl,
-                        label: 'Spouse / marriage',
-                        hint: 'Relationship with spouse, conflicts',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _childrenRelCtrl,
-                        label: 'Children',
-                        hint: 'Parenting stress, relations with kids',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _inlawsRelCtrl,
-                        label: 'In-laws',
-                        hint: 'Domestic friction with in-laws',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _colleaguesCtrl,
-                        label: 'Colleagues & workplace',
-                        hint: 'Job stress, interpersonal frictions',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _majorTensionsCtrl,
-                        label: 'Major life tensions',
-                        hint: 'Financial strain, legal, chronic tensions',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-
-          // Detailed Mind & Personality Questionnaire (Q1–Q18)
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildExpandedMindPersonalityCard(),
-
-          // Section H: Dreams & Sleep
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildAccordionCard(
-              title: 'H. Dreams & sleep profile',
-              isComplete: _sheet.dreamsSleep.isCompleted,
-              icon: HomeopathyIcons.moon,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _sleepQualityCtrl,
-                        label: 'Sleep quality',
-                        hint: 'Refreshing, unrefreshing, restless',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _sleepDisturbancesCtrl,
-                        label: 'Sleep disturbances',
-                        hint: 'Waking at 3 AM, insomnia, night terrors',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s14),
-                Text(
-                  'Common / recurring dreams',
-                  style: CruType.subhead.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s8),
-                Wrap(
-                  spacing: CruSpace.s6,
-                  runSpacing: CruSpace.s6,
-                  children:
-                      [
-                        'Falling from heights',
-                        'Flying',
-                        'Water / Drowning',
-                        'Dead relatives',
-                        'Animals / Snakes',
-                        'Robbers / Thieves',
-                        'Being chased / Danger',
-                        'Daily business',
-                        'Examinations / Unprepared',
-                      ].map((dream) {
-                        final list = _sheet.dreamsSleep.recurringDreams;
-                        final isPresent = list.contains(dream);
-                        return HomeopathyChoiceChip(
-                          label: dream,
-                          selected: isPresent,
-                          onSelected: (sel) {
-                            final updated = List<String>.from(list);
-                            if (sel) {
-                              updated.add(dream);
-                            } else {
-                              updated.remove(dream);
-                            }
-                            setState(() {
-                              _sheet = _sheet.copyWith(
-                                dreamsSleep: _sheet.dreamsSleep.copyWith(
-                                  recurringDreams: updated,
-                                ),
-                              );
-                            });
-                          },
-                        );
-                      }).toList(),
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _dreamCharCtrl,
-                  label: 'Dream characteristics & feelings upon waking',
-                  hint: 'Anxious, vivid, frightful, pleasant',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _extCtrl.sleepPostureCtrl,
-                        label: 'Sleep posture',
-                        hint: 'On back, abdomen, right side, left side',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _extCtrl.sleepRestrictionsCtrl,
-                        label: 'Position restrictions',
-                        hint: 'Cannot lie on left side (heart), flat',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _extCtrl.sleepBehaviorsCtrl,
-                  label: 'Sleep behaviors',
-                  hint:
-                      'Grinding teeth, talking, laughing, snoring, twitching, starts in sleep',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                _buildTextField(
-                  controller: _extCtrl.childhoodDreamsCtrl,
-                  label: 'Childhood dreams (if recurring)',
-                  hint: 'Monsters, falling, ghosts, animals, exams',
-                ),
-              ],
-            ),
-
-          // Childhood History (General Case Sheet Q25)
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildChildhoodHistoryCard(),
-
-          // Section I: Sexual History (Discreet & Collapsible with privacy lock)
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildAccordionCard(
-              title: 'I. Sexual history (privacy protected)',
-              isComplete: _sheet.sexualHistory.isCompleted,
-              icon: HomeopathyIcons.lock,
-              children: [
-                if (!_sexualHistoryUnlocked)
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: CruSpace.s8,
-                      ),
-                      child: CruButton(
-                        label: 'Show this section',
-                        kind: CruButtonKind.inset,
-                        icon: HomeopathyIcons.eye,
-                        onPressed: () {
-                          setState(() => _sexualHistoryUnlocked = true);
+            // Section D: General Symptoms & Thermal State
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildAccordionCard(
+                title: 'D. General symptoms & thermal state',
+                isComplete: _sheet.generalSymptoms.isCompleted,
+                icon: HomeopathyIcons.thermometer,
+                children: [
+                  Text(
+                    'Thermal state (crucial keynote) *',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Wrap(
+                    spacing: CruSpace.s8,
+                    children: [
+                      HomeopathyChoiceChip(
+                        label: 'Chilly',
+                        selected:
+                            _sheet.generalSymptoms.thermalState ==
+                            HomeopathyThermalState.chilly,
+                        onSelected: (val) {
+                          setState(() {
+                            _sheet = _sheet.copyWith(
+                              generalSymptoms: _sheet.generalSymptoms.copyWith(
+                                thermalState: val
+                                    ? HomeopathyThermalState.chilly
+                                    : HomeopathyThermalState.unspecified,
+                              ),
+                            );
+                          });
                         },
                       ),
+                      HomeopathyChoiceChip(
+                        label: 'Hot',
+                        selected:
+                            _sheet.generalSymptoms.thermalState ==
+                            HomeopathyThermalState.hot,
+                        onSelected: (val) {
+                          setState(() {
+                            _sheet = _sheet.copyWith(
+                              generalSymptoms: _sheet.generalSymptoms.copyWith(
+                                thermalState: val
+                                    ? HomeopathyThermalState.hot
+                                    : HomeopathyThermalState.unspecified,
+                              ),
+                            );
+                          });
+                        },
+                      ),
+                      HomeopathyChoiceChip(
+                        label: 'Ambithermal',
+                        selected:
+                            _sheet.generalSymptoms.thermalState ==
+                            HomeopathyThermalState.ambithermal,
+                        onSelected: (val) {
+                          setState(() {
+                            _sheet = _sheet.copyWith(
+                              generalSymptoms: _sheet.generalSymptoms.copyWith(
+                                thermalState: val
+                                    ? HomeopathyThermalState.ambithermal
+                                    : HomeopathyThermalState.unspecified,
+                              ),
+                            );
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s16),
+                  // Thirst Quick-chips
+                  Text(
+                    'Thirst pattern',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Wrap(
+                    spacing: CruSpace.s6,
+                    runSpacing: CruSpace.s6,
+                    children:
+                        [
+                          'Thirsty - large quantities',
+                          'Thirsty - small sips frequently',
+                          'Thirstless even with fever',
+                          'Craves cold ice water',
+                          'Craves warm drinks',
+                        ].map((thirstPreset) {
+                          final isSelected = _thirstCtrl.text == thirstPreset;
+                          return HomeopathyChoiceChip(
+                            label: thirstPreset,
+                            selected: isSelected,
+                            onSelected: (sel) {
+                              setState(() {
+                                _thirstCtrl.text = sel ? thirstPreset : '';
+                              });
+                            },
+                          );
+                        }).toList(),
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _thirstCtrl,
+                    label: 'Thirst details',
+                    hint: 'Quantity, frequency, temperature preference',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _thirstStyleCtrl,
+                    label: 'Manner of drinking water',
+                    hint:
+                        'e.g. Sips frequently (Ars), large gulps at long intervals (Bry), gulps rapidly',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _extCtrl.thirstTimeCtrl,
+                          label: 'Thirst time / modal hour',
+                          hint: 'Night, morning, during chill/heat',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _extCtrl.tasteChangesCtrl,
+                          label: 'Taste in mouth / changes',
+                          hint: 'Bitter, metallic, salty, sour, sweet, lost',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s14),
+                  // Food Cravings & Aversions
+                  Text(
+                    'Common food desires / cravings',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Wrap(
+                    spacing: CruSpace.s6,
+                    runSpacing: CruSpace.s6,
+                    children:
+                        [
+                          'Sweets / Sugar',
+                          'Salty items',
+                          'Sour / Pickles',
+                          'Spicy / Pungent',
+                          'Fried / Fatty food',
+                          'Ice / Cold food',
+                          'Eggs',
+                          'Warm milk',
+                        ].map((item) {
+                          final list = _sheet.generalSymptoms.cravingsDesires;
+                          final isPresent = list.contains(item);
+                          return HomeopathyChoiceChip(
+                            label: item,
+                            selected: isPresent,
+                            onSelected: (sel) {
+                              final updated = List<String>.from(list);
+                              if (sel) {
+                                updated.add(item);
+                              } else {
+                                updated.remove(item);
+                              }
+                              setState(() {
+                                _sheet = _sheet.copyWith(
+                                  generalSymptoms: _sheet.generalSymptoms
+                                      .copyWith(cravingsDesires: updated),
+                                );
+                              });
+                            },
+                          );
+                        }).toList(),
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _appetiteCtrl,
+                          label: 'Appetite',
+                          hint: 'Ravenous, decreased, easily satisfied',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _perspirationCtrl,
+                          label: 'Perspiration / sweat',
+                          hint: 'Profuse, offensive, stains yellow, head only',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _extCtrl.hungerTimeCtrl,
+                          label: 'Hunger time & fasting effect',
+                          hint:
+                              'Aggravation from fasting, 11 AM hunger (Sulph)',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _extCtrl.eatingSpeedCtrl,
+                          label: 'Eating speed',
+                          hint: 'Eats hastily/in hurry, slow eater',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _extCtrl.hungerReactionCtrl,
+                    label: 'Reaction if meal delayed',
+                    hint:
+                        'Headache, trembling, irritability, faintness (Lyc, Sulph)',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _perspLocationCtrl,
+                          label: 'Perspiration location',
+                          hint: 'Head/occiput, palms, soles, chest, axillae',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _perspOdourCtrl,
+                          label: 'Perspiration odour / staining',
+                          hint: 'Sour, offensive, sweet, stains yellow, oily',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _stoolsCtrl,
+                          label: 'Stool & bowels',
+                          hint: 'Constipation, ineffectual urging, diarrhea',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _urineCtrl,
+                          label: 'Urine',
+                          hint: 'Frequency, burning, strong odor',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _skinCtrl,
+                          label: 'Skin conditions',
+                          hint: 'Dry, unhealthy, eruptions, itching',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _energyCtrl,
+                          label: 'Energy & weakness',
+                          hint: 'Fatigue time, prostration',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+
+            // Section E: Physical Symptoms
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildAccordionCard(
+                title: 'E. Physical symptoms by systems',
+                isComplete: _sheet.physicalSymptoms.isCompleted,
+                icon: HomeopathyIcons.pulse,
+                children: [
+                  _buildTextField(
+                    controller: _rheumatologyCtrl,
+                    label: 'Musculoskeletal & joints',
+                    hint:
+                        'Stiffness on waking, gouty swellings, cracking joints',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _faceEntCtrl,
+                          label: 'Face & ENT',
+                          hint: 'Sinus congestion, epistaxis, polyps, tinnitus',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _headVertigoCtrl,
+                          label: 'Head & vertigo symptoms',
+                          hint: 'Headache location, sidedness, dizziness',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _respiratoryCtrl,
+                    label: 'Respiratory (chest, dyspnea, asthma)',
+                    hint:
+                        'Breathing difficulty, chest oppression, asthmatic wheeze',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _coughTypeCtrl,
+                          label: 'Cough type',
+                          hint: 'Dry, loose, paroxysmal, barking, rattling',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _sputumDetailsCtrl,
+                          label: 'Sputum / expectoration',
+                          hint:
+                              'Yellow/green/rusty, thick, frothy, blood-streaked',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _coughTasteCtrl,
+                    label: 'Taste in mouth during cough / illness',
+                    hint: 'Metallic, bitter, salty, sour, sweet, putrid',
+                  ),
+                  const SizedBox(height: CruSpace.s14),
+                  Text(
+                    'Acute fever stages',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _feverChillCtrl,
+                          label: 'Chill stage',
+                          hint: 'Onset direction, shivering, thirst',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _feverHeatCtrl,
+                          label: 'Heat / flush stage',
+                          hint: 'Burning dry heat, thirst during heat',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _feverSweatCtrl,
+                          label: 'Sweat stage',
+                          hint: 'Profuse/scanty, relief after sweat',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _feverPeriodicityCtrl,
+                          label: 'Fever periodicity / spike time',
+                          hint: 'Alternate days, 3 PM-8 PM, night rise',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _digestiveStoolCtrl,
+                    label:
+                        'Gastrointestinal & bowels (diarrhea / dysentery / tenesmus)',
+                    hint:
+                        'Stool consistency, color, ineffectual urging, relief or aggravation after stool',
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _cnsCtrl,
+                    label: 'Central nervous system',
+                    hint: 'Trembling, numbness, twitching, sensory changes',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _painCharCtrl,
+                          label: 'Pain characteristics',
+                          hint: 'Stitching, burning, throbbing, shooting',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _painLocCtrl,
+                          label: 'Pain location',
+                          hint: 'Exact site & radiation',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+
+            // Section F: Female / Reproductive History (Conditional / Adaptive)
+            if (_isPatientFemale &&
+                (_category == HomeopathyCaseSheetCategory.general ||
+                    _category == HomeopathyCaseSheetCategory.femaleEndocrine))
+              _buildAccordionCard(
+                title: 'F. Female / reproductive history',
+                isComplete: _sheet.femaleReproductive.isCompleted,
+                icon: HomeopathyIcons.female,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _mensesCycleCtrl,
+                          label: 'Menstrual cycle',
+                          hint: 'Regular, early, delayed (e.g. 28 days)',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _mensesDurationCtrl,
+                          label: 'Duration',
+                          hint: 'e.g. 3-5 days',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _flowCharCtrl,
+                          label: 'Flow character',
+                          hint: 'Profuse, scanty, dark, clotted, acrid',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _leucorrhoeaCtrl,
+                          label: 'Leucorrhoea',
+                          hint: 'Color, consistency, itching, stains',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _suppressionCtrl,
+                    label: 'Menstrual suppression & consequences',
+                    hint:
+                        'Suppression from getting feet wet, grief, anger; resulting ailments',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _menopauseCtrl,
+                          label: 'Menopause details',
+                          hint: 'Hot flushes, palpitations',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _obstetricCtrl,
+                          label: 'Obstetric history',
+                          hint: 'Gravida, Para, abortions',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+
+            // Section G: Mental & Emotional State
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildAccordionCard(
+                title: 'G. Mental & emotional state',
+                isComplete: _sheet.mentalEmotional.isCompleted,
+                icon: HomeopathyIcons.heart,
+                children: [
+                  _buildTextField(
+                    controller: _dispositionCtrl,
+                    label: 'General disposition',
+                    hint:
+                        'Mild, irritable, hurried, weeping, fastidious, reserved, stubborn',
+                  ),
+                  const SizedBox(height: CruSpace.s14),
+                  // Common Fears Quick-chips
+                  Text(
+                    'Fears & phobias',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Wrap(
+                    spacing: CruSpace.s6,
+                    runSpacing: CruSpace.s6,
+                    children:
+                        [
+                          'Fear of Dark',
+                          'Fear of Being Alone',
+                          'Fear of Death',
+                          'Fear of Disease / Illness',
+                          'Fear of Heights',
+                          'Fear of Dogs / Animals',
+                          'Fear of Thunderstorm',
+                          'Fear of Crowd',
+                          'Fear of Narrow spaces',
+                          'Fear of Failure',
+                        ].map((fear) {
+                          final list = _sheet.mentalEmotional.fears;
+                          final isPresent = list.contains(fear);
+                          return HomeopathyChoiceChip(
+                            label: fear,
+                            selected: isPresent,
+                            onSelected: (sel) {
+                              final updated = List<String>.from(list);
+                              if (sel) {
+                                updated.add(fear);
+                              } else {
+                                updated.remove(fear);
+                              }
+                              setState(() {
+                                _sheet = _sheet.copyWith(
+                                  mentalEmotional: _sheet.mentalEmotional
+                                      .copyWith(fears: updated),
+                                );
+                              });
+                            },
+                          );
+                        }).toList(),
+                  ),
+                  const SizedBox(height: CruSpace.s14),
+                  Text(
+                    'Reaction to disease & illness',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Wrap(
+                    spacing: CruSpace.s6,
+                    runSpacing: CruSpace.s6,
+                    children:
+                        [
+                          'Fears death / Fatalistic',
+                          'Despair of recovery',
+                          'Indifferent / Apathetic to illness',
+                          'Hypochondriac / High anxiety',
+                          'Demanding, complaining & irritable',
+                          'Calm & resigned',
+                        ].map((item) {
+                          final isSelected =
+                              _reactionToDiseaseCtrl.text == item;
+                          return HomeopathyChoiceChip(
+                            label: item,
+                            selected: isSelected,
+                            onSelected: (sel) {
+                              setState(() {
+                                _reactionToDiseaseCtrl.text = sel ? item : '';
+                              });
+                            },
+                          );
+                        }).toList(),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  _buildTextField(
+                    controller: _reactionToDiseaseCtrl,
+                    label: 'Reaction to disease details',
+                    hint: 'Patient\'s attitude towards illness and suffering',
+                  ),
+                  const SizedBox(height: CruSpace.s14),
+                  Text(
+                    'Demeanor / sensorium during illness',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Wrap(
+                    spacing: CruSpace.s6,
+                    runSpacing: CruSpace.s6,
+                    children:
+                        [
+                          'Dullness, drowsiness & apathy',
+                          'Restless tossing in bed',
+                          'Quiet stupor / Desires silence',
+                          'Hurried, agitated & impatient',
+                        ].map((item) {
+                          final isSelected = _dullnessRestlessCtrl.text == item;
+                          return HomeopathyChoiceChip(
+                            label: item,
+                            selected: isSelected,
+                            onSelected: (sel) {
+                              setState(() {
+                                _dullnessRestlessCtrl.text = sel ? item : '';
+                              });
+                            },
+                          );
+                        }).toList(),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  _buildTextField(
+                    controller: _dullnessRestlessCtrl,
+                    label: 'Demeanor details',
+                    hint: 'Restlessness vs dullness behavior in illness',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _facialExpressionCtrl,
+                          label: 'Facial expression & demeanor',
+                          hint: 'Anxious, pale, flushed, sunken, glassy',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _mentalShiftCtrl,
+                          label: 'Mental shift since illness',
+                          hint: 'How mood changed since disease began',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s14),
+                  // Consolation Reaction Quick-chips
+                  Text(
+                    'Reaction to consolation',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Wrap(
+                    spacing: CruSpace.s6,
+                    runSpacing: CruSpace.s6,
+                    children:
+                        [
+                          'Aggravates from consolation (Angered)',
+                          'Ameliorates from consolation (Soothed)',
+                          'Indifferent to consolation',
+                        ].map((cons) {
+                          final isSelected = _consolationCtrl.text == cons;
+                          return HomeopathyChoiceChip(
+                            label: cons,
+                            selected: isSelected,
+                            onSelected: (sel) {
+                              setState(() {
+                                _consolationCtrl.text = sel ? cons : '';
+                              });
+                            },
+                          );
+                        }).toList(),
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _anxietyCtrl,
+                          label: 'Anxiety & worries',
+                          hint: 'Health, family, financial',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _companySolitudeCtrl,
+                          label: 'Company vs alone',
+                          hint: 'Craves company or desires solitude',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _emotionalTriggersCtrl,
+                    label: 'Emotional aetiology (causes)',
+                    hint:
+                        'Ailments from grief, mortification, suppressed anger, fright, shock',
+                  ),
+                  const SizedBox(height: CruSpace.s14),
+                  Text(
+                    'Family & Interpersonal Dynamics (Relationships & Stressors)',
+                    style: CruType.subhead.w700.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _familyDynamicsCtrl,
+                          label: 'Family atmosphere',
+                          hint: 'Domestic environment, harmony',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _spouseRelCtrl,
+                          label: 'Spouse / marriage',
+                          hint: 'Relationship with spouse, conflicts',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _childrenRelCtrl,
+                          label: 'Children',
+                          hint: 'Parenting stress, relations with kids',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _inlawsRelCtrl,
+                          label: 'In-laws',
+                          hint: 'Domestic friction with in-laws',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _colleaguesCtrl,
+                          label: 'Colleagues & workplace',
+                          hint: 'Job stress, interpersonal frictions',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _majorTensionsCtrl,
+                          label: 'Major life tensions',
+                          hint: 'Financial strain, legal, chronic tensions',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+
+            // Detailed Mind & Personality Questionnaire (Q1–Q18)
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildExpandedMindPersonalityCard(),
+
+            // Section H: Dreams & Sleep
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildAccordionCard(
+                title: 'H. Dreams & sleep profile',
+                isComplete: _sheet.dreamsSleep.isCompleted,
+                icon: HomeopathyIcons.moon,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _sleepQualityCtrl,
+                          label: 'Sleep quality',
+                          hint: 'Refreshing, unrefreshing, restless',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _sleepDisturbancesCtrl,
+                          label: 'Sleep disturbances',
+                          hint: 'Waking at 3 AM, insomnia, night terrors',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s14),
+                  Text(
+                    'Common / recurring dreams',
+                    style: CruType.subhead.w600.tint(c.label),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Wrap(
+                    spacing: CruSpace.s6,
+                    runSpacing: CruSpace.s6,
+                    children:
+                        [
+                          'Falling from heights',
+                          'Flying',
+                          'Water / Drowning',
+                          'Dead relatives',
+                          'Animals / Snakes',
+                          'Robbers / Thieves',
+                          'Being chased / Danger',
+                          'Daily business',
+                          'Examinations / Unprepared',
+                        ].map((dream) {
+                          final list = _sheet.dreamsSleep.recurringDreams;
+                          final isPresent = list.contains(dream);
+                          return HomeopathyChoiceChip(
+                            label: dream,
+                            selected: isPresent,
+                            onSelected: (sel) {
+                              final updated = List<String>.from(list);
+                              if (sel) {
+                                updated.add(dream);
+                              } else {
+                                updated.remove(dream);
+                              }
+                              setState(() {
+                                _sheet = _sheet.copyWith(
+                                  dreamsSleep: _sheet.dreamsSleep.copyWith(
+                                    recurringDreams: updated,
+                                  ),
+                                );
+                              });
+                            },
+                          );
+                        }).toList(),
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _dreamCharCtrl,
+                    label: 'Dream characteristics & feelings upon waking',
+                    hint: 'Anxious, vivid, frightful, pleasant',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _extCtrl.sleepPostureCtrl,
+                          label: 'Sleep posture',
+                          hint: 'On back, abdomen, right side, left side',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _extCtrl.sleepRestrictionsCtrl,
+                          label: 'Position restrictions',
+                          hint: 'Cannot lie on left side (heart), flat',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _extCtrl.sleepBehaviorsCtrl,
+                    label: 'Sleep behaviors',
+                    hint:
+                        'Grinding teeth, talking, laughing, snoring, twitching, starts in sleep',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _extCtrl.childhoodDreamsCtrl,
+                    label: 'Childhood dreams (if recurring)',
+                    hint: 'Monsters, falling, ghosts, animals, exams',
+                  ),
+                ],
+              ),
+
+            // Childhood History (General Case Sheet Q25)
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildChildhoodHistoryCard(),
+
+            // Section I: Sexual History (Discreet & Collapsible with privacy lock)
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildAccordionCard(
+                title: 'I. Sexual history (privacy protected)',
+                isComplete: _sheet.sexualHistory.isCompleted,
+                icon: HomeopathyIcons.lock,
+                children: [
+                  if (!_sexualHistoryUnlocked)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: CruSpace.s8,
+                        ),
+                        child: CruButton(
+                          label: 'Show this section',
+                          kind: CruButtonKind.inset,
+                          icon: HomeopathyIcons.eye,
+                          onPressed: () {
+                            setState(() => _sexualHistoryUnlocked = true);
+                          },
+                        ),
+                      ),
+                    )
+                  else ...[
+                    _buildTextField(
+                      controller: _desireLevelCtrl,
+                      label: 'Sexual desires',
+                      hint: 'Normal, increased, diminished, absent, aversions',
                     ),
-                  )
-                else ...[
+                    const SizedBox(height: CruSpace.s12),
+                    _buildTextField(
+                      controller: _sexualConcernsCtrl,
+                      label: 'Complaints / physical concerns',
+                      hint: 'Specific clinical symptoms or dysfunction',
+                    ),
+                    const SizedBox(height: CruSpace.s12),
+                    _buildTextField(
+                      controller: _sexualNotesCtrl,
+                      label: 'Confidential clinical notes',
+                      hint: 'Additional notes for practitioner reference',
+                      maxLines: 2,
+                    ),
+                  ],
+                ],
+              ),
+
+            // Section J: Medical / Health History
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildAccordionCard(
+                title: 'J. Past medical & family history',
+                isComplete: _sheet.medicalHistory.isCompleted,
+                icon: HomeopathyIcons.history,
+                children: [
                   _buildTextField(
-                    controller: _desireLevelCtrl,
-                    label: 'Sexual desires',
-                    hint: 'Normal, increased, diminished, absent, aversions',
+                    controller: _pastIllnessesCtrl,
+                    label: 'Past illnesses',
+                    hint:
+                        'Typhoid, jaundice, recurrent pneumonia, measles, malaria',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _surgeriesCtrl,
+                          label: 'Surgical & injury history',
+                          hint: 'Appendectomy, fractures, head injury',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _medicationsCtrl,
+                          label: 'Past / current allopathic meds',
+                          hint: 'Steroids, antibiotics, painkillers',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _allergiesCtrl,
+                          label: 'Allergies & sensitivities',
+                          hint: 'Dust, pollen, penicillin, sulfur',
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s10),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _familyHistoryCtrl,
+                          label: 'Family medical history',
+                          hint: 'T.B., Cancer, Diabetes, Asthma, Autoimmune',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+
+            // Section K: Physical Examination
+            _buildAccordionCard(
+              title: 'K. Physical examination',
+              isComplete: _sheet.physicalExamination.isCompleted,
+              icon: HomeopathyIcons.stethoscope,
+              children: [
+                _buildTextField(
+                  controller: _constitutionCtrl,
+                  label: 'Physical constitution & build',
+                  hint: 'Lean, obese, plethoric, pale, flushed, posture',
+                ),
+                const SizedBox(height: CruSpace.s12),
+                _buildTextField(
+                  controller: _tongueExamCtrl,
+                  label: 'Tongue examination (homeopathic keynote)',
+                  hint:
+                      'White coated, yellow at base, mapped, red edges, teeth indentations',
+                ),
+                const SizedBox(height: CruSpace.s12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildTextField(
+                        controller: _pulseBpCtrl,
+                        label: 'Pulse & BP',
+                        hint: 'BP 120/80, Pulse 74/min',
+                      ),
+                    ),
+                    const SizedBox(width: CruSpace.s10),
+                    Expanded(
+                      child: _buildTextField(
+                        controller: _sensitiveAreasCtrl,
+                        label: 'Tender / sensitive areas',
+                        hint: 'Epigastric tenderness, spinal spots',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+
+            // Section L: Investigations & Diagnostics
+            if (_category != HomeopathyCaseSheetCategory.acute)
+              _buildAccordionCard(
+                title: 'L. Investigations & lab reports',
+                isComplete: _sheet.investigations.isCompleted,
+                icon: HomeopathyIcons.flask,
+                children: [
+                  _buildTextField(
+                    controller: _labReportsCtrl,
+                    label: 'Laboratory test results',
+                    hint: 'CBC, ESR, Blood Sugar, Thyroid panel, Urine R/M',
+                    maxLines: 2,
                   ),
                   const SizedBox(height: CruSpace.s12),
                   _buildTextField(
-                    controller: _sexualConcernsCtrl,
-                    label: 'Complaints / physical concerns',
-                    hint: 'Specific clinical symptoms or dysfunction',
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-                  _buildTextField(
-                    controller: _sexualNotesCtrl,
-                    label: 'Confidential clinical notes',
-                    hint: 'Additional notes for practitioner reference',
+                    controller: _imagingNotesCtrl,
+                    label: 'Imaging & diagnostics',
+                    hint: 'X-Ray, Ultrasound, MRI reports summary',
                     maxLines: 2,
                   ),
                 ],
-              ],
-            ),
-
-          // Section J: Medical / Health History
-          if (_category == HomeopathyCaseSheetCategory.general)
-            _buildAccordionCard(
-              title: 'J. Past medical & family history',
-              isComplete: _sheet.medicalHistory.isCompleted,
-              icon: HomeopathyIcons.history,
-              children: [
-                _buildTextField(
-                  controller: _pastIllnessesCtrl,
-                  label: 'Past illnesses',
-                  hint:
-                      'Typhoid, jaundice, recurrent pneumonia, measles, malaria',
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _surgeriesCtrl,
-                        label: 'Surgical & injury history',
-                        hint: 'Appendectomy, fractures, head injury',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _medicationsCtrl,
-                        label: 'Past / current allopathic meds',
-                        hint: 'Steroids, antibiotics, painkillers',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _allergiesCtrl,
-                        label: 'Allergies & sensitivities',
-                        hint: 'Dust, pollen, penicillin, sulfur',
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s10),
-                    Expanded(
-                      child: _buildTextField(
-                        controller: _familyHistoryCtrl,
-                        label: 'Family medical history',
-                        hint: 'T.B., Cancer, Diabetes, Asthma, Autoimmune',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-
-          // Section K: Physical Examination
-          _buildAccordionCard(
-            title: 'K. Physical examination',
-            isComplete: _sheet.physicalExamination.isCompleted,
-            icon: HomeopathyIcons.stethoscope,
-            children: [
-              _buildTextField(
-                controller: _constitutionCtrl,
-                label: 'Physical constitution & build',
-                hint: 'Lean, obese, plethoric, pale, flushed, posture',
               ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _tongueExamCtrl,
-                label: 'Tongue examination (homeopathic keynote)',
-                hint:
-                    'White coated, yellow at base, mapped, red edges, teeth indentations',
-              ),
-              const SizedBox(height: CruSpace.s12),
-              Row(
+
+            // Section M: Peculiar Symptoms (SRP Keynotes)
+            if (_category == HomeopathyCaseSheetCategory.general)
+              _buildAccordionCard(
+                title: 'M. Strange, rare & peculiar (SRP) symptoms',
+                isComplete: _sheet.peculiarSymptoms.isCompleted,
+                icon: HomeopathyIcons.star,
                 children: [
-                  Expanded(
-                    child: _buildTextField(
-                      controller: _pulseBpCtrl,
-                      label: 'Pulse & BP',
-                      hint: 'BP 120/80, Pulse 74/min',
-                    ),
+                  _buildTextField(
+                    controller: _peculiarSrpCtrl,
+                    label: 'SRP symptoms ("as if..." sensations & keynotes)',
+                    hint:
+                        'e.g. Sensation of a lump of ice in stomach, sleeps with head low',
+                    maxLines: 3,
                   ),
-                  const SizedBox(width: CruSpace.s10),
-                  Expanded(
-                    child: _buildTextField(
-                      controller: _sensitiveAreasCtrl,
-                      label: 'Tender / sensitive areas',
-                      hint: 'Epigastric tenderness, spinal spots',
-                    ),
+                  const SizedBox(height: CruSpace.s12),
+                  _buildTextField(
+                    controller: _keynoteObsCtrl,
+                    label: 'Keynote clinical observations',
+                    hint:
+                        'Distinctive characteristic indications pointing to specific remedy',
+                    maxLines: 2,
                   ),
                 ],
               ),
-            ],
-          ),
 
-          // Section L: Investigations & Diagnostics
-          if (_category != HomeopathyCaseSheetCategory.acute)
+            // Section N: Prescription, Repertorization & Advice
             _buildAccordionCard(
-              title: 'L. Investigations & lab reports',
-              isComplete: _sheet.investigations.isCompleted,
-              icon: HomeopathyIcons.flask,
+              title: 'N. Repertorization & prescribed remedy',
+              isComplete: _sheet.prescriptionNotes.isCompleted,
+              icon: HomeopathyIcons.pill,
+              initiallyExpanded: true,
               children: [
+                // Miasmatic Tendency Chips
+                Text(
+                  'Miasmatic predominance',
+                  style: CruType.subhead.w600.tint(c.label),
+                ),
+                const SizedBox(height: CruSpace.s8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children:
+                      [
+                        'Psora',
+                        'Sycosis',
+                        'Syphilis',
+                        'Tubercular',
+                        'Mixed Miasm',
+                      ].map((miasm) {
+                        final isSelected = _miasmCtrl.text == miasm;
+                        return HomeopathyChoiceChip(
+                          label: miasm,
+                          selected: isSelected,
+                          onSelected: (sel) {
+                            setState(() {
+                              _miasmCtrl.text = sel ? miasm : '';
+                            });
+                          },
+                        );
+                      }).toList(),
+                ),
+                const SizedBox(height: CruSpace.s14),
+                HomeopathyRemedyField(
+                  controller: _remedyCtrl,
+                  label: 'Prescribed remedy (Simillimum) *',
+                  hint: 'e.g. Lycopodium, Natrum Mur, Pulsatilla',
+                ),
+                const SizedBox(height: CruSpace.s12),
+                HomeopathyPotencyChips(controller: _potencyCtrl),
+                const SizedBox(height: CruSpace.s12),
                 _buildTextField(
-                  controller: _labReportsCtrl,
-                  label: 'Laboratory test results',
-                  hint: 'CBC, ESR, Blood Sugar, Thyroid panel, Urine R/M',
+                  controller: _totalityRubricsCtrl,
+                  label: 'Totality of symptoms (core synthesis)',
+                  hint:
+                      'Synthesis of key mental, general, and peculiar SRP symptoms',
                   maxLines: 2,
                 ),
                 const SizedBox(height: CruSpace.s12),
                 _buildTextField(
-                  controller: _imagingNotesCtrl,
-                  label: 'Imaging & diagnostics',
-                  hint: 'X-Ray, Ultrasound, MRI reports summary',
+                  controller: _differentialRemediesCtrl,
+                  label: 'Differential remedies considered',
+                  hint:
+                      'Close running remedies and reasons for choosing simillimum',
+                  maxLines: 2,
+                ),
+                const SizedBox(height: CruSpace.s12),
+                _buildTextField(
+                  controller: _repetitionCtrl,
+                  label: 'Dosage & repetition scale',
+                  hint:
+                      'e.g. 4 pills once daily at night, or single dose weekly',
+                ),
+                const SizedBox(height: CruSpace.s12),
+                _buildTextField(
+                  controller: _repertoryNotesCtrl,
+                  label: 'Repertorization rubrics & synthesis',
+                  hint: 'Key rubrics used in repertorization chart',
+                  maxLines: 2,
+                ),
+                const SizedBox(height: CruSpace.s12),
+                _buildTextField(
+                  controller: _adviceDietCtrl,
+                  label: 'Dietary & lifestyle advice',
+                  hint: 'Avoid raw onions, strong coffee, camphor ointments',
+                ),
+                const SizedBox(height: CruSpace.s12),
+                _buildTextField(
+                  controller: _additionalNotesCtrl,
+                  label: 'General clinical notes',
+                  hint: 'Follow-up timeline and observation targets',
                   maxLines: 2,
                 ),
               ],
             ),
 
-          // Section M: Peculiar Symptoms (SRP Keynotes)
-          if (_category == HomeopathyCaseSheetCategory.general)
+            // Section O: Follow-Up & Second Prescription
             _buildAccordionCard(
-              title: 'M. Strange, rare & peculiar (SRP) symptoms',
-              isComplete: _sheet.peculiarSymptoms.isCompleted,
-              icon: HomeopathyIcons.star,
+              title: 'O. Follow-up & second prescription',
+              isComplete: _sheet.followUp.isCompleted,
+              icon: HomeopathyIcons.refresh,
               children: [
+                Text(
+                  'Clinical response rating',
+                  style: CruType.subhead.w600.tint(c.label),
+                ),
+                const SizedBox(height: CruSpace.s8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children:
+                      [
+                        'Marked Improvement (Amelioration)',
+                        'Moderate Improvement',
+                        'Status Quo (No Change)',
+                        'Homeopathic Aggravation',
+                        'Disease Aggravation',
+                        'New Symptoms Appeared',
+                      ].map((resp) {
+                        final isSelected = _followUpResponseCtrl.text == resp;
+                        return HomeopathyChoiceChip(
+                          label: resp,
+                          selected: isSelected,
+                          onSelected: (sel) {
+                            setState(() {
+                              _followUpResponseCtrl.text = sel ? resp : '';
+                            });
+                          },
+                        );
+                      }).toList(),
+                ),
+                const SizedBox(height: CruSpace.s14),
+                Text(
+                  'Direction of cure (Hering\'s law)',
+                  style: CruType.subhead.w600.tint(c.label),
+                ),
+                const SizedBox(height: CruSpace.s8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children:
+                      [
+                        'Inside-outward (Center to periphery)',
+                        'Above-downward (Head to limbs)',
+                        'Reverse order of symptoms',
+                        'Disorderly / Outward to inward (Suppression warning)',
+                      ].map((hering) {
+                        final isSelected = _heringsLawCtrl.text == hering;
+                        return HomeopathyChoiceChip(
+                          label: hering,
+                          selected: isSelected,
+                          onSelected: (sel) {
+                            setState(() {
+                              _heringsLawCtrl.text = sel ? hering : '';
+                            });
+                          },
+                        );
+                      }).toList(),
+                ),
+                const SizedBox(height: CruSpace.s14),
+                Text(
+                  'Next prescription action plan',
+                  style: CruType.subhead.w600.tint(c.label),
+                ),
+                const SizedBox(height: CruSpace.s8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children:
+                      [
+                        'Continue Same (Sac Lac / Placebo)',
+                        'Increase Potency (Progress ceased)',
+                        'Repeat Dose (Action active)',
+                        'Change Remedy (New totality)',
+                        'Wait & Watch (Remedy unfolding)',
+                      ].map((action) {
+                        final isSelected =
+                            _nextPrescriptionPlanCtrl.text == action;
+                        return HomeopathyChoiceChip(
+                          label: action,
+                          selected: isSelected,
+                          onSelected: (sel) {
+                            setState(() {
+                              _nextPrescriptionPlanCtrl.text = sel
+                                  ? action
+                                  : '';
+                            });
+                          },
+                        );
+                      }).toList(),
+                ),
+                const SizedBox(height: CruSpace.s14),
                 _buildTextField(
-                  controller: _peculiarSrpCtrl,
-                  label: 'SRP symptoms ("as if..." sensations & keynotes)',
-                  hint:
-                      'e.g. Sensation of a lump of ice in stomach, sleeps with head low',
-                  maxLines: 3,
+                  controller: _clinicalChangesCtrl,
+                  label: 'Clinical changes observed',
+                  hint: 'Changes in chief complaint, energy, well-being, mood',
+                  maxLines: 2,
                 ),
                 const SizedBox(height: CruSpace.s12),
                 _buildTextField(
-                  controller: _keynoteObsCtrl,
-                  label: 'Keynote clinical observations',
+                  controller: _followUpNotesCtrl,
+                  label: 'Follow-up notes & instructions',
                   hint:
-                      'Distinctive characteristic indications pointing to specific remedy',
+                      'Specific observation goals, date to review, SOS instructions',
                   maxLines: 2,
                 ),
               ],
             ),
-
-          // Section N: Prescription, Repertorization & Advice
-          _buildAccordionCard(
-            title: 'N. Repertorization & prescribed remedy',
-            isComplete: _sheet.prescriptionNotes.isCompleted,
-            icon: HomeopathyIcons.pill,
-            initiallyExpanded: true,
-            children: [
-              // Miasmatic Tendency Chips
-              Text(
-                'Miasmatic predominance',
-                style: CruType.subhead.w600.tint(c.label),
-              ),
-              const SizedBox(height: CruSpace.s8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children:
-                    [
-                      'Psora',
-                      'Sycosis',
-                      'Syphilis',
-                      'Tubercular',
-                      'Mixed Miasm',
-                    ].map((miasm) {
-                      final isSelected = _miasmCtrl.text == miasm;
-                      return HomeopathyChoiceChip(
-                        label: miasm,
-                        selected: isSelected,
-                        onSelected: (sel) {
-                          setState(() {
-                            _miasmCtrl.text = sel ? miasm : '';
-                          });
-                        },
-                      );
-                    }).toList(),
-              ),
-              const SizedBox(height: CruSpace.s14),
-              HomeopathyRemedyField(
-                controller: _remedyCtrl,
-                label: 'Prescribed remedy (Simillimum) *',
-                hint: 'e.g. Lycopodium, Natrum Mur, Pulsatilla',
-              ),
-              const SizedBox(height: CruSpace.s12),
-              HomeopathyPotencyChips(controller: _potencyCtrl),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _totalityRubricsCtrl,
-                label: 'Totality of symptoms (core synthesis)',
-                hint:
-                    'Synthesis of key mental, general, and peculiar SRP symptoms',
-                maxLines: 2,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _differentialRemediesCtrl,
-                label: 'Differential remedies considered',
-                hint:
-                    'Close running remedies and reasons for choosing simillimum',
-                maxLines: 2,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _repetitionCtrl,
-                label: 'Dosage & repetition scale',
-                hint: 'e.g. 4 pills once daily at night, or single dose weekly',
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _repertoryNotesCtrl,
-                label: 'Repertorization rubrics & synthesis',
-                hint: 'Key rubrics used in repertorization chart',
-                maxLines: 2,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _adviceDietCtrl,
-                label: 'Dietary & lifestyle advice',
-                hint: 'Avoid raw onions, strong coffee, camphor ointments',
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _additionalNotesCtrl,
-                label: 'General clinical notes',
-                hint: 'Follow-up timeline and observation targets',
-                maxLines: 2,
-              ),
-            ],
-          ),
-
-          // Section O: Follow-Up & Second Prescription
-          _buildAccordionCard(
-            title: 'O. Follow-up & second prescription',
-            isComplete: _sheet.followUp.isCompleted,
-            icon: HomeopathyIcons.refresh,
-            children: [
-              Text(
-                'Clinical response rating',
-                style: CruType.subhead.w600.tint(c.label),
-              ),
-              const SizedBox(height: CruSpace.s8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children:
-                    [
-                      'Marked Improvement (Amelioration)',
-                      'Moderate Improvement',
-                      'Status Quo (No Change)',
-                      'Homeopathic Aggravation',
-                      'Disease Aggravation',
-                      'New Symptoms Appeared',
-                    ].map((resp) {
-                      final isSelected = _followUpResponseCtrl.text == resp;
-                      return HomeopathyChoiceChip(
-                        label: resp,
-                        selected: isSelected,
-                        onSelected: (sel) {
-                          setState(() {
-                            _followUpResponseCtrl.text = sel ? resp : '';
-                          });
-                        },
-                      );
-                    }).toList(),
-              ),
-              const SizedBox(height: CruSpace.s14),
-              Text(
-                'Direction of cure (Hering\'s law)',
-                style: CruType.subhead.w600.tint(c.label),
-              ),
-              const SizedBox(height: CruSpace.s8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children:
-                    [
-                      'Inside-outward (Center to periphery)',
-                      'Above-downward (Head to limbs)',
-                      'Reverse order of symptoms',
-                      'Disorderly / Outward to inward (Suppression warning)',
-                    ].map((hering) {
-                      final isSelected = _heringsLawCtrl.text == hering;
-                      return HomeopathyChoiceChip(
-                        label: hering,
-                        selected: isSelected,
-                        onSelected: (sel) {
-                          setState(() {
-                            _heringsLawCtrl.text = sel ? hering : '';
-                          });
-                        },
-                      );
-                    }).toList(),
-              ),
-              const SizedBox(height: CruSpace.s14),
-              Text(
-                'Next prescription action plan',
-                style: CruType.subhead.w600.tint(c.label),
-              ),
-              const SizedBox(height: CruSpace.s8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children:
-                    [
-                      'Continue Same (Sac Lac / Placebo)',
-                      'Increase Potency (Progress ceased)',
-                      'Repeat Dose (Action active)',
-                      'Change Remedy (New totality)',
-                      'Wait & Watch (Remedy unfolding)',
-                    ].map((action) {
-                      final isSelected =
-                          _nextPrescriptionPlanCtrl.text == action;
-                      return HomeopathyChoiceChip(
-                        label: action,
-                        selected: isSelected,
-                        onSelected: (sel) {
-                          setState(() {
-                            _nextPrescriptionPlanCtrl.text = sel ? action : '';
-                          });
-                        },
-                      );
-                    }).toList(),
-              ),
-              const SizedBox(height: CruSpace.s14),
-              _buildTextField(
-                controller: _clinicalChangesCtrl,
-                label: 'Clinical changes observed',
-                hint: 'Changes in chief complaint, energy, well-being, mood',
-                maxLines: 2,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              _buildTextField(
-                controller: _followUpNotesCtrl,
-                label: 'Follow-up notes & instructions',
-                hint:
-                    'Specific observation goals, date to review, SOS instructions',
-                maxLines: 2,
-              ),
-            ],
-          ),
-        ],
-      ),
-      // One filled action (Save & complete); Save draft is secondary.
-      bottomNavigationBar: VoicePillAvoid(
-        child: Container(
-          decoration: BoxDecoration(
-            color: c.surface,
-            border: Border(top: BorderSide(color: c.hairline)),
-          ),
-          child: SafeArea(
-            child: _centred(
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CruSpace.s20,
-                  vertical: CruSpace.s12,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: CruButton(
-                        label: 'Save draft',
-                        kind: CruButtonKind.inset,
-                        expand: true,
-                        onPressed: _isSaving
-                            ? null
-                            : () => _saveCase(markComplete: false),
+          ],
+        ),
+        // One filled action (Save & complete); Save draft is secondary.
+        bottomNavigationBar: VoicePillAvoid(
+          child: Container(
+            decoration: BoxDecoration(
+              color: c.surface,
+              border: Border(top: BorderSide(color: c.hairline)),
+            ),
+            child: SafeArea(
+              child: _centred(
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CruSpace.s20,
+                    vertical: CruSpace.s12,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: CruButton(
+                          label: 'Save draft',
+                          kind: CruButtonKind.inset,
+                          expand: true,
+                          onPressed: _isSaving
+                              ? null
+                              : () => _saveCase(markComplete: false),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: CruSpace.s12),
-                    Expanded(
-                      child: CruButton(
-                        label: _isSaving ? 'Saving…' : 'Save & complete',
-                        icon: _isSaving ? null : CruIcons.check,
-                        expand: true,
-                        onPressed: _isSaving
-                            ? null
-                            : () => _saveCase(markComplete: true),
+                      const SizedBox(width: CruSpace.s12),
+                      Expanded(
+                        child: CruButton(
+                          label: _isSaving ? 'Saving…' : 'Save & complete',
+                          icon: _isSaving ? null : CruIcons.check,
+                          expand: true,
+                          onPressed: _isSaving
+                              ? null
+                              : () => _saveCase(markComplete: true),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

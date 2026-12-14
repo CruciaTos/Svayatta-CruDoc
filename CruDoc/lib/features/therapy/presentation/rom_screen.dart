@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_assess_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Bottom sheet listing the regions; opens the chosen region's screen.
 Future<void> pickRomRegion(BuildContext context, Patient patient) async {
@@ -243,203 +244,210 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
       );
     }
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        title: Text('${widget.region.label} · ${widget.patient.fullName}'),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(CruSpace.s16),
-              children: [
-                Text(
-                  'ACTIVE ROM (degrees) AND STRENGTH (MMT 0-5)',
-                  style: CruType.micro.w600.tint(c.label2),
-                ),
-                if (_editing != null) ...[
-                  const SizedBox(height: CruSpace.s8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Editing the assessment from ${DentalFormat.date(_editing!.recordedAt)}',
-                          style: CruType.caption.tint(c.label2),
-                        ),
-                      ),
-                      CruCapsuleButton(
-                        label: 'New instead',
-                        onPressed: _stopEditing,
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: CruSpace.s8),
-                for (final m in moves)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                    child: CruCard(
-                      padding: const EdgeInsets.all(CruSpace.s12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  m.name,
-                                  style: CruType.body.w600.tint(c.label),
-                                ),
-                              ),
-                              Text(
-                                'normal ${m.normal}°',
-                                style: CruType.micro.tint(c.label3),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: CruSpace.s8),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              field(
-                                m.name,
-                                'lDeg',
-                                'L °',
-                                deg: true,
-                                last: false,
-                              ),
-                              field(
-                                m.name,
-                                'rDeg',
-                                'R °',
-                                deg: true,
-                                last: false,
-                              ),
-                              field(
-                                m.name,
-                                'lMmt',
-                                'L /5',
-                                deg: false,
-                                last: false,
-                              ),
-                              field(
-                                m.name,
-                                'rMmt',
-                                'R /5',
-                                deg: false,
-                                last: m == moves.last,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: CruSpace.s4),
-                CruMoreFields(
-                  label: 'Note',
-                  open: _note.text.isNotEmpty,
-                  children: [
-                    CruTextField(
-                      label: 'Note',
-                      controller: _note,
-                      optional: true,
-                    ),
-                  ],
-                ),
-                if (history.isNotEmpty) ...[
-                  const SizedBox(height: CruSpace.s24),
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+
+          title: Text('${widget.region.label} · ${widget.patient.fullName}'),
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(CruSpace.s16),
+                children: [
                   Text(
-                    'EARLIER ASSESSMENTS (TAP TO EDIT)',
+                    'ACTIVE ROM (degrees) AND STRENGTH (MMT 0-5)',
                     style: CruType.micro.w600.tint(c.label2),
                   ),
+                  if (_editing != null) ...[
+                    const SizedBox(height: CruSpace.s8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Editing the assessment from ${DentalFormat.date(_editing!.recordedAt)}',
+                            style: CruType.caption.tint(c.label2),
+                          ),
+                        ),
+                        CruCapsuleButton(
+                          label: 'New instead',
+                          onPressed: _stopEditing,
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: CruSpace.s8),
-                  for (final a in history)
+                  for (final m in moves)
                     Padding(
                       padding: const EdgeInsets.only(bottom: CruSpace.s8),
                       child: CruCard(
-                        padding: const EdgeInsets.fromLTRB(
-                          CruSpace.s16,
-                          CruSpace.s12,
-                          CruSpace.s4,
-                          CruSpace.s12,
-                        ),
-                        child: Row(
+                        padding: const EdgeInsets.all(CruSpace.s12),
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(
-                                  CruRadius.control,
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    m.name,
+                                    style: CruType.body.w600.tint(c.label),
+                                  ),
                                 ),
-                                onTap: () => _load(a),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      DentalFormat.date(a.date),
-                                      style: CruType.body.w600.tint(c.label),
-                                    ),
-                                    const SizedBox(height: CruSpace.s4),
-                                    for (final r in a.rows)
-                                      Text(
-                                        _rowText(r),
-                                        style: CruType.caption.tint(c.label2),
-                                      ),
-                                    if (a.note.isNotEmpty)
-                                      Text(
-                                        a.note,
-                                        style: CruType.caption.tint(c.label2),
-                                      ),
-                                  ],
+                                Text(
+                                  'normal ${m.normal}°',
+                                  style: CruType.micro.tint(c.label3),
                                 ),
-                              ),
+                              ],
                             ),
-                            IconButton(
-                              tooltip: 'Delete',
-                              icon: Icon(
-                                Icons.delete_outline,
-                                size: 20,
-                                color: c.label2,
-                              ),
-                              onPressed: () async {
-                                final ok = await confirmDental(
-                                  context,
-                                  title: 'Delete this assessment?',
-                                  body:
-                                      'The ${widget.region.label.toLowerCase()} assessment from ${DentalFormat.date(a.date)} will be removed.',
-                                  action: 'Delete',
-                                );
-                                if (!ok) return;
-                                if (_editing?.id == a.record.id) {
-                                  _stopEditing();
-                                }
-                                await deleteDentalRecord(ref, a.record);
-                              },
+                            const SizedBox(height: CruSpace.s8),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                field(
+                                  m.name,
+                                  'lDeg',
+                                  'L °',
+                                  deg: true,
+                                  last: false,
+                                ),
+                                field(
+                                  m.name,
+                                  'rDeg',
+                                  'R °',
+                                  deg: true,
+                                  last: false,
+                                ),
+                                field(
+                                  m.name,
+                                  'lMmt',
+                                  'L /5',
+                                  deg: false,
+                                  last: false,
+                                ),
+                                field(
+                                  m.name,
+                                  'rMmt',
+                                  'R /5',
+                                  deg: false,
+                                  last: m == moves.last,
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
                     ),
+                  const SizedBox(height: CruSpace.s4),
+                  CruMoreFields(
+                    label: 'Note',
+                    open: _note.text.isNotEmpty,
+                    children: [
+                      CruTextField(
+                        label: 'Note',
+                        controller: _note,
+                        optional: true,
+                      ),
+                    ],
+                  ),
+                  if (history.isNotEmpty) ...[
+                    const SizedBox(height: CruSpace.s24),
+                    Text(
+                      'EARLIER ASSESSMENTS (TAP TO EDIT)',
+                      style: CruType.micro.w600.tint(c.label2),
+                    ),
+                    const SizedBox(height: CruSpace.s8),
+                    for (final a in history)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                        child: CruCard(
+                          padding: const EdgeInsets.fromLTRB(
+                            CruSpace.s16,
+                            CruSpace.s12,
+                            CruSpace.s4,
+                            CruSpace.s12,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(
+                                    CruRadius.control,
+                                  ),
+                                  onTap: () => _load(a),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        DentalFormat.date(a.date),
+                                        style: CruType.body.w600.tint(c.label),
+                                      ),
+                                      const SizedBox(height: CruSpace.s4),
+                                      for (final r in a.rows)
+                                        Text(
+                                          _rowText(r),
+                                          style: CruType.caption.tint(c.label2),
+                                        ),
+                                      if (a.note.isNotEmpty)
+                                        Text(
+                                          a.note,
+                                          style: CruType.caption.tint(c.label2),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete',
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  size: 20,
+                                  color: c.label2,
+                                ),
+                                onPressed: () async {
+                                  final ok = await confirmDental(
+                                    context,
+                                    title: 'Delete this assessment?',
+                                    body:
+                                        'The ${widget.region.label.toLowerCase()} assessment from ${DentalFormat.date(a.date)} will be removed.',
+                                    action: 'Delete',
+                                  );
+                                  if (!ok) return;
+                                  if (_editing?.id == a.record.id) {
+                                    _stopEditing();
+                                  }
+                                  await deleteDentalRecord(ref, a.record);
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ],
-              ],
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(CruSpace.s16),
-              child: CruButton(
-                label: _editing != null
-                    ? 'Update assessment'
-                    : 'Save assessment',
-                expand: true,
-                onPressed: _busy ? null : _save,
               ),
             ),
-          ),
-        ],
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(CruSpace.s16),
+                child: CruButton(
+                  label: _editing != null
+                      ? 'Update assessment'
+                      : 'Save assessment',
+                  expand: true,
+                  onPressed: _busy ? null : _save,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

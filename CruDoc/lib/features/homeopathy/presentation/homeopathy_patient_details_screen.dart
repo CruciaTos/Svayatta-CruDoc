@@ -28,6 +28,7 @@ import 'package:doctor_management_app/features/homeopathy/presentation/widgets/h
 import 'package:doctor_management_app/features/homeopathy/presentation/lesion_photos_card.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/materia_medica_screen.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_dispensed_card.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Widest the page grows on desktop; it reads as a column, not a sheet.
 const double _maxWidth = 760;
@@ -208,227 +209,235 @@ class _HomeopathyPatientDetailsScreenState
       ),
     );
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            centred(
-              _HomeopathyTopBar(
-                onMateriaMedica: () => MateriaMedicaScreen.open(context),
-                onEdit: () => _editPatient(patient),
-                onDelete: () => _deletePatient(patient),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  CruSpace.s20,
-                  CruSpace.s8,
-                  CruSpace.s20,
-                  CruSpace.s32,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              centred(
+                _HomeopathyTopBar(
+                  onMateriaMedica: () => MateriaMedicaScreen.open(context),
+                  onEdit: () => _editPatient(patient),
+                  onDelete: () => _deletePatient(patient),
                 ),
-                physics: const ClampingScrollPhysics(),
-                children: [
-                  centred(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _PatientHeaderCard(patient: patient),
-                        const SizedBox(height: CruSpace.cardGap),
-                        caseSheetAsync.when(
-                          loading: () => const CruCard(
-                            child: Center(
-                              child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    CruSpace.s20,
+                    CruSpace.s8,
+                    CruSpace.s20,
+                    CruSpace.s32,
+                  ),
+                  physics: const ClampingScrollPhysics(),
+                  children: [
+                    centred(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _PatientHeaderCard(patient: patient),
+                          const SizedBox(height: CruSpace.cardGap),
+                          caseSheetAsync.when(
+                            loading: () => const CruCard(
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
                             ),
-                          ),
-                          error: (err, _) => CruCard(
-                            child: Text(
-                              "Couldn't load the case sheet.",
-                              style: CruType.text.tint(c.label2),
+                            error: (err, _) => CruCard(
+                              child: Text(
+                                "Couldn't load the case sheet.",
+                                style: CruType.text.tint(c.label2),
+                              ),
                             ),
-                          ),
-                          data: (caseSheet) => _HomeopathyCaseSheetCard(
-                            patient: patient,
-                            caseSheet: caseSheet,
-                            onOpenCaseTaking: () async {
-                              final updated =
-                                  await HomeopathyCaseTakingSheet.show(
-                                    context,
-                                    patient: patient,
-                                    initialCaseSheet: caseSheet,
+                            data: (caseSheet) => _HomeopathyCaseSheetCard(
+                              patient: patient,
+                              caseSheet: caseSheet,
+                              onOpenCaseTaking: () async {
+                                final updated =
+                                    await HomeopathyCaseTakingSheet.show(
+                                      context,
+                                      patient: patient,
+                                      initialCaseSheet: caseSheet,
+                                    );
+                                if (updated == true && mounted) {
+                                  ref.invalidate(
+                                    homeopathyCaseSheetProvider(patient.id),
                                   );
-                              if (updated == true && mounted) {
-                                ref.invalidate(
-                                  homeopathyCaseSheetProvider(patient.id),
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: CruSpace.cardGap),
+                          HomeopathyFollowUpTimeline(patientId: patient.id),
+                          const SizedBox(height: CruSpace.cardGap),
+                          HomeopathyDosePlanCard(
+                            patientId: patient.id,
+                            patientName: patient.fullName,
+                          ),
+                          const SizedBox(height: CruSpace.cardGap),
+                          HomeopathyTotalityCard(
+                            patientId: patient.id,
+                            patientName: patient.fullName,
+                          ),
+                          const SizedBox(height: CruSpace.cardGap),
+                          HomeopathyRepertoryEntry(
+                            patientId: patient.id,
+                            patientName: patient.fullName,
+                          ),
+                          const SizedBox(height: CruSpace.cardGap),
+                          HomeopathyDispensedCard(patientId: patient.id),
+                          const SizedBox(height: CruSpace.cardGap),
+                          // Skin and wart cases: what the lesion actually
+                          // looked like, next to what was dispensed for it.
+                          LesionPhotosCard(
+                            patientId: patient.id,
+                            patientName: patient.fullName,
+                          ),
+                          const SizedBox(height: CruSpace.cardGap),
+                          // Consultations recorded with the AI scribe: drafts
+                          // nobody has reviewed first, as they aren't in the
+                          // record yet.
+                          if (drafts.isNotEmpty) ...[
+                            SessionDraftsCard(patient: patient, drafts: drafts),
+                            const SizedBox(height: CruSpace.cardGap),
+                          ],
+                          if (sessions.isNotEmpty) ...[
+                            SessionHistoryCard(
+                              patient: patient,
+                              sessions: sessions,
+                            ),
+                            const SizedBox(height: CruSpace.cardGap),
+                          ],
+                          _HomeoDoctorsNoteCard(
+                            note: _note,
+                            onTap: _openNoteEditor,
+                          ),
+                          const SizedBox(height: CruSpace.cardGap),
+                          // Every file and report added for this patient.
+                          PatientFilesCard(patient: patient),
+                          const SizedBox(height: CruSpace.s20),
+                          const _SectionHeading(title: 'Contact'),
+                          const SizedBox(height: CruSpace.s10),
+                          _ContactCard(
+                            phone: patient.phone,
+                            email: patient.email,
+                          ),
+                          const SizedBox(height: CruSpace.s20),
+                          const _SectionHeading(title: 'Consultations'),
+                          const SizedBox(height: CruSpace.s10),
+                          visitsAsync.when(
+                            loading: () => const CruCard(
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                            error: (e, st) => CruCard(
+                              child: Text(
+                                "Couldn't load consultations.",
+                                style: CruType.text.tint(c.label2),
+                              ),
+                            ),
+                            data: (visits) {
+                              if (visits.isEmpty) {
+                                return CruCard(
+                                  child: Column(
+                                    children: [
+                                      CruIcon(
+                                        CruIcons.calendar,
+                                        size: CruSpace.s32,
+                                        color: c.label3,
+                                      ),
+                                      const SizedBox(height: CruSpace.s8),
+                                      Text(
+                                        'No consultations yet',
+                                        style: CruType.callout.w600.tint(
+                                          c.label,
+                                        ),
+                                      ),
+                                      const SizedBox(height: CruSpace.s4),
+                                      Text(
+                                        'Book the first one below.',
+                                        style: CruType.caption.tint(c.label2),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
                                 );
                               }
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: CruSpace.cardGap),
-                        HomeopathyFollowUpTimeline(patientId: patient.id),
-                        const SizedBox(height: CruSpace.cardGap),
-                        HomeopathyDosePlanCard(
-                          patientId: patient.id,
-                          patientName: patient.fullName,
-                        ),
-                        const SizedBox(height: CruSpace.cardGap),
-                        HomeopathyTotalityCard(
-                          patientId: patient.id,
-                          patientName: patient.fullName,
-                        ),
-                        const SizedBox(height: CruSpace.cardGap),
-                        HomeopathyRepertoryEntry(
-                          patientId: patient.id,
-                          patientName: patient.fullName,
-                        ),
-                        const SizedBox(height: CruSpace.cardGap),
-                        HomeopathyDispensedCard(patientId: patient.id),
-                        const SizedBox(height: CruSpace.cardGap),
-                        // Skin and wart cases: what the lesion actually
-                        // looked like, next to what was dispensed for it.
-                        LesionPhotosCard(
-                          patientId: patient.id,
-                          patientName: patient.fullName,
-                        ),
-                        const SizedBox(height: CruSpace.cardGap),
-                        // Consultations recorded with the AI scribe: drafts
-                        // nobody has reviewed first, as they aren't in the
-                        // record yet.
-                        if (drafts.isNotEmpty) ...[
-                          SessionDraftsCard(patient: patient, drafts: drafts),
-                          const SizedBox(height: CruSpace.cardGap),
-                        ],
-                        if (sessions.isNotEmpty) ...[
-                          SessionHistoryCard(
-                            patient: patient,
-                            sessions: sessions,
-                          ),
-                          const SizedBox(height: CruSpace.cardGap),
-                        ],
-                        _HomeoDoctorsNoteCard(
-                          note: _note,
-                          onTap: _openNoteEditor,
-                        ),
-                        const SizedBox(height: CruSpace.cardGap),
-                        // Every file and report added for this patient.
-                        PatientFilesCard(patient: patient),
-                        const SizedBox(height: CruSpace.s20),
-                        const _SectionHeading(title: 'Contact'),
-                        const SizedBox(height: CruSpace.s10),
-                        _ContactCard(
-                          phone: patient.phone,
-                          email: patient.email,
-                        ),
-                        const SizedBox(height: CruSpace.s20),
-                        const _SectionHeading(title: 'Consultations'),
-                        const SizedBox(height: CruSpace.s10),
-                        visitsAsync.when(
-                          loading: () => const CruCard(
-                            child: Center(
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-                          error: (e, st) => CruCard(
-                            child: Text(
-                              "Couldn't load consultations.",
-                              style: CruType.text.tint(c.label2),
-                            ),
-                          ),
-                          data: (visits) {
-                            if (visits.isEmpty) {
-                              return CruCard(
-                                child: Column(
-                                  children: [
-                                    CruIcon(
-                                      CruIcons.calendar,
-                                      size: CruSpace.s32,
-                                      color: c.label3,
-                                    ),
-                                    const SizedBox(height: CruSpace.s8),
-                                    Text(
-                                      'No consultations yet',
-                                      style: CruType.callout.w600.tint(c.label),
-                                    ),
-                                    const SizedBox(height: CruSpace.s4),
-                                    Text(
-                                      'Book the first one below.',
-                                      style: CruType.caption.tint(c.label2),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }
-                            return Column(
-                              children: [
-                                for (final v in visits)
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      bottom: CruSpace.s8,
-                                    ),
-                                    child: _VisitItemCard(
-                                      visit: v,
-                                      onTap: () => showSessionDetailsSheet(
-                                        context,
-                                        VisitWithPatient(
-                                          visit: v,
-                                          patient: patient,
+                              return Column(
+                                children: [
+                                  for (final v in visits)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: CruSpace.s8,
+                                      ),
+                                      child: _VisitItemCard(
+                                        visit: v,
+                                        onTap: () => showSessionDetailsSheet(
+                                          context,
+                                          VisitWithPatient(
+                                            visit: v,
+                                            patient: patient,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      ],
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-      // Full-width bar under the page (a bottomSheet is capped at 640 px
-      // and floats over the content).
-      bottomNavigationBar: VoicePillAvoid(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(
-            CruSpace.s16,
-            CruSpace.s12,
-            CruSpace.s16,
-            CruSpace.s16,
-          ),
-          decoration: BoxDecoration(
-            color: c.surface,
-            border: Border(top: BorderSide(color: c.hairline)),
-          ),
-          child: SafeArea(
-            child: centred(
-              Row(
-                children: [
-                  Expanded(
-                    child: CruButton(
-                      label: 'Add note',
-                      kind: CruButtonKind.inset,
-                      expand: true,
-                      onPressed: _openNoteEditor,
+        // Full-width bar under the page (a bottomSheet is capped at 640 px
+        // and floats over the content).
+        bottomNavigationBar: VoicePillAvoid(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s16,
+              CruSpace.s12,
+              CruSpace.s16,
+              CruSpace.s16,
+            ),
+            decoration: BoxDecoration(
+              color: c.surface,
+              border: Border(top: BorderSide(color: c.hairline)),
+            ),
+            child: SafeArea(
+              child: centred(
+                Row(
+                  children: [
+                    Expanded(
+                      child: CruButton(
+                        label: 'Add note',
+                        kind: CruButtonKind.inset,
+                        expand: true,
+                        onPressed: _openNoteEditor,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: CruSpace.s10),
-                  Expanded(
-                    child: CruButton(
-                      label: 'Book consultation',
-                      icon: CruIcons.calendar,
-                      expand: true,
-                      onPressed: _scheduleSession,
+                    const SizedBox(width: CruSpace.s10),
+                    Expanded(
+                      child: CruButton(
+                        label: 'Book consultation',
+                        icon: CruIcons.calendar,
+                        expand: true,
+                        onPressed: _scheduleSession,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

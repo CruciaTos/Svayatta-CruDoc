@@ -11,6 +11,7 @@ import 'package:doctor_management_app/features/subscription/presentation/apple_c
 import 'package:doctor_management_app/features/subscription/presentation/payment_checkout_sheet.dart';
 import 'package:doctor_management_app/features/subscription/presentation/scan_credits_ui.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Full-screen "Subscription & Billing" page a doctor can open any time —
 /// not only when they hit a locked feature. It shows the current plan, lets
@@ -113,7 +114,6 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.cru;
     final wide = MediaQuery.sizeOf(context).width >= 900;
 
     return StreamBuilder<DoctorSubscriptionInfo>(
@@ -125,37 +125,39 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
             : _content(info);
 
         if (wide) {
-          return Scaffold(
-            backgroundColor: c.canvas,
-            body: SafeArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      CruSpace.s10,
-                      CruSpace.s8,
-                      CruSpace.s10,
-                      0,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: CruLink(
-                        label: 'Back',
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        style: MobileType.row.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
-                        leading: const CruIcon(
-                          CruIcons.chevronLeft,
-                          size: 22,
-                          strokeWidth: 2.2,
+          return MobileBackdropPage(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        CruSpace.s10,
+                        CruSpace.s8,
+                        CruSpace.s10,
+                        0,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: CruLink(
+                          label: 'Back',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          style: MobileType.row.copyWith(
+                            fontWeight: FontWeight.w500,
+                          ),
+                          leading: const CruIcon(
+                            CruIcons.chevronLeft,
+                            size: 22,
+                            strokeWidth: 2.2,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Expanded(child: body),
-                ],
+                    Expanded(child: body),
+                  ],
+                ),
               ),
             ),
           );

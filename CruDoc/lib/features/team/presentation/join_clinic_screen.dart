@@ -9,6 +9,7 @@ import 'package:doctor_management_app/core/clinic/clinic_team_api.dart';
 import 'package:doctor_management_app/core/people/crudoc_id.dart';
 import 'package:doctor_management_app/features/team/presentation/clinic_invite_watcher.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Content column width, as onboarding.
 const double _kMaxWidth = 560;
@@ -103,78 +104,80 @@ class _JoinClinicScreenState extends State<JoinClinicScreen> {
         if (!_declined.contains(i.id)) i,
     ];
     final empty = invites.isEmpty;
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _kMaxWidth),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(
-                CruSpace.s16,
-                CruSpace.s24,
-                CruSpace.s16,
-                CruSpace.s16,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _kMaxWidth),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  CruSpace.s16,
+                  CruSpace.s24,
+                  CruSpace.s16,
+                  CruSpace.s16,
+                ),
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      empty ? 'Join a clinic' : "You've been invited",
+                      style: CruType.largeTitle.tint(c.label),
+                    ),
+                  ),
+                  const SizedBox(height: CruSpace.s6),
+                  Text(
+                    empty
+                        ? 'Your clinic admin invites you, and the invite shows '
+                              'up here.'
+                        : 'Join your clinic to see its patients and schedule.',
+                    style: CruType.lead.tint(c.label2),
+                  ),
+                  const SizedBox(height: CruSpace.s20),
+                  if (empty) ...[
+                    const CrudocIdCard(
+                      description:
+                          'Give your clinic admin your phone number or CruDoc '
+                          'ID.',
+                    ),
+                    const SizedBox(height: CruSpace.s12),
+                  ],
+                  if (widget.loading && empty)
+                    const Padding(
+                      padding: EdgeInsets.all(CruSpace.s24),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (empty)
+                    _NoInvites(
+                      phoneNumber: widget.phoneNumber,
+                      onConfirmPhone:
+                          widget.onConfirmPhone ??
+                          () => confirmPhoneForInvites(context),
+                    ),
+                  for (final invite in invites) ...[
+                    _InviteCard(
+                      invite: invite,
+                      joining: _joining == invite.id,
+                      declining: _declining == invite.id,
+                      onJoin: _busy ? null : () => _join(invite),
+                      onDecline: _busy ? null : () => _decline(invite),
+                    ),
+                    const SizedBox(height: CruSpace.s12),
+                  ],
+                  if (_error != null) ...[
+                    Text(_error!, style: CruType.text.tint(c.label)),
+                    const SizedBox(height: CruSpace.s12),
+                  ],
+                  const SizedBox(height: CruSpace.s8),
+                  Center(
+                    child: CruLink(
+                      label: widget.backLabel,
+                      onPressed: _busy ? () {} : widget.onSetUpOwn,
+                    ),
+                  ),
+                ],
               ),
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    empty ? 'Join a clinic' : "You've been invited",
-                    style: CruType.largeTitle.tint(c.label),
-                  ),
-                ),
-                const SizedBox(height: CruSpace.s6),
-                Text(
-                  empty
-                      ? 'Your clinic admin invites you, and the invite shows '
-                            'up here.'
-                      : 'Join your clinic to see its patients and schedule.',
-                  style: CruType.lead.tint(c.label2),
-                ),
-                const SizedBox(height: CruSpace.s20),
-                if (empty) ...[
-                  const CrudocIdCard(
-                    description:
-                        'Give your clinic admin your phone number or CruDoc '
-                        'ID.',
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-                ],
-                if (widget.loading && empty)
-                  const Padding(
-                    padding: EdgeInsets.all(CruSpace.s24),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (empty)
-                  _NoInvites(
-                    phoneNumber: widget.phoneNumber,
-                    onConfirmPhone:
-                        widget.onConfirmPhone ??
-                        () => confirmPhoneForInvites(context),
-                  ),
-                for (final invite in invites) ...[
-                  _InviteCard(
-                    invite: invite,
-                    joining: _joining == invite.id,
-                    declining: _declining == invite.id,
-                    onJoin: _busy ? null : () => _join(invite),
-                    onDecline: _busy ? null : () => _decline(invite),
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-                ],
-                if (_error != null) ...[
-                  Text(_error!, style: CruType.text.tint(c.label)),
-                  const SizedBox(height: CruSpace.s12),
-                ],
-                const SizedBox(height: CruSpace.s8),
-                Center(
-                  child: CruLink(
-                    label: widget.backLabel,
-                    onPressed: _busy ? () {} : widget.onSetUpOwn,
-                  ),
-                ),
-              ],
             ),
           ),
         ),

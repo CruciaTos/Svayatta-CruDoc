@@ -207,6 +207,7 @@ class RevenueOverview {
     required this.window,
     required this.subtitle,
     required this.collected,
+    required this.cashCollected,
     required this.expenses,
     required this.comparison,
     required this.comparisonLabel,
@@ -224,6 +225,9 @@ class RevenueOverview {
   final String subtitle;
 
   final double collected;
+
+  /// The part of [collected] that was taken in cash.
+  final double cashCollected;
   final double expenses;
   final Comparison comparison;
 

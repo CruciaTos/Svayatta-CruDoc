@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/therapy/data/exercise_library.dar
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/exercise_visual.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Exercise library: search, region chips, tap for the detail page.
 ///
@@ -93,153 +94,160 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
           e,
     ];
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        title: const Text('Exercise library'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: CruSpace.s12),
-            child: CruCapsuleButton(
-              label: 'New exercise',
-              icon: CruIcons.plus,
-              onPressed: _addCustom,
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              CruSpace.s16,
-              CruSpace.s8,
-              CruSpace.s16,
-              CruSpace.s8,
-            ),
-            child: CruTextField(
-              label: 'Search',
-              controller: _search,
-              hint: 'Exercise or goal',
-              icon: CruIcons.search,
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
-              children: [
-                DentalChoiceChip(
-                  label: 'All',
-                  selected: _region == null,
-                  onTap: () => setState(() => _region = null),
-                ),
-                for (final r in ExerciseRegion.values) ...[
-                  const SizedBox(width: CruSpace.s8),
-                  DentalChoiceChip(
-                    label: r.label,
-                    selected: _region == r,
-                    onTap: () => setState(() => _region = r),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Expanded(
-            child: shown.isEmpty
-                ? Center(
-                    child: Text(
-                      'No exercises match.',
-                      style: CruType.caption.tint(c.label3),
-                    ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(CruSpace.s16),
-                    itemCount: shown.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: CruSpace.s8),
-                    itemBuilder: (_, i) {
-                      final e = shown[i];
-                      final added = _picked.any((x) => x.id == e.id);
-                      return CruCard(
-                        child: InkWell(
-                          onTap: () => _open(e),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: c.inset,
-                                  borderRadius: BorderRadius.circular(
-                                    CruRadius.control,
-                                  ),
-                                ),
-                                child: Icon(
-                                  e.region.icon,
-                                  size: 22,
-                                  color: c.label2,
-                                ),
-                              ),
-                              const SizedBox(width: CruSpace.s12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      e.name,
-                                      style: CruType.body.w600.tint(c.label),
-                                    ),
-                                    const SizedBox(height: CruSpace.s2),
-                                    Text(
-                                      '${e.region.label} · ${e.level.label}'
-                                      '${e.isCustom ? ' · Yours' : ''}'
-                                      '${e.hasMedia ? ' · Has media' : ''}'
-                                      '${e.favourite ? ' · Starred' : ''}',
-                                      style: CruType.caption.tint(c.label2),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: e.favourite
-                                    ? 'Remove star'
-                                    : 'Star this exercise',
-                                icon: Icon(
-                                  e.favourite
-                                      ? Icons.star_rounded
-                                      : Icons.star_outline_rounded,
-                                  size: 20,
-                                  color: e.favourite ? c.amberText : c.label3,
-                                ),
-                                onPressed: () => _toggleFavourite(e),
-                              ),
-                              if (added)
-                                CruIcon(CruIcons.check, color: c.label2),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          if (widget.picking)
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.all(CruSpace.s16),
-                child: CruButton(
-                  label: _picked.isEmpty
-                      ? 'Done'
-                      : 'Add ${_picked.length} to program',
-                  expand: true,
-                  onPressed: () => Navigator.of(context).pop(_picked),
-                ),
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+
+          title: const Text('Exercise library'),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: CruSpace.s12),
+              child: CruCapsuleButton(
+                label: 'New exercise',
+                icon: CruIcons.plus,
+                onPressed: _addCustom,
               ),
             ),
-        ],
+          ],
+        ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CruSpace.s16,
+                CruSpace.s8,
+                CruSpace.s16,
+                CruSpace.s8,
+              ),
+              child: CruTextField(
+                label: 'Search',
+                controller: _search,
+                hint: 'Exercise or goal',
+                icon: CruIcons.search,
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
+                children: [
+                  DentalChoiceChip(
+                    label: 'All',
+                    selected: _region == null,
+                    onTap: () => setState(() => _region = null),
+                  ),
+                  for (final r in ExerciseRegion.values) ...[
+                    const SizedBox(width: CruSpace.s8),
+                    DentalChoiceChip(
+                      label: r.label,
+                      selected: _region == r,
+                      onTap: () => setState(() => _region = r),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: shown.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No exercises match.',
+                        style: CruType.caption.tint(c.label3),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(CruSpace.s16),
+                      itemCount: shown.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: CruSpace.s8),
+                      itemBuilder: (_, i) {
+                        final e = shown[i];
+                        final added = _picked.any((x) => x.id == e.id);
+                        return CruCard(
+                          child: InkWell(
+                            onTap: () => _open(e),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: c.inset,
+                                    borderRadius: BorderRadius.circular(
+                                      CruRadius.control,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    e.region.icon,
+                                    size: 22,
+                                    color: c.label2,
+                                  ),
+                                ),
+                                const SizedBox(width: CruSpace.s12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        e.name,
+                                        style: CruType.body.w600.tint(c.label),
+                                      ),
+                                      const SizedBox(height: CruSpace.s2),
+                                      Text(
+                                        '${e.region.label} · ${e.level.label}'
+                                        '${e.isCustom ? ' · Yours' : ''}'
+                                        '${e.hasMedia ? ' · Has media' : ''}'
+                                        '${e.favourite ? ' · Starred' : ''}',
+                                        style: CruType.caption.tint(c.label2),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: e.favourite
+                                      ? 'Remove star'
+                                      : 'Star this exercise',
+                                  icon: Icon(
+                                    e.favourite
+                                        ? Icons.star_rounded
+                                        : Icons.star_outline_rounded,
+                                    size: 20,
+                                    color: e.favourite ? c.amberText : c.label3,
+                                  ),
+                                  onPressed: () => _toggleFavourite(e),
+                                ),
+                                if (added)
+                                  CruIcon(CruIcons.check, color: c.label2),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            if (widget.picking)
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(CruSpace.s16),
+                  child: CruButton(
+                    label: _picked.isEmpty
+                        ? 'Done'
+                        : 'Add ${_picked.length} to program',
+                    expand: true,
+                    onPressed: () => Navigator.of(context).pop(_picked),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -266,105 +274,116 @@ class ExerciseDetailScreen extends ConsumerWidget {
         .firstOrNull;
     if (e == null) return const Scaffold(body: SizedBox.shrink());
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        title: Text(e.name),
-        actions: [
-          if (e.isCustom && e.recordId != null)
-            IconButton(
-              tooltip: 'Delete exercise',
-              icon: Icon(Icons.delete_outline, color: c.label2),
-              onPressed: () async {
-                final rec =
-                    (ref
-                                .read(
-                                  clinicRecordsProvider(RecKind.physioExercise),
-                                )
-                                .value ??
-                            const <DentalRecord>[])
-                        .where((r) => r.id == e.recordId)
-                        .firstOrNull;
-                if (rec == null) return;
-                final ok = await confirmDental(
-                  context,
-                  title: 'Delete this exercise?',
-                  body:
-                      '"${e.name}" will be removed from your library. Programs already made keep their copy.',
-                  action: 'Delete',
-                );
-                if (!ok) return;
-                await deleteDentalRecord(ref, rec);
-                if (context.mounted) Navigator.of(context).pop();
-              },
-            ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(CruSpace.s16),
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ExerciseVisual(exercise: e, editable: true),
-          ),
-          const SizedBox(height: CruSpace.s16),
-          Text(
-            '${e.region.label} · ${e.level.label}',
-            style: CruType.caption.tint(c.label2),
-          ),
-          const SizedBox(height: CruSpace.s4),
-          Text(e.goal, style: CruType.body.tint(c.label)),
-          const SizedBox(height: CruSpace.s16),
-          Text('HOW TO DO IT', style: CruType.micro.w600.tint(c.label2)),
-          const SizedBox(height: CruSpace.s8),
-          for (var i = 0; i < e.steps.length; i++) ...[
-            CruCard(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.inset,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Text(
-                      '${i + 1}',
-                      style: CruType.caption.w600.tint(c.label),
-                    ),
-                  ),
-                  const SizedBox(width: CruSpace.s12),
-                  Expanded(
-                    child: Text(e.steps[i], style: CruType.body.tint(c.label)),
-                  ),
-                ],
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+
+          title: Text(e.name),
+          actions: [
+            if (e.isCustom && e.recordId != null)
+              IconButton(
+                tooltip: 'Delete exercise',
+                icon: Icon(Icons.delete_outline, color: c.label2),
+                onPressed: () async {
+                  final rec =
+                      (ref
+                                  .read(
+                                    clinicRecordsProvider(
+                                      RecKind.physioExercise,
+                                    ),
+                                  )
+                                  .value ??
+                              const <DentalRecord>[])
+                          .where((r) => r.id == e.recordId)
+                          .firstOrNull;
+                  if (rec == null) return;
+                  final ok = await confirmDental(
+                    context,
+                    title: 'Delete this exercise?',
+                    body:
+                        '"${e.name}" will be removed from your library. Programs already made keep their copy.',
+                    action: 'Delete',
+                  );
+                  if (!ok) return;
+                  await deleteDentalRecord(ref, rec);
+                  if (context.mounted) Navigator.of(context).pop();
+                },
               ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(CruSpace.s16),
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ExerciseVisual(exercise: e, editable: true),
+            ),
+            const SizedBox(height: CruSpace.s16),
+            Text(
+              '${e.region.label} · ${e.level.label}',
+              style: CruType.caption.tint(c.label2),
+            ),
+            const SizedBox(height: CruSpace.s4),
+            Text(e.goal, style: CruType.body.tint(c.label)),
+            const SizedBox(height: CruSpace.s16),
+            Text('HOW TO DO IT', style: CruType.micro.w600.tint(c.label2)),
+            const SizedBox(height: CruSpace.s8),
+            for (var i = 0; i < e.steps.length; i++) ...[
+              CruCard(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: c.inset,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '${i + 1}',
+                        style: CruType.caption.w600.tint(c.label),
+                      ),
+                    ),
+                    const SizedBox(width: CruSpace.s12),
+                    Expanded(
+                      child: Text(
+                        e.steps[i],
+                        style: CruType.body.tint(c.label),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: CruSpace.s8),
+            ],
+            const SizedBox(height: CruSpace.s8),
+            Text(
+              'MISTAKES AND WHEN TO STOP',
+              style: CruType.micro.w600.tint(c.label2),
             ),
             const SizedBox(height: CruSpace.s8),
-          ],
-          const SizedBox(height: CruSpace.s8),
-          Text(
-            'MISTAKES AND WHEN TO STOP',
-            style: CruType.micro.w600.tint(c.label2),
-          ),
-          const SizedBox(height: CruSpace.s8),
-          Text(e.cautions, style: CruType.body.tint(c.label)),
-          const SizedBox(height: CruSpace.s16),
-          Text(
-            'Usual dose: ${HepItem.fromExercise(e).doseText}',
-            style: CruType.caption.tint(c.label2),
-          ),
-          if (canAdd) ...[
-            const SizedBox(height: CruSpace.s24),
-            CruButton(
-              label: 'Add to program',
-              expand: true,
-              onPressed: () => Navigator.of(context).pop(true),
+            Text(e.cautions, style: CruType.body.tint(c.label)),
+            const SizedBox(height: CruSpace.s16),
+            Text(
+              'Usual dose: ${HepItem.fromExercise(e).doseText}',
+              style: CruType.caption.tint(c.label2),
             ),
+            if (canAdd) ...[
+              const SizedBox(height: CruSpace.s24),
+              CruButton(
+                label: 'Add to program',
+                expand: true,
+                onPressed: () => Navigator.of(context).pop(true),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -450,98 +469,105 @@ class _CustomExerciseScreenState extends ConsumerState<_CustomExerciseScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(title: const Text('New exercise')),
-      // Not a lazy list: the name must stay mounted to be validated.
-      body: Form(
-        key: _form,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(CruSpace.s16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              CruTextField(
-                label: 'Name',
-                controller: _name,
-                autofocus: true,
-                validator: (v) => (v ?? '').trim().isEmpty
-                    ? 'Give the exercise a name.'
-                    : null,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              Text('BODY REGION', style: CruType.micro.w600.tint(c.label2)),
-              const SizedBox(height: CruSpace.s8),
-              Wrap(
-                spacing: CruSpace.s8,
-                runSpacing: CruSpace.s8,
-                children: [
-                  for (final r in ExerciseRegion.values)
-                    DentalChoiceChip(
-                      label: r.label,
-                      selected: _region == r,
-                      onTap: () => setState(() => _region = r),
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          title: const Text('New exercise'),
+        ),
+        // Not a lazy list: the name must stay mounted to be validated.
+        body: Form(
+          key: _form,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(CruSpace.s16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CruTextField(
+                  label: 'Name',
+                  controller: _name,
+                  autofocus: true,
+                  validator: (v) => (v ?? '').trim().isEmpty
+                      ? 'Give the exercise a name.'
+                      : null,
+                ),
+                const SizedBox(height: CruSpace.s12),
+                Text('BODY REGION', style: CruType.micro.w600.tint(c.label2)),
+                const SizedBox(height: CruSpace.s8),
+                Wrap(
+                  spacing: CruSpace.s8,
+                  runSpacing: CruSpace.s8,
+                  children: [
+                    for (final r in ExerciseRegion.values)
+                      DentalChoiceChip(
+                        label: r.label,
+                        selected: _region == r,
+                        onTap: () => setState(() => _region = r),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: CruSpace.s12),
+                Text('DIFFICULTY', style: CruType.micro.w600.tint(c.label2)),
+                const SizedBox(height: CruSpace.s8),
+                Wrap(
+                  spacing: CruSpace.s8,
+                  children: [
+                    for (final l in ExerciseLevel.values)
+                      DentalChoiceChip(
+                        label: l.label,
+                        selected: _level == l,
+                        onTap: () => setState(() => _level = l),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: CruSpace.s12),
+                CruMoreFields(
+                  label: 'Goal',
+                  open: _goal.text.isNotEmpty,
+                  children: [
+                    CruTextField(
+                      label: 'Goal',
+                      controller: _goal,
+                      optional: true,
                     ),
-                ],
-              ),
-              const SizedBox(height: CruSpace.s12),
-              Text('DIFFICULTY', style: CruType.micro.w600.tint(c.label2)),
-              const SizedBox(height: CruSpace.s8),
-              Wrap(
-                spacing: CruSpace.s8,
-                children: [
-                  for (final l in ExerciseLevel.values)
-                    DentalChoiceChip(
-                      label: l.label,
-                      selected: _level == l,
-                      onTap: () => setState(() => _level = l),
-                    ),
-                ],
-              ),
-              const SizedBox(height: CruSpace.s12),
-              CruMoreFields(
-                label: 'Goal',
-                open: _goal.text.isNotEmpty,
-                children: [
-                  CruTextField(
-                    label: 'Goal',
-                    controller: _goal,
-                    optional: true,
-                  ),
-                ],
-              ),
-              const SizedBox(height: CruSpace.s12),
-              CruTextField(
-                label: 'Steps (one per line)',
-                controller: _steps,
-                maxLines: 5,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              CruTextField(
-                label: 'Mistakes and when to stop',
-                controller: _cautions,
-                maxLines: 2,
-                optional: true,
-              ),
-              const SizedBox(height: CruSpace.s12),
-              Row(
-                children: [
-                  _num('Sets', _sets),
-                  const SizedBox(width: CruSpace.s8),
-                  _num('Reps', _reps),
-                  const SizedBox(width: CruSpace.s8),
-                  _num('Hold (s)', _hold),
-                  const SizedBox(width: CruSpace.s8),
-                  _num('Per day', _perDay),
-                ],
-              ),
-              const SizedBox(height: CruSpace.s24),
-              CruButton(
-                label: 'Save exercise',
-                expand: true,
-                onPressed: _saving ? null : _save,
-              ),
-            ],
+                  ],
+                ),
+                const SizedBox(height: CruSpace.s12),
+                CruTextField(
+                  label: 'Steps (one per line)',
+                  controller: _steps,
+                  maxLines: 5,
+                ),
+                const SizedBox(height: CruSpace.s12),
+                CruTextField(
+                  label: 'Mistakes and when to stop',
+                  controller: _cautions,
+                  maxLines: 2,
+                  optional: true,
+                ),
+                const SizedBox(height: CruSpace.s12),
+                Row(
+                  children: [
+                    _num('Sets', _sets),
+                    const SizedBox(width: CruSpace.s8),
+                    _num('Reps', _reps),
+                    const SizedBox(width: CruSpace.s8),
+                    _num('Hold (s)', _hold),
+                    const SizedBox(width: CruSpace.s8),
+                    _num('Per day', _perDay),
+                  ],
+                ),
+                const SizedBox(height: CruSpace.s24),
+                CruButton(
+                  label: 'Save exercise',
+                  expand: true,
+                  onPressed: _saving ? null : _save,
+                ),
+              ],
+            ),
           ),
         ),
       ),

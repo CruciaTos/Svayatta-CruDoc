@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Adds today's visit to [pkg] and offers an undo.
 Future<void> useSession(
@@ -285,96 +286,109 @@ class SessionsScreen extends ConsumerWidget {
       )),
     );
     final packages = sessionPackages(recs.value ?? const <DentalRecord>[]);
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        title: Text(patient.fullName),
-        actions: [
-          CruCapsuleButton(
-            label: 'New package',
-            icon: CruIcons.plus,
-            onPressed: () => showNewPackageSheet(context, ref, patient),
-          ),
-          const SizedBox(width: CruSpace.s12),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(CruSpace.s16),
-        children: [
-          if (packages.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: CruSpace.s24),
-              child: Center(
-                child: Text(
-                  'No packages yet.',
-                  style: CruType.caption.tint(c.label3),
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+
+          title: Text(patient.fullName),
+          actions: [
+            CruCapsuleButton(
+              label: 'New package',
+              icon: CruIcons.plus,
+              onPressed: () => showNewPackageSheet(context, ref, patient),
+            ),
+            const SizedBox(width: CruSpace.s12),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(CruSpace.s16),
+          children: [
+            if (packages.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: CruSpace.s24),
+                child: Center(
+                  child: Text(
+                    'No packages yet.',
+                    style: CruType.caption.tint(c.label3),
+                  ),
                 ),
               ),
-            ),
-          for (final p in packages)
-            Padding(
-              padding: const EdgeInsets.only(bottom: CruSpace.s8),
-              child: CruCard(
-                padding: const EdgeInsets.fromLTRB(
-                  CruSpace.s16,
-                  CruSpace.s12,
-                  CruSpace.s4,
-                  CruSpace.s12,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(p.name, style: CruType.body.w600.tint(c.label)),
-                          const SizedBox(height: CruSpace.s2),
-                          Text(
-                            '${p.used.length} of ${p.total} used · started ${DentalFormat.date(p.date)}'
-                            '${p.price != null ? ' · ₹${_money(p.price!)}' : ''}'
-                            '${p.validUntil != null ? ' · valid until ${DentalFormat.date(p.validUntil!)}' : ''}',
-                            style: CruType.caption.tabular.tint(c.label2),
-                          ),
-                          if (p.needsInvoice)
+            for (final p in packages)
+              Padding(
+                padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                child: CruCard(
+                  padding: const EdgeInsets.fromLTRB(
+                    CruSpace.s16,
+                    CruSpace.s12,
+                    CruSpace.s4,
+                    CruSpace.s12,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              'Not billed yet',
-                              style: CruType.caption.tint(c.amberText),
+                              p.name,
+                              style: CruType.body.w600.tint(c.label),
                             ),
-                          if (p.note.isNotEmpty)
-                            Text(p.note, style: CruType.caption.tint(c.label2)),
-                          if (p.used.isNotEmpty) ...[
-                            const SizedBox(height: CruSpace.s8),
+                            const SizedBox(height: CruSpace.s2),
                             Text(
-                              [
-                                for (final u in p.used)
-                                  DentalFormat.shortDate(u),
-                              ].join(' · '),
-                              style: CruType.caption.tabular.tint(c.label),
+                              '${p.used.length} of ${p.total} used · started ${DentalFormat.date(p.date)}'
+                              '${p.price != null ? ' · ₹${_money(p.price!)}' : ''}'
+                              '${p.validUntil != null ? ' · valid until ${DentalFormat.date(p.validUntil!)}' : ''}',
+                              style: CruType.caption.tabular.tint(c.label2),
                             ),
+                            if (p.needsInvoice)
+                              Text(
+                                'Not billed yet',
+                                style: CruType.caption.tint(c.amberText),
+                              ),
+                            if (p.note.isNotEmpty)
+                              Text(
+                                p.note,
+                                style: CruType.caption.tint(c.label2),
+                              ),
+                            if (p.used.isNotEmpty) ...[
+                              const SizedBox(height: CruSpace.s8),
+                              Text(
+                                [
+                                  for (final u in p.used)
+                                    DentalFormat.shortDate(u),
+                                ].join(' · '),
+                                style: CruType.caption.tabular.tint(c.label),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                    if (p.needsInvoice)
-                      CruCapsuleButton(
-                        label: 'Bill',
-                        onPressed: () => billPackage(context, ref, patient, p),
+                      if (p.needsInvoice)
+                        CruCapsuleButton(
+                          label: 'Bill',
+                          onPressed: () =>
+                              billPackage(context, ref, patient, p),
+                        ),
+                      IconButton(
+                        tooltip: 'Delete',
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 20,
+                          color: c.label2,
+                        ),
+                        onPressed: () => _delete(context, ref, p),
                       ),
-                    IconButton(
-                      tooltip: 'Delete',
-                      icon: Icon(
-                        Icons.delete_outline,
-                        size: 20,
-                        color: c.label2,
-                      ),
-                      onPressed: () => _delete(context, ref, p),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

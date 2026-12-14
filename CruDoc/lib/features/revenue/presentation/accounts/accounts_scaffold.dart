@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/revenue/domain/accounts.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// An Accounts page: over the whole phone, or pushed like a transaction's
 /// details on a PC.
@@ -32,63 +33,65 @@ class AccountsScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _maxWidth),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    CruSpace.s16,
-                    CruSpace.s12,
-                    CruSpace.s16,
-                    CruSpace.s4,
-                  ),
-                  child: Row(
-                    children: [
-                      CruSquareButton(
-                        icon: CruIcons.chevronLeft,
-                        semanticLabel: 'Back',
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                      const SizedBox(width: CruSpace.s12),
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            title,
-                            style: CruType.title2.tint(c.label),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      CruSpace.s16,
+                      CruSpace.s12,
+                      CruSpace.s16,
+                      CruSpace.s4,
+                    ),
+                    child: Row(
+                      children: [
+                        CruSquareButton(
+                          icon: CruIcons.chevronLeft,
+                          semanticLabel: 'Back',
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                        const SizedBox(width: CruSpace.s12),
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              title,
+                              style: CruType.title2.tint(c.label),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
-                      ),
-                      ?action,
-                    ],
+                        ?action,
+                      ],
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: CustomScrollView(
-                    slivers: [
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          CruSpace.s16,
-                          CruSpace.s12,
-                          CruSpace.s16,
-                          CruSpace.s24 + MediaQuery.paddingOf(context).bottom,
+                  Expanded(
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            CruSpace.s16,
+                            CruSpace.s12,
+                            CruSpace.s16,
+                            CruSpace.s24 + MediaQuery.paddingOf(context).bottom,
+                          ),
+                          sliver: SliverMainAxisGroup(slivers: slivers),
                         ),
-                        sliver: SliverMainAxisGroup(slivers: slivers),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -12,6 +12,7 @@ import 'package:doctor_management_app/features/therapy/presentation/exercise_lib
 import 'package:doctor_management_app/features/therapy/presentation/hep_share.dart';
 import 'package:doctor_management_app/features/therapy/presentation/protocol_picker.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Builds or edits a patient's home exercise program (record kind
 /// `physioHep`). Pass [program] to edit, or leave it null for a new one.
@@ -199,142 +200,151 @@ class _HepBuilderScreenState extends ConsumerState<HepBuilderScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        title: Text(widget.patient.fullName),
-        actions: [
-          if (_saved != null)
-            IconButton(
-              tooltip: 'Delete program',
-              icon: Icon(Icons.delete_outline, color: c.label2),
-              onPressed: _busy ? null : _deleteProgram,
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+
+          title: Text(widget.patient.fullName),
+          actions: [
+            if (_saved != null)
+              IconButton(
+                tooltip: 'Delete program',
+                icon: Icon(Icons.delete_outline, color: c.label2),
+                onPressed: _busy ? null : _deleteProgram,
+              ),
+            CruCapsuleButton(
+              label: 'PDF',
+              icon: CruIcons.fileText,
+              onPressed: _busy ? null : () => _share(false),
             ),
-          CruCapsuleButton(
-            label: 'PDF',
-            icon: CruIcons.fileText,
-            onPressed: _busy ? null : () => _share(false),
-          ),
-          const SizedBox(width: CruSpace.s8),
-          CruCapsuleButton(
-            label: 'WhatsApp',
-            icon: CruIcons.whatsapp,
-            onPressed: _busy ? null : () => _share(true),
-          ),
-          const SizedBox(width: CruSpace.s12),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(CruSpace.s16),
-              children: [
-                CruTextField(label: 'Program name', controller: _title),
-                const SizedBox(height: CruSpace.s16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'EXERCISES (${_items.length})',
-                        style: CruType.micro.w600.tint(c.label2),
-                      ),
-                    ),
-                    if (_items.isNotEmpty) ...[
-                      CruCapsuleButton(
-                        label: 'Save as template',
-                        icon: CruIcons.check,
-                        onPressed: _busy ? null : _saveAsTemplate,
-                      ),
-                      const SizedBox(width: CruSpace.s8),
-                      CruCapsuleButton(
-                        label: 'Protocol',
-                        icon: CruIcons.fileText,
-                        onPressed: _startFromProtocol,
-                      ),
-                      const SizedBox(width: CruSpace.s8),
-                    ],
-                    CruCapsuleButton(
-                      label: 'Add exercise',
-                      icon: CruIcons.plus,
-                      onPressed: _add,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CruSpace.s8),
-                if (_items.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: CruSpace.s24),
-                    child: Column(
-                      children: [
-                        Text(
-                          'Pick exercises from the library.',
-                          style: CruType.caption.tint(c.label3),
+            const SizedBox(width: CruSpace.s8),
+            CruCapsuleButton(
+              label: 'WhatsApp',
+              icon: CruIcons.whatsapp,
+              onPressed: _busy ? null : () => _share(true),
+            ),
+            const SizedBox(width: CruSpace.s12),
+          ],
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(CruSpace.s16),
+                children: [
+                  CruTextField(label: 'Program name', controller: _title),
+                  const SizedBox(height: CruSpace.s16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'EXERCISES (${_items.length})',
+                          style: CruType.micro.w600.tint(c.label2),
                         ),
-                        const SizedBox(height: CruSpace.s12),
+                      ),
+                      if (_items.isNotEmpty) ...[
                         CruCapsuleButton(
-                          label: 'Start from a protocol',
+                          label: 'Save as template',
+                          icon: CruIcons.check,
+                          onPressed: _busy ? null : _saveAsTemplate,
+                        ),
+                        const SizedBox(width: CruSpace.s8),
+                        CruCapsuleButton(
+                          label: 'Protocol',
                           icon: CruIcons.fileText,
                           onPressed: _startFromProtocol,
                         ),
-                        const SizedBox(height: CruSpace.s8),
-                        CruCapsuleButton(
-                          label: 'Start from a saved program',
-                          icon: CruIcons.fileText,
-                          onPressed: _startFromTemplate,
-                        ),
+                        const SizedBox(width: CruSpace.s8),
                       ],
-                    ),
-                  )
-                else
-                  ReorderableListView(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    buildDefaultDragHandles: true,
-                    onReorderItem: (from, to) => setState(() {
-                      _items.insert(to, _items.removeAt(from));
-                    }),
-                    children: [
-                      for (var i = 0; i < _items.length; i++)
-                        Padding(
-                          key: ValueKey(_items[i].exerciseId),
-                          padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                          child: _ItemCard(
-                            item: _items[i],
-                            onChanged: (v) => setState(() => _items[i] = v),
-                            onRemove: () => setState(() => _items.removeAt(i)),
-                          ),
-                        ),
+                      CruCapsuleButton(
+                        label: 'Add exercise',
+                        icon: CruIcons.plus,
+                        onPressed: _add,
+                      ),
                     ],
                   ),
-                const SizedBox(height: CruSpace.s12),
-                CruMoreFields(
-                  label: 'Note for the patient',
-                  open: _note.text.isNotEmpty,
-                  children: [
-                    CruTextField(
-                      label: 'Note for the patient',
-                      controller: _note,
-                      maxLines: 3,
-                      optional: true,
+                  const SizedBox(height: CruSpace.s8),
+                  if (_items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: CruSpace.s24,
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            'Pick exercises from the library.',
+                            style: CruType.caption.tint(c.label3),
+                          ),
+                          const SizedBox(height: CruSpace.s12),
+                          CruCapsuleButton(
+                            label: 'Start from a protocol',
+                            icon: CruIcons.fileText,
+                            onPressed: _startFromProtocol,
+                          ),
+                          const SizedBox(height: CruSpace.s8),
+                          CruCapsuleButton(
+                            label: 'Start from a saved program',
+                            icon: CruIcons.fileText,
+                            onPressed: _startFromTemplate,
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ReorderableListView(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      buildDefaultDragHandles: true,
+                      onReorderItem: (from, to) => setState(() {
+                        _items.insert(to, _items.removeAt(from));
+                      }),
+                      children: [
+                        for (var i = 0; i < _items.length; i++)
+                          Padding(
+                            key: ValueKey(_items[i].exerciseId),
+                            padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                            child: _ItemCard(
+                              item: _items[i],
+                              onChanged: (v) => setState(() => _items[i] = v),
+                              onRemove: () =>
+                                  setState(() => _items.removeAt(i)),
+                            ),
+                          ),
+                      ],
                     ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(CruSpace.s16),
-              child: CruButton(
-                label: 'Save program',
-                expand: true,
-                onPressed: _busy ? null : _saveAndClose,
+                  const SizedBox(height: CruSpace.s12),
+                  CruMoreFields(
+                    label: 'Note for the patient',
+                    open: _note.text.isNotEmpty,
+                    children: [
+                      CruTextField(
+                        label: 'Note for the patient',
+                        controller: _note,
+                        maxLines: 3,
+                        optional: true,
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(CruSpace.s16),
+                child: CruButton(
+                  label: 'Save program',
+                  expand: true,
+                  onPressed: _busy ? null : _saveAndClose,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

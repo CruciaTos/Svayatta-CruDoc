@@ -10,6 +10,7 @@ import 'package:doctor_management_app/core/clinic/clinic_invites.dart';
 import 'package:doctor_management_app/core/clinic/clinic_team_api.dart';
 import 'package:doctor_management_app/features/team/presentation/team_widgets.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Contact matching runs on phones only: desktop and web have no address
 /// book to read.
@@ -204,95 +205,97 @@ class _ContactInvitePickerState extends State<ContactInvitePicker> {
       ],
     ];
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                CruSpace.s16,
-                CruSpace.s12,
-                CruSpace.s8,
-                CruSpace.s8,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'Choose a contact',
-                        style: CruType.title.tint(c.label),
-                      ),
-                    ),
-                  ),
-                  CruIconButton(
-                    icon: CruIcons.close,
-                    semanticLabel: 'Close',
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-            if (!_denied)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
-                child: CruTextField(
-                  label: 'Search',
-                  controller: _search,
-                  icon: CruIcons.search,
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-            if (_notice != null)
+    return MobileBackdropPage(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   CruSpace.s16,
                   CruSpace.s12,
-                  CruSpace.s16,
-                  0,
+                  CruSpace.s8,
+                  CruSpace.s8,
                 ),
-                child: Text(_notice!, style: CruType.text.tint(c.label2)),
-              ),
-            const SizedBox(height: CruSpace.s8),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _denied
-                  ? _Denied(onRetry: () {
-                      setState(() {
-                        _denied = false;
-                        _loading = true;
-                      });
-                      _load();
-                    })
-                  : RefreshIndicator(
-                      onRefresh: _match,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.only(bottom: CruSpace.s24),
-                        children: rows.isEmpty
-                            ? [
-                                Padding(
-                                  padding: const EdgeInsets.all(
-                                    CruSpace.s24,
-                                  ),
-                                  child: Text(
-                                    _contacts.isEmpty
-                                        ? 'No contacts with phone numbers.'
-                                        : 'No contacts match.',
-                                    textAlign: TextAlign.center,
-                                    style: CruType.text.tint(c.label2),
-                                  ),
-                                ),
-                              ]
-                            : rows,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'Choose a contact',
+                          style: CruType.title.tint(c.label),
+                        ),
                       ),
                     ),
-            ),
-          ],
+                    CruIconButton(
+                      icon: CruIcons.close,
+                      semanticLabel: 'Close',
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              if (!_denied)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
+                  child: CruTextField(
+                    label: 'Search',
+                    controller: _search,
+                    icon: CruIcons.search,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              if (_notice != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    CruSpace.s16,
+                    CruSpace.s12,
+                    CruSpace.s16,
+                    0,
+                  ),
+                  child: Text(_notice!, style: CruType.text.tint(c.label2)),
+                ),
+              const SizedBox(height: CruSpace.s8),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _denied
+                    ? _Denied(
+                        onRetry: () {
+                          setState(() {
+                            _denied = false;
+                            _loading = true;
+                          });
+                          _load();
+                        },
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _match,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.only(bottom: CruSpace.s24),
+                          children: rows.isEmpty
+                              ? [
+                                  Padding(
+                                    padding: const EdgeInsets.all(CruSpace.s24),
+                                    child: Text(
+                                      _contacts.isEmpty
+                                          ? 'No contacts with phone numbers.'
+                                          : 'No contacts match.',
+                                      textAlign: TextAlign.center,
+                                      style: CruType.text.tint(c.label2),
+                                    ),
+                                  ),
+                                ]
+                              : rows,
+                        ),
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

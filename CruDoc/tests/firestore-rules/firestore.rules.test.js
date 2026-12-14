@@ -30,7 +30,14 @@ const RULES = fileURLToPath(new URL('../../firestore.rules', import.meta.url));
 const A = 'doctor-a';
 const B = 'doctor-b';
 const ADMIN = 'admin-1';
-const ADMIN_CLAIMS = { role: 'superAdmin', isTwoFAVerified: true };
+const ADMIN_EMAIL = 'admin@svayatta.test';
+// A live 2FA session on an allowlisted email, as isSuperAdmin() requires.
+const ADMIN_CLAIMS = {
+  role: 'superAdmin',
+  isTwoFAVerified: true,
+  email: ADMIN_EMAIL,
+  mfaExp: Math.floor(Date.now() / 1000) + 8 * 60 * 60,
+};
 
 // Every top-level collection the app keys by doctorId.
 const DOCTOR_OWNED = [
@@ -75,6 +82,10 @@ const as = (uid, claims) => env.authenticatedContext(uid, claims).firestore();
 const doctor = (uid) => as(uid, { role: 'doctor', email: `${uid}@clinic.test` });
 const admin = () => as(ADMIN, ADMIN_CLAIMS);
 const anonymous = () => env.unauthenticatedContext().firestore();
+
+beforeEach(async () => {
+  await seed(`superAdminAllowlist/${ADMIN_EMAIL}`, {});
+});
 
 /** Puts a document in place without going through the rules. */
 async function seed(path, data) {
@@ -373,6 +384,14 @@ describe('users', () => {
     await seed(`users/${A}`, { role: 'doctor' });
     const halfAdmin = as('x', { role: 'superAdmin' });
     await assertFails(getDoc(doc(halfAdmin, `users/${A}`)));
+  });
+
+  it('refuses Super Admin with a lapsed 2FA session or off the allowlist', async () => {
+    await seed(`users/${A}`, { role: 'doctor' });
+    const lapsed = as(ADMIN, { ...ADMIN_CLAIMS, mfaExp: Math.floor(Date.now() / 1000) - 60 });
+    await assertFails(getDoc(doc(lapsed, `users/${A}`)));
+    const unlisted = as('y', { ...ADMIN_CLAIMS, email: 'other@svayatta.test' });
+    await assertFails(getDoc(doc(unlisted, `users/${A}`)));
   });
 
   it('lets a person read their clinic invites, but only the server writes them', async () => {

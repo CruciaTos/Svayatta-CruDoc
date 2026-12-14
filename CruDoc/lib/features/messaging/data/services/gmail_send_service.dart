@@ -34,6 +34,7 @@ class GmailSendService {
   final GmailAuthService _authService;
   final http.Client? _httpClient;
 
+  // Direct Gmail API call: uses the signed-in user's own OAuth token, not a shared vendor secret.
   static const String _sendEndpoint =
       'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
 

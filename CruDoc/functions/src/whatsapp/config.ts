@@ -1,3 +1,5 @@
+import {gatewayEnabled} from "../gateway";
+
 /**
  * Credentials for the shared CruDoc WhatsApp number.
  *
@@ -52,7 +54,9 @@ export function getConfig(): WhatsAppConfig {
   const phoneNumberId = env("WHATSAPP_PHONE_NUMBER_ID");
 
   if (mode === "live") {
-    if (!token) throw new WhatsAppNotConfiguredError("WHATSAPP_ACCESS_TOKEN is unset");
+    if (!token && !gatewayEnabled()) {
+      throw new WhatsAppNotConfiguredError("WHATSAPP_ACCESS_TOKEN is unset");
+    }
     if (!phoneNumberId) {
       throw new WhatsAppNotConfiguredError("WHATSAPP_PHONE_NUMBER_ID is unset");
     }

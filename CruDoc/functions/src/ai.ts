@@ -1,6 +1,7 @@
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {defineSecret} from "firebase-functions/params";
 import {requirePlanModule} from "./clinic-app-guard";
+import {callGateway, gatewayEnabled} from "./gateway";
 
 export const geminiApiKeySecret = defineSecret("GEMINI_API_KEY");
 
@@ -40,15 +41,9 @@ export const transcribeVoiceAudio = onCall(
     // Paid AI: only for plans with the AI Scribe module.
     await requirePlanModule(request.auth.uid, "ai_assistant", "AI Scribe");
 
-    const {audioBase64, mimeType = "audio/mp4"} = request.data || {};
+    const {audioBase64, mimeType = "audio/mp4", patientName} = request.data || {};
     if (!audioBase64 || typeof audioBase64 !== "string") {
       throw new HttpsError("invalid-argument", "audioBase64 is required.");
-    }
-
-    const apiKey = getGeminiApiKey();
-    if (!apiKey) {
-      console.error("[transcribeVoiceAudio] GEMINI_API_KEY not configured");
-      throw new HttpsError("failed-precondition", "Transcription service is currently unconfigured.");
     }
 
     const prompt =
@@ -57,41 +52,61 @@ export const transcribeVoiceAudio = onCall(
       "Return ONLY the direct transcribed text. " +
       "Do NOT include formatting tags, quotes, explanations, or timestamps.";
 
-    const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+    const contents = [
+      {
+        role: "user",
+        parts: [
+          {text: prompt},
+          {
+            inline_data: {
+              mime_type: mimeType,
+              data: audioBase64,
+            },
+          },
+        ],
+      },
+    ];
+    const generationConfig = {
+      temperature: 0.1,
+      maxOutputTokens: 256,
+    };
+    const maskName = typeof patientName === "string" ? patientName.trim() : "";
 
     try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {text: prompt},
-                {
-                  inline_data: {
-                    mime_type: mimeType,
-                    data: audioBase64,
-                  },
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 256,
-          },
-        }),
-      });
+      let data: any;
+      if (gatewayEnabled()) {
+        data = await callGateway<any>("/v1/gemini/generate", {
+          model: GEMINI_MODEL,
+          contents,
+          generationConfig,
+          ...(maskName ? {mask: {names: [maskName]}} : {}),
+        });
+      } else {
+        const apiKey = getGeminiApiKey();
+        if (!apiKey) {
+          console.error("[transcribeVoiceAudio] GEMINI_API_KEY not configured");
+          throw new HttpsError("failed-precondition", "Transcription service is currently unconfigured.");
+        }
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error(`[transcribeVoiceAudio] Gemini error ${response.status}:`, errorText);
-        throw new HttpsError("internal", "Failed to transcribe audio.");
+        const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            contents,
+            generationConfig,
+          }),
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          console.error(`[transcribeVoiceAudio] Gemini error ${response.status}:`, errorText);
+          throw new HttpsError("internal", "Failed to transcribe audio.");
+        }
+
+        data = await response.json();
       }
 
-      const data: any = await response.json();
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
       return {text: text.trim().replace(/^["']|["']$/g, "")};
     } catch (err: any) {
@@ -120,15 +135,9 @@ export const extractHomeopathyCaseSheet = onCall(
     }
     await requirePlanModule(request.auth.uid, "ai_assistant", "AI Scribe");
 
-    const {transcript} = request.data || {};
+    const {transcript, patientName} = request.data || {};
     if (!transcript || typeof transcript !== "string" || transcript.trim().length === 0) {
       throw new HttpsError("invalid-argument", "transcript is required.");
-    }
-
-    const apiKey = getGeminiApiKey();
-    if (!apiKey) {
-      console.error("[extractHomeopathyCaseSheet] GEMINI_API_KEY not configured");
-      throw new HttpsError("failed-precondition", "AI Scribe service is currently unconfigured.");
     }
 
     const systemPrompt = `
@@ -137,36 +146,59 @@ Analyze a doctor's spoken case notes or patient consultation transcript, and ext
 CRITICAL: Return ONLY valid raw JSON with NO markdown formatting, NO backticks, and NO extra explanations.
 `;
 
-    const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+    const contents = [
+      {
+        role: "user",
+        parts: [{text: transcript}],
+      },
+    ];
+    const generationConfig = {
+      temperature: 0.2,
+      maxOutputTokens: 2048,
+    };
+    const maskName = typeof patientName === "string" ? patientName.trim() : "";
 
     try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-          system_instruction: {
+      let data: any;
+      if (gatewayEnabled()) {
+        data = await callGateway<any>("/v1/gemini/generate", {
+          model: GEMINI_MODEL,
+          systemInstruction: {
             parts: [{text: systemPrompt}],
           },
-          contents: [
-            {
-              role: "user",
-              parts: [{text: transcript}],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 2048,
-          },
-        }),
-      });
+          contents,
+          generationConfig,
+          ...(maskName ? {mask: {names: [maskName]}} : {}),
+        });
+      } else {
+        const apiKey = getGeminiApiKey();
+        if (!apiKey) {
+          console.error("[extractHomeopathyCaseSheet] GEMINI_API_KEY not configured");
+          throw new HttpsError("failed-precondition", "AI Scribe service is currently unconfigured.");
+        }
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error(`[extractHomeopathyCaseSheet] Gemini error ${response.status}:`, errorText);
-        throw new HttpsError("internal", "Failed to extract case sheet.");
+        const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            system_instruction: {
+              parts: [{text: systemPrompt}],
+            },
+            contents,
+            generationConfig,
+          }),
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          console.error(`[extractHomeopathyCaseSheet] Gemini error ${response.status}:`, errorText);
+          throw new HttpsError("internal", "Failed to extract case sheet.");
+        }
+
+        data = await response.json();
       }
 
-      const data: any = await response.json();
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
       const cleaned = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
 

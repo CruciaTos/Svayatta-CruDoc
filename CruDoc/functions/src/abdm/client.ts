@@ -1,4 +1,5 @@
 import * as crypto from "crypto";
+import {callGateway, GatewayError, gatewayEnabled} from "../gateway";
 import {getAbdmConfig} from "./config";
 import {encryptForAbdm} from "./crypto";
 
@@ -134,6 +135,30 @@ export function createAbdmClient(opts: AbdmClientOptions): AbdmClient {
     if (cachedToken && now < cachedToken.expiresAtMs - TOKEN_MARGIN_MS) {
       return cachedToken.token;
     }
+    if (gatewayEnabled()) {
+      let data: Record<string, unknown>;
+      try {
+        data = await callGateway<Record<string, unknown>>("/v1/abdm/call", {
+          operation: "getGatewayToken",
+          body: {env: config.env},
+        }, {signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+      } catch (err) {
+        if (err instanceof GatewayError) {
+          throw new AbdmError(err.status, err.error, err.message);
+        }
+        throw new AbdmError(502, "GATEWAY_ERROR", (err as Error).message || "ABDM request failed");
+      }
+      const token = String(data.accessToken ?? "");
+      const expiresInSec = Number(data.expiresIn ?? 0);
+      if (!token) {
+        throw new AbdmError(502, "NO_TOKEN", "ABDM session did not return accessToken");
+      }
+      cachedToken = {
+        token,
+        expiresAtMs: now + Math.max(expiresInSec, 0) * 1000,
+      };
+      return token;
+    }
     const res = await fetchImpl(`${config.gatewayBaseUrl}/gateway/v3/sessions`, {
       method: "POST",
       headers: {
@@ -168,6 +193,28 @@ export function createAbdmClient(opts: AbdmClientOptions): AbdmClient {
     const now = Date.now();
     if (cachedKey && now < cachedKey.expiresAtMs) {
       return cachedKey.key;
+    }
+    if (gatewayEnabled()) {
+      let data: Record<string, unknown>;
+      try {
+        data = await callGateway<Record<string, unknown>>("/v1/abdm/call", {
+          operation: "getPublicKey",
+          body: {env: config.env},
+        }, {signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+      } catch (err) {
+        if (err instanceof GatewayError) {
+          throw new AbdmError(err.status, err.error, err.message);
+        }
+        throw new AbdmError(502, "GATEWAY_ERROR", (err as Error).message || "ABDM request failed");
+      }
+      const publicKey = String(data.publicKey ?? "");
+      const encryptionAlgorithm = String(data.encryptionAlgorithm ?? "");
+      if (!publicKey || !encryptionAlgorithm) {
+        throw new AbdmError(502, "NO_PUBLIC_KEY", "ABDM certificate response missing key");
+      }
+      const key = {publicKey, encryptionAlgorithm};
+      cachedKey = {key, expiresAtMs: now + KEY_TTL_MS};
+      return key;
     }
     const token = await getGatewayToken();
     const res = await fetchImpl(`${config.abhaBaseUrl}/profile/public/certificate`, {
@@ -208,6 +255,27 @@ export function createAbdmClient(opts: AbdmClientOptions): AbdmClient {
       skipAuth?: boolean;
     },
   ): Promise<T> {
+    if (gatewayEnabled()) {
+      try {
+        return await callGateway<T>("/v1/abdm/call", {
+          operation: "requestAbha",
+          body: {
+            env: config.env,
+            method,
+            path,
+            body: reqOpts?.body,
+            xToken: reqOpts?.xToken,
+            headers: reqOpts?.headers,
+            skipAuth: reqOpts?.skipAuth,
+          },
+        }, {signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+      } catch (err) {
+        if (err instanceof GatewayError) {
+          throw new AbdmError(err.status, err.error, err.message);
+        }
+        throw new AbdmError(502, "GATEWAY_ERROR", (err as Error).message || "ABDM request failed");
+      }
+    }
     const headers: Record<string, string> = {
       ...baseHeaders(),
       ...(reqOpts?.headers ?? {}),
@@ -235,6 +303,30 @@ export function createAbdmClient(opts: AbdmClientOptions): AbdmClient {
     path: string,
     reqOpts: {xToken: string},
   ): Promise<{contentType: string; base64: string}> {
+    if (gatewayEnabled()) {
+      try {
+        const res = await callGateway<Buffer | {contentType?: string; base64?: string}>("/v1/abdm/call", {
+          operation: "requestAbhaBinary",
+          body: {
+            env: config.env,
+            path,
+            xToken: reqOpts.xToken,
+          },
+        }, {signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+        if (Buffer.isBuffer(res)) {
+          return {contentType: "image/png", base64: res.toString("base64")};
+        }
+        return {
+          contentType: String(res.contentType ?? "image/png"),
+          base64: String(res.base64 ?? ""),
+        };
+      } catch (err) {
+        if (err instanceof GatewayError) {
+          throw new AbdmError(err.status, err.error, err.message);
+        }
+        throw new AbdmError(502, "GATEWAY_ERROR", (err as Error).message || "ABDM request failed");
+      }
+    }
     const token = await getGatewayToken();
     const res = await fetchImpl(`${config.abhaBaseUrl}${path}`, {
       method: "GET",
@@ -263,6 +355,24 @@ export function createAbdmClient(opts: AbdmClientOptions): AbdmClient {
     path: string,
     body?: unknown,
   ): Promise<T> {
+    if (gatewayEnabled()) {
+      try {
+        return await callGateway<T>("/v1/abdm/call", {
+          operation: "requestGateway",
+          body: {
+            env: config.env,
+            method,
+            path,
+            body,
+          },
+        }, {signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+      } catch (err) {
+        if (err instanceof GatewayError) {
+          throw new AbdmError(err.status, err.error, err.message);
+        }
+        throw new AbdmError(502, "GATEWAY_ERROR", (err as Error).message || "ABDM request failed");
+      }
+    }
     const token = await getGatewayToken();
     const res = await fetchImpl(`${config.gatewayBaseUrl}${path}`, {
       method,

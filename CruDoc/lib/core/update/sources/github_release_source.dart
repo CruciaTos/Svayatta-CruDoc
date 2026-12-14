@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/update/models/app_release.dart';
 import 'package:doctor_management_app/core/update/models/release_asset.dart';
 import 'package:doctor_management_app/core/update/models/update_manifest.dart';
@@ -44,6 +45,53 @@ class GithubReleaseSource implements UpdateSource {
 
   @override
   Future<AppRelease?> fetchLatestRelease() async {
+    if (GatewayClient.instance.enabled) {
+      final Map<String, dynamic> json;
+      try {
+        json = await GatewayClient.instance.getJson('/v1/github/latest-release');
+      } on GatewayException catch (e) {
+        if (e.statusCode == 404) return null;
+        throw UpdateCheckException(
+          e.message.isNotEmpty
+              ? e.message
+              : 'Gateway error (${e.code}) while checking for updates.',
+        );
+      } catch (e) {
+        debugPrint('Couldnt check for updates. Check your co: $e');
+        throw const UpdateCheckException(
+          "Couldn't check for updates. Check your connection and try again.",
+        );
+      }
+
+      final rawAssets = json['assets'] is List
+          ? json['assets'] as List
+          : const [];
+      final assets = rawAssets
+          .whereType<Map>()
+          .map(
+            (a) => ReleaseAsset(
+              name: a['name'] as String? ?? '',
+              downloadUrl: a['url'] as String? ?? '',
+              size: (a['size'] as num?)?.toInt() ?? 0,
+              contentType:
+                  a['contentType'] as String? ?? 'application/octet-stream',
+            ),
+          )
+          .toList(growable: false);
+      final tag = json['tag'] as String? ?? '';
+      final version = VersionComparator.normalize(tag);
+      final manifest = await _fetchManifest(assets);
+
+      return AppRelease(
+        version: version,
+        tag: tag,
+        notes: '',
+        publishedAt: DateTime.now(),
+        assets: assets,
+        manifest: manifest,
+      );
+    }
+
     final http.Response response;
     try {
       response = await _client

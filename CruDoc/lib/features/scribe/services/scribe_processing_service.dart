@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/services/scribe_transcript_formatter.dart';
@@ -196,7 +197,8 @@ RULES:
   ScribeProcessingException _classify(Object error) {
     debugPrint('[ScribeProcessing] Processing failed: $error');
     if (error is ScribeProcessingException) return error;
-    if (error is TimeoutException) {
+    if (error is TimeoutException ||
+        (error is GatewayException && error.isTimeout)) {
       return ScribeProcessingException(
         'The AI took too long to respond. The conversation is kept — try '
         'again.',
@@ -213,11 +215,21 @@ RULES:
       );
     }
     if (error is QuotaExceeded ||
-        (error is GeminiHttpException && error.isQuota)) {
+        (error is GeminiHttpException && error.isQuota) ||
+        (error is GatewayException && error.isQuota)) {
       return ScribeProcessingException(
         'The AI usage limit has been reached. Try again in a few minutes, '
         'or save the transcript instead.',
         kind: ScribeFailureKind.quota,
+        cause: error,
+      );
+    }
+    if (error is GatewayException &&
+        (error.isDisabled || error.isUnauthenticated || error.isForbidden)) {
+      return ScribeProcessingException(
+        "AI Scribe isn't available for this clinic yet. You can save the "
+        'transcript instead.',
+        kind: ScribeFailureKind.notConfigured,
         cause: error,
       );
     }

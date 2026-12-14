@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/gateway_client.dart';
+import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 
 import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
@@ -48,8 +50,12 @@ class AiAgent {
   final GeminiJsonClient _modelSource;
 
   final List<Content> _history = [];
+  final List<Map<String, dynamic>> _gatewayHistory = [];
 
-  void reset() => _history.clear();
+  void reset() {
+    _history.clear();
+    _gatewayHistory.clear();
+  }
 
   static String systemPrompt(AiToolContext ctx) {
     final today = DateTime.now();
@@ -82,6 +88,9 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
       ctx,
       groups: groups ?? AiToolRegistry.groupsForScreen(ctx.screen),
     );
+    if (GatewayClient.instance.enabled) {
+      return _sendViaGateway(ctx, userText, tools);
+    }
     final model = FirebaseAI.googleAI().generativeModel(
       model: await _modelSource.modelName(),
       systemInstruction: Content.system(systemPrompt(ctx)),
@@ -129,6 +138,95 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
         );
       }
       _history.add(Content.functionResponses(responses));
+    }
+
+    debugPrint('[AiAgent] stopped after $maxSteps tool rounds');
+    return AiAgentReply(
+      text: steps.isEmpty
+          ? 'Sorry, I could not do that.'
+          : 'I stopped partway. Check what was done.',
+      steps: steps,
+    );
+  }
+
+  Future<AiAgentReply> _sendViaGateway(
+    AiToolContext ctx,
+    String userText,
+    List<AiTool> tools,
+  ) async {
+    final modelName = await _modelSource.modelName();
+    final sys = systemPrompt(ctx);
+    final genConfig = GatewayGemini.configFrom(
+      GenerationConfig(temperature: 0.1),
+    );
+    final restTools = tools.isEmpty
+        ? null
+        : [
+            GatewayGemini.functionTool([
+              for (final t in tools) t.toDeclaration(),
+            ]),
+          ];
+
+    _gatewayHistory.add(Map<String, dynamic>.from(Content.text(userText).toJson()));
+    final steps = <AiAgentStep>[];
+
+    for (var round = 0; round <= maxSteps; round++) {
+      final Map<String, dynamic> resp;
+      try {
+        resp = await GatewayGemini.generate(
+          model: modelName,
+          systemInstruction: sys,
+          contents: _gatewayHistory,
+          generationConfig: genConfig,
+          tools: restTools,
+        );
+      } catch (e) {
+        ApiUsage.record(ApiService.gemini, feature: 'ai_agent', error: true);
+        rethrow;
+      }
+      final usage = GatewayGemini.usageOf(resp);
+      ApiUsage.record(
+        ApiService.gemini,
+        feature: 'ai_agent',
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+      );
+
+      final candidateContent = GatewayGemini.candidateContentOf(resp);
+      if (candidateContent == null) break;
+      _gatewayHistory.add(candidateContent);
+
+      final calls = GatewayGemini.functionCallsOf(resp);
+      if (calls.isEmpty) {
+        return AiAgentReply(
+          text: GatewayGemini.textOf(resp).trim(),
+          steps: steps,
+        );
+      }
+      if (round == maxSteps) break;
+
+      final responses = <FunctionResponse>[];
+      for (final call in calls) {
+        final name = call['name'] as String? ?? '';
+        final rawArgs = call['args'];
+        final args = rawArgs is Map
+            ? rawArgs.cast<String, Object?>()
+            : <String, Object?>{};
+        final result = await executor.execute(ctx, name, args);
+        steps.add(AiAgentStep(name, args, result));
+        responses.add(
+          FunctionResponse(
+            name,
+            result.toModelJson(),
+            id: call['id'] as String?,
+          ),
+        );
+      }
+      _gatewayHistory.add(
+        Map<String, dynamic>.from(
+          Content.functionResponses(responses).toJson(),
+        ),
+      );
     }
 
     debugPrint('[AiAgent] stopped after $maxSteps tool rounds');

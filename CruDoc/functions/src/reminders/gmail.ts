@@ -1,4 +1,6 @@
+import * as crypto from "crypto";
 import {defineSecret} from "firebase-functions/params";
+import {callGateway, GatewayError, gatewayEnabled} from "../gateway";
 
 /**
  * Plain-fetch Gmail client: code exchange, refresh, send, revoke.
@@ -97,24 +99,44 @@ export async function exchangeAuthCode(
   authCode: string,
   redirectUri: string,
 ): Promise<GmailTokens> {
-  const {id, secret} = oauthClient();
-  const form: Record<string, string> = {
-    code: authCode,
-    client_id: id,
-    client_secret: secret,
-    grant_type: "authorization_code",
-  };
-  // Google's mobile server auth codes take no redirect_uri; desktop loopback
-  // codes must repeat the one the browser used.
-  if (redirectUri) form.redirect_uri = redirectUri;
+  let json: Record<string, unknown>;
+  if (gatewayEnabled()) {
+    const body: Record<string, string> = {
+      grant_type: "authorization_code",
+      code: authCode,
+      client: "gmail",
+    };
+    if (redirectUri) body.redirect_uri = redirectUri;
+    try {
+      json = await callGateway<Record<string, unknown>>("/v1/google/oauth-token", body);
+    } catch (err) {
+      const code = err instanceof GatewayError ? err.error : "oauth_failed";
+      throw new GmailError(
+        `Google rejected the sign-in (${code}).`, code, false, true,
+      );
+    }
+  } else {
+    const {id, secret} = oauthClient();
+    const form: Record<string, string> = {
+      code: authCode,
+      client_id: id,
+      client_secret: secret,
+      grant_type: "authorization_code",
+    };
+    // Google's mobile server auth codes take no redirect_uri; desktop loopback
+    // codes must repeat the one the browser used.
+    if (redirectUri) form.redirect_uri = redirectUri;
 
-  const {status, json} = await postForm(TOKEN_URL, form);
-  if (status !== 200) {
-    const code = typeof json.error === "string" ? json.error : `http_${status}`;
-    throw new GmailError(
-      `Google rejected the sign-in (${code}).`, code, false, true,
-    );
+    const res = await postForm(TOKEN_URL, form);
+    if (res.status !== 200) {
+      const code = typeof res.json.error === "string" ? res.json.error : `http_${res.status}`;
+      throw new GmailError(
+        `Google rejected the sign-in (${code}).`, code, false, true,
+      );
+    }
+    json = res.json;
   }
+
   const refreshToken = typeof json.refresh_token === "string" ?
     json.refresh_token : "";
   const accessToken = typeof json.access_token === "string" ?
@@ -139,6 +161,31 @@ export async function exchangeAuthCode(
 
 /** A short-lived access token for one run. */
 export async function refreshAccessToken(refreshToken: string): Promise<string> {
+  if (gatewayEnabled()) {
+    try {
+      const json = await callGateway<Record<string, unknown>>("/v1/google/oauth-token", {
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client: "gmail",
+      });
+      if (typeof json.access_token === "string") {
+        return json.access_token;
+      }
+      throw new GmailError("Could not refresh Gmail access (missing_token).", "missing_token", false, false);
+    } catch (err) {
+      if (err instanceof GmailError) throw err;
+      const msg = (err as Error).message || "";
+      const code = err instanceof GatewayError ?
+        (/invalid_grant/i.test(msg) || err.error === "invalid_grant" ? "invalid_grant" : err.error) :
+        "refresh_failed";
+      const reauth = code === "invalid_grant";
+      throw new GmailError(
+        `Could not refresh Gmail access (${code}).`, code, reauth,
+        reauth || code === "invalid_client",
+      );
+    }
+  }
+
   const {id, secret} = oauthClient();
   const {status, json} = await postForm(TOKEN_URL, {
     refresh_token: refreshToken,
@@ -209,11 +256,36 @@ export async function sendGmail(params: {
   to: string;
   subject: string;
   body: string;
+  refreshTokenRef?: string;
+  idempotencyKey?: string;
 }): Promise<{messageId: string}> {
   if (!isPlausibleEmail(params.to)) {
     throw new GmailError("Invalid recipient address.", "bad_recipient", false, true);
   }
   const raw = Buffer.from(buildMime(params), "utf8").toString("base64url");
+  if (gatewayEnabled()) {
+    try {
+      const json = await callGateway<{id?: string}>("/v1/gmail/send", {
+        refreshTokenRef: params.refreshTokenRef ?? "",
+        raw,
+        idempotencyKey: params.idempotencyKey || crypto.randomUUID(),
+        ...(params.accessToken ? {accessToken: params.accessToken} : {}),
+      });
+      return {messageId: json.id || ""};
+    } catch (err) {
+      if (err instanceof GatewayError) {
+        const code = `http_${err.status}`;
+        if (err.status === 401) {
+          throw new GmailError("Gmail rejected the access token.", code, true, true);
+        }
+        throw new GmailError(
+          `Gmail send failed (${err.status}).`, code, false,
+          !err.retryable && err.status >= 400 && err.status < 500 && err.status !== 429,
+        );
+      }
+      throw new GmailError((err as Error).message || "Gmail send failed.", "gateway_error", false, false);
+    }
+  }
   const response = await fetch(SEND_URL, {
     method: "POST",
     headers: {

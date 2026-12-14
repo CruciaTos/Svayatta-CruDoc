@@ -17,6 +17,7 @@ from google import genai
 from google.genai import errors, types
 
 from app.core.logging import get_logger
+from app.gateway import GatewayError, call_gateway, gateway_enabled
 
 logger = get_logger(component="curo_llm")
 
@@ -40,6 +41,8 @@ def _retryable(exc: Exception) -> bool:
     # A slow model shows up as our own timeout, not as an error from Google.
     if isinstance(exc, (errors.ServerError, httpx.TimeoutException, asyncio.TimeoutError)):
         return True
+    if isinstance(exc, GatewayError):
+        return exc.retryable or exc.status in (408, 429, 500, 502, 503, 504)
     return isinstance(exc, errors.ClientError) and getattr(exc, "code", None) in (408, 429)
 
 
@@ -56,14 +59,24 @@ CLASSIFY_MODEL = "gemini-3.5-flash-lite"
 
 class GeminiModel:
     def __init__(self, api_key: str, model: str, fallbacks: tuple[str, ...] = FALLBACK_MODELS):
-        self._client = genai.Client(
+        self._api_key = api_key
+        self._client = None if gateway_enabled() else self._build_client(api_key)
+        self._models = [model, *(m for m in fallbacks if m != model)]
+        self._cooling: dict[str, float] = {}
+
+    @staticmethod
+    def _build_client(api_key: str) -> genai.Client:
+        return genai.Client(
             api_key=api_key,
             # One try per model: falling back to the next model is faster than
             # the SDK retrying a busy one.
             http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
         )
-        self._models = [model, *(m for m in fallbacks if m != model)]
-        self._cooling: dict[str, float] = {}
+
+    def _sdk_client(self) -> genai.Client:
+        if self._client is None:
+            self._client = self._build_client(self._api_key)
+        return self._client
 
     def _order(self, prefer: str | None = None) -> list[str]:
         """Models not cooling down first, in preference order; cooling ones
@@ -81,7 +94,11 @@ class GeminiModel:
                 if not _retryable(exc):
                     raise
                 self._cooling[model] = time.monotonic() + COOL_DOWN_SECONDS
-                logger.warning("curo_model_busy", model=model, status=getattr(exc, "code", None))
+                logger.warning(
+                    "curo_model_busy",
+                    model=model,
+                    status=getattr(exc, "code", None) or getattr(exc, "status", None),
+                )
                 continue
             self._cooling.pop(model, None)
             return result
@@ -91,7 +108,39 @@ class GeminiModel:
         self, *, system: str, contents: list[types.Content], tools: list[types.Tool]
     ) -> types.Content:
         async def once(model: str) -> types.Content:
-            response = await self._client.aio.models.generate_content(
+            if gateway_enabled():
+                payload: dict[str, Any] = {
+                    "model": model,
+                    "contents": [
+                        c.model_dump(mode="json", by_alias=True, exclude_none=True)
+                        for c in contents
+                    ],
+                    "systemInstruction": {"parts": [{"text": system}]},
+                    "generationConfig": {
+                        "temperature": 0.2,
+                        "maxOutputTokens": 2048,
+                    },
+                    # Curo already redacts PII via privacy.Redactor.
+                    "mask": {"off": True},
+                }
+                if tools:
+                    payload["tools"] = [
+                        t.model_dump(mode="json", by_alias=True, exclude_none=True)
+                        for t in tools
+                    ]
+                data = await call_gateway(
+                    "/v1/gemini/generate",
+                    payload,
+                    timeout=GENERATE_TIMEOUT_MS / 1000,
+                )
+                candidates = data.get("candidates") or []
+                first = candidates[0] if candidates else None
+                raw_content = first.get("content") if isinstance(first, dict) else None
+                if not raw_content:
+                    return types.Content(role="model", parts=[])
+                return types.Content.model_validate(raw_content)
+
+            response = await self._sdk_client().aio.models.generate_content(
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
@@ -113,7 +162,39 @@ class GeminiModel:
 
     async def classify(self, *, system: str, prompt: str, schema: types.Schema) -> dict[str, Any]:
         async def once(model: str) -> dict[str, Any]:
-            response = await self._client.aio.models.generate_content(
+            if gateway_enabled():
+                payload: dict[str, Any] = {
+                    "model": model,
+                    "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                    "systemInstruction": {"parts": [{"text": system}]},
+                    "generationConfig": {
+                        "temperature": 0,
+                        "maxOutputTokens": 64,
+                        "responseMimeType": "application/json",
+                        "responseSchema": schema.model_dump(
+                            mode="json", by_alias=True, exclude_none=True
+                        ),
+                    },
+                    # Curo already redacts PII via privacy.Redactor.
+                    "mask": {"off": True},
+                }
+                data = await call_gateway(
+                    "/v1/gemini/generate",
+                    payload,
+                    timeout=CLASSIFY_TIMEOUT_MS / 1000,
+                )
+                candidates = data.get("candidates") or []
+                first = candidates[0] if candidates else None
+                raw_content = first.get("content") if isinstance(first, dict) else None
+                parts = raw_content.get("parts") if isinstance(raw_content, dict) else []
+                text = "".join(
+                    p.get("text", "")
+                    for p in (parts or [])
+                    if isinstance(p, dict) and p.get("text") and not p.get("thought")
+                )
+                return json.loads(text or "{}")
+
+            response = await self._sdk_client().aio.models.generate_content(
                 model=model,
                 contents=[types.Content(role="user", parts=[types.Part(text=prompt)])],
                 config=types.GenerateContentConfig(

@@ -11,6 +11,8 @@ import 'package:firebase_ai/firebase_ai.dart';
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/gateway_client.dart';
+import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 
 /// Exception thrown when audio recording or transcription fails.
@@ -183,6 +185,44 @@ class VoiceTranscriptionService {
         'The speaker is a doctor asking a question or giving a command. '
         'Return ONLY the direct transcribed text. '
         'Do NOT include formatting tags, quotes, explanations, or timestamps.';
+
+    if (GatewayClient.instance.enabled) {
+      try {
+        final resp = await GatewayGemini.generate(
+          model: _model,
+          contents: GatewayGemini.contentsFrom([
+            Content.multi([
+              const TextPart(prompt),
+              InlineDataPart('audio/mp4', audioBytes),
+            ]),
+          ]),
+          generationConfig: const {
+            'temperature': 0.1,
+            'maxOutputTokens': 256,
+          },
+          timeout: const Duration(seconds: 12),
+        );
+        final usage = GatewayGemini.usageOf(resp);
+        ApiUsage.record(
+          ApiService.gemini,
+          feature: 'voice_transcription',
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+        );
+        final text = GatewayGemini.textOf(resp).trim();
+        if (text.isNotEmpty) {
+          return _cleanTranscript(text);
+        }
+      } catch (e) {
+        ApiUsage.record(
+          ApiService.gemini,
+          feature: 'voice_transcription',
+          error: true,
+        );
+        debugPrint('[VoiceTranscriptionService] Gateway note: $e');
+      }
+      return '';
+    }
 
     // Try Firebase AI first
     try {

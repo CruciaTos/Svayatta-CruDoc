@@ -406,6 +406,7 @@ async function sendReminders(
             spec: APPOINTMENT_REMINDER,
             config: shared,
             params: waParams,
+            idempotencyKey: `reminder_${r.candidate.appointmentId}`,
           });
           await markSent(r.candidate.appointmentId, messageId);
           await recordApiUsage(r.candidate.doctorId, "whatsapp", "reminder");

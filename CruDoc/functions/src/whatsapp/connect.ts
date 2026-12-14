@@ -9,6 +9,7 @@ import {
   onRequest,
 } from "firebase-functions/v2/https";
 import {rejectSuperAdmin, requirePlanModule} from "../clinic-app-guard";
+import {callGateway, GatewayError, gatewayEnabled} from "../gateway";
 import {getWebhookAppSecret} from "./config";
 import {getDb} from "./db";
 import {
@@ -121,6 +122,40 @@ async function exchangeCodeForToken(
   code: string,
   appSecret: string,
 ): Promise<string> {
+  if (gatewayEnabled()) {
+    let payload: Record<string, unknown>;
+    try {
+      payload = await callGateway<Record<string, unknown>>("/v1/whatsapp/graph", {
+        method: "POST",
+        path: `/${graphVersion()}/oauth/access_token`,
+        body: {
+          client_id: META_APP_ID,
+          ...(appSecret ? {client_secret: appSecret} : {}),
+          code,
+        },
+      });
+    } catch (err) {
+      const status = err instanceof GatewayError ? err.status : 502;
+      console.error(`[WhatsApp Connect] oauth/access_token failed (${status}): ${(err as Error).message}`);
+      throw new ConnectHttpError(
+        status >= 400 && status < 500 ? 400 : 502,
+        "meta_oauth_failed",
+        "Could not complete Facebook authorization. Please try connecting again.",
+      );
+    }
+    const token = typeof payload.access_token === "string" ?
+      payload.access_token.trim() :
+      "";
+    if (!token) {
+      throw new ConnectHttpError(
+        502,
+        "meta_oauth_failed",
+        "Could not complete Facebook authorization. Please try connecting again.",
+      );
+    }
+    return token;
+  }
+
   const url = `https://graph.facebook.com/${graphVersion()}/oauth/access_token`;
   const response = await fetch(url, {
     method: "POST",
@@ -173,27 +208,46 @@ async function fetchPhoneDetails(
     "is_on_biz_app",
     "platform_type",
   ].join(",");
-  const url =
-    `https://graph.facebook.com/${graphVersion()}` +
-    `/${encodeURIComponent(phoneNumberId)}?fields=${fields}`;
 
-  const response = await fetch(url, {
-    method: "GET",
-    headers: {Authorization: `Bearer ${token}`},
-  });
+  let payload: Record<string, unknown>;
+  if (gatewayEnabled()) {
+    try {
+      payload = await callGateway<Record<string, unknown>>("/v1/whatsapp/graph", {
+        method: "GET",
+        path: `/${graphVersion()}/${encodeURIComponent(phoneNumberId)}?fields=${fields}`,
+      });
+    } catch (err) {
+      const status = err instanceof GatewayError ? err.status : 502;
+      console.error(`[WhatsApp Connect] phone lookup failed (${status}): ${(err as Error).message}`);
+      throw new ConnectHttpError(
+        502,
+        "phone_lookup_failed",
+        "Could not read your WhatsApp Business phone number from Meta.",
+      );
+    }
+  } else {
+    const url =
+      `https://graph.facebook.com/${graphVersion()}` +
+      `/${encodeURIComponent(phoneNumberId)}?fields=${fields}`;
 
-  const payload = await parseJsonSafe(response);
-  if (!response.ok) {
-    const detail = extractMetaError(
-      payload,
-      `HTTP ${response.status} reading phone number details.`,
-    );
-    console.error(`[WhatsApp Connect] phone lookup failed (${response.status}): ${detail}`);
-    throw new ConnectHttpError(
-      502,
-      "phone_lookup_failed",
-      "Could not read your WhatsApp Business phone number from Meta.",
-    );
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {Authorization: `Bearer ${token}`},
+    });
+
+    payload = await parseJsonSafe(response);
+    if (!response.ok) {
+      const detail = extractMetaError(
+        payload,
+        `HTTP ${response.status} reading phone number details.`,
+      );
+      console.error(`[WhatsApp Connect] phone lookup failed (${response.status}): ${detail}`);
+      throw new ConnectHttpError(
+        502,
+        "phone_lookup_failed",
+        "Could not read your WhatsApp Business phone number from Meta.",
+      );
+    }
   }
 
   return {
@@ -219,6 +273,24 @@ async function subscribeWabaApps(
   wabaId: string,
   token: string,
 ): Promise<void> {
+  if (gatewayEnabled()) {
+    try {
+      await callGateway("/v1/whatsapp/graph", {
+        method: "POST",
+        path: `/${graphVersion()}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+      });
+      return;
+    } catch (err) {
+      const status = err instanceof GatewayError ? err.status : 502;
+      console.error(`[WhatsApp Connect] subscribed_apps failed (${status}): ${(err as Error).message}`);
+      throw new ConnectHttpError(
+        502,
+        "subscribe_failed",
+        "Could not subscribe your WhatsApp Business account to CruDoc.",
+      );
+    }
+  }
+
   const url =
     `https://graph.facebook.com/${graphVersion()}` +
     `/${encodeURIComponent(wabaId)}/subscribed_apps`;
@@ -367,7 +439,7 @@ export const completeWhatsAppConnect = onRequest(
     }
 
     const appSecret = getWebhookAppSecret();
-    if (!appSecret) {
+    if (!appSecret && !gatewayEnabled()) {
       console.error("[WhatsApp Connect] WHATSAPP_WEBHOOK_APP_SECRET is unset");
       res.status(500).json({error: "Server configuration is incomplete."});
       return;

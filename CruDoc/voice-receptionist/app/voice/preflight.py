@@ -24,6 +24,7 @@ logger = get_logger(component="voice_preflight")
 
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 
+# TODO: route check_sarvam_tts through /v1/sarvam/tts once added to the gateway contract (not in api_gateway_contract.md yet).
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 

@@ -1,6 +1,7 @@
 import {onRequest} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {defineSecret} from "firebase-functions/params";
+import {isFromGateway} from "./gateway";
 import {
   sendDayBeforeReminders, sendMorningCatchUpReminders,
 } from "./whatsapp/reminders";
@@ -109,6 +110,11 @@ export const whatsappWebhook = onRequest(
   },
   async (req, res) => {
     if (req.method === "GET") {
+      if (await isFromGateway(req)) {
+        const challenge = req.query["hub.challenge"];
+        res.status(200).send(typeof challenge === "string" ? challenge : "");
+        return;
+      }
       const challenge = verifySubscription(
         req.query as Record<string, unknown>,
       );
@@ -125,17 +131,20 @@ export const whatsappWebhook = onRequest(
       return;
     }
 
-    const check = verifySignature(
-      (req as unknown as {rawBody?: Buffer}).rawBody,
-      req.headers["x-hub-signature-256"] as string | undefined,
-    );
+    const fromGateway = await isFromGateway(req);
+    if (!fromGateway) {
+      const check = verifySignature(
+        (req as unknown as {rawBody?: Buffer}).rawBody,
+        req.headers["x-hub-signature-256"] as string | undefined,
+      );
 
-    if (!check.ok) {
-      console.error(`[WhatsApp Webhook] rejected: ${check.reason}`);
-      res
-        .status(check.reason === "app_secret_unset" ? 500 : 401)
-        .send("Unauthorized");
-      return;
+      if (!check.ok) {
+        console.error(`[WhatsApp Webhook] rejected: ${check.reason}`);
+        res
+          .status(check.reason === "app_secret_unset" ? 500 : 401)
+          .send("Unauthorized");
+        return;
+      }
     }
 
     // Acknowledge first, then work. Meta retries anything it does not see a

@@ -5,6 +5,8 @@ import 'package:firebase_ai/firebase_ai.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/gateway_client.dart';
+import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 
 /// Service that leverages Gemini 2.0 Flash to extract structured homeopathic case
@@ -272,97 +274,129 @@ JSON SCHEMA STRUCTURE:
 
     String rawJsonResponse = '';
 
-    // Attempt 1: Firebase AI SDK
-    try {
-      final model = FirebaseAI.googleAI().generativeModel(
-        model: _model,
-        systemInstruction: Content.text(_systemPrompt),
-      );
-
-      final response = await model
-          .generateContent([Content.text(prompt)])
-          .timeout(const Duration(seconds: 15));
-
-      rawJsonResponse = response.text?.trim() ?? '';
-    } catch (e) {
-      debugPrint(
-        '[HomeopathyVoiceScribeService] Firebase AI failed, trying REST: $e',
-      );
-    }
-
-    // Attempt 2: Production Secure Route: Firebase Cloud Function (Server-Side Secret Management)
-    if (rawJsonResponse.isEmpty) {
+    if (GatewayClient.instance.enabled) {
       try {
-        // CallableClient: the cloud_functions plugin has no Windows build.
-        final data = await CallableClient()
-            .call('extractHomeopathyCaseSheet', {'transcript': transcript})
-            .timeout(const Duration(seconds: 15));
-        if (data is Map) {
-          if (data['caseSheet'] is Map) {
-            rawJsonResponse = jsonEncode(data['caseSheet']);
-          } else if (data['rawResponse'] is String) {
-            rawJsonResponse = data['rawResponse'] as String;
-          }
-        }
+        final resp = await GatewayGemini.generate(
+          model: _model,
+          systemInstruction: _systemPrompt,
+          contents: GatewayGemini.contentsFrom([Content.text(prompt)]),
+          generationConfig: const {
+            'temperature': 0.1,
+            'maxOutputTokens': 2048,
+            'responseMimeType': 'application/json',
+          },
+          timeout: const Duration(seconds: 15),
+        );
+        final usage = GatewayGemini.usageOf(resp);
+        ApiUsage.record(
+          ApiService.gemini,
+          feature: 'homeopathy_voice',
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+        );
+        rawJsonResponse = GatewayGemini.textOf(resp).trim();
       } catch (e) {
-        debugPrint('[HomeopathyVoiceScribeService] Cloud Function note: $e');
+        ApiUsage.record(
+          ApiService.gemini,
+          feature: 'homeopathy_voice',
+          error: true,
+        );
+        debugPrint('[HomeopathyVoiceScribeService] Gateway failed: $e');
       }
-    }
-
-    // Attempt 3: Optional Direct REST Fallback (only if explicit developer key provided via --dart-define)
-    if (rawJsonResponse.isEmpty) {
+    } else {
+      // Attempt 1: Firebase AI SDK
       try {
-        final apiKey = _apiKey;
-        if (apiKey.isNotEmpty) {
-          final url = Uri.parse(
-            '$_baseUrl/$_model:generateContent?key=$apiKey',
-          );
-          final response = await http
-              .post(
-                url,
-                headers: {'Content-Type': 'application/json'},
-                body: jsonEncode({
-                  'systemInstruction': {
-                    'parts': [
-                      {'text': _systemPrompt},
-                    ],
-                  },
-                  'contents': [
-                    {
-                      'role': 'user',
+        final model = FirebaseAI.googleAI().generativeModel(
+          model: _model,
+          systemInstruction: Content.text(_systemPrompt),
+        );
+
+        final response = await model
+            .generateContent([Content.text(prompt)])
+            .timeout(const Duration(seconds: 15));
+
+        rawJsonResponse = response.text?.trim() ?? '';
+      } catch (e) {
+        debugPrint(
+          '[HomeopathyVoiceScribeService] Firebase AI failed, trying REST: $e',
+        );
+      }
+
+      // Attempt 2: Production Secure Route: Firebase Cloud Function (Server-Side Secret Management)
+      if (rawJsonResponse.isEmpty) {
+        try {
+          // CallableClient: the cloud_functions plugin has no Windows build.
+          final data = await CallableClient()
+              .call('extractHomeopathyCaseSheet', {'transcript': transcript})
+              .timeout(const Duration(seconds: 15));
+          if (data is Map) {
+            if (data['caseSheet'] is Map) {
+              rawJsonResponse = jsonEncode(data['caseSheet']);
+            } else if (data['rawResponse'] is String) {
+              rawJsonResponse = data['rawResponse'] as String;
+            }
+          }
+        } catch (e) {
+          debugPrint('[HomeopathyVoiceScribeService] Cloud Function note: $e');
+        }
+      }
+
+      // Attempt 3: Optional Direct REST Fallback (only if explicit developer key provided via --dart-define)
+      if (rawJsonResponse.isEmpty) {
+        try {
+          final apiKey = _apiKey;
+          if (apiKey.isNotEmpty) {
+            final url = Uri.parse(
+              '$_baseUrl/$_model:generateContent?key=$apiKey',
+            );
+            final response = await http
+                .post(
+                  url,
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'systemInstruction': {
                       'parts': [
-                        {'text': prompt},
+                        {'text': _systemPrompt},
                       ],
                     },
-                  ],
-                  'generationConfig': {
-                    'temperature': 0.1,
-                    'maxOutputTokens': 2048,
-                    'responseMimeType': 'application/json',
-                  },
-                }),
-              )
-              .timeout(const Duration(seconds: 15));
-          ApiUsage.recordGeminiRest(
-            response.statusCode,
-            response.body,
-            feature: 'homeopathy_voice',
-          );
+                    'contents': [
+                      {
+                        'role': 'user',
+                        'parts': [
+                          {'text': prompt},
+                        ],
+                      },
+                    ],
+                    'generationConfig': {
+                      'temperature': 0.1,
+                      'maxOutputTokens': 2048,
+                      'responseMimeType': 'application/json',
+                    },
+                  }),
+                )
+                .timeout(const Duration(seconds: 15));
+            ApiUsage.recordGeminiRest(
+              response.statusCode,
+              response.body,
+              feature: 'homeopathy_voice',
+            );
 
-          if (response.statusCode == 200) {
-            final body = jsonDecode(response.body) as Map<String, dynamic>;
-            final candidates = body['candidates'] as List<dynamic>?;
-            if (candidates != null && candidates.isNotEmpty) {
-              final content = candidates[0]['content'] as Map<String, dynamic>?;
-              final parts = content?['parts'] as List<dynamic>?;
-              if (parts != null && parts.isNotEmpty) {
-                rawJsonResponse = parts[0]['text'] as String? ?? '';
+            if (response.statusCode == 200) {
+              final body = jsonDecode(response.body) as Map<String, dynamic>;
+              final candidates = body['candidates'] as List<dynamic>?;
+              if (candidates != null && candidates.isNotEmpty) {
+                final content =
+                    candidates[0]['content'] as Map<String, dynamic>?;
+                final parts = content?['parts'] as List<dynamic>?;
+                if (parts != null && parts.isNotEmpty) {
+                  rawJsonResponse = parts[0]['text'] as String? ?? '';
+                }
               }
             }
           }
+        } catch (e) {
+          debugPrint('[HomeopathyVoiceScribeService] REST fallback failed: $e');
         }
-      } catch (e) {
-        debugPrint('[HomeopathyVoiceScribeService] REST fallback failed: $e');
       }
     }
 

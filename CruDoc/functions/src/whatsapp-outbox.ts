@@ -228,6 +228,7 @@ async function processRow(row: OutboxRow): Promise<void> {
       spec,
       params: row.params,
       config,
+      idempotencyKey: `outbox_${row.id}`,
     });
     await markSent(row.id, messageId);
     await recordApiUsage(row.doctorId, "whatsapp", row.templateKey || "outbox");

@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/gateway_client.dart';
+import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 
 /// Sends a prompt (with optional audio) to Gemini and returns the model's
 /// JSON reply, constrained by a response [Schema]. Shared by the AI Scribe
@@ -149,36 +151,53 @@ class GeminiJsonClient {
     Duration timeout = const Duration(seconds: 60),
     bool quick = false,
     String feature = 'other',
+    List<String>? maskNames,
   }) async {
     if (!await AiConsent.granted) throw const AiConsentRequired();
     final model = await modelName();
     final _GeminiReply reply;
     try {
-      reply = usesApiKey
-          ? await _viaRest(
-              model,
-              systemPrompt,
-              prompt,
-              audioBytes,
-              mimeType,
-              images,
-              schema,
-              maxOutputTokens,
-              timeout,
-              quick,
-            )
-          : await _viaFirebase(
-              model,
-              systemPrompt,
-              prompt,
-              audioBytes,
-              mimeType,
-              images,
-              schema,
-              maxOutputTokens,
-              timeout,
-              quick,
-            );
+      if (GatewayClient.instance.enabled) {
+        reply = await _viaGateway(
+          model,
+          systemPrompt,
+          prompt,
+          audioBytes,
+          mimeType,
+          images,
+          schema,
+          maxOutputTokens,
+          timeout,
+          quick,
+          maskNames,
+        );
+      } else {
+        reply = usesApiKey
+            ? await _viaRest(
+                model,
+                systemPrompt,
+                prompt,
+                audioBytes,
+                mimeType,
+                images,
+                schema,
+                maxOutputTokens,
+                timeout,
+                quick,
+              )
+            : await _viaFirebase(
+                model,
+                systemPrompt,
+                prompt,
+                audioBytes,
+                mimeType,
+                images,
+                schema,
+                maxOutputTokens,
+                timeout,
+                quick,
+              );
+      }
     } catch (_) {
       ApiUsage.record(ApiService.gemini, feature: feature, error: true);
       rethrow;
@@ -205,6 +224,51 @@ class GeminiJsonClient {
   /// can't switch thinking off.
   static bool _canSkipThinking(String model) =>
       model.startsWith('gemini-') && model.contains('flash');
+
+  Future<_GeminiReply> _viaGateway(
+    String model,
+    String systemPrompt,
+    String prompt,
+    Uint8List? audioBytes,
+    String mimeType,
+    List<Uint8List> images,
+    Schema schema,
+    int maxOutputTokens,
+    Duration timeout,
+    bool quick,
+    List<String>? maskNames,
+  ) async {
+    final resp = await GatewayGemini.generate(
+      model: model,
+      systemInstruction: systemPrompt,
+      contents: GatewayGemini.contentsFrom([
+        Content.multi([
+          TextPart(prompt),
+          if (audioBytes != null) InlineDataPart(mimeType, audioBytes),
+          for (final page in images) InlineDataPart('image/jpeg', page),
+        ]),
+      ]),
+      generationConfig: GatewayGemini.configFrom(
+        GenerationConfig(
+          temperature: 0.1,
+          maxOutputTokens: maxOutputTokens,
+          responseMimeType: 'application/json',
+          responseSchema: schema,
+          thinkingConfig: quick && _canSkipThinking(model)
+              ? ThinkingConfig.withThinkingBudget(0)
+              : null,
+        ),
+      ),
+      maskNames: maskNames,
+      timeout: timeout,
+    );
+    final usage = GatewayGemini.usageOf(resp);
+    return _GeminiReply(
+      GatewayGemini.textOf(resp),
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+    );
+  }
 
   Future<_GeminiReply> _viaFirebase(
     String model,

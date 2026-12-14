@@ -31,6 +31,8 @@ String? staticMapUrlFor({
   required double? latitude,
   required double? longitude,
 }) {
+  // TODO(api-gateway): route static map images through POST /v1/maps/static
+  // (returns image bytes rather than a URL).
   if (latitude == null || longitude == null || !MapsKey.isSet) return null;
   return 'https://maps.googleapis.com/maps/api/staticmap'
       '?center=$latitude,$longitude'

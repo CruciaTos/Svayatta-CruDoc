@@ -1,3 +1,5 @@
+import * as crypto from "crypto";
+import {callGateway, GatewayError, gatewayEnabled} from "../gateway";
 import {getConfig, WhatsAppConfig} from "./config";
 import {
   APPOINTMENT_REMINDER, buildMessageComponents, TemplateSpec,
@@ -92,6 +94,7 @@ export async function sendTemplateMessage(params: {
   spec: TemplateSpec;
   params: Record<string, string>;
   config?: WhatsAppConfig;
+  idempotencyKey?: string;
 }): Promise<SendResult> {
   const config = params.config ?? getConfig();
 
@@ -125,41 +128,69 @@ export async function sendTemplateMessage(params: {
   };
 
   let lastError: MetaSendError | null = null;
+  const useGateway = gatewayEnabled();
+  const idempotencyKey = params.idempotencyKey || crypto.randomUUID();
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${config.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
+      if (useGateway) {
+        const data = await callGateway<MetaResponse>("/v1/whatsapp/send", {
+          phoneNumberId: config.phoneNumberId,
+          payload: body,
+          idempotencyKey,
+        });
+        if (data.messages?.length) {
+          return {messageId: data.messages[0].id};
+        }
+        const code = data.error?.code ?? 502;
+        const message =
+          data.error?.message || "Invalid response from WhatsApp gateway";
+        const permanent = isPermanent(code, 502);
+        lastError = new MetaSendError(
+          message,
+          code,
+          permanent,
+          data.error?.error_data?.details,
+        );
+        if (permanent) throw lastError;
+      } else {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${config.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        });
 
-      const data = (await response.json()) as MetaResponse;
+        const data = (await response.json()) as MetaResponse;
 
-      if (response.ok && data.messages?.length) {
-        return {messageId: data.messages[0].id};
+        if (response.ok && data.messages?.length) {
+          return {messageId: data.messages[0].id};
+        }
+
+        const code = data.error?.code ?? response.status;
+        const message =
+          data.error?.message || `HTTP ${response.status} from the WhatsApp API`;
+        const permanent = isPermanent(code, response.status);
+
+        lastError = new MetaSendError(
+          message,
+          code,
+          permanent,
+          data.error?.error_data?.details,
+        );
+
+        if (permanent) throw lastError;
       }
-
-      const code = data.error?.code ?? response.status;
-      const message =
-        data.error?.message || `HTTP ${response.status} from the WhatsApp API`;
-      const permanent = isPermanent(code, response.status);
-
-      lastError = new MetaSendError(
-        message,
-        code,
-        permanent,
-        data.error?.error_data?.details,
-      );
-
-      if (permanent) throw lastError;
     } catch (err) {
       if (err instanceof MetaSendError) {
         if (err.permanent) throw err;
         lastError = err;
+      } else if (err instanceof GatewayError) {
+        const permanent = !err.retryable && err.status >= 400 && err.status < 500 && err.status !== 429;
+        lastError = new MetaSendError(err.message, err.status, permanent);
+        if (permanent) throw lastError;
       } else {
         lastError = new MetaSendError(
           (err as Error)?.message || "Could not reach the WhatsApp API",
@@ -190,11 +221,50 @@ export async function sendSessionText(params: {
   to: string;
   text: string;
   config?: WhatsAppConfig;
+  idempotencyKey?: string;
 }): Promise<SendResult> {
   const config = params.config ?? getConfig();
 
   if (config.mode === "dry_run") {
     throw new MetaSendError("dry_run mode: nothing was sent", 0, true);
+  }
+
+  const payload = {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: params.to,
+    type: "text",
+    text: {preview_url: false, body: params.text},
+  };
+
+  if (gatewayEnabled()) {
+    let data: MetaResponse;
+    try {
+      data = await callGateway<MetaResponse>("/v1/whatsapp/send", {
+        phoneNumberId: config.phoneNumberId,
+        payload,
+        idempotencyKey: params.idempotencyKey || crypto.randomUUID(),
+      });
+    } catch (err) {
+      if (err instanceof GatewayError) {
+        const permanent = !err.retryable && err.status >= 400 && err.status < 500 && err.status !== 429;
+        throw new MetaSendError(err.message, err.status, permanent);
+      }
+      throw new MetaSendError(
+        (err as Error)?.message || "Could not reach the WhatsApp gateway",
+        0,
+        false,
+      );
+    }
+    if (data.messages?.length) {
+      return {messageId: data.messages[0].id};
+    }
+    const code = data.error?.code ?? 502;
+    throw new MetaSendError(
+      data.error?.message || "Invalid response from the WhatsApp gateway",
+      code,
+      isPermanent(code, 502),
+    );
   }
 
   const url =
@@ -207,13 +277,7 @@ export async function sendSessionText(params: {
       "Authorization": `Bearer ${config.token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      recipient_type: "individual",
-      to: params.to,
-      type: "text",
-      text: {preview_url: false, body: params.text},
-    }),
+    body: JSON.stringify(payload),
   });
 
   const data = (await response.json()) as MetaResponse;
@@ -259,6 +323,7 @@ export async function sendSessionInteractiveList(params: {
   sectionTitle: string;
   rows: ListRow[];
   config?: WhatsAppConfig;
+  idempotencyKey?: string;
 }): Promise<SendResult> {
   const config = params.config ?? getConfig();
 
@@ -291,6 +356,58 @@ export async function sendSessionInteractiveList(params: {
     throw new MetaSendError("dry_run mode: nothing was sent", 0, true);
   }
 
+  const payload = {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: params.to,
+    type: "interactive",
+    interactive: {
+      type: "list",
+      body: {text: params.body},
+      action: {
+        button: params.buttonLabel,
+        sections: [{
+          title: params.sectionTitle,
+          rows: params.rows.map((r) => ({
+            id: r.id,
+            title: r.title,
+            ...(r.description ? {description: r.description} : {}),
+          })),
+        }],
+      },
+    },
+  };
+
+  if (gatewayEnabled()) {
+    let data: MetaResponse;
+    try {
+      data = await callGateway<MetaResponse>("/v1/whatsapp/send", {
+        phoneNumberId: config.phoneNumberId,
+        payload,
+        idempotencyKey: params.idempotencyKey || crypto.randomUUID(),
+      });
+    } catch (err) {
+      if (err instanceof GatewayError) {
+        const permanent = !err.retryable && err.status >= 400 && err.status < 500 && err.status !== 429;
+        throw new MetaSendError(err.message, err.status, permanent);
+      }
+      throw new MetaSendError(
+        (err as Error)?.message || "Could not reach the WhatsApp gateway",
+        0,
+        false,
+      );
+    }
+    if (data.messages?.length) {
+      return {messageId: data.messages[0].id};
+    }
+    const code = data.error?.code ?? 502;
+    throw new MetaSendError(
+      data.error?.message || "Invalid response from the WhatsApp gateway",
+      code,
+      isPermanent(code, 502),
+    );
+  }
+
   const url =
     `https://graph.facebook.com/${config.graphVersion}` +
     `/${config.phoneNumberId}/messages`;
@@ -301,27 +418,7 @@ export async function sendSessionInteractiveList(params: {
       "Authorization": `Bearer ${config.token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      recipient_type: "individual",
-      to: params.to,
-      type: "interactive",
-      interactive: {
-        type: "list",
-        body: {text: params.body},
-        action: {
-          button: params.buttonLabel,
-          sections: [{
-            title: params.sectionTitle,
-            rows: params.rows.map((r) => ({
-              id: r.id,
-              title: r.title,
-              ...(r.description ? {description: r.description} : {}),
-            })),
-          }],
-        },
-      },
-    }),
+    body: JSON.stringify(payload),
   });
 
   const data = (await response.json()) as MetaResponse;

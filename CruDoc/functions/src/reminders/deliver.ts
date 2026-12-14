@@ -219,6 +219,7 @@ async function sendEmail(
   ctx: ClinicContext,
   to: string,
   email: EmailTemplate,
+  idempotencyKey?: string,
 ): Promise<void> {
   const g = ctx.gmail;
   if (!g || g.dead) {
@@ -232,6 +233,8 @@ async function sendEmail(
       to,
       subject: email.subject,
       body: email.body,
+      refreshTokenRef: `clinics/${ctx.clinicId}/${GMAIL_PRIVATE_DOC[0]}/${GMAIL_PRIVATE_DOC[1]}`,
+      idempotencyKey,
     });
   } catch (err) {
     if (err instanceof GmailError && err.reauth) {
@@ -306,7 +309,7 @@ export async function deliver(
         continue;
       }
       try {
-        await sendEmail(ctx, patient.email as string, rendered.email);
+        await sendEmail(ctx, patient.email as string, rendered.email, `${id}_email`);
         await finish(ctx.clinicId, id, {status: "sent", channel: "email"});
         return {status: "sent", channel: "email"};
       } catch (err) {

@@ -863,9 +863,19 @@ export const abdm = onCall(
     const db = admin.firestore();
     await assertEntitledAccount(db, clinicId);
 
+    let clientId = "";
+    let clientSecret = "";
+    try {
+      clientId = abdmClientId.value();
+      clientSecret = abdmClientSecret.value();
+    } catch {
+      clientId = (process.env.ABDM_CLIENT_ID || "").trim();
+      clientSecret = (process.env.ABDM_CLIENT_SECRET || "").trim();
+    }
+
     return handleAbdmAction(
       db,
-      sharedClient(abdmClientId.value(), abdmClientSecret.value()),
+      sharedClient(clientId, clientSecret),
       caller.uid,
       clinicId,
       (request.data ?? {}) as Record<string, unknown>,

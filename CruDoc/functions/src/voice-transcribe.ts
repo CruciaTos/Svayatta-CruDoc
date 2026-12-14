@@ -1,6 +1,7 @@
 import {onCall, HttpsError, CallableRequest} from "firebase-functions/v2/https";
 import {loadCaller} from "./clinic";
 import {recordApiUsage} from "./api-usage";
+import {callGateway, GatewayError, gatewayEnabled} from "./gateway";
 import {sarvamApiKeySecret} from "./scan-extract";
 
 /**
@@ -113,16 +114,35 @@ export async function handleVoiceTranscribe(
   // Silence is not worth a paid call.
   if (rms(pcm) < SILENCE_RMS) return {text: ""};
 
-  const key = deps.apiKey();
-  if (!key) {
-    console.error("[voiceTranscribe] SARVAM_API_KEY not configured");
-    throw new HttpsError("failed-precondition", "Voice isn't set up yet.");
-  }
   const form = new FormData();
   form.append("model", SARVAM_MODEL);
   form.append("language_code", SARVAM_LANGUAGE);
   form.append("keyterms", JSON.stringify(keyterms(hints)));
   form.append("file", new Blob([new Uint8Array(wav(pcm))], {type: "audio/wav"}), "audio.wav");
+
+  if (gatewayEnabled()) {
+    try {
+      const body = await callGateway<{transcript?: unknown}>("/v1/sarvam/stt", null, {
+        multipart: form,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: clinicId ? {"X-Clinic-Id": clinicId} : undefined,
+      });
+      await recordApiUsage(clinicId, "sarvam", "voice_command");
+      return {text: typeof body?.transcript === "string" ? body.transcript.trim() : ""};
+    } catch (err) {
+      await recordApiUsage(clinicId, "sarvam", "voice_command", {error: true});
+      if (err instanceof GatewayError && (err.status === 429 || err.error === "rate_limited")) {
+        throw new HttpsError("resource-exhausted", "Voice is unavailable right now.");
+      }
+      throw new HttpsError("unavailable", "Voice is unavailable right now.");
+    }
+  }
+
+  const key = deps.apiKey();
+  if (!key) {
+    console.error("[voiceTranscribe] SARVAM_API_KEY not configured");
+    throw new HttpsError("failed-precondition", "Voice isn't set up yet.");
+  }
 
   let res: Response;
   try {

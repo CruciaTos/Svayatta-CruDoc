@@ -93,6 +93,7 @@ class HardFallbackMonitor(FrameProcessor):
 
 
 def build_voice_services(session: CallSession):
+    # TODO: route Pipecat Sarvam STT/TTS and Gemini LLM calls through API_GATEWAY_URL once /v1/sarvam/tts and streaming gateway adapters are added.
     """Construct this call's Sarvam STT, Sarvam TTS and Gemini services.
 
     Shared by the Twilio and local-browser pipelines so the provider

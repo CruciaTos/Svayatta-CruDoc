@@ -1352,6 +1352,22 @@ service cloud.firestore {
       allow read: if isAuthenticated();
     }
 
+    // API gateway (tool/api_gateway): the super admin sets kill switches and
+    // limits; the gateway writes usage, health and idempotency records with
+    // its service account (Admin SDK, bypasses rules). No client access.
+    match /gatewayConfig/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+    match /gatewayUsage/{docId} {
+      allow read: if isSuperAdmin();
+    }
+    match /gatewayHealth/{docId} {
+      allow read: if isSuperAdmin();
+    }
+    match /gatewayIdem/{docId} {
+      allow read, write: if false;
+    }
+
     // ============================================================
     // DIGILOCKER SETTINGS
     // ============================================================

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:http/http.dart' as http;
 
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
 
 import 'package:doctor_management_app/core/services/places_service_stub.dart'
@@ -74,9 +75,10 @@ class GooglePlacesService {
   GooglePlacesService._();
   static final instance = GooglePlacesService._();
 
-  /// Whether a Google Maps key is known yet ([MapsKey]). Without one there
-  /// are no suggestions: the address is typed in full.
-  bool get isConfigured => MapsKey.isSet;
+  /// Whether a Google Maps key is known yet ([MapsKey]), or the API gateway
+  /// is enabled. Without one there are no suggestions: the address is typed
+  /// in full.
+  bool get isConfigured => GatewayClient.instance.enabled || MapsKey.isSet;
 
   /// How far around the origin to prefer results: a city practice.
   static const double _biasRadiusMeters = 30000;
@@ -94,6 +96,43 @@ class GooglePlacesService {
   }) async {
     final trimmed = input.trim();
     if (trimmed.isEmpty) return const [];
+    final requestBody = <String, dynamic>{
+      'input': trimmed,
+      'includedRegionCodes': [countryCode.toUpperCase()],
+      if (near != null) ...{
+        'locationBias': {
+          'circle': {
+            'center': {
+              'latitude': near.latitude,
+              'longitude': near.longitude,
+            },
+            'radius': _biasRadiusMeters,
+          },
+        },
+        // Makes Google return each place's distance from the clinic.
+        'origin': {'latitude': near.latitude, 'longitude': near.longitude},
+      },
+    };
+
+    if (GatewayClient.instance.enabled) {
+      try {
+        final body = await GatewayClient.instance.postJson(
+          '/v1/places/autocomplete',
+          requestBody,
+        );
+        ApiUsage.record(ApiService.places, feature: 'autocomplete');
+        return _parseAutocompleteBody(body, near);
+      } catch (e) {
+        ApiUsage.record(
+          ApiService.places,
+          feature: 'autocomplete',
+          error: true,
+        );
+        debugPrint('Places autocomplete failed: $e');
+        return const [];
+      }
+    }
+
     final apiKey = await MapsKey.load();
     if (apiKey.isEmpty) return const [];
 
@@ -103,23 +142,7 @@ class GooglePlacesService {
       final response = await http.post(
         Uri.parse('https://places.googleapis.com/v1/places:autocomplete'),
         headers: {'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey},
-        body: jsonEncode({
-          'input': trimmed,
-          'includedRegionCodes': [countryCode.toUpperCase()],
-          if (near != null) ...{
-            'locationBias': {
-              'circle': {
-                'center': {
-                  'latitude': near.latitude,
-                  'longitude': near.longitude,
-                },
-                'radius': _biasRadiusMeters,
-              },
-            },
-            // Makes Google return each place's distance from the clinic.
-            'origin': {'latitude': near.latitude, 'longitude': near.longitude},
-          },
-        }),
+        body: jsonEncode(requestBody),
       );
       ApiUsage.record(
         ApiService.places,
@@ -134,54 +157,60 @@ class GooglePlacesService {
       }
 
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      final suggestions = body['suggestions'] as List<dynamic>? ?? const [];
-      final list = <PlacePrediction>[];
-      for (final suggestion in suggestions) {
-        final prediction =
-            (suggestion as Map<String, dynamic>)['placePrediction']
-                as Map<String, dynamic>?;
-        if (prediction == null) continue;
-        final structured =
-            prediction['structuredFormat'] as Map<String, dynamic>?;
-        list.add(
-          PlacePrediction(
-            description:
-                (prediction['text'] as Map<String, dynamic>?)?['text']
-                    as String? ??
-                '',
-            placeId: prediction['placeId'] as String? ?? '',
-            mainText:
-                (structured?['mainText'] as Map<String, dynamic>?)?['text']
-                    as String? ??
-                '',
-            secondaryText:
-                (structured?['secondaryText'] as Map<String, dynamic>?)?['text']
-                    as String? ??
-                '',
-            distanceMeters: (prediction['distanceMeters'] as num?)?.toInt(),
-          ),
-        );
-      }
-
-      // Closest first; Google's order breaks ties (and places without a
-      // distance keep their relevance order, after those with one).
-      if (near != null) {
-        final ranked = [for (var i = 0; i < list.length; i++) (i, list[i])]
-          ..sort((a, b) {
-            final da = a.$2.distanceMeters;
-            final db = b.$2.distanceMeters;
-            if (da != null && db != null && da != db) return da.compareTo(db);
-            if (da == null && db != null) return 1;
-            if (da != null && db == null) return -1;
-            return a.$1.compareTo(b.$1);
-          });
-        return [for (final r in ranked) r.$2];
-      }
-      return list;
+      return _parseAutocompleteBody(body, near);
     } catch (e) {
       debugPrint('Places autocomplete failed: $e');
       return const [];
     }
+  }
+
+  List<PlacePrediction> _parseAutocompleteBody(
+    Map<String, dynamic> body,
+    ({double latitude, double longitude})? near,
+  ) {
+    final suggestions = body['suggestions'] as List<dynamic>? ?? const [];
+    final list = <PlacePrediction>[];
+    for (final suggestion in suggestions) {
+      final prediction =
+          (suggestion as Map<String, dynamic>)['placePrediction']
+              as Map<String, dynamic>?;
+      if (prediction == null) continue;
+      final structured = prediction['structuredFormat'] as Map<String, dynamic>?;
+      list.add(
+        PlacePrediction(
+          description:
+              (prediction['text'] as Map<String, dynamic>?)?['text']
+                  as String? ??
+              '',
+          placeId: prediction['placeId'] as String? ?? '',
+          mainText:
+              (structured?['mainText'] as Map<String, dynamic>?)?['text']
+                  as String? ??
+              '',
+          secondaryText:
+              (structured?['secondaryText'] as Map<String, dynamic>?)?['text']
+                  as String? ??
+              '',
+          distanceMeters: (prediction['distanceMeters'] as num?)?.toInt(),
+        ),
+      );
+    }
+
+    // Closest first; Google's order breaks ties (and places without a
+    // distance keep their relevance order, after those with one).
+    if (near != null) {
+      final ranked = [for (var i = 0; i < list.length; i++) (i, list[i])]
+        ..sort((a, b) {
+          final da = a.$2.distanceMeters;
+          final db = b.$2.distanceMeters;
+          if (da != null && db != null && da != db) return da.compareTo(db);
+          if (da == null && db != null) return 1;
+          if (da != null && db == null) return -1;
+          return a.$1.compareTo(b.$1);
+        });
+      return [for (final r in ranked) r.$2];
+    }
+    return list;
   }
 
   final Map<String, ({double latitude, double longitude})?> _geocoded = {};
@@ -192,47 +221,79 @@ class GooglePlacesService {
     final key = address.trim().toLowerCase();
     if (key.isEmpty) return null;
     if (_geocoded.containsKey(key)) return _geocoded[key];
-    final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty) return null;
     ({double latitude, double longitude})? result;
-    try {
-      final response = await http.get(
-        Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
+    if (GatewayClient.instance.enabled) {
+      try {
+        final body = await GatewayClient.instance.postJson('/v1/maps/geocode', {
           'address': address.trim(),
           'region': 'in',
-          'key': apiKey,
-        }),
-      );
-      ApiUsage.record(
-        ApiService.places,
-        feature: 'geocode',
-        error: response.statusCode != 200,
-      );
-      if (response.statusCode == 200) {
-        final body = jsonDecode(response.body) as Map<String, dynamic>;
-        final results = body['results'] as List<dynamic>? ?? const [];
-        if (results.isNotEmpty) {
-          final location =
-              ((results.first as Map<String, dynamic>)['geometry']
-                      as Map<String, dynamic>?)?['location']
-                  as Map<String, dynamic>?;
-          final lat = (location?['lat'] as num?)?.toDouble();
-          final lng = (location?['lng'] as num?)?.toDouble();
-          if (lat != null && lng != null) {
-            result = (latitude: lat, longitude: lng);
-          }
-        }
+        });
+        ApiUsage.record(ApiService.places, feature: 'geocode');
+        result = _parseGeocodeLocation(body);
+      } catch (e) {
+        ApiUsage.record(ApiService.places, feature: 'geocode', error: true);
+        debugPrint('Geocoding failed: $e');
       }
-    } catch (e) {
-      debugPrint('Geocoding failed: $e');
+    } else {
+      final apiKey = await MapsKey.load();
+      if (apiKey.isEmpty) return null;
+      try {
+        final response = await http.get(
+          Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
+            'address': address.trim(),
+            'region': 'in',
+            'key': apiKey,
+          }),
+        );
+        ApiUsage.record(
+          ApiService.places,
+          feature: 'geocode',
+          error: response.statusCode != 200,
+        );
+        if (response.statusCode == 200) {
+          final body = jsonDecode(response.body) as Map<String, dynamic>;
+          result = _parseGeocodeLocation(body);
+        }
+      } catch (e) {
+        debugPrint('Geocoding failed: $e');
+      }
     }
     _geocoded[key] = result;
     return result;
   }
 
+  ({double latitude, double longitude})? _parseGeocodeLocation(
+    Map<String, dynamic> body,
+  ) {
+    final results = body['results'] as List<dynamic>? ?? const [];
+    if (results.isEmpty) return null;
+    final location =
+        ((results.first as Map<String, dynamic>)['geometry']
+                as Map<String, dynamic>?)?['location']
+            as Map<String, dynamic>?;
+    final lat = (location?['lat'] as num?)?.toDouble();
+    final lng = (location?['lng'] as num?)?.toDouble();
+    if (lat == null || lng == null) return null;
+    return (latitude: lat, longitude: lng);
+  }
+
   /// The address at a point (Geocoding API). Null with no key, no match or
   /// no network.
   Future<String?> reverseGeocode(double latitude, double longitude) async {
+    if (GatewayClient.instance.enabled) {
+      try {
+        final body = await GatewayClient.instance.postJson('/v1/maps/geocode', {
+          'latitude': latitude,
+          'longitude': longitude,
+        });
+        ApiUsage.record(ApiService.places, feature: 'geocode');
+        return _parseReverseGeocodeAddress(body);
+      } catch (e) {
+        ApiUsage.record(ApiService.places, feature: 'geocode', error: true);
+        debugPrint('Reverse geocoding failed: $e');
+        return null;
+      }
+    }
     final apiKey = await MapsKey.load();
     if (apiKey.isEmpty) return null;
     try {
@@ -249,16 +310,21 @@ class GooglePlacesService {
       );
       if (response.statusCode != 200) return null;
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      for (final result in body['results'] as List<dynamic>? ?? const []) {
-        final map = result as Map<String, dynamic>;
-        // A bare plus code isn't an address anyone can read.
-        if ((map['types'] as List<dynamic>?)?.contains('plus_code') ?? false) {
-          continue;
-        }
-        return map['formatted_address'] as String?;
-      }
+      return _parseReverseGeocodeAddress(body);
     } catch (e) {
       debugPrint('Reverse geocoding failed: $e');
+    }
+    return null;
+  }
+
+  String? _parseReverseGeocodeAddress(Map<String, dynamic> body) {
+    for (final result in body['results'] as List<dynamic>? ?? const []) {
+      final map = result as Map<String, dynamic>;
+      // A bare plus code isn't an address anyone can read.
+      if ((map['types'] as List<dynamic>?)?.contains('plus_code') ?? false) {
+        continue;
+      }
+      return map['formatted_address'] as String?;
     }
     return null;
   }
@@ -269,6 +335,27 @@ class GooglePlacesService {
   Future<PlaceDetails?> getPlaceDetails(String placeId) async {
     if (placeId.isEmpty) {
       return null;
+    }
+
+    if (GatewayClient.instance.enabled) {
+      try {
+        final body = await GatewayClient.instance.postJson(
+          '/v1/places/details',
+          {
+            'placeId': placeId,
+            'fieldMask': 'id,formattedAddress,location',
+          },
+        );
+        ApiUsage.record(ApiService.places, feature: 'place_details');
+        return _parsePlaceDetails(body);
+      } catch (_) {
+        ApiUsage.record(
+          ApiService.places,
+          feature: 'place_details',
+          error: true,
+        );
+        return null;
+      }
     }
 
     final apiKey = await MapsKey.load();
@@ -296,20 +383,23 @@ class GooglePlacesService {
       if (response.statusCode != 200) return null;
 
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      final formattedAddress = body['formattedAddress'] as String? ?? '';
-
-      final location = body['location'] as Map<String, dynamic>?;
-      final lat = (location?['latitude'] as num?)?.toDouble();
-      final lng = (location?['longitude'] as num?)?.toDouble();
-      if (lat == null || lng == null) return null;
-
-      return PlaceDetails(
-        latitude: lat,
-        longitude: lng,
-        formattedAddress: formattedAddress,
-      );
+      return _parsePlaceDetails(body);
     } catch (_) {
       return null;
     }
+  }
+
+  PlaceDetails? _parsePlaceDetails(Map<String, dynamic> body) {
+    final formattedAddress = body['formattedAddress'] as String? ?? '';
+    final location = body['location'] as Map<String, dynamic>?;
+    final lat = (location?['latitude'] as num?)?.toDouble();
+    final lng = (location?['longitude'] as num?)?.toDouble();
+    if (lat == null || lng == null) return null;
+
+    return PlaceDetails(
+      latitude: lat,
+      longitude: lng,
+      formattedAddress: formattedAddress,
+    );
   }
 }

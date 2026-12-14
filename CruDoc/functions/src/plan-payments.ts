@@ -8,6 +8,7 @@ import {writePaidPlan} from "./subscription";
 import {rejectSuperAdmin} from "./clinic-app-guard";
 import {loadCaller} from "./clinic";
 import {decryptProfileField} from "./crypto/profileCipher";
+import {callGateway, GatewayError, gatewayEnabled, isFromGateway} from "./gateway";
 import {creditPurchase, priceScanPages, readPurchase} from "./scan-credits";
 
 /**
@@ -203,7 +204,7 @@ export function verifyGatewaySignature(
 export function checkoutUrlFrom(raw: unknown, baseUrl: string): string | null {
   if (typeof raw !== "string" || !raw) return null;
   try {
-    const url = new URL(raw, `${baseUrl}/`);
+    const url = baseUrl ? new URL(raw, `${baseUrl}/`) : new URL(raw);
     return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
   } catch (_) {
     return null;
@@ -279,7 +280,10 @@ async function startPages(request: CallableRequest) {
 async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec) {
   const {amountPaise} = spec;
   if (mockPaymentsEnabled()) return startMock(uid, spec);
-  const cfg = gatewayConfig();
+  const useGateway = gatewayEnabled();
+  const cfg = useGateway ?
+    {baseUrl: env("YOUPI_BASE_URL").replace(/\/+$/, ""), merchantId: env("YOUPI_MERCHANT_ID")} :
+    gatewayConfig();
   await spend(uid, "planPaymentStarts", 1, STARTS_PER_HOUR, 3600_000,
     "That's a lot of payment attempts. Try again in an hour, or contact CruDoc support.");
 
@@ -303,44 +307,88 @@ async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec)
   };
 
   const token = (request.auth?.token ?? {}) as Record<string, unknown>;
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.baseUrl}/api/v1/payments`, {
-      method: "POST",
-      headers: headers(cfg, {"Idempotency-Key": orderId}),
-      body: JSON.stringify({
-        orderId,
-        amount: rupees(amountPaise),
-        currency: "INR",
-        customer: {
-          name: String(token.name ?? ""),
-          email: String(token.email ?? ""),
-          phoneNumber: String(token.phone_number ?? ""),
+  const paymentPayload = {
+    orderId,
+    amount: rupees(amountPaise),
+    currency: "INR",
+    customer: {
+      name: String(token.name ?? ""),
+      email: String(token.email ?? ""),
+      phoneNumber: String(token.phone_number ?? ""),
+    },
+    description: spec.description,
+    metadata: {doctorId: uid, kind: spec.tag},
+  };
+
+  let body: Record<string, unknown>;
+  if (useGateway) {
+    try {
+      body = await callGateway<Record<string, unknown>>("/v1/youpi/call", {
+        operation: "createPayment",
+        body: {
+          idempotencyKey: orderId,
+          merchantId: cfg.merchantId,
+          payload: paymentPayload,
         },
-        description: spec.description,
-        metadata: {doctorId: uid, kind: spec.tag},
-      }),
-      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
-    });
-  } catch (err) {
-    console.error("[planPayments] gateway unreachable:", (err as Error).message);
-    return fail("gateway_unreachable",
-      new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
+      }, {signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS)});
+    } catch (err) {
+      if (err instanceof GatewayError) {
+        if (err.status === 409) {
+          return fail("duplicate_session", new HttpsError("failed-precondition",
+            "A payment is already open for you on another device. Finish or cancel it there first."));
+        }
+        if (err.status === 403) {
+          return fail("gateway_refused", new HttpsError("permission-denied",
+            "The payment service declined this payment. Contact CruDoc support."));
+        }
+        if (err.error === "timeout" || err.error === "disabled" || err.retryable) {
+          console.error("[planPayments] gateway unreachable:", err.message);
+          return fail("gateway_unreachable",
+            new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
+        }
+        console.error(`[planPayments] create failed: HTTP ${err.status}`, err.error);
+        return fail(`gateway_http_${err.status}`,
+          new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
+      }
+      console.error("[planPayments] gateway unreachable:", (err as Error).message);
+      return fail("gateway_unreachable",
+        new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
+    }
+  } else {
+    let res: Response;
+    try {
+      res = await fetch(`${cfg.baseUrl}/api/v1/payments`, {
+        method: "POST",
+        headers: headers(cfg, {"Idempotency-Key": orderId}),
+        body: JSON.stringify(paymentPayload),
+        signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+      });
+    } catch (err) {
+      console.error("[planPayments] gateway unreachable:", (err as Error).message);
+      return fail("gateway_unreachable",
+        new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
+    }
+
+    body = await res.json().catch(() => ({})) as Record<string, unknown>;
+    if (res.status === 409) {
+      return fail("duplicate_session", new HttpsError("failed-precondition",
+        "A payment is already open for you on another device. Finish or cancel it there first."));
+    }
+    if (res.status === 403) {
+      return fail("gateway_refused", new HttpsError("permission-denied",
+        "The payment service declined this payment. Contact CruDoc support."));
+    }
+    if (!res.ok) {
+      console.error(`[planPayments] create failed: HTTP ${res.status}`, body.error ?? "");
+      return fail(`gateway_http_${res.status}`,
+        new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
+    }
   }
 
-  const body = await res.json().catch(() => ({})) as Record<string, unknown>;
-  if (res.status === 409) {
-    return fail("duplicate_session", new HttpsError("failed-precondition",
-      "A payment is already open for you on another device. Finish or cancel it there first."));
-  }
-  if (res.status === 403) {
-    return fail("gateway_refused", new HttpsError("permission-denied",
-      "The payment service declined this payment. Contact CruDoc support."));
-  }
   const checkoutUrl = checkoutUrlFrom(body.checkoutUrl, cfg.baseUrl);
-  if (!res.ok || typeof body.paymentId !== "string" || !body.paymentId || !checkoutUrl) {
-    console.error(`[planPayments] create failed: HTTP ${res.status}`, body.error ?? "");
-    return fail(`gateway_http_${res.status}`,
+  if (typeof body.paymentId !== "string" || !body.paymentId || !checkoutUrl) {
+    console.error("[planPayments] create failed: invalid response", body.error ?? "");
+    return fail("gateway_invalid_response",
       new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
   }
   // The page must ask for what we priced, for this order.
@@ -469,12 +517,19 @@ async function cancel(request: CallableRequest) {
   // honours it (see settle), so cancelling never loses a real payment.
   if (typeof order.paymentId === "string" && order.paymentId) {
     try {
-      const cfg = gatewayConfig();
-      await fetch(`${cfg.baseUrl}/api/v1/checkout/${encodeURIComponent(order.paymentId)}/cancel`, {
-        method: "POST",
-        headers: headers(cfg),
-        signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
-      });
+      if (gatewayEnabled()) {
+        await callGateway("/v1/youpi/call", {
+          operation: "cancelCheckout",
+          body: {paymentId: order.paymentId, merchantId: env("YOUPI_MERCHANT_ID")},
+        }, {signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS)});
+      } else {
+        const cfg = gatewayConfig();
+        await fetch(`${cfg.baseUrl}/api/v1/checkout/${encodeURIComponent(order.paymentId)}/cancel`, {
+          method: "POST",
+          headers: headers(cfg),
+          signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+        });
+      }
     } catch (err) {
       console.warn(`[planPayments] cancel of ${orderId} not sent:`, (err as Error).message);
     }
@@ -515,6 +570,21 @@ export const planPayments = onCall({region: REGION, maxInstances: 10}, async (re
 
 /** What YouPI says about a payment when asked directly. */
 async function confirmWithGateway(paymentId: string): Promise<Record<string, unknown>> {
+  if (gatewayEnabled()) {
+    try {
+      return await callGateway<Record<string, unknown>>("/v1/youpi/call", {
+        operation: "getPayment",
+        body: {paymentId, merchantId: env("YOUPI_MERCHANT_ID")},
+      }, {signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS)});
+    } catch (err) {
+      if (err instanceof GatewayError) {
+        if (err.status === 404) return {};
+        throw new GatewayUnavailable(`HTTP ${err.status}`);
+      }
+      throw new GatewayUnavailable((err as Error).message);
+    }
+  }
+
   let cfg: GatewayConfig;
   try {
     cfg = gatewayConfig();
@@ -732,14 +802,17 @@ export const youpiWebhook = onRequest(
       res.status(405).send("Method not allowed");
       return;
     }
-    const check = verifyGatewaySignature(
-      (req as unknown as {rawBody?: Buffer}).rawBody,
-      req.get("x-gateway-signature") ?? undefined,
-    );
-    if (!check.ok) {
-      console.error(`[youpiWebhook] rejected: ${check.reason}`);
-      res.status(check.reason === "secret_unset" ? 500 : 401).send("Unauthorized");
-      return;
+    const fromGateway = await isFromGateway(req);
+    if (!fromGateway) {
+      const check = verifyGatewaySignature(
+        (req as unknown as {rawBody?: Buffer}).rawBody,
+        req.get("x-gateway-signature") ?? undefined,
+      );
+      if (!check.ok) {
+        console.error(`[youpiWebhook] rejected: ${check.reason}`);
+        res.status(check.reason === "secret_unset" ? 500 : 401).send("Unauthorized");
+        return;
+      }
     }
 
     const delivery = req.get("x-gateway-delivery-id") ?? "";

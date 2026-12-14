@@ -19,6 +19,7 @@ import 'package:doctor_management_app/core/widgets/map_location_picker.dart';
 import 'package:doctor_management_app/core/widgets/places_autocomplete_field.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
+import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -475,6 +476,39 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     });
   }
 
+  /// The address of this patient's latest home visit, if any: a returning
+  /// patient's home is filled in with one tap instead of found again.
+  Visit? _lastHome(List<Visit> visits) {
+    Visit? best;
+    for (final v in visits) {
+      final has =
+          v.address.trim().isNotEmpty ||
+          (v.mapsLink?.trim().isNotEmpty ?? false) ||
+          (v.latitude != null && v.longitude != null);
+      if (!has) continue;
+      if (best == null || v.scheduledStart.isAfter(best.scheduledStart)) {
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  void _useSaved(Visit v) {
+    final text = v.address.trim().isNotEmpty
+        ? v.address.trim()
+        : (v.mapsLink ?? '').trim();
+    _addressController.text = text;
+    final lat = v.latitude ?? pointFromMapsLink(text)?.latitude;
+    final lng = v.longitude ?? pointFromMapsLink(text)?.longitude;
+    if (lat != null && lng != null) {
+      _onPlaceChosen(
+        PlaceSelection(address: text, latitude: lat, longitude: lng),
+      );
+    } else {
+      setState(() {});
+    }
+  }
+
   void _onMapUse(MapPick pick) {
     _addressController.text = pick.address;
     _setHome(pick.latitude, pick.longitude);
@@ -491,6 +525,9 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
       widget.patient.phone,
     );
 
+    final savedHome = _lastHome(
+      ref.watch(visitsForPatientProvider(widget.patient.id)).value ?? const [],
+    );
     final doctorsAsync = ref.watch(clinicDoctorsProvider);
     final doctors = doctorsAsync.value ?? const [];
     if (doctors.length > 1 && _attendingDoctorUid == null) {
@@ -583,8 +620,19 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
                   0,
                 ),
                 child: CruFieldFrame(
-                  label: 'Home address or Maps link',
+                  label: 'Location',
                   optional: true,
+                  // A returning patient: their last home address, one tap.
+                  trailing:
+                      savedHome == null ||
+                          _addressController.text.trim().isNotEmpty
+                      ? null
+                      : CruLink(
+                          label: 'Use saved address',
+                          onPressed: _isSaving
+                              ? null
+                              : () => _useSaved(savedHome),
+                        ),
                   help: isLink
                       ? 'Maps link — directions will open from it'
                       : null,
@@ -594,7 +642,7 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
                     child: PlacesAutocompleteField(
                       controller: _addressController,
                       enabled: !_isSaving,
-                      hint: 'Search a place or paste a Maps link',
+                      hint: 'Home address or Maps link',
                       onTextChanged: _onAddressTyped,
                       onPlaceSelected: _onPlaceChosen,
                       pinActive: _mapOpen,

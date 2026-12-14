@@ -441,11 +441,16 @@ class PaymentQr extends StatelessWidget {
     required this.data,
     required this.size,
     required this.label,
+    this.center,
   });
 
   final String data;
   final double size;
   final String label;
+
+  /// A small mark over the middle, as payment apps show their logo. The
+  /// code is then made with high error correction so it still scans.
+  final Widget? center;
 
   @override
   Widget build(BuildContext context) {
@@ -458,9 +463,19 @@ class PaymentQr extends StatelessWidget {
           color: CruColors.day.surface,
           shape: cruShape(CruRadius.control),
         ),
-        child: CustomPaint(
-          size: Size.square(size),
-          painter: _QrPainter(data, CruColors.day.label),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CustomPaint(
+              size: Size.square(size),
+              painter: _QrPainter(
+                data,
+                CruColors.day.label,
+                high: center != null,
+              ),
+            ),
+            ?center,
+          ],
         ),
       ),
     );
@@ -468,21 +483,22 @@ class PaymentQr extends StatelessWidget {
 }
 
 class _QrPainter extends CustomPainter {
-  const _QrPainter(this.data, this.color);
+  const _QrPainter(this.data, this.color, {this.high = false});
 
   final String data;
   final Color color;
+  final bool high;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = color
       ..isAntiAlias = false;
-    final elements = Barcode.qrCode().make(
-      data,
-      width: size.width,
-      height: size.height,
-    );
+    final elements = Barcode.qrCode(
+      errorCorrectLevel: high
+          ? BarcodeQRCorrectionLevel.high
+          : BarcodeQRCorrectionLevel.low,
+    ).make(data, width: size.width, height: size.height);
     for (final e in elements) {
       if (e is BarcodeBar && e.black) {
         canvas.drawRect(Rect.fromLTWH(e.left, e.top, e.width, e.height), paint);
@@ -491,5 +507,6 @@ class _QrPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_QrPainter old) => old.data != data || old.color != color;
+  bool shouldRepaint(_QrPainter old) =>
+      old.data != data || old.color != color || old.high != high;
 }

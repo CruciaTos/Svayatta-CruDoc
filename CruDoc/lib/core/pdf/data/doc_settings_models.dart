@@ -28,6 +28,8 @@ class ClinicDocSettings {
     this.termsText = '',
     this.upiId = '',
     this.upiName = '',
+    this.upiId2 = '',
+    this.upiId3 = '',
     this.bankAccountName = '',
     this.bankAccountNumber = '',
     this.bankIfsc = '',
@@ -57,6 +59,16 @@ class ClinicDocSettings {
   final String termsText;
   final String upiId;
   final String upiName;
+
+  /// Up to two more UPI IDs; each gets its own QR when collecting.
+  final String upiId2;
+  final String upiId3;
+
+  /// The saved UPI IDs in order, empty ones left out (at most 3).
+  List<String> get upiIds => [
+    for (final id in [upiId, upiId2, upiId3])
+      if (id.trim().isNotEmpty) id.trim(),
+  ];
   final String bankAccountName;
   final String bankAccountNumber;
   final String bankIfsc;
@@ -99,6 +111,8 @@ class ClinicDocSettings {
     String? termsText,
     String? upiId,
     String? upiName,
+    String? upiId2,
+    String? upiId3,
     String? bankAccountName,
     String? bankAccountNumber,
     String? bankIfsc,
@@ -127,6 +141,8 @@ class ClinicDocSettings {
     termsText: termsText ?? this.termsText,
     upiId: upiId ?? this.upiId,
     upiName: upiName ?? this.upiName,
+    upiId2: upiId2 ?? this.upiId2,
+    upiId3: upiId3 ?? this.upiId3,
     bankAccountName: bankAccountName ?? this.bankAccountName,
     bankAccountNumber: bankAccountNumber ?? this.bankAccountNumber,
     bankIfsc: bankIfsc ?? this.bankIfsc,
@@ -157,6 +173,8 @@ class ClinicDocSettings {
     'termsText': termsText,
     'upiId': upiId,
     'upiName': upiName,
+    'upiId2': upiId2,
+    'upiId3': upiId3,
     'bankAccountName': bankAccountName,
     'bankAccountNumber': bankAccountNumber,
     'bankIfsc': bankIfsc,
@@ -189,6 +207,8 @@ class ClinicDocSettings {
       termsText: _s(m['termsText']),
       upiId: _s(m['upiId']),
       upiName: _s(m['upiName']),
+      upiId2: _s(m['upiId2']),
+      upiId3: _s(m['upiId3']),
       bankAccountName: _s(m['bankAccountName']),
       bankAccountNumber: _s(m['bankAccountNumber']),
       bankIfsc: _s(m['bankIfsc']),

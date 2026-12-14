@@ -50,7 +50,7 @@ Future<void> openSessionCollect(
 }
 
 /// The ways of receiving money that open under their row.
-enum _Way { upi, bank, apps }
+enum _Way { bank, apps }
 
 /// Other payment apps, by the scheme that opens each.
 const _apps = [
@@ -275,46 +275,63 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     _errorBelow = below;
   });
 
-  /// The QR card for the clinic's UPI ID, made on the phone from the ID
+  /// The QR card for the clinic's UPI IDs, made on the phone from each ID
   /// (with the amount when one is entered). "Received" records it as UPI.
-  Future<void> _showUpiQr(ClinicDocSettings s, String upiId) async {
+  Future<void> _showUpiQr(ClinicDocSettings s, int index) async {
     final payee = s.upiName.trim().isNotEmpty
         ? s.upiName.trim()
         : s.name.trim();
-    final choice = await showDialog<_UpiQrChoice>(
+    // The total of the sessions ticked above (or the amount typed), so the
+    // patient's app opens with it filled in.
+    final amount = _total > 0 ? _total : null;
+    final choice = await showDialog<(_UpiQrChoice, int)>(
       context: context,
       builder: (_) => _UpiQrCard(
         payee: payee,
-        upiId: upiId,
-        amount: _ready ? _total : null,
-        uri: buildUpiUri(
-          upiId: upiId,
+        upiIds: s.upiIds,
+        initial: index,
+        amount: amount,
+        canReceive: _ready,
+        uriFor: (id) => buildUpiUri(
+          upiId: id,
           payeeName: payee,
-          amount: _ready ? _total : null,
+          amount: amount,
           note: _single ? 'Payment' : 'Sessions',
         ),
       ),
     );
-    if (!mounted) return;
-    switch (choice) {
+    if (!mounted || choice == null) return;
+    switch (choice.$1) {
       case _UpiQrChoice.received:
         await _collect(PaymentMode.upi);
       case _UpiQrChoice.change:
-        await _editUpi(s);
-      case null:
-        break;
+        await _editUpi(s, choice.$2);
+      case _UpiQrChoice.remove:
+        await _saveUpiIds([...s.upiIds]..removeAt(choice.$2));
     }
   }
 
-  Future<void> _editUpi(ClinicDocSettings settings) async {
+  /// Adds (at the end) or changes the UPI ID at [index].
+  Future<void> _editUpi(ClinicDocSettings settings, int index) async {
+    final ids = [...settings.upiIds];
     final upi = await showDialog<String>(
       context: context,
-      builder: (_) => _UpiDialog(initial: settings.upiId),
+      builder: (_) => _UpiDialog(initial: index < ids.length ? ids[index] : ''),
     );
     if (upi == null || !mounted) return;
+    index < ids.length ? ids[index] = upi : ids.add(upi);
+    await _saveUpiIds(ids);
+  }
+
+  /// Up to three, in order, so removing one moves the rest up.
+  Future<void> _saveUpiIds(List<String> ids) async {
+    String at(int i) => i < ids.length ? ids[i] : '';
     try {
-      await DocRepository.instance.savePaymentFields({'upiId': upi});
-      if (mounted) setState(() => _open = _Way.upi);
+      await DocRepository.instance.savePaymentFields({
+        'upiId': at(0),
+        'upiId2': at(1),
+        'upiId3': at(2),
+      });
     } catch (e) {
       debugPrint('UPI ID save failed: $e');
       if (mounted) _fail("Couldn't save. Ask the clinic owner to.");
@@ -526,7 +543,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final settings = ref.watch(clinicDocSettingsProvider).value;
-    final upiId = settings?.upiId.trim() ?? '';
+    final upiIds = settings?.upiIds ?? const <String>[];
     final bank = settings == null
         ? const <(String, String)>[]
         : bankTransferRows(
@@ -563,22 +580,30 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
             : () => _fail('Enter what to collect first.'),
         child: null,
       ),
-      _WayRow(
-        leading: PayBrandIcon(
-          payBrandForUpiId(upiId) ?? PayBrand.upi,
-          size: _tile,
+      // Each saved UPI ID (up to 3) shows its own QR, as a UPI app does.
+      for (var i = 0; i < upiIds.length; i++)
+        _WayRow(
+          leading: PayBrandIcon(
+            payBrandForUpiId(upiIds[i]) ?? PayBrand.upi,
+            size: _tile,
+          ),
+          title: upiIds.length == 1 ? 'UPI ID' : 'UPI ID ${i + 1}',
+          detail: upiIds[i],
+          open: false,
+          onTap: () => _showUpiQr(settings!, i),
+          child: null,
         ),
-        title: 'UPI ID',
-        detail: upiId.isEmpty ? 'Add your UPI ID' : upiId,
-        open: false,
-        // Typed once; a tap then shows its QR, as a UPI app does.
-        onTap: settings == null
-            ? null
-            : upiId.isEmpty
-            ? () => _editUpi(settings)
-            : () => _showUpiQr(settings, upiId),
-        child: null,
-      ),
+      if (settings != null && upiIds.length < 3)
+        _WayRow(
+          leading: PayBrandIcon(PayBrand.upi, size: _tile),
+          title: upiIds.isEmpty ? 'UPI ID' : 'Add another UPI ID',
+          detail: upiIds.isEmpty
+              ? 'Add your UPI ID'
+              : 'Up to 3, each with its own QR',
+          open: false,
+          onTap: () => _editUpi(settings, upiIds.length),
+          child: null,
+        ),
       if (bank.isNotEmpty)
         _WayRow(
           leading: BankMark(bankName: settings!.bankName, size: _tile),
@@ -1252,92 +1277,165 @@ class _UpiDialogState extends State<_UpiDialog> {
   }
 }
 
-enum _UpiQrChoice { received, change }
+enum _UpiQrChoice { received, change, remove }
 
-/// The clinic's UPI QR as a card, like a payment app's "Scan to pay":
-/// payee name, the QR, and the UPI ID with a copy button under it.
-class _UpiQrCard extends StatelessWidget {
+/// The clinic's UPI QR as a card, like a payment app's "Scan to pay": the
+/// payee, a large QR with the UPI mark in the middle, the amount, and the
+/// UPI ID small with a copy button. With several IDs, chips switch between
+/// them. Pops (choice, index of the ID shown).
+class _UpiQrCard extends StatefulWidget {
   const _UpiQrCard({
     required this.payee,
-    required this.upiId,
-    required this.uri,
+    required this.upiIds,
+    required this.initial,
+    required this.uriFor,
+    required this.canReceive,
     this.amount,
   });
 
+  /// Every ticked session has its amount, so it can be recorded.
+  final bool canReceive;
   final String payee;
-  final String upiId;
-  final String uri;
+  final List<String> upiIds;
+  final int initial;
+  final String Function(String upiId) uriFor;
   final double? amount;
+
+  @override
+  State<_UpiQrCard> createState() => _UpiQrCardState();
+}
+
+class _UpiQrCardState extends State<_UpiQrCard> {
+  late int _index = widget.initial.clamp(0, widget.upiIds.length - 1);
+
+  void _pop(_UpiQrChoice choice) => Navigator.of(context).pop((choice, _index));
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    final id = widget.upiIds[_index];
+    final brand = payBrandForUpiId(id) ?? PayBrand.upi;
     return Dialog(
       backgroundColor: c.surface,
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: CruSpace.s16,
+        vertical: CruSpace.s24,
+      ),
       shape: RoundedSuperellipseBorder(
         borderRadius: BorderRadius.circular(CruRadius.card),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          CruSpace.s24,
-          CruSpace.s12,
-          CruSpace.s24,
-          CruSpace.s24,
-        ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(CruSpace.s20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: IconButton(
-                tooltip: 'Close',
-                icon: CruIcon(CruIcons.close, size: 18, color: c.label2),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
+            Row(
+              children: [
+                CruMonogram(name: widget.payee.isEmpty ? '?' : widget.payee),
+                const SizedBox(width: CruSpace.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.payee.isEmpty ? 'Scan to pay' : widget.payee,
+                        style: CruType.headline.tint(c.label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        'Scan to pay with any UPI app',
+                        style: CruType.subhead.tint(c.label2),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  icon: CruIcon(CruIcons.close, size: 18, color: c.label2),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
             ),
-            if (payee.isNotEmpty)
-              Text(
-                payee,
-                textAlign: TextAlign.center,
-                style: CruType.title2.tint(c.label),
+            if (widget.upiIds.length > 1) ...[
+              const SizedBox(height: CruSpace.s12),
+              Wrap(
+                spacing: CruSpace.s8,
+                runSpacing: CruSpace.s8,
+                children: [
+                  for (var i = 0; i < widget.upiIds.length; i++)
+                    CruCapsuleButton(
+                      label: 'UPI ${i + 1}',
+                      kind: i == _index
+                          ? CruCapsuleKind.tinted
+                          : CruCapsuleKind.inset,
+                      onPressed: () => setState(() => _index = i),
+                    ),
+                ],
               ),
+            ],
             const SizedBox(height: CruSpace.s16),
-            Center(
-              child: PaymentQr(
-                data: uri,
-                size: 240,
-                label: 'UPI payment QR code',
-              ),
+            // As wide as the card allows: the QR is what this is for.
+            LayoutBuilder(
+              builder: (context, box) {
+                final side = box.maxWidth - CruSpace.s20 * 2 - 2;
+                return DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: RoundedSuperellipseBorder(
+                      borderRadius: BorderRadius.circular(CruRadius.control),
+                      side: BorderSide(color: c.hairline),
+                    ),
+                  ),
+                  child: Center(
+                    child: PaymentQr(
+                      key: ValueKey(id),
+                      data: widget.uriFor(id),
+                      size: side,
+                      label: 'UPI payment QR code for $id',
+                      center: Container(
+                        padding: const EdgeInsets.all(CruSpace.s8),
+                        decoration: ShapeDecoration(
+                          color: CruColors.day.surface,
+                          shape: const CircleBorder(),
+                          shadows: const [
+                            BoxShadow(blurRadius: 8, color: Color(0x22000000)),
+                          ],
+                        ),
+                        child: PayBrandIcon(brand, size: side * 0.12),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
-            const SizedBox(height: CruSpace.s12),
-            if (amount case final a?)
+            if (widget.amount case final a?) ...[
+              const SizedBox(height: CruSpace.s16),
               Text(
                 DashFormat.rupees(a),
                 textAlign: TextAlign.center,
-                style: CruType.title2.tabular.tint(c.label),
+                style: CruType.title.tabular.tint(c.label),
               ),
-            Text(
-              'Scan to pay with any UPI app',
-              textAlign: TextAlign.center,
-              style: CruType.subhead.tint(c.label2),
-            ),
-            const SizedBox(height: CruSpace.s12),
+            ],
+            const SizedBox(height: CruSpace.s8),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Flexible(
                   child: Text(
-                    'UPI ID: $upiId',
+                    id,
                     textAlign: TextAlign.center,
-                    style: CruType.callout.w500.tint(c.label),
+                    style: CruType.caption.tint(c.label2),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 IconButton(
                   tooltip: 'Copy UPI ID',
-                  icon: CruIcon(CruIcons.copy, size: 18, color: c.label2),
+                  visualDensity: VisualDensity.compact,
+                  icon: CruIcon(CruIcons.copy, size: 14, color: c.label3),
                   onPressed: () {
-                    Clipboard.setData(ClipboardData(text: upiId));
+                    Clipboard.setData(ClipboardData(text: id));
                     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                       const SnackBar(content: Text('UPI ID copied')),
                     );
@@ -1345,20 +1443,30 @@ class _UpiQrCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: CruSpace.s16),
-            if (amount != null)
+            if (widget.canReceive) ...[
+              const SizedBox(height: CruSpace.s12),
               CruButton(
                 label: 'Received, mark collected',
-                kind: CruButtonKind.primary,
+                icon: CruIcons.check,
                 expand: true,
-                onPressed: () =>
-                    Navigator.of(context).pop(_UpiQrChoice.received),
+                large: true,
+                onPressed: () => _pop(_UpiQrChoice.received),
               ),
-            Center(
-              child: CruLink(
-                label: 'Change UPI ID',
-                onPressed: () => Navigator.of(context).pop(_UpiQrChoice.change),
-              ),
+            ],
+            const SizedBox(height: CruSpace.s4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: CruSpace.s24,
+              children: [
+                CruLink(
+                  label: 'Change',
+                  onPressed: () => _pop(_UpiQrChoice.change),
+                ),
+                CruLink(
+                  label: 'Remove',
+                  onPressed: () => _pop(_UpiQrChoice.remove),
+                ),
+              ],
             ),
           ],
         ),

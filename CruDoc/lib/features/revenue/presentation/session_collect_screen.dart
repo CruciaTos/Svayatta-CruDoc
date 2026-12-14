@@ -24,22 +24,29 @@ import 'package:doctor_management_app/features/revenue/data/providers/revenue_pr
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collected_tick.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/pay_brand_icons.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// Collect payment from one patient. With [visits] those sessions arrive
-/// ticked under their patient; with none, the patient is chosen here.
+/// Collect payment from one patient, as a sheet over where the doctor was.
+/// With [visits] those sessions arrive ticked under their patient; with
+/// none, the patient is chosen here.
 Future<void> openSessionCollect(
   BuildContext context, {
   String? patientName,
   List<Visit> visits = const [],
 }) {
-  return Navigator.of(context, rootNavigator: true).push(
-    MaterialPageRoute<void>(
-      builder: (_) => MobileHostPage(
-        child: SessionCollectScreen(patientName: patientName, visits: visits),
-      ),
+  return showModalBottomSheet<void>(
+    context: mobileRoot(context),
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: context.cru.surface,
+    shape: const RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(CruRadius.card)),
     ),
+    builder: (_) =>
+        SessionCollectScreen(patientName: patientName, visits: visits),
   );
 }
 
@@ -48,10 +55,10 @@ enum _Way { upi, qr, bank, apps }
 
 /// Other payment apps, by the scheme that opens each.
 const _apps = [
-  ('Google Pay', 'tez://upi/'),
-  ('PhonePe', 'phonepe://'),
-  ('Paytm', 'paytmmp://'),
-  ('BHIM', 'bhim://'),
+  (PayBrand.gpay, 'tez://upi/'),
+  (PayBrand.phonepe, 'phonepe://'),
+  (PayBrand.paytm, 'paytmmp://'),
+  (PayBrand.bhim, 'bhim://'),
 ];
 
 class SessionCollectScreen extends ConsumerStatefulWidget {
@@ -74,6 +81,9 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   static const _motion = Duration(milliseconds: 220);
   static const _rowsShown = 4;
   static const _rowHeight = CruSpace.s32 + CruSpace.s24;
+
+  /// The brand mark beside each way of receiving.
+  static const double _tile = 40;
 
   final _rowsScroll = ScrollController();
 
@@ -539,7 +549,10 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
 
     final ways = <Widget>[
       _WayRow(
-        icon: CruIcons.rupee,
+        leading: PayBrandIcon(
+          payBrandForUpiId(upiId) ?? PayBrand.upi,
+          size: _tile,
+        ),
         title: 'UPI ID',
         detail: upiId.isEmpty ? 'Add your UPI ID' : upiId,
         open: _open == _Way.upi,
@@ -553,7 +566,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
             : _upiQr(c, settings, upiId),
       ),
       _WayRow(
-        icon: CruIcons.qrCode,
+        leading: _plainTile(c, CruIcons.qrCode),
         title: 'My QR codes',
         detail: '${_qrs.length} of ${OwnQrStore.max} saved',
         open: _open == _Way.qr,
@@ -562,16 +575,18 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       ),
       if (bank.isNotEmpty)
         _WayRow(
-          icon: CruIcons.bank,
+          leading: BankMark(bankName: settings!.bankName, size: _tile),
           title: 'Bank account',
-          detail: 'Account number and IFSC',
+          detail: settings.bankName.trim().isEmpty
+              ? 'Account number and IFSC'
+              : settings.bankName.trim(),
           open: _open == _Way.bank,
           onTap: () => _toggle(_Way.bank),
-          child: _bankDetails(c, settings!, bank),
+          child: _bankDetails(c, settings, bank),
         ),
       if (phoneApps)
         _WayRow(
-          icon: CruIcons.wallet,
+          leading: const PayAppsCluster(size: _tile),
           title: 'Other payment apps',
           detail: 'Open the app and show its QR',
           open: _open == _Way.apps,
@@ -579,14 +594,13 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: CruSpace.s8,
-                runSpacing: CruSpace.s8,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  for (final (name, scheme) in _apps)
-                    CruCapsuleButton(
-                      label: name,
-                      onPressed: () => _openApp(name, scheme),
+                  for (final (brand, scheme) in _apps)
+                    _AppButton(
+                      brand: brand,
+                      onTap: () => _openApp(brand.label, scheme),
                     ),
                 ],
               ),
@@ -597,137 +611,233 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         ),
     ];
 
-    // No backing out while the money is being written.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final cashLabel = _saving
+        ? 'Saving…'
+        : _total > 0
+        ? 'Received ${DashFormat.rupees(_total)} in cash'
+        : 'Received in cash';
+
+    // No backing out while the money is being written. A sheet like the
+    // others: a title, a form that scrolls, and the buttons in the column
+    // below it, so they never cover a field.
     return PopScope(
       canPop: !_saving,
-      child: Center(
+      child: Align(
+        alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: CruSize.remindersDialog),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              CruSpace.s16,
-              CruSpace.s8,
-              CruSpace.s16,
-              CruSpace.s32,
-            ),
-            children: [
-              Text('Collect payment', style: CruType.title2.tint(c.label)),
-              const SizedBox(height: CruSpace.s12),
-              if (widget.visits.isEmpty)
-                CruPickerField(
-                  label: 'Patient',
-                  icon: CruIcons.search,
-                  value: _patientId == null ? null : _patientName,
-                  placeholder: 'Search by name or phone',
-                  onTap: _choosePatient,
-                )
-              else
-                Text(_patientName, style: CruType.text.tint(c.label2)),
-              const SizedBox(height: CruSpace.s16),
-              AnimatedSize(
-                duration: _motion,
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: _sessions.isEmpty && !_single
-                    ? const SizedBox(width: double.infinity)
-                    : TweenAnimationBuilder<double>(
-                        key: ValueKey(_patientId),
-                        // Already there when they came picked.
-                        tween: Tween(
-                          begin: widget.visits.isEmpty ? 0 : 1,
-                          end: 1,
-                        ),
-                        duration: _motion,
-                        curve: Curves.easeOutCubic,
-                        builder: (context, t, child) => Opacity(
-                          opacity: t,
-                          child: Transform.translate(
-                            offset: Offset(0, (1 - t) * CruSpace.s16),
-                            child: child,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: keyboard),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    CruSpace.s24,
+                    CruSpace.s12,
+                    CruSpace.s24,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 44,
+                          height: 5,
+                          margin: const EdgeInsets.only(bottom: CruSpace.s20),
+                          decoration: ShapeDecoration(
+                            color: c.track,
+                            shape: cruShape(CruRadius.full),
                           ),
                         ),
-                        child: _owed(c),
                       ),
-              ),
-              if (_patientId != null && !_loaded) ...[
-                if (_loading)
-                  Center(
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: c.accent,
-                    ),
-                  )
-                else ...[
-                  Text(
-                    "Couldn't load sessions.",
-                    style: CruType.subhead.tint(c.redText),
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: CruLink(
-                      label: 'Try again',
-                      onPressed: () => _reload(),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: CruSpace.s16),
-              ],
-              CruTextField(
-                label: 'Note',
-                optional: true,
-                controller: _note,
-                enabled: !_saving,
-                textCapitalization: TextCapitalization.sentences,
-              ),
-              const SizedBox(height: CruSpace.s20),
-              CruButton(
-                label: _saving
-                    ? 'Saving…'
-                    : _total > 0
-                    ? 'Received ${DashFormat.rupees(_total)} in cash'
-                    : 'Received in cash',
-                icon: CruIcons.check,
-                expand: true,
-                large: true,
-                onPressed: _saving || !_ready
-                    ? null
-                    : () => _collect(PaymentMode.cash, below: false),
-              ),
-              if (_error case final error? when !_errorBelow) ...[
-                const SizedBox(height: CruSpace.s12),
-                Text(error, style: CruType.subhead.tint(c.redText)),
-              ],
-              const SizedBox(height: CruSpace.s20),
-              Text('Or receive it by', style: CruType.headline.tint(c.label)),
-              const SizedBox(height: CruSpace.s8),
-              if (awaitingSms) ...[
-                Text(
-                  'Waiting for bank SMS…',
-                  style: CruType.subhead.tint(c.amberText),
-                ),
-                const SizedBox(height: CruSpace.s8),
-              ],
-              CruCard(
-                padding: const EdgeInsets.symmetric(vertical: CruSpace.s4),
-                child: Column(
-                  children: [
-                    for (var i = 0; i < ways.length; i++) ...[
-                      if (i > 0) const _Dashes(),
-                      ways[i],
+                      Text(
+                        'Collect payment',
+                        style: CruType.title2.tint(c.label),
+                      ),
+                      if (widget.visits.isNotEmpty) ...[
+                        const SizedBox(height: CruSpace.s2),
+                        Text(
+                          _patientName,
+                          style: CruType.subhead.w500.tint(c.label2),
+                        ),
+                      ],
+                      const SizedBox(height: CruSpace.s16),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (_error case final error? when _errorBelow) ...[
-                const SizedBox(height: CruSpace.s12),
-                Text(error, style: CruType.subhead.tint(c.redText)),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s24,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (widget.visits.isEmpty) ...[
+                          CruPickerField(
+                            label: 'Patient',
+                            icon: CruIcons.search,
+                            value: _patientId == null ? null : _patientName,
+                            placeholder: 'Search by name or phone',
+                            onTap: _choosePatient,
+                          ),
+                          const SizedBox(height: CruSpace.s16),
+                        ],
+                        AnimatedSize(
+                          duration: _motion,
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: _sessions.isEmpty && !_single
+                              ? const SizedBox(width: double.infinity)
+                              : TweenAnimationBuilder<double>(
+                                  key: ValueKey(_patientId),
+                                  // Already there when they came picked.
+                                  tween: Tween(
+                                    begin: widget.visits.isEmpty ? 0 : 1,
+                                    end: 1,
+                                  ),
+                                  duration: _motion,
+                                  curve: Curves.easeOutCubic,
+                                  builder: (context, t, child) => Opacity(
+                                    opacity: t,
+                                    child: Transform.translate(
+                                      offset: Offset(0, (1 - t) * CruSpace.s16),
+                                      child: child,
+                                    ),
+                                  ),
+                                  child: _owed(c),
+                                ),
+                        ),
+                        if (_patientId != null && !_loaded) ...[
+                          if (_loading)
+                            Center(
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: c.accent,
+                              ),
+                            )
+                          else ...[
+                            Text(
+                              "Couldn't load sessions.",
+                              style: CruType.subhead.tint(c.redText),
+                            ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: CruLink(
+                                label: 'Try again',
+                                onPressed: () => _reload(),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: CruSpace.s16),
+                        ],
+                        CruTextField(
+                          label: 'Note',
+                          optional: true,
+                          controller: _note,
+                          enabled: !_saving,
+                          textCapitalization: TextCapitalization.sentences,
+                        ),
+                        const SizedBox(height: CruSpace.s20),
+                        Text(
+                          'Or receive it by',
+                          style: CruType.headline.tint(c.label),
+                        ),
+                        const SizedBox(height: CruSpace.s8),
+                        if (awaitingSms) ...[
+                          Text(
+                            'Waiting for bank SMS…',
+                            style: CruType.subhead.tint(c.amberText),
+                          ),
+                          const SizedBox(height: CruSpace.s8),
+                        ],
+                        CruCard(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: CruSpace.s4,
+                          ),
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < ways.length; i++) ...[
+                                if (i > 0) const _Dashes(),
+                                ways[i],
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (_error case final error? when _errorBelow) ...[
+                          const SizedBox(height: CruSpace.s12),
+                          Text(error, style: CruType.subhead.tint(c.redText)),
+                        ],
+                        const SizedBox(height: CruSpace.s16),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_error case final error? when !_errorBelow)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      CruSpace.s24,
+                      CruSpace.s8,
+                      CruSpace.s24,
+                      0,
+                    ),
+                    child: Text(error, style: CruType.subhead.tint(c.redText)),
+                  ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    CruSpace.s24,
+                    CruSpace.s12,
+                    CruSpace.s24,
+                    keyboard > 0 ? CruSpace.s12 : CruSpace.s24,
+                  ),
+                  child: Row(
+                    children: [
+                      CruButton(
+                        label: 'Cancel',
+                        kind: CruButtonKind.secondary,
+                        large: true,
+                        onPressed: _saving
+                            ? null
+                            : () => Navigator.of(context).maybePop(),
+                      ),
+                      const SizedBox(width: CruSpace.s8),
+                      Expanded(
+                        child: CruButton(
+                          label: cashLabel,
+                          icon: CruIcons.check,
+                          expand: true,
+                          large: true,
+                          onPressed: _saving || !_ready
+                              ? null
+                              : () => _collect(PaymentMode.cash, below: false),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  /// A neutral icon tile, in the size of the brand marks beside it.
+  Widget _plainTile(CruColors c, CruIconData icon) => Container(
+    width: _tile,
+    height: _tile,
+    alignment: Alignment.center,
+    decoration: ShapeDecoration(
+      color: c.inset,
+      shape: cruShape(CruRadius.iconTile),
+    ),
+    child: CruIcon(icon, color: c.label2),
+  );
 
   static final _money = <TextInputFormatter>[
     // A pasted "1,500" would otherwise be cut to 1.
@@ -1013,7 +1123,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
 /// One way of receiving: its row, and what opens under it.
 class _WayRow extends StatelessWidget {
   const _WayRow({
-    required this.icon,
+    required this.leading,
     required this.title,
     required this.detail,
     required this.open,
@@ -1021,7 +1131,7 @@ class _WayRow extends StatelessWidget {
     required this.child,
   });
 
-  final CruIconData icon;
+  final Widget leading;
   final String title;
   final String detail;
   final bool open;
@@ -1042,7 +1152,7 @@ class _WayRow extends StatelessWidget {
               padding: const EdgeInsets.all(CruSpace.s16),
               child: Row(
                 children: [
-                  CruIcon(icon, color: c.label2),
+                  leading,
                   const SizedBox(width: CruSpace.s16),
                   Expanded(
                     child: Column(
@@ -1079,6 +1189,38 @@ class _WayRow extends StatelessWidget {
             child: child,
           ),
       ],
+    );
+  }
+}
+
+/// One payment app: its mark, its name, and a tap that opens it.
+class _AppButton extends StatelessWidget {
+  const _AppButton({required this.brand, required this.onTap});
+
+  final PayBrand brand;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Semantics(
+      button: true,
+      label: 'Open ${brand.label}',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(CruSpace.s4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PayBrandIcon(brand, size: 48),
+              const SizedBox(height: CruSpace.s6),
+              Text(brand.label, style: CruType.caption.w500.tint(c.label2)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

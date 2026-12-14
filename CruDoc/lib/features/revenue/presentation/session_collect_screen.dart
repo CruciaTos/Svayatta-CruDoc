@@ -116,6 +116,9 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   bool _smsOn = false;
   StreamSubscription<BankSms>? _sms;
 
+  /// A match is on screen waiting for the doctor's yes.
+  bool _confirming = false;
+
   static String _plain(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
@@ -343,16 +346,49 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       _ready &&
       (_total * 100).round() == paise;
 
-  /// A credit for exactly the total records it, once per message.
+  /// A credit for exactly the total is offered to the doctor, once per
+  /// message. The amount alone can't say who paid it, so nothing is recorded
+  /// without a yes.
   Future<void> _onSms(BankSms sms, DateTime since) async {
     // Sent well before we were waiting: a late message for earlier money.
     final late = sms.sent.isBefore(since.subtract(const Duration(minutes: 1)));
-    if (late || !_matches(sms.paise)) return;
-    if (!await PaymentSms.claim(sms.key) || !_matches(sms.paise)) return;
-    await _collect(
-      _open == _Way.bank ? PaymentMode.bankTransfer : PaymentMode.upi,
-      proof: ['Bank SMS', ?sms.ref].join(' '),
-    );
+    if (_confirming || late || !_matches(sms.paise)) return;
+    _confirming = true;
+    try {
+      if (!await PaymentSms.claim(sms.key) || !_matches(sms.paise)) return;
+      if (!mounted) return;
+      final yes = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: Text('${DashFormat.rupees(_total)} received'),
+          content: Text(
+            [
+              'Your bank SMS shows this amount.',
+              if (sms.ref case final ref?) 'Ref $ref',
+              'Is it from $_patientName?',
+            ].join('\n'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Not this one'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !_matches(sms.paise)) return;
+      await _collect(
+        _open == _Way.bank ? PaymentMode.bankTransfer : PaymentMode.upi,
+        proof: ['Bank SMS', ?sms.ref].join(' '),
+      );
+    } finally {
+      _confirming = false;
+    }
   }
 
   /// Records what came in by [mode], then celebrates.

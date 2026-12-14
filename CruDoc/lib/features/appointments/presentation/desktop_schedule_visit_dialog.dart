@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/advisor/presentation/booking_warn
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/google_places_service.dart';
+import 'package:doctor_management_app/core/utils/maps_link.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_cap_notice.dart';
@@ -103,7 +104,6 @@ class _DesktopScheduleVisitDialogState
   /// own reason.
   final List<(Patient, TextEditingController)> _others = [];
   final _address = TextEditingController();
-  final _mapsLink = TextEditingController();
   final _notes = TextEditingController();
 
   late DateTime _date;
@@ -181,7 +181,6 @@ class _DesktopScheduleVisitDialogState
       c.dispose();
     }
     _address.dispose();
-    _mapsLink.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -191,6 +190,26 @@ class _DesktopScheduleVisitDialogState
 
   bool get _canWhatsApp =>
       WhatsAppTemplateService.isValidWhatsAppPhone(widget.patient.phone);
+
+  /// The one address box holds an address or a pasted Maps link.
+  bool get _addressIsLink =>
+      _type == VisitType.home && looksLikeMapsLink(_address.text);
+
+  /// What is saved as the visit's address: nothing for a link, which is
+  /// kept as the link instead.
+  String get _savedAddress => _type != VisitType.home
+      ? 'Clinic'
+      : _addressIsLink
+      ? ''
+      : _address.text.trim();
+
+  String? get _savedMapsLink {
+    if (_type != VisitType.home) return null;
+    if (_addressIsLink) return normalizedMapsLink(_address.text);
+    final lat = _lat;
+    final lng = _lng;
+    return lat == null || lng == null ? null : mapsLinkForPoint(lat, lng);
+  }
 
   String? _trimmedOrNull(TextEditingController c) {
     final t = c.text.trim();
@@ -427,10 +446,10 @@ class _DesktopScheduleVisitDialogState
       patientId: patientId,
       scheduledStart: scheduledStart,
       durationMinutes: _duration,
-      address: _type == VisitType.home ? _address.text.trim() : 'Clinic',
+      address: _savedAddress,
       latitude: _lat,
       longitude: _lng,
-      mapsLink: _trimmedOrNull(_mapsLink),
+      mapsLink: _savedMapsLink,
       visitType: _type,
       status: VisitStatus.scheduled,
       treatmentType: reason,
@@ -445,10 +464,10 @@ class _DesktopScheduleVisitDialogState
       patientId: widget.patient.id,
       scheduledStart: scheduledStart,
       durationMinutes: _duration,
-      address: _type == VisitType.home ? _address.text.trim() : 'Clinic',
+      address: _savedAddress,
       latitude: _lat,
       longitude: _lng,
-      mapsLink: _trimmedOrNull(_mapsLink),
+      mapsLink: _savedMapsLink,
       visitType: _type,
       status: VisitStatus.scheduled,
       treatmentType: _trimmedOrNull(_reason),
@@ -731,30 +750,21 @@ class _DesktopScheduleVisitDialogState
                 if (_type == VisitType.home) ...[
                   _AddressField(
                     controller: _address,
-                    onChanged: _edited,
+                    onChanged: (text) {
+                      // Typed or pasted: a known place no longer holds,
+                      // unless a pasted Maps link names one.
+                      final point = pointFromMapsLink(text);
+                      _lat = point?.latitude;
+                      _lng = point?.longitude;
+                      _edited();
+                    },
                     onPlaceSelected: (lat, lng) {
                       _lat = lat;
                       _lng = lng;
-                      _mapsLink.text =
-                          'https://www.google.com/maps/search/?api=1&query=$lat,$lng';
                       _edited();
                     },
                     aiRevealKey: _revealAddress,
                     aiPending: _pendingAddress,
-                  ),
-                  CruMoreFields(
-                    label: 'Google Maps link',
-                    open: _mapsLink.text.isNotEmpty,
-                    children: [
-                      CruTextField(
-                        label: 'Google Maps link',
-                        optional: true,
-                        controller: _mapsLink,
-                        hint: 'https://maps.app.goo.gl/…',
-                        keyboardType: TextInputType.url,
-                        onChanged: _edited,
-                      ),
-                    ],
                   ),
                 ],
               ],
@@ -939,7 +949,8 @@ class _AddressFieldState extends ConsumerState<_AddressField> {
     widget.onChanged(value);
     _debounce?.cancel();
     final query = value.trim();
-    if (query.length < 3) {
+    // A pasted Maps link is not an address to search.
+    if (query.length < 3 || looksLikeMapsLink(query)) {
       setState(() {
         _predictions = const [];
         _loading = false;
@@ -994,10 +1005,10 @@ class _AddressFieldState extends ConsumerState<_AddressField> {
       mainAxisSize: MainAxisSize.min,
       children: [
         CruTextField(
-          label: 'Address',
+          label: 'Address or Maps link',
           controller: widget.controller,
           focusNode: _focus,
-          hint: 'Street, landmark or flat',
+          hint: 'Street, landmark, flat, or paste a Maps link',
           help: help,
           textCapitalization: TextCapitalization.words,
           trailing: _loading

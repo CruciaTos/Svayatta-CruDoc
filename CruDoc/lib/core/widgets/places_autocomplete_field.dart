@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/google_places_service.dart';
 import 'package:doctor_management_app/core/theme/cru_theme.dart';
+import 'package:doctor_management_app/core/utils/maps_link.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 
 /// Result returned by [PlacesAutocompleteField] when the user selects a
@@ -23,12 +26,9 @@ class PlaceSelection {
 
 /// A text field with Google Places Autocomplete suggestions.
 ///
-/// Drop-in replacement for a plain `TextField`: the caller supplies a
-/// [controller] and an [onPlaceSelected] callback that fires when the
-/// user taps a suggestion. If the user types a free-text address
-/// without selecting a suggestion, the controller's text is still
-/// available — matching the existing "optional address" behaviour the
-/// app already has.
+/// The suggestions open *above* the field, over whatever is there (the form,
+/// or the map), so the keyboard never hides them. Pasting a Google Maps link
+/// is not searched: the caller reads it with `pointFromMapsLink`.
 ///
 /// Works on all platforms (Android, iOS, Windows, Web) because it uses
 /// the Places API REST endpoint via [GooglePlacesService], not a
@@ -41,21 +41,29 @@ class PlacesAutocompleteField extends ConsumerStatefulWidget {
   /// Fires when the user taps a suggestion and coordinates are resolved.
   final ValueChanged<PlaceSelection>? onPlaceSelected;
 
+  /// Fires on every edit the user types or pastes (never on text the app
+  /// sets itself).
+  final ValueChanged<String>? onTextChanged;
+
   /// Hint text shown when the field is empty.
   final String? hint;
 
   /// Whether the field is enabled. Disabled during save operations.
   final bool enabled;
 
-  /// Makes the pin icon a button. Gets the icon's place on screen, after the
-  /// keyboard has closed.
-  final ValueChanged<Rect>? onPinTap;
+  /// Makes the pin icon a button that opens or closes the map.
+  final VoidCallback? onPinTap;
+
+  /// The map is open: the pin shows filled.
+  final bool pinActive;
 
   const PlacesAutocompleteField({
     super.key,
     required this.controller,
     this.onPlaceSelected,
+    this.onTextChanged,
     this.onPinTap,
+    this.pinActive = false,
     this.hint,
     this.enabled = true,
   });
@@ -69,13 +77,16 @@ class _PlacesAutocompleteFieldState
     extends ConsumerState<PlacesAutocompleteField> {
   final _places = GooglePlacesService.instance;
   final _focusNode = FocusNode();
+  final _overlay = OverlayPortalController();
+  final _link = LayerLink();
+  final _fieldKey = GlobalKey();
 
   List<PlacePrediction> _predictions = [];
   bool _loading = false;
   bool _suppressSuggestions = false;
   Timer? _debounce;
 
-  final _pinKey = GlobalKey();
+  bool get _showing => _predictions.isNotEmpty && !_suppressSuggestions;
 
   @override
   void initState() {
@@ -91,28 +102,41 @@ class _PlacesAutocompleteFieldState
     super.dispose();
   }
 
+  void _syncOverlay() {
+    if (_showing) {
+      if (!_overlay.isShowing) _overlay.show();
+    } else if (_overlay.isShowing) {
+      _overlay.hide();
+    }
+  }
+
+  void _setPredictions(List<PlacePrediction> list, {bool? loading}) {
+    setState(() {
+      _predictions = list;
+      if (loading != null) _loading = loading;
+    });
+    _syncOverlay();
+  }
+
   void _onFocusChange() {
     if (!_focusNode.hasFocus && mounted) {
       // Clear suggestions when the field loses focus (with a small
       // delay so onTap on a suggestion can fire first).
       Future.delayed(const Duration(milliseconds: 200), () {
-        if (mounted && !_focusNode.hasFocus) {
-          setState(() => _predictions = []);
-        }
+        if (mounted && !_focusNode.hasFocus) _setPredictions([]);
       });
     }
   }
 
   void _onChanged(String value) {
+    widget.onTextChanged?.call(value);
     _suppressSuggestions = false;
     _debounce?.cancel();
 
     final trimmed = value.trim();
-    if (trimmed.length < 3) {
-      setState(() {
-        _predictions = [];
-        _loading = false;
-      });
+    // A pasted Maps link is not an address to search.
+    if (trimmed.length < 3 || looksLikeMapsLink(trimmed)) {
+      _setPredictions([], loading: false);
       return;
     }
 
@@ -125,21 +149,15 @@ class _PlacesAutocompleteFieldState
       final near = await searchOriginNow(ref);
       final results = await _places.autocomplete(trimmed, near: near);
       if (!mounted || widget.controller.text.trim() != trimmed) return;
-      setState(() {
-        _predictions = results;
-        _loading = false;
-      });
+      _setPredictions(results, loading: false);
     });
   }
 
   Future<void> _onPredictionTap(PlacePrediction prediction) async {
     // Fill the field immediately with the description.
     widget.controller.text = prediction.description;
-    setState(() {
-      _predictions = [];
-      _suppressSuggestions = true;
-      _loading = true;
-    });
+    _suppressSuggestions = true;
+    _setPredictions([], loading: true);
 
     // Resolve lat/lng from the Place ID.
     final details = await _places.getPlaceDetails(prediction.placeId);
@@ -162,36 +180,17 @@ class _PlacesAutocompleteFieldState
     }
   }
 
-  Future<void> _onPinTap() async {
-    _debounce?.cancel();
-    setState(() {
-      _predictions = [];
-      _loading = false;
-    });
-    FocusManager.instance.primaryFocus?.unfocus();
-    // The sheet moves down as the keyboard closes; measure once it has.
-    final view = View.of(context);
-    for (var i = 0; i < 12 && view.viewInsets.bottom > 0; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
-    final box = _pinKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    widget.onPinTap?.call(box.localToGlobal(Offset.zero) & box.size);
-  }
-
   Widget _pinIcon(CruColors c) {
+    final active = widget.pinActive;
     final icon = Icon(
-      Icons.place_outlined,
+      active ? Icons.location_pin : Icons.place_outlined,
       size: CruSpace.s20,
       color: widget.onPinTap == null ? c.label3 : c.accent,
     );
     if (widget.onPinTap == null) return icon;
     return IconButton(
-      key: _pinKey,
-      tooltip: 'Choose on map',
-      onPressed: widget.enabled ? _onPinTap : null,
+      tooltip: active ? 'Close map' : 'Choose on map',
+      onPressed: widget.enabled ? widget.onPinTap : null,
       icon: icon,
     );
   }
@@ -222,67 +221,104 @@ class _PlacesAutocompleteFieldState
     );
   }
 
+  /// The suggestions, anchored to the field's top edge and growing upward.
+  Widget _suggestions(BuildContext overlayContext) {
+    final c = overlayContext.cru;
+    final box = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
+    final width = box?.size.width;
+    // Room above the field, below the status bar.
+    final above = box == null
+        ? 220.0
+        : box.localToGlobal(Offset.zero).dy -
+              MediaQuery.paddingOf(overlayContext).top -
+              CruSpace.s8;
+    final maxHeight = math.max(120.0, math.min(320.0, above));
+    return CompositedTransformFollower(
+      link: _link,
+      showWhenUnlinked: false,
+      targetAnchor: Alignment.topLeft,
+      followerAnchor: Alignment.bottomLeft,
+      offset: const Offset(0, -CruSpace.s4),
+      child: Align(
+        alignment: Alignment.bottomLeft,
+        child: TextFieldTapRegion(
+          child: Material(
+            color: c.surface,
+            elevation: 6,
+            shadowColor: c.label.withValues(alpha: 0.2),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(CruRadius.control),
+              side: BorderSide(color: c.cardBorder),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: maxHeight,
+                minWidth: width ?? 0,
+                maxWidth: width ?? double.infinity,
+              ),
+              child: ListView.separated(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                // Nearest match sits closest to the field.
+                reverse: true,
+                itemCount: _predictions.length,
+                separatorBuilder: (_, _) =>
+                    Divider(height: 1, color: c.separator),
+                itemBuilder: (context, index) {
+                  final p = _predictions[index];
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(
+                      Icons.place_outlined,
+                      size: CruSpace.s18,
+                      color: c.label3,
+                    ),
+                    title: Text(
+                      p.mainText,
+                      style: CruType.callout.tint(c.label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      p.secondaryText,
+                      style: CruType.caption.tint(c.label2),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => _onPredictionTap(p),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Start finding where the doctor is while they type.
     ref.watch(addressSearchOriginProvider);
-    final showSuggestions = _predictions.isNotEmpty && !_suppressSuggestions;
 
     final c = context.cru;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
+    return OverlayPortal(
+      controller: _overlay,
+      overlayChildBuilder: _suggestions,
+      child: CompositedTransformTarget(
+        link: _link,
+        child: TextField(
+          key: _fieldKey,
           controller: widget.controller,
           focusNode: _focusNode,
           enabled: widget.enabled,
           style: CruType.input.tint(c.label),
+          keyboardType: TextInputType.text,
           onChanged: _onChanged,
           decoration: _decoration,
         ),
-        if (showSuggestions)
-          Container(
-            margin: const EdgeInsets.only(top: CruSpace.s4),
-            constraints: const BoxConstraints(maxHeight: 220),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(CruRadius.control),
-              border: Border.all(color: c.cardBorder),
-            ),
-            child: ListView.separated(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              itemCount: _predictions.length,
-              separatorBuilder: (_, _) =>
-                  Divider(height: 1, color: c.separator),
-              itemBuilder: (context, index) {
-                final p = _predictions[index];
-                return ListTile(
-                  dense: true,
-                  leading: Icon(
-                    Icons.place_outlined,
-                    size: CruSpace.s18,
-                    color: c.label3,
-                  ),
-                  title: Text(
-                    p.mainText,
-                    style: CruType.callout.tint(c.label),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    p.secondaryText,
-                    style: CruType.caption.tint(c.label2),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => _onPredictionTap(p),
-                );
-              },
-            ),
-          ),
-      ],
+      ),
     );
   }
 }

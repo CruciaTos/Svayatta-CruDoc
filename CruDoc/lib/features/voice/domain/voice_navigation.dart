@@ -48,6 +48,12 @@ const voiceSpots = <VoiceSpot>[
     'account details',
     'my details',
   ]),
+  VoiceSpot('settings.plan', DesktopTab.settings, 'Plan & subscription', [
+    'my plan',
+    'subscription',
+    'renew plan',
+    'upgrade plan',
+  ]),
   VoiceSpot('settings.clinic', DesktopTab.settings, 'Clinic & letterhead', [
     'clinic settings',
     'letterhead',

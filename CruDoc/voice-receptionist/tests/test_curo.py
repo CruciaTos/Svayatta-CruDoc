@@ -445,3 +445,83 @@ async def test_results_that_do_not_match_the_pause_are_refused():
     with pytest.raises(CuroError) as e:
         await svc.tool_results(BOB, CLINIC, CONV, [{"call_id": "c-list_patient_files", "ok": True}])
     assert e.value.status == 409
+
+
+# ------------------------------------------------------------------ find_app_tools
+
+def _tool(name, description, featured=False, **props):
+    return {"name": name, "description": description, "risk": "read", "featured": featured,
+            "parameters": {"type": "object", "properties": {p: {"type": "string"} for p in props},
+                           "required": list(props)}}
+
+
+MANY_TOOLS = [
+    _tool("list_patient_files", "One patient's files.", featured=True, patientId=1),
+    _tool("charge_visit", "Charge a visit's fee to a patient's bill."),
+    _tool("set_clinic_hours", "Change the clinic hours for a weekday."),
+    _tool("upload_letterhead", "Set the letterhead printed on prescriptions."),
+]
+
+
+class DeclaringModel(ScriptedModel):
+    """Also records which tool names each request declared."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.declared: list[set[str]] = []
+
+    async def generate(self, *, system, contents, tools):
+        self.declared.append({d.name for t in tools for d in t.function_declarations})
+        return await super().generate(system=system, contents=contents, tools=tools)
+
+
+def test_find_app_tools_ranks_by_name_and_description_and_skips_short_words():
+    from app.curo.tools import sanitize_client_tools, search_client_tools
+    tools = sanitize_client_tools(MANY_TOOLS)
+    assert [t["name"] for t in search_client_tools(tools, "clinic hours")][0] == "set_clinic_hours"
+    assert [t["name"] for t in search_client_tools(tools, "charge visit")][0] == "charge_visit"
+    assert [t["name"] for t in search_client_tools(tools, "letterhead")] == ["upload_letterhead"]
+    assert search_client_tools(tools, "to of it") == []  # words under 3 characters are ignored
+
+
+def test_unmarked_manifests_feature_their_first_40_and_featured_stays_first():
+    from app.curo.tools import sanitize_client_tools
+    many = [{"name": f"tool_{chr(97 + i // 26)}{chr(97 + i % 26)}", "description": "x"} for i in range(60)]
+    got = sanitize_client_tools(many)
+    assert len(got) == 60 and sum(t["featured"] for t in got.values()) == 40
+    marked = sanitize_client_tools(MANY_TOOLS)
+    assert [n for n, t in marked.items() if t["featured"]] == ["list_patient_files"]
+
+
+async def test_only_featured_tools_are_declared_until_found_and_found_ones_stay_active():
+    model = DeclaringModel([
+        call("find_app_tools", query="charge visit"),
+        call("charge_visit"),
+        "Charged.",
+        "Anything else?",
+    ])
+    svc = service(model)
+    paused = await svc.chat(ALICE, CLINIC, CONV, "charge today's visit", client_tools=MANY_TOOLS)
+    # The first request: featured + server tools only.
+    assert "list_patient_files" in model.declared[0] and "find_app_tools" in model.declared[0]
+    assert "charge_visit" not in model.declared[0]
+    # find_app_tools ran on the server, then the model called the found tool.
+    assert paused.client_calls and paused.client_calls[0]["name"] == "charge_visit"
+    assert "charge_visit" in model.declared[1]
+    assert "set_clinic_hours" not in model.declared[1]
+    done = await svc.tool_results(ALICE, CLINIC, CONV, [{"call_id": "c-charge_visit", "ok": True, "result": {}}])
+    assert done.reply == "Charged."
+    # A later turn with a fresh manifest still has it, from the saved state.
+    await svc.chat(ALICE, CLINIC, CONV, "thanks, and then?", client_tools=MANY_TOOLS)
+    assert "charge_visit" in model.declared[-1] and "set_clinic_hours" not in model.declared[-1]
+
+
+async def test_a_manifest_tool_that_was_never_declared_may_still_be_called():
+    model = DeclaringModel([call("set_clinic_hours", day="monday"), "Done."])
+    svc = service(model)
+    paused = await svc.chat(ALICE, CLINIC, CONV, "set Monday hours", client_tools=[
+        *MANY_TOOLS[:1], _tool("set_clinic_hours", "Change the clinic hours.", day=1),
+    ])
+    assert paused.client_calls[0]["name"] == "set_clinic_hours"
+    await svc.tool_results(ALICE, CLINIC, CONV, [{"call_id": "c-set_clinic_hours", "ok": True, "result": {}}])
+    assert "set_clinic_hours" not in model.declared[0] and "set_clinic_hours" in model.declared[1]

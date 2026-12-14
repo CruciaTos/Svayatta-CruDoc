@@ -2581,6 +2581,8 @@ class VoiceController {
         section(SettingsSection.radiology);
       case 'settings.about':
         section(SettingsSection.about);
+      case 'settings.plan':
+        section(SettingsSection.plan);
       case 'theme.evening':
         theme(AppearanceMode.evening);
       case 'theme.day':

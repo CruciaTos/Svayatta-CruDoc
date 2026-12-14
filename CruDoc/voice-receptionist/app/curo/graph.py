@@ -39,14 +39,17 @@ from app.curo.llm import CuroModel
 from app.curo.privacy import Redactor
 from app.curo.tools import (
     DECLARATIONS,
+    FIND_APP_TOOLS,
     MAX_CLIENT_CALLS_PER_TURN,
     ToolRunner,
     client_declarations,
     client_response,
+    search_client_tools,
     validate_args,
+    visible_client_tools,
 )
 
-MAX_TOOL_ROUNDS = 6
+MAX_TOOL_ROUNDS = 14
 HISTORY_CONTENTS = 40
 
 
@@ -55,6 +58,15 @@ def _merge_messages(left: list[str], right: Any) -> list[str]:
     if isinstance(right, dict) and "replace_last" in right:
         return [*left[:-1], right["replace_last"]]
     return [*(left or []), *(right or [])]
+
+
+def _union(left: list[str] | None, right: Any) -> list[str]:
+    """Names, kept in first-seen order, never repeated."""
+    out = list(left or [])
+    for name in right or []:
+        if name not in out:
+            out.append(name)
+    return out
 
 
 class CuroState(TypedDict, total=False):
@@ -66,6 +78,9 @@ class CuroState(TypedDict, total=False):
     refused: bool
     reply: str
     client_used: int  # phone tool calls made this turn
+    # Phone tools the model asked for with find_app_tools (or called) beyond the
+    # featured ones; kept for the rest of the conversation.
+    active_tools: Annotated[list[str], _union]
 
 
 @dataclass
@@ -74,7 +89,7 @@ class TurnDeps:
     runner: ToolRunner
     redactor: Redactor
     today: str  # "Thursday 2026-12-03, 15:40 (India)"
-    # The phone's tools, from sanitize_client_tools: {name: {description, parameters, risk}}.
+    # The phone's tools, from sanitize_client_tools: {name: {description, parameters, risk, featured}}.
     client_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
     screen: str = ""  # the tab the person is on, a plain label
 
@@ -135,6 +150,24 @@ ACTIONS
   the change: tell the user to press Confirm. Never say it is done before that.
 - Check availability before proposing a time, and offer free times when one is taken.
 {_app_tools_prompt(screen) if app_tools else ""}
+HOW YOU THINK
+- Before acting, work out what the person actually wants: the goal behind the words,
+  not just the words. Use what you already know: the screen they are on, the patient
+  or visit just discussed, today's date and time, earlier turns. "Him", "that visit",
+  "tomorrow evening", "the usual" usually have one sensible meaning: take it.
+- Fill obvious details yourself instead of asking (today's doctor, the next free slot,
+  the patient just mentioned, the standard duration). Ask only when two readings would
+  lead to different actions, or when the choice is truly theirs (money, clinical
+  judgement, anything hard to undo).
+- Plan the steps, then gather facts with tools before deciding. Never ask the person
+  for something a tool can find (ids, dates, balances, who is free, what is recorded).
+- If a tool you need is not in your list, call find_app_tools with what you want to
+  do; it adds matching app tools. Search before saying CruDoc cannot do something.
+- After doing something, check the result. If a tool fails, read why and try another
+  reasonable way (a different search, another tool) before giving up; then say
+  plainly what blocked you and what the person can do.
+- Be honest about uncertainty: say what you checked and what you are assuming.
+
 WORKING WITH THE PERSON
 - Treat a request as a task to finish together, not a question to answer once.
 - First do every step you can with your tools (look things up, check, prepare). Then
@@ -174,6 +207,10 @@ APP TOOLS
   device, as them.{where} Use them to look things up and to do things in CruDoc.
 - Pass people as their marker, copied exactly (e.g. [[patient:ID]]); the app gets the
   real id. Find a person with a find or list tool before a tool that needs an id.
+- More app tools exist than the ones listed to you. To do something you have no tool for
+  (billing a visit, clinic settings, letterheads...), call find_app_tools with the task
+  in a few words (e.g. "charge visit", "clinic hours", "letterhead"); it adds the best
+  matches to your tools.
 - Prefer an app tool over propose_booking / propose_cancellation when one does the same.
 - A result with ok false: say plainly why. If the person declined, stop and say so;
   never retry it. Some tools wait for the person to approve in the app: say what you
@@ -217,7 +254,10 @@ async def agent(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
     deps.redactor.assert_clean(json.dumps(
         [c.model_dump(mode="json", exclude_none=True) for c in contents], ensure_ascii=False,
     ))
-    declarations = [*DECLARATIONS, *client_declarations(deps.client_tools)]
+    # find_app_tools only makes sense when the phone sent tools to search.
+    server = [d for d in DECLARATIONS if deps.client_tools or d.name != FIND_APP_TOOLS]
+    shown = visible_client_tools(deps.client_tools, state.get("active_tools"))
+    declarations = [*server, *client_declarations(shown)]
     reply = await deps.model.generate(
         system=system_prompt(deps.today, deps.screen, bool(deps.client_tools)),
         contents=contents,
@@ -247,8 +287,17 @@ async def tools(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
 
     answers: dict[int, dict[str, Any]] = {}
     outgoing: list[int] = []
+    activated: list[str] = []
     budget = MAX_CLIENT_CALLS_PER_TURN - used
     for i, call in enumerate(calls):
+        if call.name == FIND_APP_TOOLS:
+            found = search_client_tools(deps.client_tools, (call.args or {}).get("query"))
+            activated.extend(t["name"] for t in found)
+            deps.runner.used.append(FIND_APP_TOOLS)
+            answers[i] = {"tools": found} if found else {
+                "tools": [], "note": "No app tool matches that. Try other words, or say CruDoc can't do it here.",
+            }
+            continue
         if call.name not in deps.client_tools:
             continue
         if len(outgoing) >= budget:
@@ -259,6 +308,9 @@ async def tools(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
             answers[i] = {"ok": False, "error": problem}
             continue
         outgoing.append(i)
+        # A real manifest tool is allowed even if it was never shown (the model
+        # may call one right after find_app_tools): it stays active from now on.
+        activated.append(call.name)
 
     if outgoing:
         # Masked values only: the checkpoint never holds a name. The service
@@ -280,6 +332,8 @@ async def tools(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
         "messages": [dump(types.Content(role="user", parts=parts))],
         "client_used": used + len(outgoing),
     }
+    if activated:
+        update["active_tools"] = activated
     if deps.runner.refused:
         update["refused"] = True
     return update

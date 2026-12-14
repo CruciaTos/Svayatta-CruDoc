@@ -51,7 +51,12 @@ def _retryable(exc: Exception) -> bool:
 COOL_DOWN_SECONDS = 300
 # Per call: the scope check must be quick; an answer may take longer.
 CLASSIFY_TIMEOUT_MS = 8_000
-GENERATE_TIMEOUT_MS = 15_000
+GENERATE_TIMEOUT_MS = 30_000
+# Curo thinks before it answers or calls a tool (plan the steps, work out
+# what the person means), like a careful assistant. Thinking tokens count
+# against the output limit, so the limit leaves room for both.
+THINKING_LEVEL = "medium"
+MAX_OUTPUT_TOKENS = 8192
 # The scope check is a one-word classification: the light model does it well
 # and fast, so it goes first there.
 CLASSIFY_MODEL = "gemini-3.5-flash-lite"
@@ -118,7 +123,8 @@ class GeminiModel:
                     "systemInstruction": {"parts": [{"text": system}]},
                     "generationConfig": {
                         "temperature": 0.2,
-                        "maxOutputTokens": 2048,
+                        "maxOutputTokens": MAX_OUTPUT_TOKENS,
+                        "thinkingConfig": {"thinkingLevel": THINKING_LEVEL},
                     },
                     # Curo already redacts PII via privacy.Redactor.
                     "mask": {"off": True},
@@ -147,7 +153,8 @@ class GeminiModel:
                     system_instruction=system,
                     tools=tools,
                     temperature=0.2,
-                    max_output_tokens=2048,
+                    max_output_tokens=MAX_OUTPUT_TOKENS,
+                    thinking_config=types.ThinkingConfig(thinking_level=THINKING_LEVEL),
                     http_options=types.HttpOptions(timeout=GENERATE_TIMEOUT_MS),
                     # Curo runs every tool itself, through its own checks.
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),

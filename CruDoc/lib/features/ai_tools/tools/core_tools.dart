@@ -52,6 +52,7 @@ const _screens = <String, String>{
   'settings_clinic': 'spot:settings.clinic',
   'settings_profile': 'spot:settings.profile',
   'settings_appearance': 'spot:settings.appearance',
+  'settings_plan': 'spot:settings.plan',
   'new_visit_form': 'spot:action.newVisit',
   'new_invoice_form': 'spot:action.newInvoice',
   'record_payment_form': 'spot:action.recordPayment',

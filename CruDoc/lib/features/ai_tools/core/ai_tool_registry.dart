@@ -31,19 +31,25 @@ class AiToolRegistry {
     ];
   }
 
-  /// The tools this user may call on [ctx]'s screen, as manifests for a
-  /// remote model (Curo). Same role and screen-group filter the in-app agent
-  /// uses (see [forRequest] and [groupsForScreen]).
+  /// Every tool this user may call, as manifests for a remote model (Curo).
+  /// Each carries `featured`: true for core tools and the groups that fit
+  /// [ctx]'s screen ([groupsForScreen]), false for the rest, which Curo finds
+  /// by searching. Featured tools come first. Pass [groups] to send only
+  /// those groups (all featured).
   List<Map<String, Object?>> manifestFor(
     AiToolContext ctx, {
     Set<AiToolGroup>? groups,
-  }) => [
-    for (final t in forRequest(
-      ctx,
-      groups: groups ?? groupsForScreen(ctx.screen),
-    ))
-      t.toManifest(),
-  ];
+  }) {
+    final screenGroups = groups ?? groupsForScreen(ctx.screen);
+    final featured = <Map<String, Object?>>[];
+    final rest = <Map<String, Object?>>[];
+    for (final t in forRequest(ctx, groups: groups)) {
+      final isFeatured =
+          t.group == AiToolGroup.core || screenGroups.contains(t.group);
+      (isFeatured ? featured : rest).add(t.toManifest(featured: isFeatured));
+    }
+    return [...featured, ...rest];
+  }
 
   /// Which groups fit a screen. Unknown screens get the front-desk set.
   static Set<AiToolGroup> groupsForScreen(String? screen) => switch (screen) {

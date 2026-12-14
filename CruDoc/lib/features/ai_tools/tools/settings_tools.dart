@@ -1,5 +1,8 @@
+import 'package:firebase_auth/firebase_auth.dart';
+
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
+import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
 import 'package:doctor_management_app/core/services/local_storage_manager.dart';
 import 'package:doctor_management_app/features/messaging/data/providers/reminder_settings_providers.dart';
 
@@ -190,6 +193,10 @@ List<AiTool> settingsTools() => [
       'email': AiParam.string('Email.', required: false),
       'website': AiParam.string('Website.', required: false),
       'timings': AiParam.string('Opening hours text.', required: false),
+      'regNo': AiParam.string(
+        'Clinic registration number printed on documents.',
+        required: false,
+      ),
       'footerText': AiParam.string('Footer line.', required: false),
       'termsText': AiParam.string('Terms text.', required: false),
     },
@@ -203,6 +210,7 @@ List<AiTool> settingsTools() => [
         email: _str(args, 'email'),
         website: _str(args, 'website'),
         timings: _str(args, 'timings'),
+        regNo: _str(args, 'regNo'),
         footerText: _str(args, 'footerText'),
         termsText: _str(args, 'termsText'),
       );
@@ -215,6 +223,7 @@ List<AiTool> settingsTools() => [
           'email',
           'website',
           'timings',
+          'regNo',
           'footerText',
           'termsText',
         ])
@@ -227,6 +236,121 @@ List<AiTool> settingsTools() => [
         {'changed': changed},
         summary: 'Updated the letterhead',
         undo: () => repo.saveClinicSettings(old),
+      );
+    },
+  ),
+  AiTool(
+    name: 'update_my_profile',
+    description:
+        'Change the signed-in doctor\'s own details printed on prescriptions '
+        'and bills: qualification, specialty, registration number and '
+        'council, phone, email. Send only the fields to change. The name '
+        'cannot be changed here.',
+    group: AiToolGroup.core,
+    risk: AiToolRisk.write,
+    params: const {
+      'qualification': AiParam.string(
+        'Qualifications, e.g. BDS, MDS.',
+        required: false,
+      ),
+      'specialty': AiParam.string('Specialty.', required: false),
+      'regNo': AiParam.string(
+        'Medical council registration number.',
+        required: false,
+      ),
+      'regCouncil': AiParam.string(
+        'Registering council name.',
+        required: false,
+      ),
+      'phone': AiParam.string('Phone shown on documents.', required: false),
+      'email': AiParam.string('Email shown on documents.', required: false),
+    },
+    run: (ctx, args) async {
+      const keys = [
+        'qualification',
+        'specialty',
+        'regNo',
+        'regCouncil',
+        'phone',
+        'email',
+      ];
+      final changed = [
+        for (final k in keys)
+          if (_str(args, k) != null) k,
+      ];
+      if (changed.isEmpty) return AiToolResult.error('Nothing to change.');
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return AiToolResult.error('Sign in first.');
+      final old =
+          await ctx.read(myDocProfileProvider.future) ??
+          DoctorDocProfile(uid: uid);
+      final next = old.copyWith(
+        qualification: _str(args, 'qualification'),
+        specialty: _str(args, 'specialty'),
+        regNo: _str(args, 'regNo'),
+        regCouncil: _str(args, 'regCouncil'),
+        phone: _str(args, 'phone'),
+        email: _str(args, 'email'),
+      );
+      final repo = DocRepository.instance;
+      try {
+        await repo.saveMyProfile(next);
+      } catch (e) {
+        return AiToolResult.error("Couldn't save the profile: $e");
+      }
+      return AiToolResult.ok(
+        {'changed': changed},
+        summary: 'Updated your document profile',
+        undo: () => repo.saveMyProfile(old),
+      );
+    },
+  ),
+  AiTool(
+    name: 'set_payment_fields',
+    description:
+        'Set the UPI id and bank details printed on bills and invoices '
+        '(display only; this moves no money). Send only the fields to '
+        'change.',
+    group: AiToolGroup.core,
+    risk: AiToolRisk.write,
+    permission: ClinicPermission.settings,
+    params: const {
+      'upiId': AiParam.string('UPI id, e.g. clinic@upi.', required: false),
+      'upiName': AiParam.string('Name shown with the UPI id.', required: false),
+      'bankAccountName': AiParam.string(
+        'Bank account holder name.',
+        required: false,
+      ),
+      'bankAccountNumber': AiParam.string(
+        'Bank account number.',
+        required: false,
+      ),
+      'bankIfsc': AiParam.string('Bank IFSC code.', required: false),
+      'bankName': AiParam.string('Bank name.', required: false),
+    },
+    run: (ctx, args) async {
+      final old = await ctx.read(clinicDocSettingsProvider.future);
+      final before = <String, String>{
+        'upiId': old.upiId,
+        'upiName': old.upiName,
+        'bankAccountName': old.bankAccountName,
+        'bankAccountNumber': old.bankAccountNumber,
+        'bankIfsc': old.bankIfsc,
+        'bankName': old.bankName,
+      };
+      final fields = <String, String>{
+        for (final k in before.keys)
+          if (_str(args, k) != null) k: _str(args, k)!,
+      };
+      if (fields.isEmpty) return AiToolResult.error('Nothing to change.');
+      final repo = DocRepository.instance;
+      await repo.savePaymentFields(fields);
+      return AiToolResult.ok(
+        {'changed': fields.keys.toList()},
+        summary: 'Updated payment details on documents',
+        undo: () => repo.savePaymentFields({
+          for (final k in fields.keys) k: before[k]!,
+        }),
       );
     },
   ),

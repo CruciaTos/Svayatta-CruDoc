@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
 import 'package:doctor_management_app/features/ai_tools/core/ai_tool_registry.dart';
+import 'package:doctor_management_app/features/ai_tools/tools/workflow_tools.dart';
+import 'package:doctor_management_app/features/ai_tools/tools/records_admin_tools.dart';
 import 'package:doctor_management_app/features/ai_tools/tools/advisor_tools.dart';
 import 'package:doctor_management_app/features/ai_tools/tools/appointment_tools.dart';
 import 'package:doctor_management_app/features/ai_tools/tools/billing_tools.dart';
@@ -49,6 +51,8 @@ List<AiTool> allAiTools() => [
   ...referrerTools(),
   ...settingsTools(),
   ...therapyTools(),
+  ...workflowTools(),
+  ...recordsAdminTools(),
 ];
 
 final aiToolRegistryProvider = Provider<AiToolRegistry>(

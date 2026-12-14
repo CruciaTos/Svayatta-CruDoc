@@ -144,6 +144,14 @@ DECLARATIONS = [
         parameters=_s(appointment_id=_str("The appointment's id.")),
     ),
     types.FunctionDeclaration(
+        name="find_app_tools",
+        description=(
+            "Searches the app's other tools by what you want to do (e.g. 'charge visit', "
+            "'clinic hours', 'letterhead') and adds the best matches to your tool list."
+        ),
+        parameters=_s(query=_str("What you want to do, in a few words.")),
+    ),
+    types.FunctionDeclaration(
         name="refuse_out_of_scope",
         description=(
             "Call this only when the request has nothing to do with CruDoc, the clinic, its "
@@ -165,8 +173,11 @@ TOOLS = [types.Tool(function_declarations=DECLARATIONS)]
 # confirm checks. The server only passes names, arguments and results along.
 
 CLIENT_TOOL_NAME = re.compile(r"^[a-z_]{2,48}$")
-MAX_CLIENT_TOOLS = 60
-MAX_CLIENT_CALLS_PER_TURN = 8
+MAX_CLIENT_TOOLS = 400
+FEATURED_FALLBACK = 40  # featured tools when the phone marks none
+FIND_APP_TOOLS = "find_app_tools"
+MAX_SEARCH_RESULTS = 8
+MAX_CLIENT_CALLS_PER_TURN = 24
 MAX_RESULT_CHARS = 12_000
 _RISKS = ("read", "write", "confirm")
 _SERVER_TOOL_NAMES = {d.name for d in DECLARATIONS}
@@ -180,9 +191,11 @@ def clean_screen(screen: Any) -> str:
 
 
 def sanitize_client_tools(raw: Any) -> dict[str, dict[str, Any]]:
-    """The manifest as {name: {description, parameters, risk}}. A tool that is
-    badly named, repeated, or has a server tool's name (the server's wins) is
-    left out; at most MAX_CLIENT_TOOLS are kept."""
+    """The manifest as {name: {description, parameters, risk, featured}}. A tool
+    that is badly named, repeated, or has a server tool's name (the server's
+    wins) is left out; at most MAX_CLIENT_TOOLS are kept. `featured` tools are
+    shown to the model up front; the rest are found with find_app_tools. If the
+    phone marks none, the first FEATURED_FALLBACK count as featured."""
     tools: dict[str, dict[str, Any]] = {}
     for item in raw if isinstance(raw, list) else []:
         if len(tools) >= MAX_CLIENT_TOOLS:
@@ -199,8 +212,47 @@ def sanitize_client_tools(raw: Any) -> dict[str, dict[str, Any]]:
             "description": str(item.get("description") or "")[:600],
             "parameters": params if isinstance(params, dict) else {},
             "risk": risk if risk in _RISKS else "confirm",
+            "featured": item.get("featured") is True,
         }
+    if tools and not any(t["featured"] for t in tools.values()):
+        for name in list(tools)[:FEATURED_FALLBACK]:
+            tools[name]["featured"] = True
     return tools
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 3}
+
+
+def search_client_tools(
+    tools: dict[str, dict[str, Any]], query: Any, limit: int = MAX_SEARCH_RESULTS,
+) -> list[dict[str, str]]:
+    """The tools that best match the query's words, as [{name, description}].
+    A word found in the tool's name counts double one found in its description;
+    words under 3 characters are ignored; a tool with no hit is never returned."""
+    words = _words(str(query or ""))
+    scored = []
+    for order, (name, t) in enumerate(tools.items()):
+        name_words = _words(name.replace("_", " "))
+        desc_words = _words(t["description"])
+        score = sum(2 for w in words if w in name_words) + sum(1 for w in words if w in desc_words)
+        # Plain substring hits too, so "bill" finds "billing" / "invoice".
+        score += sum(1 for w in words if w not in name_words and w in name)
+        if score:
+            scored.append((-score, order, name))
+    scored.sort()
+    return [{"name": n, "description": tools[n]["description"]} for _, _, n in scored[:limit]]
+
+
+def visible_client_tools(
+    tools: dict[str, dict[str, Any]], active: list[str] | None,
+) -> dict[str, dict[str, Any]]:
+    """The phone's tools the model is shown: the featured ones, then any it
+    activated with find_app_tools (or by calling them)."""
+    wanted = set(active or [])
+    shown = {n: t for n, t in tools.items() if t.get("featured")}
+    shown.update({n: t for n, t in tools.items() if n in wanted and n not in shown})
+    return shown
 
 
 def client_declarations(tools: dict[str, dict[str, Any]]) -> list[types.FunctionDeclaration]:

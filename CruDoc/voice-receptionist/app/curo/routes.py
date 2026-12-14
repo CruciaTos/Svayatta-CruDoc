@@ -46,7 +46,7 @@ class ChatIn(BaseModel):
     conversation_id: str | None = Field(default=None, max_length=64)
     message: str = Field(min_length=1, max_length=4000)
     # The app's tools this person may use here (AiTool.toManifest), and the screen.
-    client_tools: list[dict] | None = Field(default=None, max_length=200)
+    client_tools: list[dict] | None = Field(default=None, max_length=500)
     screen: str | None = Field(default=None, max_length=80)
 
 

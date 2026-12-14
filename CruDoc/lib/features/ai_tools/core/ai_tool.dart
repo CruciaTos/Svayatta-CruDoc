@@ -350,8 +350,12 @@ class AiTool {
   /// `parameters` is a JSON schema object; `risk` is `read`, `write` or
   /// `confirm`. Whether the phone may run it is still decided here, by the
   /// executor, whatever the server asks for.
-  Map<String, Object?> toManifest() => {
+  ///
+  /// [featured] marks tools Curo should see up front (core and the current
+  /// screen's groups); the rest it finds by searching (`find_app_tools`).
+  Map<String, Object?> toManifest({bool featured = true}) => {
     'name': name,
+    'featured': featured,
     'description': description,
     'parameters': {
       'type': 'object',

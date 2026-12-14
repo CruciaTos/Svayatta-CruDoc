@@ -241,13 +241,13 @@ class DocRepository {
         .set(map, SetOptions(merge: false));
   }
 
-  /// Writes the UPI ID alone: a full save from settings that had not loaded
-  /// yet would blank every other field.
-  Future<void> saveUpiId(String upiId) async {
+  /// Writes just these payment fields (keys as in [ClinicDocSettings.toMap]):
+  /// a full save from settings that had not loaded yet would blank the rest.
+  Future<void> savePaymentFields(Map<String, String> fields) async {
     final t = _tenant;
     if (t == null) return;
     await _clinic(t).collection('doc_settings').doc('clinic').set({
-      'upiId': upiId,
+      ...fields,
       'updatedAt': DateTime.now().millisecondsSinceEpoch,
       'updatedByUid': _me ?? '',
     }, SetOptions(merge: true));

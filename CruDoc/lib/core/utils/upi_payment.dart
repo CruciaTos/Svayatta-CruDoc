@@ -16,6 +16,11 @@ String buildUpiUri({
       'tn=${Uri.encodeComponent(note)}';
 }
 
+/// NPCI's UPI address for paying a bank account by its number and IFSC. Not
+/// every UPI app accepts it.
+String accountUpiAddress(String accountNumber, String ifsc) =>
+    '${accountNumber.trim()}@${ifsc.trim().toUpperCase()}.ifsc.npci';
+
 /// Label and value of each bank detail to show. Empty unless both the
 /// account number and the IFSC are set, as a transfer needs both.
 List<(String, String)> bankTransferRows({
@@ -31,6 +36,13 @@ List<(String, String)> bankTransferRows({
     ('IFSC', ifsc.trim()),
     if (bankName.trim().isNotEmpty) ('Bank', bankName.trim()),
   ];
+}
+
+/// UPI IDs are optional; when given, name@bank.
+String? validateUpiId(String? value) {
+  final v = value?.trim() ?? '';
+  final ok = RegExp(r'^[\w.\-]{2,}@[\w.\-]{2,}$').hasMatch(v);
+  return v.isEmpty || ok ? null : 'Looks like name@bank';
 }
 
 /// Account numbers are optional; when given, 6 to 20 digits.

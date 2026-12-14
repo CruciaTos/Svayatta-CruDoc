@@ -78,6 +78,13 @@ class ClinicDocSettings {
     return k.defaultPrefix;
   }
 
+  /// Whose name a payment to the bank account shows.
+  String get bankPayeeName => [
+    bankAccountName,
+    upiName,
+    name,
+  ].firstWhere((v) => v.trim().isNotEmpty, orElse: () => '');
+
   ClinicDocSettings copyWith({
     String? name,
     String? tagline,

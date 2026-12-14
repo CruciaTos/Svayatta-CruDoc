@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -18,6 +19,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/own_qr_store.dart';
+import 'package:doctor_management_app/features/revenue/data/payment_sms.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
@@ -110,6 +112,10 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   var _recorded = 0.0;
   var _recordedCount = 0;
 
+  /// "Confirm from bank SMS" is on, and the listener while it can act.
+  bool _smsOn = false;
+  StreamSubscription<BankSms>? _sms;
+
   static String _plain(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
@@ -125,6 +131,9 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   void initState() {
     super.initState();
     _loadQrs();
+    PaymentSms.isOn().then((on) {
+      if (mounted && on) setState(() => _smsOn = true);
+    });
     if (widget.visits.isNotEmpty) {
       _patientId = widget.visits.first.patientId;
       _addSessions(widget.visits);
@@ -136,6 +145,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
 
   @override
   void dispose() {
+    _sms?.cancel();
     _rowsScroll.dispose();
     for (final c in _amounts.values) {
       c.dispose();
@@ -292,7 +302,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     );
     if (upi == null || !mounted) return;
     try {
-      await DocRepository.instance.saveUpiId(upi);
+      await DocRepository.instance.savePaymentFields({'upiId': upi});
       if (mounted) setState(() => _open = _Way.upi);
     } catch (e) {
       debugPrint('UPI ID save failed: $e');
@@ -311,8 +321,46 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     if (mounted) _fail(opened ? null : "$name isn't on this phone.");
   }
 
+  /// Listens for the bank's SMS only while one could confirm this collection.
+  void _listenForSms(bool want) {
+    if (want == (_sms != null)) return;
+    if (!want) {
+      _sms!.cancel();
+      _sms = null;
+      return;
+    }
+    final since = DateTime.now();
+    _sms = PaymentSms.credits().listen(
+      (sms) => _onSms(sms, since),
+      onError: (Object e) => debugPrint('payment SMS failed: $e'),
+    );
+  }
+
+  bool _matches(int paise) =>
+      mounted &&
+      _open != null &&
+      !_saving &&
+      _ready &&
+      (_total * 100).round() == paise;
+
+  /// A credit for exactly the total records it, once per message.
+  Future<void> _onSms(BankSms sms, DateTime since) async {
+    // Sent well before we were waiting: a late message for earlier money.
+    final late = sms.sent.isBefore(since.subtract(const Duration(minutes: 1)));
+    if (late || !_matches(sms.paise)) return;
+    if (!await PaymentSms.claim(sms.key) || !_matches(sms.paise)) return;
+    await _collect(
+      _open == _Way.bank ? PaymentMode.bankTransfer : PaymentMode.upi,
+      proof: ['Bank SMS', ?sms.ref].join(' '),
+    );
+  }
+
   /// Records what came in by [mode], then celebrates.
-  Future<void> _collect(PaymentMode mode, {bool below = true}) async {
+  Future<void> _collect(
+    PaymentMode mode, {
+    bool below = true,
+    String? proof,
+  }) async {
     if (_saving || !_ready) return;
     FocusManager.instance.primaryFocus?.unfocus();
     // Exactly what was on screen, whatever the fields do later.
@@ -320,7 +368,8 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     final chosen = _chosen;
     final amounts = {for (final v in chosen) v.id: _value(_amounts[v.id]!)};
     final singleAmount = _value(_amount);
-    final note = _note.text.trim();
+    final typed = _note.text.trim();
+    final note = [if (typed.isNotEmpty) typed, ?proof].join(' · ');
     final patientId = _patientId!;
     final patientName = _patientName;
     setState(() {
@@ -447,6 +496,10 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
+    // Every way that opens here receives into the clinic's account.
+    final awaitingSms =
+        _smsOn && _open != null && _ready && !_loading && !_saving;
+    _listenForSms(awaitingSms);
 
     final ways = <Widget>[
       _WayRow(
@@ -478,7 +531,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
           detail: 'Account number and IFSC',
           open: _open == _Way.bank,
           onTap: () => _toggle(_Way.bank),
-          child: _bankDetails(c, bank),
+          child: _bankDetails(c, settings!, bank),
         ),
       if (phoneApps)
         _WayRow(
@@ -611,6 +664,13 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
               const SizedBox(height: CruSpace.s20),
               Text('Or receive it by', style: CruType.headline.tint(c.label)),
               const SizedBox(height: CruSpace.s8),
+              if (awaitingSms) ...[
+                Text(
+                  'Waiting for bank SMS…',
+                  style: CruType.subhead.tint(c.amberText),
+                ),
+                const SizedBox(height: CruSpace.s8),
+              ],
               CruCard(
                 padding: const EdgeInsets.symmetric(vertical: CruSpace.s4),
                 child: Column(
@@ -858,9 +918,34 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     ],
   );
 
-  Widget _bankDetails(CruColors c, List<(String, String)> rows) => Column(
+  Widget _bankDetails(
+    CruColors c,
+    ClinicDocSettings s,
+    List<(String, String)> rows,
+  ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (_ready) ...[
+        Center(
+          child: PaymentQr(
+            data: buildUpiUri(
+              upiId: accountUpiAddress(s.bankAccountNumber, s.bankIfsc),
+              payeeName: s.bankPayeeName,
+              amount: _total,
+              note: _single ? 'Payment' : 'Sessions',
+            ),
+            size: 220,
+            label: 'Bank account payment QR code',
+          ),
+        ),
+        const SizedBox(height: CruSpace.s8),
+        Text(
+          'Not every UPI app can pay this QR. The details below always work.',
+          textAlign: TextAlign.center,
+          style: CruType.subhead.tint(c.label2),
+        ),
+        const SizedBox(height: CruSpace.s12),
+      ],
       for (final (label, value) in rows)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: CruSpace.s4),
@@ -1011,7 +1096,7 @@ class _UpiDialogState extends State<_UpiDialog> {
 
   String get _value => _field.text.trim();
 
-  bool get _ok => RegExp(r'^[\w.\-]{2,}@[\w.\-]{2,}$').hasMatch(_value);
+  bool get _ok => _value.isNotEmpty && validateUpiId(_value) == null;
 
   @override
   Widget build(BuildContext context) {
@@ -1023,7 +1108,7 @@ class _UpiDialogState extends State<_UpiDialog> {
         keyboardType: TextInputType.emailAddress,
         decoration: InputDecoration(
           hintText: 'name@bank',
-          errorText: _value.isEmpty || _ok ? null : 'Looks like name@bank',
+          errorText: validateUpiId(_value),
         ),
         onChanged: (_) => setState(() {}),
       ),

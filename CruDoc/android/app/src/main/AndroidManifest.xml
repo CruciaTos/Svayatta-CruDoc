@@ -18,6 +18,10 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- In-app updates: hands the downloaded APK to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- "Confirm from bank SMS": off until turned on in Settings. New
+         messages only (no READ_SMS), read on the phone (PaymentSms.kt). -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <application
         android:label="CruDoc"
         android:name="${applicationName}"

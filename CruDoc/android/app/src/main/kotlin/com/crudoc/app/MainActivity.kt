@@ -14,8 +14,26 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var paymentSms: PaymentSms? = null
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        paymentSms?.onCancel(null)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        paymentSms?.onPermissionResult(requestCode)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Settings → Receive money → Confirm from bank SMS.
+        paymentSms = PaymentSms(this, flutterEngine.dartExecutor.binaryMessenger)
         // The screen's rounded-corner radius in pixels, so the phone island
         // never gets cut by the display corners (lib/features/mobile/display_corners.dart).
         // -1 when the phone can't say (Android 11 and older).

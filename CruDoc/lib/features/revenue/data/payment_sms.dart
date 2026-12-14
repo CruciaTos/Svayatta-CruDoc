@@ -1,0 +1,150 @@
+/// Confirms a payment from the bank's credit SMS (Android). Messages are read
+/// on this phone only and never uploaded.
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Money a bank says it has taken in: [paise], and the UPI/bank reference.
+typedef BankCredit = ({int paise, String? ref});
+
+/// A [BankCredit] as it arrived. [key] is the same for the same message.
+typedef BankSms = ({int paise, String? ref, String key, DateTime sent});
+
+// A DLT header such as VM-HDFCBK or AD-SBIUPI-S. A phone number never matches
+// (three letters are needed), nor does a promotional "-P" header.
+final _header = RegExp(
+  r'^(?:[A-Z]{2}-?)?(?=[A-Z0-9]*[A-Z]{3})[A-Z0-9]{3,11}(?:-[STG])?$',
+  caseSensitive: false,
+);
+
+/// Anything that is not plainly money received. Missing a real credit only
+/// means tapping "Received"; accepting a wrong one records money not paid.
+final _notACredit = RegExp(
+  r'\b(debit(ed)?|otp|one[ -]time|request(ed|ing)?|fail(ed|ure)?|declined?|'
+  r'unsuccessful|rejected|revers(ed|al)|refund(ed)?|pending|on hold|'
+  r'beneficiary|payee|credit card|loan|offer|pre-?approved|eligible|apply|'
+  r'click|bill|recharge|wallet|towards|premium|emi|will|shall|would|can be|'
+  r'to be|not (been )?credited|from your|credited to (your )?vpa|'
+  r'sent (rs|inr|₹))',
+  caseSensitive: false,
+);
+
+final _accountWord = RegExp(r'\b(a/?c|acct?|account)\b', caseSensitive: false);
+final _accountDigits = RegExp(
+  r'[x*]+\d{3,}|\b(a/?c|acct?|account)\W*(no\W*)?\d{3,}',
+  caseSensitive: false,
+);
+
+const _amount =
+    r'(?:\brs\s*[.:]?|\binr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)'
+    r'(?![0-9]|\.[0-9])(?:\s*/-)?';
+
+// The amount has to touch "credited" or "received", so a balance or a limit
+// elsewhere in the message is never taken.
+final _credited = [
+  '$_amount\\s*(?:has been |have been |is |was )?credited\\b',
+  '\\bcredited\\s*(?:with|by|for)?[\\s:\\-]*$_amount',
+  '$_amount\\s*(?:has been |is |was )?received\\s+(?:in|into)\\b',
+  '\\breceived[\\s:\\-]*(?:(?:a |an )?(?:payment|amount) of )?$_amount'
+      '(?:\\s+from [\\w@.\\- ]{1,40}?)?\\s+(?:in|into)\\b',
+].map((p) => RegExp(p, caseSensitive: false)).toList();
+
+final _reference = RegExp(
+  r'(?:\bupi|\bref(?:erence)?\s*(?:no|id|number)?|\brrn|\butr(?:\s*no)?)'
+  r'[\s.:#/\-]*(?:(?:p2[am]|cr)/)?([a-z]{0,4}\d{9,18})',
+  caseSensitive: false,
+);
+
+/// The credit [body] reports, or null unless a bank header says, plainly, that
+/// money has come into an account.
+BankCredit? parseBankCredit(String sender, String body) {
+  if (!_header.hasMatch(sender.trim())) return null;
+  final text = body.replaceAll(RegExp(r'\s+'), ' ');
+  if (_notACredit.hasMatch(text) ||
+      !_accountWord.hasMatch(text) ||
+      !_accountDigits.hasMatch(text)) {
+    return null;
+  }
+  for (final pattern in _credited) {
+    final amount = pattern.firstMatch(text)?.group(1);
+    if (amount == null) continue;
+    final parts = amount.replaceAll(',', '').split('.');
+    final rupees = int.tryParse(parts[0]);
+    if (rupees == null) return null;
+    final paise =
+        rupees * 100 +
+        (parts.length > 1 ? int.parse(parts[1].padRight(2, '0')) : 0);
+    if (paise <= 0) return null;
+    return (paise: paise, ref: _reference.firstMatch(text)?.group(1));
+  }
+  return null;
+}
+
+/// The Settings switch, the permission and the messages (PaymentSms.kt).
+abstract final class PaymentSms {
+  static const _events = EventChannel('crudoc/payment_sms');
+  static const _permission = MethodChannel('crudoc/payment_sms_permission');
+  static const _onKey = 'payment_sms_confirm';
+  static const _usedKey = 'payment_sms_used';
+
+  static bool get supported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Switched on here, and still allowed to read messages.
+  static Future<bool> isOn() async {
+    if (!supported) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return (prefs.getBool(_onKey) ?? false) &&
+          await _permission.invokeMethod<bool>('granted') == true;
+    } catch (e) {
+      debugPrint('payment SMS setting failed: $e');
+      return false;
+    }
+  }
+
+  /// Asks for the permission when turning on. The answer is the new state.
+  static Future<bool> setOn(bool on) async {
+    var value = false;
+    try {
+      value = on && await _permission.invokeMethod<bool>('request') == true;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_onKey, value);
+    } catch (e) {
+      debugPrint('payment SMS setting failed: $e');
+    }
+    return value;
+  }
+
+  /// Bank credits arriving while listened to. One listener at a time.
+  static Stream<BankSms> credits() =>
+      _events.receiveBroadcastStream().expand((event) {
+        final m = event as Map;
+        final sender = m['sender'] as String? ?? '';
+        final body = m['body'] as String? ?? '';
+        final credit = parseBankCredit(sender, body);
+        if (credit == null) return const <BankSms>[];
+        return [
+          (
+            paise: credit.paise,
+            ref: credit.ref,
+            key: credit.ref ?? '$sender ${body.hashCode}',
+            sent: DateTime.fromMillisecondsSinceEpoch(m['time'] as int? ?? 0),
+          ),
+        ];
+      });
+
+  /// Marks a message as used. False if it already confirmed a collection.
+  static Future<bool> claim(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final used = prefs.getStringList(_usedKey) ?? const <String>[];
+    if (used.contains(key)) return false;
+    await prefs.setStringList(_usedKey, [
+      ...used.skip(used.length > 200 ? used.length - 200 : 0),
+      key,
+    ]);
+    return true;
+  }
+}

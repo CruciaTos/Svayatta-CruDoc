@@ -54,6 +54,7 @@ import 'package:doctor_management_app/features/settings/presentation/documents/d
 import 'package:doctor_management_app/features/settings/presentation/ai_assistance_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/note_headings_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/online_payments_section.dart';
+import 'package:doctor_management_app/features/settings/presentation/receive_money_section.dart';
 import 'package:doctor_management_app/features/advisor/presentation/hours_editor.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -66,6 +67,9 @@ enum SettingsSection {
 
   /// The clinic's own Razorpay account. Owner only.
   onlinePayments('Online payments', CruIcons.rupee),
+
+  /// The clinic's UPI ID and bank account, and their QR codes.
+  receiveMoney('Receive money', CruIcons.bank),
   clinic('Clinic & documents', CruIcons.pen),
 
   /// When the clinic sees patients.
@@ -116,6 +120,9 @@ bool showSettingsSection(WidgetRef ref, SettingsSection s) {
     SettingsSection.plan => access == null || access.isOwner,
     SettingsSection.onlinePayments =>
       autoMoneyTracking && (access == null || access.isOwner),
+    // The permission the clinic document settings are saved under.
+    SettingsSection.receiveMoney =>
+      access == null || access.can(ClinicPermission.settings),
     SettingsSection.radiology => ref.watch(hasDentalRadiologyProvider),
     SettingsSection.dental =>
       ref.watch(isDentalProvider) &&
@@ -174,6 +181,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
       SettingsSection.profile => _ProfileSection(user: user, profile: profile),
       SettingsSection.plan => const _PlanSection(),
       SettingsSection.onlinePayments => const OnlinePaymentsSection(),
+      SettingsSection.receiveMoney => const ReceiveMoneySection(),
       SettingsSection.clinic => const DocumentsSettingsSection(),
       SettingsSection.workingHours => const WorkingHoursSettingsSection(),
       SettingsSection.team => const TeamAndInvitesSection(),

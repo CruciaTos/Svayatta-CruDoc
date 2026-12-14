@@ -57,6 +57,9 @@ class PlacesAutocompleteField extends ConsumerStatefulWidget {
   /// The map is open: the pin shows filled.
   final bool pinActive;
 
+  /// Put on the pin button, so the map can grow out of it.
+  final Key? pinKey;
+
   const PlacesAutocompleteField({
     super.key,
     required this.controller,
@@ -64,6 +67,7 @@ class PlacesAutocompleteField extends ConsumerStatefulWidget {
     this.onTextChanged,
     this.onPinTap,
     this.pinActive = false,
+    this.pinKey,
     this.hint,
     this.enabled = true,
   });
@@ -189,6 +193,7 @@ class _PlacesAutocompleteFieldState
     );
     if (widget.onPinTap == null) return icon;
     return IconButton(
+      key: widget.pinKey,
       tooltip: active ? 'Close map' : 'Choose on map',
       onPressed: widget.enabled ? widget.onPinTap : null,
       icon: icon,

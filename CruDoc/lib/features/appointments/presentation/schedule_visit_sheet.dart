@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide showDialog;
@@ -88,7 +89,7 @@ class ScheduleVisitSheet extends ConsumerStatefulWidget {
 }
 
 class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
-    with VoiceDialogHook<ScheduleVisitSheet> {
+    with VoiceDialogHook<ScheduleVisitSheet>, SingleTickerProviderStateMixin {
   /// The one "home address or Maps link" box.
   final _addressController = TextEditingController();
 
@@ -100,8 +101,17 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
   bool _isSaving = false;
   String? _errorText;
 
-  /// The share of the screen the sheet fills (less, with the keyboard up).
+  /// The most of the screen the sheet may fill (less, with the keyboard up).
+  /// It is only as tall as what it holds.
   static const _heightFactor = 0.785;
+
+  /// The map grows out of the pin button into the form's room (0 → 1).
+  late final AnimationController _mapAnim = AnimationController(
+    vsync: this,
+    duration: CruMotion.standard,
+  );
+  final _pinKey = GlobalKey();
+  final _mapAreaKey = GlobalKey();
 
   // Coordinates resolved from Places Autocomplete, the map, or a Maps link —
   // if non-null, the repository can skip its separate geocoding call.
@@ -149,6 +159,7 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
 
   @override
   void dispose() {
+    _mapAnim.dispose();
     _addressController.dispose();
     super.dispose();
   }
@@ -393,7 +404,7 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
                     ? null
                     : () => setState(() {
                         _selectedType = type;
-                        if (type != VisitType.home) _mapOpen = false;
+                        if (type != VisitType.home) _setMapOpen(false);
                       }),
                 child: AnimatedContainer(
                   duration: CruMotion.of(context, CruMotion.fast),
@@ -422,6 +433,14 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     );
   }
 
+  /// Opens or closes the map, animated (call inside setState).
+  void _setMapOpen(bool open) {
+    if (_mapOpen == open) return;
+    _mapOpen = open;
+    _mapAnim.duration = CruMotion.of(context);
+    open ? _mapAnim.forward() : _mapAnim.reverse();
+  }
+
   /// A place is known: remember it for the save.
   void _setHome(double latitude, double longitude) {
     setState(() {
@@ -447,7 +466,7 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     _setHome(selection.latitude, selection.longitude);
     // The map opens (or stays open) and flies to the place, its name on it.
     setState(() {
-      if (supportsMapPicker) _mapOpen = true;
+      if (supportsMapPicker) _setMapOpen(true);
       _mapTargetLabel = selection.address;
       _mapTarget = (
         latitude: selection.latitude,
@@ -460,7 +479,7 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     _addressController.text = pick.address;
     _setHome(pick.latitude, pick.longitude);
     // Closed on a pick; the keyboard stays wherever it was.
-    setState(() => _mapOpen = false);
+    setState(() => _setMapOpen(false));
   }
 
   @override
@@ -503,9 +522,10 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     // another and the buttons never cover a field.
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
-      child: SizedBox(
-        height: height,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: height),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
@@ -517,13 +537,20 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
               ),
               child: _header(c, whatsApp, compact: compactHeader),
             ),
-            Expanded(
+            // As tall as the form, never more than the room left: the
+            // address box follows right under it. The map opens over it.
+            Flexible(
               child: Stack(
+                key: _mapAreaKey,
+                clipBehavior: Clip.none,
                 children: [
                   _form(c, doctors, dateLabel, timeLabel),
-                  if (_mapOpen && home)
+                  if (home)
                     Positioned.fill(
-                      child: Padding(
+                      child: _GrowFromPin(
+                        animation: _mapAnim,
+                        pinKey: _pinKey,
+                        areaKey: _mapAreaKey,
                         padding: const EdgeInsets.fromLTRB(
                           CruSpace.s12,
                           CruSpace.s4,
@@ -571,8 +598,9 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
                       onTextChanged: _onAddressTyped,
                       onPlaceSelected: _onPlaceChosen,
                       pinActive: _mapOpen,
+                      pinKey: _pinKey,
                       onPinTap: supportsMapPicker
-                          ? () => setState(() => _mapOpen = !_mapOpen)
+                          ? () => setState(() => _setMapOpen(!_mapOpen))
                           : null,
                     ),
                   ),
@@ -750,6 +778,100 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
           const SizedBox(height: CruSpace.s8),
         ],
       ),
+    );
+  }
+}
+
+/// The map, growing out of the pin button into its room as [animation] runs
+/// (a pin flies to the map's middle on the way) and shrinking back into it
+/// on close. Nothing is built while closed.
+class _GrowFromPin extends StatelessWidget {
+  const _GrowFromPin({
+    required this.animation,
+    required this.pinKey,
+    required this.areaKey,
+    required this.padding,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final GlobalKey pinKey;
+  final GlobalKey areaKey;
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: CruMotion.curve,
+      reverseCurve: CruMotion.curve.flipped,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final target = padding.deflateRect(Offset.zero & constraints.biggest);
+        return AnimatedBuilder(
+          animation: curved,
+          builder: (context, _) {
+            final t = curved.value;
+            if (animation.isDismissed) return const SizedBox.shrink();
+            // The pin button, in this box's coordinates (it sits below it).
+            final area =
+                areaKey.currentContext?.findRenderObject() as RenderBox?;
+            final pin = pinKey.currentContext?.findRenderObject() as RenderBox?;
+            final pinCentre = area != null && pin != null && pin.attached
+                ? area.globalToLocal(
+                    pin.localToGlobal(pin.size.center(Offset.zero)),
+                  )
+                : target.bottomRight;
+            final knob = Rect.fromCircle(
+              center: pinCentre,
+              radius: CruSpace.s18,
+            );
+            final size = lerpDouble(CruSpace.s20, 40, t)!;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fromRect(
+                  rect: Rect.lerp(knob, target, t)!,
+                  child: Material(
+                    color: c.surface.withValues(alpha: (t * 4).clamp(0.0, 1.0)),
+                    clipBehavior: Clip.antiAlias,
+                    borderRadius: BorderRadius.circular(
+                      lerpDouble(CruSpace.s18, CruRadius.control, t)!,
+                    ),
+                    child: OverflowBox(
+                      minWidth: target.width,
+                      maxWidth: target.width,
+                      minHeight: target.height,
+                      maxHeight: target.height,
+                      alignment: Alignment.topCenter,
+                      child: Opacity(opacity: t.clamp(0.0, 1.0), child: child),
+                    ),
+                  ),
+                ),
+                // Flies out to the map's middle; the map's own pin takes over.
+                if (!animation.isCompleted)
+                  Positioned.fromRect(
+                    rect: Rect.fromCenter(
+                      center: Offset.lerp(pinCentre, target.center, t)!,
+                      width: size,
+                      height: size,
+                    ),
+                    child: IgnorePointer(
+                      child: Icon(
+                        Icons.location_pin,
+                        size: size,
+                        color: c.accent,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }

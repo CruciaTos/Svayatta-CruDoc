@@ -15,6 +15,8 @@ import 'package:doctor_management_app/features/appointments/data/providers/visit
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
+import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/payment_sms.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
@@ -542,7 +544,25 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         _smsOn && _open != null && _ready && !_loading && !_saving;
     _listenForSms(awaitingSms);
 
+    final cashLabel = _saving
+        ? 'Saving…'
+        : _total > 0
+        ? 'Received ${DashFormat.rupees(_total)} in cash'
+        : 'Received in cash';
     final ways = <Widget>[
+      // Cash is a way like the others, recorded at a tap.
+      _WayRow(
+        leading: _cashTile(c),
+        title: 'Cash',
+        detail: cashLabel,
+        open: false,
+        onTap: _saving
+            ? null
+            : _ready
+            ? () => _collect(PaymentMode.cash)
+            : () => _fail('Enter what to collect first.'),
+        child: null,
+      ),
       _WayRow(
         leading: PayBrandIcon(
           payBrandForUpiId(upiId) ?? PayBrand.upi,
@@ -598,11 +618,6 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     ];
 
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final cashLabel = _saving
-        ? 'Saving…'
-        : _total > 0
-        ? 'Received ${DashFormat.rupees(_total)} in cash'
-        : 'Received in cash';
 
     // No backing out while the money is being written. A sheet like the
     // others: a title, a form that scrolls, and the buttons in the column
@@ -732,7 +747,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
                         ),
                         const SizedBox(height: CruSpace.s20),
                         Text(
-                          'Or receive it by',
+                          'Receive the payment by',
                           style: CruType.headline.tint(c.label),
                         ),
                         const SizedBox(height: CruSpace.s8),
@@ -787,22 +802,11 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
                       CruButton(
                         label: 'Cancel',
                         kind: CruButtonKind.secondary,
+                        expand: true,
                         large: true,
                         onPressed: _saving
                             ? null
                             : () => Navigator.of(context).maybePop(),
-                      ),
-                      const SizedBox(width: CruSpace.s8),
-                      Expanded(
-                        child: CruButton(
-                          label: cashLabel,
-                          icon: CruIcons.check,
-                          expand: true,
-                          large: true,
-                          onPressed: _saving || !_ready
-                              ? null
-                              : () => _collect(PaymentMode.cash, below: false),
-                        ),
                       ),
                     ],
                   ),
@@ -814,6 +818,18 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       ),
     );
   }
+
+  /// Cash's tile, in the size of the brand marks beside it.
+  Widget _cashTile(CruColors c) => Container(
+    width: _tile,
+    height: _tile,
+    alignment: Alignment.center,
+    decoration: ShapeDecoration(
+      color: c.inset,
+      shape: cruShape(CruRadius.iconTile),
+    ),
+    child: CruIcon(CruIcons.rupee, color: c.label2),
+  );
 
   static final _money = <TextInputFormatter>[
     // A pasted "1,500" would otherwise be cut to 1.
@@ -904,7 +920,8 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
 
   Widget _sessionRow(CruColors c, Visit v) {
     final ticked = _ticked.contains(v.id);
-    final date = DateFormat('EEE, d MMM · h:mm a').format(v.scheduledStart);
+    final t = v.scheduledStart;
+    final date = DateFormat('EEE, d MMM · h:mm a').format(t);
     return Row(
       children: [
         Checkbox(
@@ -918,9 +935,40 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _saving ? null : () => _tick(v.id, !ticked),
+            // As in the patient's visit list: date tile, title, day · time.
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
-              child: Text(date, style: CruType.text.tabular.tint(c.label)),
+              padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
+              child: Row(
+                children: [
+                  CruDateTile(
+                    month: PatientFormat.month(t),
+                    day: PatientFormat.dayOfMonth(t),
+                  ),
+                  const SizedBox(width: CruSpace.s12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          visitTitle(v),
+                          style: CruType.callout.tint(c.label),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        CruTimeText(
+                          '${PatientFormat.weekdayShort(t)} · '
+                          '${DashFormat.time(t)}',
+                          style: CruType.subhead.tabular.tint(c.label2),
+                          timeColor: c.accentText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -937,8 +985,16 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
               inputFormatters: _money,
               textAlign: TextAlign.end,
               style: CruType.callout.tabular.tint(c.label),
-              decoration: const InputDecoration(
-                prefixText: '₹ ',
+              // The ₹ stays shown, focused or not.
+              decoration: InputDecoration(
+                prefixIcon: Padding(
+                  padding: const EdgeInsets.only(left: CruSpace.s12),
+                  child: Text(
+                    '₹',
+                    style: CruType.callout.tabular.tint(c.label2),
+                  ),
+                ),
+                prefixIconConstraints: const BoxConstraints(),
                 hintText: '0',
               ),
               onChanged: (_) => setState(() {}),

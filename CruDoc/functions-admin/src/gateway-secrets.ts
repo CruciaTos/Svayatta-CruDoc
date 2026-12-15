@@ -180,8 +180,14 @@ async function disableOtherEnabledVersions(
     filter: "state:ENABLED",
   });
 
+  // Compare version numbers, not full names: the API lists versions under the
+  // project number while callers build names with the project ID.
+  const keepVersion = versionNumberOf(keepVersionName);
   const olderEnabled = versions.filter(
-    (v) => v.name && v.name !== keepVersionName && isEnabledState(v.state),
+    (v) =>
+      v.name &&
+      versionNumberOf(v.name) !== keepVersion &&
+      isEnabledState(v.state),
   );
   await Promise.all(
     olderEnabled.map(async (v) => {

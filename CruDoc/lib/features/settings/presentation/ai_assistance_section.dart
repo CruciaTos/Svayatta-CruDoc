@@ -343,7 +343,8 @@ class _CloudAiSwitchCardState extends State<_CloudAiSwitchCard> {
     final c = context.cru;
     return _Card(
       title: 'Cloud AI',
-      description: 'Notes, voice and scans are sent to Google Gemini.',
+      description:
+          "Sends data to Google's Gemini, Sarvam AI, and CruDoc's assistant server.",
       trailing: _loaded
           ? Semantics(
               toggled: _granted,

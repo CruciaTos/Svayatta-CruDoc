@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_ai/firebase_ai.dart';
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
@@ -269,6 +270,7 @@ JSON SCHEMA STRUCTURE:
     if (transcript.trim().isEmpty) {
       throw const CaseScribeException('Nothing was heard in the recording.');
     }
+    if (!await AiConsent.granted) throw const AiConsentRequired();
 
     final prompt = 'TRANSCRIPT TO PARSE:\n"""\n$transcript\n"""';
 
@@ -406,7 +408,10 @@ JSON SCHEMA STRUCTURE:
       );
     }
 
-    return parseCaseSheetProposal(rawJsonResponse, existingSheet: existingSheet);
+    return parseCaseSheetProposal(
+      rawJsonResponse,
+      existingSheet: existingSheet,
+    );
   }
 
   /// Parses JSON output from Gemini into [existingSheet], filling only its
@@ -416,7 +421,10 @@ JSON SCHEMA STRUCTURE:
     required HomeopathyCaseSheet existingSheet,
   }) {
     try {
-      return parseCaseSheetProposal(rawJson, existingSheet: existingSheet).sheet;
+      return parseCaseSheetProposal(
+        rawJson,
+        existingSheet: existingSheet,
+      ).sheet;
     } on CaseScribeException {
       return existingSheet;
     }
@@ -592,7 +600,9 @@ JSON SCHEMA STRUCTURE:
       final parsedThermal = _mergeChoice(
         'generalSymptoms.thermalState',
         existingSheet.generalSymptoms.thermalState,
-        heardThermal == HomeopathyThermalState.unspecified ? null : heardThermal,
+        heardThermal == HomeopathyThermalState.unspecified
+            ? null
+            : heardThermal,
         unset: HomeopathyThermalState.unspecified,
       );
 

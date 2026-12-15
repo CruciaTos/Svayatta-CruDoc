@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
@@ -195,6 +196,7 @@ class GeminiRadAiProvider implements RadAiProvider {
     required String modality,
   }) async {
     if (!connected) throw StateError('No AI key connected');
+    if (!await AiConsent.granted) throw const AiConsentRequired();
 
     final model = GeminiJsonClient.fallbackModel; // gemini-3.5-flash
     const systemPrompt =

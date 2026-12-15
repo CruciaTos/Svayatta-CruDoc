@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
@@ -117,8 +118,8 @@ class _PackageSheetState extends State<_PackageSheet> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await pickDate(
+      context,
       initialDate: _valid ?? now.add(const Duration(days: 90)),
       firstDate: now,
       lastDate: now.add(const Duration(days: 365 * 3)),

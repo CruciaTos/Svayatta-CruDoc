@@ -13,6 +13,7 @@ import 'package:doctor_management_app/core/theme/cru_colors.dart';
 import 'package:doctor_management_app/core/theme/cru_tokens.dart';
 import 'package:doctor_management_app/core/theme/cru_type.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/mobile/display_corners.dart';
 import 'package:doctor_management_app/features/mobile/island_geometry.dart';
 import 'package:doctor_management_app/features/mobile/mobile_island.dart';
@@ -67,6 +68,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
   @override
   void initState() {
     super.initState();
+    if (!voiceInputSupported) return;
     HardwareKeyboard.instance.addHandler(_onKey);
     _voice.understood.addListener(_onUnderstood);
     // Every utterance, key-held or hands-free, starts here.
@@ -325,7 +327,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
       final signedIn =
           ref.watch(authStateProvider).value != null ||
           DemoSessionService.isDemoMode;
-      if (signedIn && _loaded && _error == null) {
+      if (voiceInputSupported && signedIn && _loaded && _error == null) {
         VoiceHold.attach(
           start: _holdTalk,
           stop: _engine.stop,
@@ -334,38 +336,34 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
       } else {
         VoiceHold.detach();
       }
+      final page = ListenableBuilder(
+        listenable: Listenable.merge([
+          DisplayCorners.android,
+          DisplayCorners.cutouts,
+          DisplayCorners.model,
+        ]),
+        child: widget.child,
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          final extra = signedIn ? IslandGeometry.of(context).reserveTop : 0.0;
+          return MediaQuery(
+            data: media.copyWith(
+              padding: media.padding.copyWith(top: media.padding.top + extra),
+              viewPadding: media.viewPadding.copyWith(
+                top: media.viewPadding.top + extra,
+              ),
+            ),
+            child: child!,
+          );
+        },
+      );
       return Stack(
         children: [
           // Pages start below the resting island where it reaches past the
           // system's own top inset (notch lip, phones with no cutout).
-          VoiceHoldPage(
-            child: ListenableBuilder(
-              listenable: Listenable.merge([
-                DisplayCorners.android,
-                DisplayCorners.cutouts,
-                DisplayCorners.model,
-              ]),
-              child: widget.child,
-              builder: (context, child) {
-                final media = MediaQuery.of(context);
-                final extra = signedIn
-                    ? IslandGeometry.of(context).reserveTop
-                    : 0.0;
-                return MediaQuery(
-                  data: media.copyWith(
-                    padding: media.padding.copyWith(
-                      top: media.padding.top + extra,
-                    ),
-                    viewPadding: media.viewPadding.copyWith(
-                      top: media.viewPadding.top + extra,
-                    ),
-                  ),
-                  child: child!,
-                );
-              },
-            ),
-          ),
-          const Positioned.fill(child: VoiceHoldScrim()),
+          voiceInputSupported ? VoiceHoldPage(child: page) : page,
+          if (voiceInputSupported)
+            const Positioned.fill(child: VoiceHoldScrim()),
           Positioned.fill(
             child: ListenableBuilder(
               listenable: Listenable.merge([
@@ -380,7 +378,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
                     appRouter.routerDelegate.navigatorKey.currentContext ??
                     context,
                 voice: IslandVoice(
-                  available: _loaded && _error == null,
+                  available: voiceInputSupported && _loaded && _error == null,
                   listening: _listening || VoiceHold.session.value != null,
                   stopHint: _stopHint,
                   heard: _heard,
@@ -418,6 +416,10 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
         ListenableBuilder(
           listenable: listenable,
           builder: (context, _) {
+            final notice = AppNotices.current.value;
+            if (!voiceInputSupported && notice == null) {
+              return const SizedBox.shrink();
+            }
             final understood = _showResult ? _voice.understood.value : null;
             // The island: always at the top of the window, small at rest and
             // growing downwards while talking.
@@ -436,7 +438,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
                       loaded: _loaded,
                       error: _error,
                       understood: understood,
-                      notice: AppNotices.current.value,
+                      notice: notice,
                       ready: _voice.ready.value,
                       need: _voice.hint.value,
                       heard: _heard,

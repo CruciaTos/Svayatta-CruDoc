@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
 import 'package:doctor_management_app/features/files/presentation/files_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -155,8 +156,8 @@ class _ScanRecordPageState extends State<ScanRecordPage> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await pickDate(
+      context,
       initialDate: _date ?? now,
       firstDate: DateTime(1950),
       lastDate: now,

@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/advisor/domain/advisor_models.dar
 import 'package:doctor_management_app/features/advisor/presentation/suggestions_box.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/hero_stat_card.dart';
+import 'package:doctor_management_app/core/services/ai_consent_prompt.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
@@ -43,13 +44,27 @@ import 'package:doctor_management_app/features/curo/presentation/curo_launcher.d
 
 /// Home: who's next, how the day is going, and every common task one tap
 /// away. Not a report: anything deeper is a tab or a tap further.
-class MobileHomeScreen extends ConsumerWidget {
+class MobileHomeScreen extends ConsumerStatefulWidget {
   const MobileHomeScreen({super.key, required this.enabledModules});
 
   final List<String> enabledModules;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MobileHomeScreen> createState() => _MobileHomeScreenState();
+}
+
+class _MobileHomeScreenState extends ConsumerState<MobileHomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) askAiConsentOnce(context);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabledModules = widget.enabledModules;
     final data = ref.watch(dashboardDataProvider);
     final identity = ref.watch(doctorIdentityProvider);
     final name = identity.greetingName;

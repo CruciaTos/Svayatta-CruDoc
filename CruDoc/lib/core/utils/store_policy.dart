@@ -11,3 +11,6 @@ bool get storePurchasesAllowed =>
 bool get documentScanSupported =>
     !kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isWindows);
 
+/// Voice command engine: uses a local Python server on desktop, which a
+/// sandboxed Mac App Store app cannot launch.
+bool get voiceInputSupported => kIsWeb ? false : !Platform.isMacOS;

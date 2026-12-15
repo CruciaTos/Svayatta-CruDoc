@@ -61,3 +61,5 @@ export {
 export {razorpayWebhook} from "./razorpay/webhook";
 export {digilockerStart, digilockerCancel} from "./digilocker/endpoints";
 export {digilockerCallback} from "./digilocker/callback";
+export * from "./account-delete";
+export {verifyApplePurchase, appStoreNotifications} from "./apple-iap";

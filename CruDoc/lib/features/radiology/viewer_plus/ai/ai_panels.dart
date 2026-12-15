@@ -3,6 +3,7 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
@@ -131,7 +132,7 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = "Couldn't reach the AI: $e";
+          _error = e is AiConsentRequired ? '$e' : "Couldn't reach the AI: $e";
         });
       }
     } finally {
@@ -409,6 +410,11 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
           ],
           if (findings.isNotEmpty) ...[
             const SizedBox(height: CruSpace.s16),
+            Text(
+              'AI draft. Review and correct before you use it.',
+              style: CruType.caption.tint(c.label3),
+            ),
+            const SizedBox(height: CruSpace.s12),
             Row(
               children: [
                 Expanded(

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -439,8 +440,8 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
   }
 
   Future<void> _pickInvoiceDate() async {
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await pickDate(
+      context,
       initialDate: _invoiceDate,
       firstDate: DateTime(2020),
       lastDate: DateTime.now().add(const Duration(days: 365)),
@@ -456,8 +457,8 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
   Future<void> _pickDueDate() async {
     final fallback = _invoiceDate.add(const Duration(days: 7));
     final due = _dueDate;
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await pickDate(
+      context,
       initialDate: due == null || due.isBefore(_invoiceDate) ? fallback : due,
       firstDate: _invoiceDate,
       lastDate: DateTime.now().add(const Duration(days: 365)),

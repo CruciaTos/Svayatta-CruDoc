@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
 import 'package:doctor_management_app/core/utils/upi_payment.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -385,31 +386,19 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     try {
       if (!await PaymentSms.claim(sms.key) || !_matches(sms.paise)) return;
       if (!mounted) return;
-      final yes = await showDialog<bool>(
-        context: context,
+      final yes = await showCruConfirm(
+        context,
+        title: '${DashFormat.rupees(_total)} received',
+        message: [
+          'Your bank SMS shows this amount.',
+          if (sms.ref case final ref?) 'Ref $ref',
+          'Is it from $_patientName?',
+        ].join('\n'),
+        cancelLabel: 'Not this one',
+        confirmLabel: 'Confirm',
         barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: Text('${DashFormat.rupees(_total)} received'),
-          content: Text(
-            [
-              'Your bank SMS shows this amount.',
-              if (sms.ref case final ref?) 'Ref $ref',
-              'Is it from $_patientName?',
-            ].join('\n'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Not this one'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm'),
-            ),
-          ],
-        ),
       );
-      if (yes != true || !_matches(sms.paise)) return;
+      if (!yes || !_matches(sms.paise)) return;
       await _collect(
         _open == _Way.bank ? PaymentMode.bankTransfer : PaymentMode.upi,
         proof: ['Bank SMS', ?sms.ref].join(' '),

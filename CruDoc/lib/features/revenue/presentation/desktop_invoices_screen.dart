@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -531,28 +532,17 @@ class _DesktopInvoicesScreenState extends State<DesktopInvoicesScreen> {
     final num = invoice.invoiceNumber.isNotEmpty
         ? invoice.invoiceNumber
         : invoice.id;
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Cancel invoice $num?'),
-        content: const Text(
+    final sure = await showCruConfirm(
+      context,
+      title: 'Cancel invoice $num?',
+      message:
           'It stays in your records with its number, marked cancelled, '
           'and leaves your revenue.',
-        ),
-        actions: [
-          CruButton(
-            label: 'Keep',
-            kind: CruButtonKind.inset,
-            onPressed: () => Navigator.of(context).pop(false),
-          ),
-          CruButton(
-            label: 'Cancel invoice',
-            onPressed: () => Navigator.of(context).pop(true),
-          ),
-        ],
-      ),
+      cancelLabel: 'Keep',
+      confirmLabel: 'Cancel invoice',
+      destructive: true,
     );
-    if (sure != true) return;
+    if (!sure) return;
     await _repository.cancelInvoice(invoice.id);
     if (mounted) setState(() {});
   }

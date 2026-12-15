@@ -380,6 +380,11 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Text(
+                  'AI draft. Review and correct before you use it.',
+                  style: CruType.caption.tint(c.label3),
+                ),
+                const SizedBox(height: CruSpace.s12),
                 if (unclear.isNotEmpty) ...[
                   Text(
                     '⚠ Check: $unclear',

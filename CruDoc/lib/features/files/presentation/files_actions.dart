@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -242,46 +243,30 @@ abstract final class FilesActions {
   static bool get _onPhone => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   /// Scan, photo or files; null when dismissed.
-  static Future<_AddSource?> _askSource(BuildContext context) =>
-      showModalBottomSheet<_AddSource>(
-        context: context,
-        useRootNavigator: true,
-        showDragHandle: true,
-        builder: (sheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              CruSpace.s8,
-              0,
-              CruSpace.s8,
-              CruSpace.s16,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.document_scanner_outlined),
-                  title: const Text('Scan a document'),
-                  subtitle: const Text(
-                    'Reports and letters: found, cropped and straightened',
-                  ),
-                  onTap: () => Navigator.pop(sheet, _AddSource.scan),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.photo_camera_outlined),
-                  title: const Text('Take a photo'),
-                  subtitle: const Text('Anything else, kept as it is'),
-                  onTap: () => Navigator.pop(sheet, _AddSource.photo),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.folder_open_outlined),
-                  title: const Text('Choose files'),
-                  onTap: () => Navigator.pop(sheet, _AddSource.files),
-                ),
-              ],
-            ),
-          ),
+  static Future<_AddSource?> _askSource(BuildContext context) async {
+    _AddSource? picked;
+    await showCruActions(
+      context,
+      actions: [
+        CruAction(
+          label: 'Scan a document',
+          icon: Icons.document_scanner_outlined,
+          onTap: () => picked = _AddSource.scan,
         ),
-      );
+        CruAction(
+          label: 'Take a photo',
+          icon: Icons.photo_camera_outlined,
+          onTap: () => picked = _AddSource.photo,
+        ),
+        CruAction(
+          label: 'Choose files',
+          icon: Icons.folder_open_outlined,
+          onTap: () => picked = _AddSource.files,
+        ),
+      ],
+    );
+    return picked;
+  }
 
   /// Pages from the document camera, filed as "Scan 30 Oct 2026 19.30.jpg"
   /// (or "(1 of 3)" for several pages).

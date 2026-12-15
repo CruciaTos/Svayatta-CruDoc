@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/data/patient_export.dart';
 import 'package:doctor_management_app/features/scan/data/scan_capture.dart';
@@ -82,23 +83,14 @@ class _ScanExtractPageState extends State<ScanExtractPage> {
 
   Future<void> _leave() async {
     if (_unsaved) {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Your work will be lost. Leave?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Stay'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Leave'),
-            ),
-          ],
-        ),
+      final yes = await showCruConfirm(
+        context,
+        title: 'Your work will be lost. Leave?',
+        cancelLabel: 'Stay',
+        confirmLabel: 'Leave',
+        destructive: true,
       );
-      if (yes != true) return;
+      if (!yes) return;
     }
     if (mounted) Navigator.of(context).pop();
   }

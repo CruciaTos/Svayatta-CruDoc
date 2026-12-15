@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -238,8 +239,8 @@ class _DesktopScheduleVisitDialogState
 
   Future<void> _pickDate() async {
     final firstDate = DateTime.now().subtract(const Duration(days: 1));
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await pickDate(
+      context,
       // A past day can be prefilled from the calendar; keep the picker valid.
       initialDate: _date.isBefore(firstDate) ? firstDate : _date,
       firstDate: firstDate,
@@ -254,8 +255,8 @@ class _DesktopScheduleVisitDialogState
   }
 
   Future<void> _pickTime() async {
-    final picked = await showTimePicker(
-      context: context,
+    final picked = await pickTime(
+      context,
       initialTime: _time,
       helpText: 'Start time',
     );

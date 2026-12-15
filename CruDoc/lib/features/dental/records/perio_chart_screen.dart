@@ -10,6 +10,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
@@ -503,7 +504,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
       });
       return;
     }
-    if (_record == null) return;
+    if (!voiceInputSupported || _record == null) return;
     final engine = SpeechEngine.instance;
     setState(() {
       _mode = _ChartMode.pockets;
@@ -567,7 +568,9 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
         _silentPieces = 0;
         _toggleVoice().then((_) {
           if (mounted) {
-            setState(() => _voiceMsg = 'No speech heard, so listening stopped.');
+            setState(
+              () => _voiceMsg = 'No speech heard, so listening stopped.',
+            );
           }
         });
         return;
@@ -742,7 +745,10 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
       ? chart
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [Expanded(child: chart), pad],
+          children: [
+            Expanded(child: chart),
+            pad,
+          ],
         );
 
   /// Phones and tablets have no keyboard for the chart: they get the pad.
@@ -990,7 +996,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
             _saved ? 'saved' : 'saving…',
           ].join(' · ');
     final actions = <Widget>[
-      if (_record != null)
+      if (_record != null && voiceInputSupported)
         CruButton(
           label: _voiceOn ? 'Stop voice' : 'Voice',
           icon: CruIcons.mic,
@@ -1182,7 +1188,10 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
               if (pad == null) return page;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [Expanded(child: page), pad],
+                children: [
+                  Expanded(child: page),
+                  pad,
+                ],
               );
             }
             return Column(
@@ -1956,8 +1965,16 @@ class _PerioPad extends StatelessWidget {
               ],
             ),
             const SizedBox(height: CruSpace.s4),
-            Row(children: [for (final d in [1, 2, 3, 4, 5]) digit(d)]),
-            Row(children: [for (final d in [6, 7, 8, 9, 0]) digit(d)]),
+            Row(
+              children: [
+                for (final d in [1, 2, 3, 4, 5]) digit(d),
+              ],
+            ),
+            Row(
+              children: [
+                for (final d in [6, 7, 8, 9, 0]) digit(d),
+              ],
+            ),
             Row(
               children: [
                 key('‹', onPrevious, semantic: 'Previous site'),

@@ -1,6 +1,9 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:doctor_management_app/core/ui/ios_style.dart';
 
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
@@ -311,6 +314,14 @@ class ScanPagesStrip extends StatelessWidget {
 /// zoom. It grows out of the photo that was tapped rather than sliding in
 /// from the side: the page stays where it is, the picture just gets big.
 void openScanPages(BuildContext context, List<ScannedPage> pages, int initial) {
+  if (iosStyle) {
+    Navigator.of(context, rootNavigator: true).push<void>(
+      CupertinoPageRoute<void>(
+        builder: (_) => _ScanPagesViewer(pages: pages, initial: initial),
+      ),
+    );
+    return;
+  }
   final duration = CruMotion.of(context, CruMotion.standard);
   Navigator.of(context, rootNavigator: true).push<void>(
     PageRouteBuilder<void>(

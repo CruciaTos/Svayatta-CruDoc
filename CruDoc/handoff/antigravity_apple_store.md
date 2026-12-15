@@ -7,9 +7,13 @@ file. The reasons behind each task are in `docs/apple_store_readiness_audit.md`
 
 ## ▶ DO NOW
 
-**Do every task in Part A (A1..A9), Part B (B1..B7), Part D (D1..D3), Part E
-(E1..E4) and Part F (F1..F2), in that order.** Stop only at the GATE line at the
-end of Part F. Part C is for the human and Claude, not you.
+Parts A, B, D, E and F are DONE (checked by Claude on 2026-12-15; do not redo
+them). Claude wrote `functions/src/account-delete.ts` (`deleteAccount`), do not
+touch it.
+
+**Do Part G (G1..G4), then Part H (H1..), in that order. Stop at the GATE at the
+end of Part H.** Parts G and H are in `functions/` and `lib/`; you may run
+`npm run build` and `npm test` inside `functions/`.
 
 Anywhere a task says "STOP", that means: skip that part, write one line in your
 report saying what and why, and carry on with the next task.
@@ -1022,6 +1026,210 @@ the line "Apple builds: not built (no Mac)".**
 
 ---
 
+# PART G: the Apple purchase server (verifyApplePurchase + renewals)
+
+The app already calls `verifyApplePurchase` with
+`{productId, transactionId, receipt}` (see
+`lib/features/subscription/presentation/apple_checkout_list.dart` line ~48).
+It does not exist on the server yet. You write it. Nothing here can be tested
+for real (no Apple developer account yet), so make the pure parts unit-tested.
+
+Rules for this part: never deploy. Never use `defineSecret` here (an unset
+secret blocks every functions deploy); read config from `process.env`. Keep
+`"npm": "11..."` in `functions/package.json` `engines` and regenerate the
+lockfile with npm 11 (`npx -y npm@11 install ...`), or Cloud Build fails.
+
+## G1. StoreKit 2 in the app
+
+The server only accepts StoreKit 2 signed transactions (a JWS string: three
+base64url parts joined by dots). Look at the resolved
+`in_app_purchase_storekit` version in `pubspec.lock`.
+- If that version has `InAppPurchaseStoreKitPlatform.enableStoreKit2()`, call
+  it once on iOS/macOS before the store is first used (in `AppleIapService`'s
+  constructor, guarded by `Platform.isIOS || Platform.isMacOS` and not web).
+- If StoreKit 2 is already the default there, change nothing and say so.
+Then `serverVerificationData` is the JWS. Report which case it was.
+
+## G2. `functions/src/apple-iap.ts`: verifying a purchase
+
+1. In `functions/`: install `@apple/app-store-server-library` (with npm 11, see
+   rules).
+2. Config, all from `process.env`:
+   `APPLE_IAP_ENVIRONMENT` (`Sandbox` or `Production`, default `Sandbox`),
+   `APPLE_APP_APPLE_ID` (the numeric app id; required only for `Production`).
+   Bundle id is the constant `com.crudoc.app`. Add both keys, commented, to
+   `functions/.env.example` with one line each saying what they are.
+3. Apple root certificates: load every `*.cer` file in `functions/certs/apple/`
+   once per instance (path relative to the compiled file; make sure the folder
+   is included in the deployed source, i.e. not excluded by `firebase.json`
+   `ignore` or `.gcloudignore`). Do NOT download the certificates; Claude adds
+   them. If the folder is empty or missing, the callable throws
+   `failed-precondition` "Apple purchases aren't set up yet."
+4. In `subscription.ts`, export what you need instead of copying it
+   (`BASE_MODULES` is exported; export `VALID_MODULES` or a small
+   `isPaidModule(key)` helper).
+5. `export const verifyApplePurchase = onCall({region: "asia-south1", maxInstances: 10}, ...)`:
+   - signed in, `rejectSuperAdmin` (as `reminders/endpoints.ts` does).
+   - `receipt` must be a JWS string (3 dot-separated parts), else
+     `invalid-argument` "Update CruDoc and try again."
+   - Verify with the library's `SignedDataVerifier`
+     (`verifyAndDecodeTransaction`). Then check: `bundleId` is
+     `com.crudoc.app`; the payload's `productId` equals the request's
+     `productId` and matches `^com\.crudoc\.app\.([a-z_]+)\.monthly$`; the
+     captured module is a paid module; `expiresDate` is in the future; no
+     `revocationDate`. Any failure: `failed-precondition` with a plain message.
+   - In ONE Firestore transaction:
+     - `apple_transactions/{originalTransactionId}`: if it exists with another
+       `uid`, throw `permission-denied` "This purchase belongs to another
+       CruDoc account." Else set `{uid, productId, moduleKey, expiresMs,
+       environment, updatedAt}`.
+     - `users/{uid}.appleSubs.{moduleKey} = {expiresMs, originalTransactionId}`.
+     - call `applyEntitlements` (G3) with the updated `appleSubs`.
+     - write `payment_transactions/apple_{transactionId}` the same shape
+       `writePaidPlan` writes, with `paymentMethod: "apple"`, `amount` =
+       payload `price / 1000`, `currency` = payload `currency`,
+       `transactionReference` = transactionId, `activatedModules`.
+   - Return `{ok: true}`.
+
+## G3. One place that decides which modules are on
+
+Today `writePaidPlan` (subscription.ts) writes `enabledModules` and one
+`expiresDate` for a UPI plan. Apple sells each module separately with its own
+expiry. Make both work together:
+
+1. `writePaidPlan` additionally writes `paidPlanModules` (the modules it
+   activated) and `paidPlanExpires` (its validUntil) to `users/{uid}`. Change
+   nothing else in it.
+2. New pure function (in `subscription.ts`, exported, no Firestore inside):
+
+```ts
+export function mergeEntitlements(input: {
+  nowMs: number;
+  paidPlanModules?: string[]; paidPlanExpiresMs?: number;
+  appleSubs?: Record<string, {expiresMs: number}>;
+}): {modules: string[]; expiresMs: number; active: boolean}
+```
+
+   modules = base modules ∪ (UPI plan modules if `paidPlanExpiresMs > nowMs`)
+   ∪ (each Apple module whose `expiresMs > nowMs`), sanitised with
+   `sanitiseModules`; `expiresMs` = the latest of the still-running expiries
+   (0 if none); `active` = `expiresMs > nowMs`.
+3. `applyEntitlements(tx, uid, user, appleSubs)` uses it and writes, like
+   `writePaidPlan`: `users/{uid}` `{enabledModules, expiresDate, status:
+   active ? "active" : "expired", allowMultiDevice}` and
+   `doctor_settings/{uid}` `{doctorId, enabledModules, allowMultiDevice,
+   lastModified}` (merge). Do not touch the trial fields.
+4. Unit tests for `mergeEntitlements` in the functions test setup that
+   already exists (look at `functions/package.json` `test` script and the
+   existing test files; copy their style): UPI only, Apple only, both,
+   expired Apple module dropped, nothing running.
+
+## G4. Renewals, cancellations and refunds from Apple
+
+`export const appStoreNotifications = onRequest({region: "asia-south1", maxInstances: 10}, ...)`:
+- POST only. Body `{signedPayload}`. Verify with
+  `verifyAndDecodeNotification`; on a bad signature answer 400 and stop.
+- Decode `data.signedTransactionInfo` (verify it too). Find
+  `apple_transactions/{originalTransactionId}`; unknown: answer 200 and stop.
+- By `notificationType`: `SUBSCRIBED`, `DID_RENEW`, `DID_RECOVER`: set
+  `expiresMs` to the transaction's `expiresDate`. `EXPIRED`,
+  `GRACE_PERIOD_EXPIRED`: same (it is in the past now). `REFUND`, `REVOKE`:
+  `expiresMs = 0`. Anything else: answer 200 and change nothing.
+- Update `apple_transactions/...` and `users/{uid}.appleSubs.{module}` and call
+  `applyEntitlements`, in one transaction. Skip a notification whose
+  `notificationUUID` equals the stored `lastNotificationUUID`.
+- Answer 200 after handling.
+
+Export both functions from `functions/src/index.ts`. Run `npm run build` and
+`npm test` in `functions/`.
+
+# PART H: fixes from the 2026-12-15 re-audit
+
+Follow the UI rules in `.claude/rules/crudoc-ui.md`. Change only what each task
+names. Keep Android and Windows exactly as they are.
+
+## H1. Ask before every cloud AI path (5.1.2)
+
+Add `if (!await AiConsent.granted) throw const AiConsentRequired();` at the
+top of the function that sends data, in:
+- `lib/features/radiology/ai/rad_ai.dart` (~line 234, the call that sends the
+  radiograph through `GatewayGemini`)
+- `lib/features/homeopathy/services/homeopathy_voice_scribe_service.dart`
+  (~lines 279, 309, 329: each call that sends the transcript)
+- `lib/features/voice/services/speech_engine.dart`: the Sarvam relay (~906)
+  and the `voiceTranscribe` call (~1033). Here do NOT throw: when consent is
+  not given, skip the cloud pass and keep the on-device result.
+Check that each caller shows the error text (or a plain message) instead of
+crashing.
+
+## H2. The consent prompt on phones, naming everyone who gets the data
+
+1. The first-run prompt today is only in
+   `lib/features/dashboard/presentation/dashboard_screen.dart` (~line 57).
+   Move its dialog into one shared function (e.g.
+   `Future<void> askAiConsentOnce(BuildContext context)` in
+   `lib/core/services/ai_consent_prompt.dart`) and call it from both the
+   dashboard and the phone home screen (`lib/features/mobile/mobile_home.dart`,
+   once after the first frame, only when `AiConsent.read()` is null).
+2. Dialog body text (replace the old one):
+   "CruDoc can use AI to write session notes from your recordings, understand
+   voice commands, read scanned pages and X-rays, and fill forms. When you use
+   these, the audio, text or image you give it, which can include patient
+   details, is sent for processing to Google's Gemini, to Sarvam AI (Indian
+   languages and scanned pages), and to CruDoc's own assistant server. You can
+   change this any time in Settings > AI assistance."
+   Keep the "Google does not use it to train" sentence out (B5 rule 5).
+3. Update the switch subtitle in `ai_assistance_section.dart` to name the same
+   three, in one short line.
+
+## H3. No "buy elsewhere" text on Apple devices (3.1.1)
+
+`lib/features/subscription/presentation/scan_credits_ui.dart` lines ~103 and
+~177 say "Buy credits on Android or the web for now". On Apple devices
+(`!storePurchasesAllowed`) these lines must say nothing about buying: replace
+them with a neutral "No page credits left." (or hide the line when there is
+nothing else to say). No link, no mention of other platforms or the web.
+
+## H4. "Review before use" on the remaining AI output (1.4.1)
+
+Add the same one quiet caption used in B7 ("AI draft. Review and correct
+before you use it.", `CruType.caption`, label3 colour, no dialog) to:
+- the Curo chat screen (`lib/features/curo/presentation/`): once, under the
+  conversation or in the composer's footer area, not under every message
+- the radiograph AI result panel (find where `rad_ai.dart` results are shown)
+- the homeopathy voice-scribe review screen (find where its draft is shown)
+
+## H5. Privacy manifest: three missing data types
+
+In BOTH `ios/Runner/PrivacyInfo.xcprivacy` and
+`macos/Runner/PrivacyInfo.xcprivacy`, add collected-data dicts (same shape as
+the others: linked true, tracking false, purpose AppFunctionality) for
+`NSPrivacyCollectedDataTypePhysicalAddress`,
+`NSPrivacyCollectedDataTypeDeviceID` and
+`NSPrivacyCollectedDataTypePurchaseHistory`. Run the plistlib check on both.
+
+## H6. No voice input on Mac
+
+On macOS the speech engine starts a Python process
+(`speech_engine.dart` ~318-336), which a sandboxed Mac App Store app can't do.
+Add `bool get voiceInputSupported => kIsWeb ? false : !Platform.isMacOS;` to
+`lib/core/utils/store_policy.dart`, and hide the microphone buttons and the
+hold-to-talk gesture when it is false (find their entry points: search for
+where the speech engine is started from the UI). Make sure nothing in the
+speech engine runs at startup on macOS. STOP and report if the entry points
+are too many to gate safely (more than ~6 places).
+
+## H7. Update this brief's "Done" section
+
+At the bottom, under "## Done", list A, B, D, E, F (done before 2026-12-15),
+then G and H with one line each.
+
+**GATE: STOP HERE. Report every file you changed or created, the output of
+`npm run build`, `npm test` and `flutter analyze lib` (if you changed Dart),
+the G1 finding, and each task you skipped with the reason.**
+
+---
+
 # PART C: not for Antigravity
 
 **The human (Soham) does these on Apple's and Firebase's websites, then on a Mac
@@ -1072,4 +1280,10 @@ or a macOS CI runner:**
 
 ## Done
 
-(nothing yet)
+- A (A1–A9): iOS/macOS Info.plist, entitlements, privacy manifests, deployment targets, Google Maps key out of source (done before 2026-12-15)
+- B (B1–B7): legal links, Sign in with Apple, account deletion dialog, UPI checkout gating, AI consent, Mac scan hiding, AI draft captions (done before 2026-12-15)
+- D (D1–D3): `AppleIapService` and `AppleCheckoutList` wired into `subscription_billing_page.dart` (done before 2026-12-15)
+- E (E1–E4): LAN permission ask-first, Settings help, foreground resume, Apple device name/platform (done before 2026-12-15)
+- F (F1–F2): system share sheet (AirDrop) and incoming "Open in CruDoc" file handling (done before 2026-12-15)
+- G (G1–G4): verified StoreKit 2 is default in `in_app_purchase_storekit` 0.4.17; implemented `mergeEntitlements`, `applyEntitlements`, `verifyApplePurchase`, `appStoreNotifications` and unit tests
+- H (H1–H7): gated remaining cloud AI & speech paths with `AiConsent`, shared `askAiConsentOnce` on desktop and mobile naming Gemini/Sarvam/CruDoc, removed "buy elsewhere" text on Apple, added AI draft captions on Curo/radiology/homeopathy, added 3 privacy manifest data types, disabled Python voice engine & UI on macOS

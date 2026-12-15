@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -617,8 +618,8 @@ class _CycleDialogState extends ConsumerState<_CycleDialog> {
   }
 
   Future<void> _pickTime() async {
-    final t = await showTimePicker(
-      context: context,
+    final t = await pickTime(
+      context,
       initialTime: TimeOfDay.fromDateTime(_at),
     );
     if (t == null) return;

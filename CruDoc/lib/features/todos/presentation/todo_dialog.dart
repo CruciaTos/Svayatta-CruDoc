@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -94,8 +95,8 @@ class _TodoDialogState extends ConsumerState<_TodoDialog> {
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final start = _due ?? DateTime(now.year, now.month, now.day, 9);
-    final d = await showDatePicker(
-      context: context,
+    final d = await pickDate(
+      context,
       initialDate: start,
       firstDate: DateTime(now.year - 1),
       lastDate: DateTime(now.year + 10),
@@ -110,8 +111,8 @@ class _TodoDialogState extends ConsumerState<_TodoDialog> {
   Future<void> _pickTime() async {
     final due = _due;
     if (due == null) return;
-    final t = await showTimePicker(
-      context: context,
+    final t = await pickTime(
+      context,
       initialTime: TimeOfDay.fromDateTime(due),
     );
     if (t == null) return;

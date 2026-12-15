@@ -169,10 +169,22 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
           // keyboard up the keyboard is the edge, so no extra inset there.
           Builder(
             builder: (context) {
+              final c = context.cru;
               final media = MediaQuery.of(context);
               final home = (media.viewPadding.bottom - media.viewInsets.bottom)
                   .clamp(0.0, double.infinity);
               final bottom = CruSpace.s12 + CruSpace.s8 + home;
+              final disclaimer = reveal(
+                Padding(
+                  padding: const EdgeInsets.only(top: CruSpace.s6),
+                  child: Center(
+                    child: Text(
+                      'AI draft. Review and correct before you use it.',
+                      style: CruType.caption.tint(c.label3),
+                    ),
+                  ),
+                ),
+              );
               if (morph == null) {
                 return Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -181,21 +193,38 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
                     CruSpace.s12,
                     bottom,
                   ),
-                  child: composer,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [composer, disclaimer],
+                  ),
                 );
               }
-              return AnimatedBuilder(
-                animation: morph,
-                builder: (context, child) => Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    CruSpace.s12 * morph.value,
-                    CruSpace.s12 * morph.value,
-                    CruSpace.s12 * morph.value,
-                    bottom * morph.value,
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedBuilder(
+                    animation: morph,
+                    builder: (context, child) => Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        CruSpace.s12 * morph.value,
+                        CruSpace.s12 * morph.value,
+                        CruSpace.s12 * morph.value,
+                        bottom * morph.value,
+                      ),
+                      child: child,
+                    ),
+                    child: composer,
                   ),
-                  child: child,
-                ),
-                child: composer,
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      CruSpace.s12,
+                      0,
+                      CruSpace.s12,
+                      CruSpace.s8 + home,
+                    ),
+                    child: disclaimer,
+                  ),
+                ],
               );
             },
           ),

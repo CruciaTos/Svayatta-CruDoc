@@ -1,11 +1,9 @@
-import 'package:flutter/material.dart' hide showDialog;
-import 'package:doctor_management_app/core/ui/pop_from_below.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/presentation/suggestions_box.dart';
-import 'package:doctor_management_app/core/services/ai_consent.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
+import 'package:doctor_management_app/core/services/ai_consent_prompt.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_cards.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -49,32 +47,9 @@ class DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAiConsent());
-  }
-
-  Future<void> _checkAiConsent() async {
-    if (!mounted) return;
-    final consent = await AiConsent.read();
-    if (consent == null && mounted) {
-      final allowed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => PatientDialog(
-          title: 'Use AI features?',
-          cancelLabel: 'Not now',
-          confirmLabel: 'Allow',
-          onConfirm: () => Navigator.of(ctx).pop(true),
-          body: Text(
-            'To write session notes, take voice commands and read scans, '
-            'CruDoc sends what you give it (audio, text or images, which can '
-            'include patient details) to Google Gemini. Google does not train '
-            'its models on it. Change this in Settings > AI assistance.',
-            style: CruType.text.tint(ctx.cru.label2),
-          ),
-        ),
-      );
-      await AiConsent.set(allowed ?? false);
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) askAiConsentOnce(context);
+    });
   }
 
   /// Enter on the dashboard starts the Up next consultation.

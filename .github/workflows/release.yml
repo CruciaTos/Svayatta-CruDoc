@@ -213,12 +213,15 @@ jobs:
           MAPS_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
           # Web OAuth client for clinic Gmail reminders; a client ID is not secret.
           GMAIL_CLIENT_ID: ${{ vars.GMAIL_OAUTH_CLIENT_ID }}
+          # Curo server (Cloud Run); the app shows "not connected" when empty.
+          CURO_URL: ${{ vars.CURO_API_URL }}
         run: >
           flutter build windows --release
           --build-name=$env:VERSION --build-number=$env:RUN_NUMBER
           --dart-define-from-file=google_desktop_oauth.json
           --dart-define=GOOGLE_MAPS_API_KEY=$env:MAPS_KEY
           --dart-define=GMAIL_OAUTH_CLIENT_ID=$env:GMAIL_CLIENT_ID
+          --dart-define=CURO_API_URL=$env:CURO_URL
 
       - name: Build installer
         run: |
@@ -321,12 +324,14 @@ jobs:
           MAPS_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
           ORG_GRADLE_PROJECT_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
           GMAIL_CLIENT_ID: ${{ vars.GMAIL_OAUTH_CLIENT_ID }}
+          CURO_URL: ${{ vars.CURO_API_URL }}
         run: >
           flutter build apk --release --split-per-abi
           --target-platform android-arm,android-arm64
           --build-name="$VERSION" --build-number="$RUN_NUMBER"
           --dart-define=GOOGLE_MAPS_API_KEY="$MAPS_KEY"
           --dart-define=GMAIL_OAUTH_CLIENT_ID="$GMAIL_CLIENT_ID"
+          --dart-define=CURO_API_URL="$CURO_URL"
 
       - name: Name the APKs
         run: |

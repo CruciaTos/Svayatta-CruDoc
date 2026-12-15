@@ -42,6 +42,10 @@ const Map<AdviceKind, Set<AdvisorRole>> adviceKindRoles = {
   AdviceKind.oneDoctorOverloaded: {AdvisorRole.receptionist},
   AdviceKind.oldDues: {AdvisorRole.receptionist, AdvisorRole.accountant},
   AdviceKind.duesOver30: {AdvisorRole.accountant},
+  AdviceKind.paymentUnconfirmed: {
+    AdvisorRole.receptionist,
+    AdvisorRole.accountant,
+  },
   AdviceKind.invoicesUnpaid: {AdvisorRole.accountant},
   AdviceKind.unbilled: {AdvisorRole.receptionist, AdvisorRole.accountant},
   AdviceKind.unclosed: {AdvisorRole.receptionist},

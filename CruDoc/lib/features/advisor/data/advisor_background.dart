@@ -35,6 +35,7 @@ import 'package:doctor_management_app/features/queue/data/services/queue_local_s
 import 'package:doctor_management_app/features/revenue/data/services/invoice_local_service.dart';
 import 'package:doctor_management_app/features/revenue/data/services/revenue_local_service.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_unbilled.dart';
+import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/therapy/domain/package_drop_off.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/firebase_options.dart';
@@ -639,6 +640,10 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
       sterilizationLoggedToday: sterilizationLoggedToday,
       runningOutStock: runningOutStock,
       dismissStreaks: dismissStreaks,
+      unconfirmedPayments: [
+        for (final p in UnconfirmedPayments.readFrom(prefs))
+          unconfirmedPaymentFact(p),
+      ],
     );
   } catch (e) {
     debugPrint('[AdvisorBackground] local snapshot failed: $e');

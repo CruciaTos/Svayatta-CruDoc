@@ -46,6 +46,7 @@ import 'package:doctor_management_app/features/revenue/data/models/revenue_entry
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_unbilled.dart';
+import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/scribe/data/services/consultation_note_local_service.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
@@ -766,8 +767,22 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
     documentsMissingRegNo: documentsMissingRegNo,
     documentsMissingLetterhead: documentsMissingLetterhead,
     dismissStreaks: ref.watch(adviceConfidenceFeedbackProvider).value ?? const {},
+    unconfirmedPayments: [
+      for (final p
+          in _optional(() => ref.watch(unconfirmedPaymentsProvider).value) ??
+              const <UnconfirmedPayment>[])
+        unconfirmedPaymentFact(p),
+    ],
   );
 });
+
+/// An [UnconfirmedPayment] as the advisor reads it.
+AdvisorFact unconfirmedPaymentFact(UnconfirmedPayment p) => AdvisorFact(
+  patientId: p.patientId,
+  label: p.patientName,
+  date: p.since,
+  value: p.paise,
+);
 
 /// Whole years; null when the date of birth is not a real one.
 int? advisorAge(DateTime? born, DateTime now) {

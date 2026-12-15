@@ -269,9 +269,19 @@ class _ReceiveMoneySectionState extends ConsumerState<ReceiveMoneySection> {
                 if (_smsRefused) ...[
                   const SizedBox(height: CruSpace.s8),
                   Text(
-                    'SMS is not allowed. Allow it for CruDoc in Android '
-                    'settings.',
+                    'Android blocked SMS for CruDoc. In App info, tap ⋮ › '
+                    'Allow restricted settings, then Permissions › SMS › '
+                    'Allow. Come back and turn this on again.',
                     style: CruType.subhead.tint(c.amberText),
+                  ),
+                  const SizedBox(height: CruSpace.s8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: CruButton(
+                      label: 'Open App info',
+                      kind: CruButtonKind.inset,
+                      onPressed: PaymentSms.openAppInfo,
+                    ),
                   ),
                 ],
               ],

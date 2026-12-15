@@ -22,6 +22,7 @@ import 'package:doctor_management_app/features/patients/domain/patients_builder.
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/payment_sms.dart';
+import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
@@ -54,6 +55,20 @@ Future<void> openSessionCollect(
 
 /// The ways of receiving money that open under their row.
 enum _Way { bank, apps }
+
+/// Where the bank's word on a payment stands.
+enum _Wait {
+  none(''),
+  waiting('Waiting for bank SMS…'),
+  // Money sent to a UPI ID whose SMS goes to another phone never shows here.
+  unconfirmed(
+    'Payment not confirmed. No bank SMS in 5 minutes: check the UPI app '
+    'the money goes to. Added to suggestions.',
+  );
+
+  const _Wait(this.message);
+  final String message;
+}
 
 /// Other payment apps, by the scheme that opens each.
 const _apps = [
@@ -129,6 +144,18 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   /// A match is on screen waiting for the doctor's yes.
   bool _confirming = false;
 
+  /// The UPI QR is up, so the bank's SMS can confirm it.
+  bool _qrOpen = false;
+
+  /// When the QR or the bank details first went up for this patient, and
+  /// whether [unconfirmedAfter] has passed since with no payment recorded.
+  DateTime? _askedAt;
+  Timer? _askTimer;
+  bool _unconfirmed = false;
+
+  /// What the QR card says under the amount.
+  final _wait = ValueNotifier<_Wait>(_Wait.none);
+
   static String _plain(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
@@ -158,6 +185,8 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   @override
   void dispose() {
     _sms?.cancel();
+    _askTimer?.cancel();
+    _wait.dispose();
     _rowsScroll.dispose();
     for (final c in _amounts.values) {
       c.dispose();
@@ -249,6 +278,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       _recordedCount = 0;
       _loaded = false;
       _error = null;
+      _stopAsking();
     });
     _reload();
   }
@@ -287,22 +317,30 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     // The total of the sessions ticked above (or the amount typed), so the
     // patient's app opens with it filled in.
     final amount = _total > 0 ? _total : null;
-    final choice = await showDialog<(_UpiQrChoice, int)>(
-      context: context,
-      builder: (_) => _UpiQrCard(
-        payee: payee,
-        upiIds: s.upiIds,
-        initial: index,
-        amount: amount,
-        canReceive: _ready,
-        uriFor: (id) => buildUpiUri(
-          upiId: id,
-          payeeName: payee,
+    _startAsking();
+    setState(() => _qrOpen = true);
+    final (_UpiQrChoice, int)? choice;
+    try {
+      choice = await showDialog<(_UpiQrChoice, int)>(
+        context: context,
+        builder: (_) => _UpiQrCard(
+          payee: payee,
+          upiIds: s.upiIds,
+          initial: index,
           amount: amount,
-          note: _single ? 'Payment' : 'Sessions',
+          canReceive: _ready,
+          wait: _wait,
+          uriFor: (id) => buildUpiUri(
+            upiId: id,
+            payeeName: payee,
+            amount: amount,
+            note: _single ? 'Payment' : 'Sessions',
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (mounted) setState(() => _qrOpen = false);
+    }
     if (!mounted || choice == null) return;
     switch (choice.$1) {
       case _UpiQrChoice.received:
@@ -367,12 +405,47 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     );
   }
 
+  /// The QR or the bank details went up: remembered, so a payment nobody
+  /// confirms within [unconfirmedAfter] becomes a suggestion, even if this
+  /// screen is closed first.
+  void _startAsking() {
+    final patientId = _patientId;
+    if (patientId == null || !_ready) return;
+    final since = _askedAt ??= DateTime.now();
+    unawaited(
+      ref
+          .read(unconfirmedPaymentsProvider.notifier)
+          .asked(
+            UnconfirmedPayment(
+              patientId: patientId,
+              patientName: _patientName,
+              paise: (_total * 100).round(),
+              since: since,
+            ),
+          ),
+    );
+    if (_askTimer != null || _unconfirmed) return;
+    final left = unconfirmedAfter - DateTime.now().difference(since);
+    _askTimer = Timer(left.isNegative ? Duration.zero : left, () {
+      if (mounted) setState(() => _unconfirmed = true);
+    });
+  }
+
+  /// Another patient was chosen: what was asked of the last one stays in
+  /// the suggestions, but this screen starts afresh.
+  void _stopAsking() {
+    _askTimer?.cancel();
+    _askTimer = null;
+    _askedAt = null;
+    _unconfirmed = false;
+  }
+
+  /// The SMS amount is what is to be collected now.
+  bool _amountMatches(int paise) =>
+      mounted && !_saving && _ready && (_total * 100).round() == paise;
+
   bool _matches(int paise) =>
-      mounted &&
-      _open != null &&
-      !_saving &&
-      _ready &&
-      (_total * 100).round() == paise;
+      (_open != null || _qrOpen) && _amountMatches(paise);
 
   /// A credit for exactly the total is offered to the doctor, once per
   /// message. The amount alone can't say who paid it, so nothing is recorded
@@ -385,6 +458,9 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     try {
       if (!await PaymentSms.claim(sms.key) || !_matches(sms.paise)) return;
       if (!mounted) return;
+      // The bank way stays open; the QR is closed so the answer shows.
+      final viaBank = _open == _Way.bank;
+      if (_qrOpen) Navigator.of(context, rootNavigator: true).pop();
       final yes = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
@@ -409,10 +485,11 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
           ],
         ),
       );
-      if (yes != true || !_matches(sms.paise)) return;
+      if (yes != true || !_amountMatches(sms.paise)) return;
       await _collect(
-        _open == _Way.bank ? PaymentMode.bankTransfer : PaymentMode.upi,
+        viaBank ? PaymentMode.bankTransfer : PaymentMode.upi,
         proof: ['Bank SMS', ?sms.ref].join(' '),
+        bankRef: sms.ref ?? '',
       );
     } finally {
       _confirming = false;
@@ -424,6 +501,8 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     PaymentMode mode, {
     bool below = true,
     String? proof,
+    // Set only when the bank's SMS confirmed the money ('' without a ref).
+    String? bankRef,
   }) async {
     if (_saving || !_ready) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -500,6 +579,10 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         _recordedCount++;
       }
       await PaymentModeMemory.save(mode);
+      _askTimer?.cancel();
+      unawaited(
+        ref.read(unconfirmedPaymentsProvider.notifier).settled(patientId),
+      );
     } catch (e) {
       debugPrint('session collect failed: $e');
       if (mounted) {
@@ -523,24 +606,38 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         context,
       )?.showSnackBar(const SnackBar(content: Text('Already marked as paid.')));
     } else {
-      await showCollectedTick(
-        context,
-        amount: DashFormat.rupees(_recorded),
-        detail: single
-            ? 'Collected from $patientName'
-            : 'Collected from $patientName · '
-                  '$count ${count == 1 ? 'session' : 'sessions'}',
-      );
+      final detail = single
+          ? 'Collected from $patientName'
+          : 'Collected from $patientName · '
+                '$count ${count == 1 ? 'session' : 'sessions'}';
+      // The bank-confirmed moment only when the bank's SMS said so.
+      if (bankRef != null) {
+        await showBankConfirmedTick(
+          context,
+          amount: DashFormat.rupees(_recorded),
+          detail: detail,
+          reference: bankRef.isEmpty ? null : bankRef,
+        );
+      } else {
+        await showCollectedTick(
+          context,
+          amount: DashFormat.rupees(_recorded),
+          detail: detail,
+        );
+      }
     }
     if (!mounted || route == null) return;
     // This screen only, whatever may have opened above it.
     route.isCurrent ? navigator.pop() : navigator.removeRoute(route);
   }
 
-  void _toggle(_Way way) => setState(() {
-    _open = _open == way ? null : way;
-    _error = null;
-  });
+  void _toggle(_Way way) {
+    setState(() {
+      _open = _open == way ? null : way;
+      _error = null;
+    });
+    if (_open != null) _startAsking();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -561,8 +658,18 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
             defaultTargetPlatform == TargetPlatform.iOS);
     // Every way that opens here receives into the clinic's account.
     final awaitingSms =
-        _smsOn && _open != null && _ready && !_loading && !_saving;
+        _smsOn && (_open != null || _qrOpen) && _ready && !_loading && !_saving;
     _listenForSms(awaitingSms);
+    final unconfirmed = _unconfirmed && _askedAt != null && !_saving;
+    final wait = unconfirmed
+        ? _Wait.unconfirmed
+        : awaitingSms
+        ? _Wait.waiting
+        : _Wait.none;
+    // The QR card listens; it can't be told during this build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _wait.value = wait;
+    });
 
     final cashLabel = _saving
         ? 'Saving…'
@@ -779,9 +886,9 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
                           style: CruType.headline.tint(c.label),
                         ),
                         const SizedBox(height: CruSpace.s8),
-                        if (awaitingSms) ...[
+                        if (wait != _Wait.none) ...[
                           Text(
-                            'Waiting for bank SMS…',
+                            wait.message,
                             style: CruType.subhead.tint(c.amberText),
                           ),
                           const SizedBox(height: CruSpace.s8),
@@ -1293,11 +1400,15 @@ class _UpiQrCard extends StatefulWidget {
     required this.initial,
     required this.uriFor,
     required this.canReceive,
+    required this.wait,
     this.amount,
   });
 
   /// Every ticked session has its amount, so it can be recorded.
   final bool canReceive;
+
+  /// Whether the bank's SMS is awaited, or has not come in time.
+  final ValueListenable<_Wait> wait;
   final String payee;
   final List<String> upiIds;
   final int initial;
@@ -1492,6 +1603,23 @@ class _UpiQrCardState extends State<_UpiQrCard> {
                   },
                 ),
               ],
+            ),
+            ValueListenableBuilder(
+              valueListenable: widget.wait,
+              builder: (context, wait, _) => AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: wait == _Wait.none
+                    ? const SizedBox(width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(top: CruSpace.s4),
+                        child: Text(
+                          wait.message,
+                          textAlign: TextAlign.center,
+                          style: CruType.subhead.tint(c.amberText),
+                        ),
+                      ),
+              ),
             ),
             if (widget.canReceive) ...[
               const SizedBox(height: CruSpace.s12),

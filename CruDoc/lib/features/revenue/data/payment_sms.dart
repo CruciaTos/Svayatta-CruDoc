@@ -118,6 +118,15 @@ abstract final class PaymentSms {
     return value;
   }
 
+  /// Opens CruDoc's App info page, where SMS can be allowed.
+  static Future<void> openAppInfo() async {
+    try {
+      await _permission.invokeMethod<void>('openAppInfo');
+    } catch (e) {
+      debugPrint('payment SMS app info failed: $e');
+    }
+  }
+
   /// Bank credits arriving while listened to. One listener at a time.
   static Stream<BankSms> credits() =>
       _events.receiveBroadcastStream().expand((event) {

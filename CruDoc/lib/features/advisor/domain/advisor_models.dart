@@ -97,7 +97,12 @@ class AdvisorSnapshot {
     this.documentsMissingRegNo = false,
     this.documentsMissingLetterhead = false,
     this.dismissStreaks = const {},
+    this.unconfirmedPayments = const [],
   });
+
+  /// UPI/bank payments asked for on this phone with no bank SMS and no
+  /// "Received" (`label` = patient name, `date` = asked at, `value` = paise).
+  final List<AdvisorFact> unconfirmedPayments;
 
   final DateTime now;
   final WorkingHours hours;
@@ -250,6 +255,7 @@ class AdvisorSnapshot {
       notedVisitIds: notedVisitIds,
       notedPatientDayKeys: notedPatientDayKeys,
       dismissStreaks: dismissStreaks,
+      unconfirmedPayments: ownFacts(unconfirmedPayments),
     );
   }
 }
@@ -267,6 +273,7 @@ enum AdviceKind {
   labNotBack,
   freedSlot,
   requestsWaiting,
+  paymentUnconfirmed,
   notSynced,
   storageFull,
   remindersOff,

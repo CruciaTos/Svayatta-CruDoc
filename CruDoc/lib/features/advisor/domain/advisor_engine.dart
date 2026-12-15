@@ -244,6 +244,7 @@ class _Advisor {
     _noBreak();
     _noTravelTime();
     _oneDoctorOverloaded();
+    _paymentUnconfirmed();
     _oldDues();
     _duesOver30();
     _invoicesUnpaid();
@@ -2548,6 +2549,54 @@ class _Advisor {
             action: AdviceDo.openPatient,
             patientId: v.patientId,
             visitId: v.id,
+          ),
+      ],
+    );
+  }
+
+  /// A UPI QR or bank details went up 5+ minutes ago and no bank SMS came,
+  /// nor did anyone tap "Received": the money may have gone to a UPI ID
+  /// whose SMS reaches another phone, or never come at all.
+  void _paymentUnconfirmed() {
+    final waiting = [
+      for (final f in s.unconfirmedPayments)
+        if (f.date != null &&
+            (f.value ?? 0) > 0 &&
+            !s.now.difference(f.date!).isNegative &&
+            s.now.difference(f.date!) >= const Duration(minutes: 5))
+          f,
+    ]..sort((a, b) => b.date!.compareTo(a.date!));
+    if (waiting.isEmpty) return;
+    final total = waiting.fold<int>(0, (sum, f) => sum + f.value!);
+    _add(
+      AdviceKind.paymentUnconfirmed,
+      AdviceUrgency.now,
+      facts: [
+        for (final f in waiting)
+          '${f.patientId}:${f.date!.millisecondsSinceEpoch}',
+      ],
+      title: waiting.length == 1
+          ? 'Payment not confirmed'
+          : 'Payments not confirmed',
+      reason:
+          'No bank SMS for ${_rupees.format(total / 100)} in 5 minutes. '
+          'Check the UPI app the money goes to, then mark it received.',
+      rows: [
+        for (final f in waiting)
+          AdviceRow(
+            title: s.patients.containsKey(f.patientId)
+                ? _name(f.patientId)
+                : f.label,
+            subtitle:
+                '${_rupees.format(f.value! / 100)} · asked at '
+                '${DateFormat.jm().format(f.date!)}',
+            action: s.patients.containsKey(f.patientId)
+                ? AdviceDo.openPatient
+                : AdviceDo.openTab,
+            patientId: s.patients.containsKey(f.patientId) ? f.patientId : null,
+            target: s.patients.containsKey(f.patientId)
+                ? null
+                : AdviceTarget.revenue,
           ),
       ],
     );

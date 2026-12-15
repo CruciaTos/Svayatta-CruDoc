@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.provider.Telephony
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -30,6 +32,17 @@ class PaymentSms(private val activity: Activity, messenger: BinaryMessenger) :
                 when (call.method) {
                     "granted" -> result.success(granted())
                     "request" -> request(result)
+                    "openAppInfo" -> {
+                        // Installed outside the Play Store, Android 13+ blocks
+                        // SMS until "Allow restricted settings" is tapped here.
+                        activity.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", activity.packageName, null),
+                            ),
+                        )
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }

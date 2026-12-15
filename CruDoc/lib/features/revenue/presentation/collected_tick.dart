@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +23,222 @@ Future<void> showCollectedTick(
     transitionBuilder: (context, animation, _, child) =>
         FadeTransition(opacity: animation, child: child),
   );
+}
+
+/// The "payment received" moment for money the bank's SMS has confirmed:
+/// green floods the screen from the middle, a white disc draws its tick, a
+/// ring of dots bursts out, and the amount follows. Only for a credit the
+/// bank reported; a payment marked by hand gets [showCollectedTick].
+Future<void> showBankConfirmedTick(
+  BuildContext context, {
+  required String amount,
+  required String detail,
+  String? reference,
+}) {
+  unawaited(HapticFeedback.heavyImpact());
+  return showGeneralDialog<void>(
+    context: context,
+    useRootNavigator: true,
+    barrierDismissible: false,
+    transitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (context, _, _) =>
+        _Confirmed(amount: amount, detail: detail, reference: reference),
+    transitionBuilder: (context, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+  );
+}
+
+class _Confirmed extends StatefulWidget {
+  const _Confirmed({
+    required this.amount,
+    required this.detail,
+    this.reference,
+  });
+
+  final String amount;
+  final String detail;
+  final String? reference;
+
+  @override
+  State<_Confirmed> createState() => _ConfirmedState();
+}
+
+class _ConfirmedState extends State<_Confirmed>
+    with SingleTickerProviderStateMixin {
+  static const double _size = 112;
+
+  late final AnimationController _run = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1300),
+  )..forward();
+  Timer? _close;
+
+  @override
+  void initState() {
+    super.initState();
+    // A second, lighter tap as the tick lands.
+    Timer(const Duration(milliseconds: 520), HapticFeedback.lightImpact);
+    _close = Timer(const Duration(milliseconds: 2800), _done);
+  }
+
+  void _done() {
+    _close?.cancel();
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _close?.cancel();
+    _run.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    Animation<double> part(double from, double to) => CurvedAnimation(
+      parent: _run,
+      curve: Interval(from, to, curve: Curves.easeOutCubic),
+    );
+    final flood = part(0, 0.35);
+    final disc = part(0.2, 0.45);
+    final tick = part(0.35, 0.6);
+    final burst = part(0.4, 1);
+    final words = part(0.55, 0.85);
+    return Material(
+      color: c.surface,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _done,
+        child: AnimatedBuilder(
+          animation: _run,
+          builder: (context, _) => CustomPaint(
+            painter: _FloodPainter(progress: flood.value, color: c.green),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CustomPaint(
+                    size: const Size.square(_size),
+                    painter: _ConfirmedPainter(
+                      disc: disc.value,
+                      tick: tick.value,
+                      burst: burst.value,
+                      disk: c.surface,
+                      mark: c.green,
+                    ),
+                  ),
+                  const SizedBox(height: CruSpace.s32),
+                  Opacity(
+                    opacity: words.value,
+                    child: Column(
+                      children: [
+                        Text(
+                          widget.amount,
+                          style: CruType.largeTitle.tabular.tint(c.surface),
+                        ),
+                        const SizedBox(height: CruSpace.s8),
+                        Text(
+                          widget.detail,
+                          style: CruType.text.tint(c.surface),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: CruSpace.s4),
+                        Text(
+                          [
+                            'Confirmed by bank SMS',
+                            if (widget.reference case final ref?) 'Ref $ref',
+                          ].join(' · '),
+                          style: CruType.caption.tabular.tint(
+                            c.surface.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Green growing from the middle until it covers the screen.
+class _FloodPainter extends CustomPainter {
+  const _FloodPainter({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0) return;
+    final mid = size.center(Offset.zero);
+    final reach = (size.width * size.width + size.height * size.height);
+    canvas.drawCircle(mid, progress * 0.5 * math.sqrt(reach), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_FloodPainter old) => old.progress != progress;
+}
+
+class _ConfirmedPainter extends CustomPainter {
+  const _ConfirmedPainter({
+    required this.disc,
+    required this.tick,
+    required this.burst,
+    required this.disk,
+    required this.mark,
+  });
+
+  final double disc;
+  final double tick;
+  final double burst;
+  final Color disk;
+  final Color mark;
+
+  static const _dots = 12;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final mid = size.center(Offset.zero);
+    final r = size.width / 2;
+    // Dots flying out from the disc and fading, like a soft confetti ring.
+    if (burst > 0 && burst < 1) {
+      final dot = Paint()..color = disk.withValues(alpha: 0.9 * (1 - burst));
+      for (var i = 0; i < _dots; i++) {
+        final angle = i * 2 * math.pi / _dots;
+        final distance = r * (1.05 + burst * (i.isEven ? 0.85 : 0.6));
+        final at = mid + Offset.fromDirection(angle, distance);
+        canvas.drawCircle(at, (i.isEven ? 4.0 : 3.0) * (1 - burst * 0.6), dot);
+      }
+    }
+    canvas.drawCircle(mid, r * disc, Paint()..color = disk);
+    if (tick <= 0) return;
+    final path = Path()
+      ..moveTo(size.width * 0.28, size.height * 0.52)
+      ..lineTo(size.width * 0.44, size.height * 0.67)
+      ..lineTo(size.width * 0.73, size.height * 0.37);
+    final line = path.computeMetrics().first;
+    canvas.drawPath(
+      line.extractPath(0, line.length * tick),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = mark,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ConfirmedPainter old) =>
+      old.disc != disc || old.tick != tick || old.burst != burst;
 }
 
 class _Tick extends StatefulWidget {

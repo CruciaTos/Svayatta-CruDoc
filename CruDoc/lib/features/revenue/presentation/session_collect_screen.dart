@@ -317,6 +317,9 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     // The total of the sessions ticked above (or the amount typed), so the
     // patient's app opens with it filled in.
     final amount = _total > 0 ? _total : null;
+    // Only an open that began the 5 minutes can take them back.
+    final began = _askedAt == null;
+    final opened = DateTime.now();
     _startAsking();
     setState(() => _qrOpen = true);
     final (_UpiQrChoice, int)? choice;
@@ -330,6 +333,9 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
           amount: amount,
           canReceive: _ready,
           wait: _wait,
+          patientName: _patientName,
+          patientId: _patientId,
+          askedAt: _askedAt,
           uriFor: (id) => buildUpiUri(
             upiId: id,
             payeeName: payee,
@@ -340,6 +346,22 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       );
     } finally {
       if (mounted) setState(() => _qrOpen = false);
+    }
+    // Closed within 7 seconds: opened by mistake (wrong patient or
+    // sessions), so the 5 minutes and the suggestion are dropped. Not when
+    // the bank SMS closed it.
+    if (mounted &&
+        choice == null &&
+        began &&
+        !_confirming &&
+        DateTime.now().difference(opened) < const Duration(seconds: 7)) {
+      final patientId = _patientId;
+      setState(_stopAsking);
+      if (patientId != null) {
+        unawaited(
+          ref.read(unconfirmedPaymentsProvider.notifier).settled(patientId),
+        );
+      }
     }
     if (!mounted || choice == null) return;
     switch (choice.$1) {
@@ -1377,8 +1399,18 @@ class _UpiQrCard extends StatefulWidget {
     required this.uriFor,
     required this.canReceive,
     required this.wait,
+    required this.patientName,
+    this.patientId,
+    this.askedAt,
     this.amount,
   });
+
+  /// Who is paying, shown at the top with their photo or monogram.
+  final String patientName;
+  final String? patientId;
+
+  /// When the 5 minutes for the bank SMS began; null when not counting.
+  final DateTime? askedAt;
 
   /// Every ticked session has its amount, so it can be recorded.
   final bool canReceive;
@@ -1397,6 +1429,37 @@ class _UpiQrCard extends StatefulWidget {
 
 class _UpiQrCardState extends State<_UpiQrCard> {
   late int _index = widget.initial.clamp(0, widget.upiIds.length - 1);
+
+  /// Ticks the countdown once a second.
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.askedAt != null) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (_left == Duration.zero) _tick?.cancel();
+        setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  /// What is left of the 5 minutes for the bank SMS.
+  Duration get _left {
+    final asked = widget.askedAt;
+    if (asked == null) return Duration.zero;
+    final left = unconfirmedAfter - DateTime.now().difference(asked);
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  static String _clock(Duration d) =>
+      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
   void _pop(_UpiQrChoice choice) => Navigator.of(context).pop((choice, _index));
 
@@ -1462,7 +1525,11 @@ class _UpiQrCardState extends State<_UpiQrCard> {
           children: [
             Row(
               children: [
-                CruMonogram(name: widget.payee.isEmpty ? '?' : widget.payee),
+                MobileAvatar(
+                  name: widget.patientName,
+                  patientId: widget.patientId,
+                  size: 36,
+                ),
                 const SizedBox(width: CruSpace.s12),
                 Expanded(
                   child: Column(
@@ -1475,8 +1542,10 @@ class _UpiQrCardState extends State<_UpiQrCard> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        'Scan to pay with any UPI app',
+                        'Payment for · ${widget.patientName}',
                         style: CruType.subhead.tint(c.label2),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
@@ -1554,14 +1623,13 @@ class _UpiQrCardState extends State<_UpiQrCard> {
                 style: CruType.title.tabular.tint(c.label),
               ),
             ],
-            const SizedBox(height: CruSpace.s8),
+            const SizedBox(height: CruSpace.s4),
+            // The UPI ID on the left; the bank SMS countdown on the right.
             Row(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Flexible(
                   child: Text(
                     id,
-                    textAlign: TextAlign.center,
                     style: CruType.caption.tint(c.label2),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1578,6 +1646,16 @@ class _UpiQrCardState extends State<_UpiQrCard> {
                     );
                   },
                 ),
+                if (widget.askedAt != null) ...[
+                  const Spacer(),
+                  Text(
+                    _clock(_left),
+                    semanticsLabel: 'Time left for the bank SMS',
+                    style: CruType.title.tabular
+                        .copyWith(fontWeight: FontWeight.w700, height: 1)
+                        .tint(_left == Duration.zero ? c.amberText : c.label),
+                  ),
+                ],
               ],
             ),
             ValueListenableBuilder(

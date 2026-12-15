@@ -78,6 +78,12 @@
 	<string>CruDoc uses your location to list home-visit addresses nearest to you first.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>CruDoc checks your contacts' phone numbers to show colleagues already on CruDoc, so you can invite them to your clinic. Your contacts aren't stored.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>CruDoc adds your clinic visits to the calendar you choose.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>CruDoc adds your clinic visits to the calendar you choose.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>CruDoc adds your clinic visits to the calendar you choose.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>CruDoc uses the camera to scan notes, reports and supplier bills.</string>
 	<key>UISupportedInterfaceOrientations~ipad</key>

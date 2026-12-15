@@ -63,20 +63,23 @@ class FakeData:
 class ScriptedModel:
     """Plays back replies; records what would have been sent."""
 
-    def __init__(self, replies=None, topic="appointments"):
+    def __init__(self, replies=None, topic="appointments", effort="deep"):
         self.replies = list(replies or [])
         self.topic = topic
+        self.effort = effort
         self.sent: list[str] = []
         self.generate_calls = 0
         self.classify_calls = 0
+        self.efforts: list[str] = []
 
     async def classify(self, *, system, prompt, schema):
         self.classify_calls += 1
         self.sent.append(prompt)
-        return {"topic": self.topic}
+        return {"topic": self.topic, "effort": self.effort}
 
-    async def generate(self, *, system, contents, tools):
+    async def generate(self, *, system, contents, tools, effort="deep"):
         self.generate_calls += 1
+        self.efforts.append(effort)
         self.sent.append(json.dumps([c.model_dump(mode="json", exclude_none=True) for c in contents]))
         reply = self.replies.pop(0) if self.replies else "OK."
         if callable(reply):
@@ -185,6 +188,64 @@ async def test_a_report_explanation_always_carries_the_caution():
     model = ScriptedModel(["HbA1c reflects average blood sugar over about three months."], topic="medical_report")
     reply = await service(model).chat(ALICE, CLINIC, CONV, "explain HbA1c 7.2%")
     assert reply.reply.endswith(guardrails.MEDICAL_CAUTION)
+
+
+# ------------------------------------------------------------------ model routing
+
+async def test_a_light_message_goes_to_the_light_model():
+    model = ScriptedModel(["Hello! How can I help?"], topic="conversation", effort="light")
+    await service(model).chat(ALICE, CLINIC, CONV, "hi")
+    assert model.efforts == ["light"]
+
+
+async def test_a_deep_or_unrated_message_goes_to_the_full_model():
+    model = ScriptedModel(["Here is the summary."], topic="appointments", effort="deep")
+    await service(model).chat(ALICE, CLINIC, CONV, "compare this month's no-shows with last month")
+    assert model.efforts == ["deep"]
+    model = ScriptedModel(["OK."], topic="appointments", effort="nonsense")
+    await service(model).chat(ALICE, CLINIC, CONV, "today?")
+    assert model.efforts == ["deep"]
+
+
+async def test_a_medical_report_always_gets_the_full_model():
+    model = ScriptedModel(["HbA1c reflects average blood sugar."], topic="medical_report", effort="light")
+    await service(model).chat(ALICE, CLINIC, CONV, "explain HbA1c 7.2%")
+    assert model.efforts == ["deep"]
+
+
+async def test_a_deep_turn_delegates_lookups_to_the_light_helper():
+    data = FakeData()
+    model = ScriptedModel([
+        call("delegate_lookup", task="List appointments on 2026-12-05."),  # full model
+        call("list_appointments", date="2026-12-05"),                      # helper
+        "- No appointments on 2026-12-05.",                                 # helper report
+        "Tomorrow is free.",                                                # full model
+    ], topic="appointments", effort="deep")
+    reply = await service(model, data).chat(ALICE, CLINIC, CONV, "plan tomorrow for me")
+    assert model.efforts == ["deep", "light", "light", "deep"]
+    assert any(op == "appointmentsOn" for _, op, _ in data.calls)
+    assert reply.reply == "Tomorrow is free."
+    # The main conversation holds the helper's short report, not its tool calls.
+    assert "No appointments on 2026-12-05" in model.sent[-1]
+    assert '"list_appointments"' not in model.sent[-1]
+
+
+async def test_the_helper_cannot_book_or_cancel():
+    data = FakeData()
+    model = ScriptedModel([
+        call("delegate_lookup", task="Book [[patient:p1]] at 10:00."),
+        call("propose_booking", patient="[[patient:p1]]", doctor="[[doctor:d1]]", date="2026-12-04", time="10:00"),
+        "- I could not book.",
+        "Done checking.",
+    ], topic="appointments", effort="deep")
+    await service(model, data).chat(ALICE, CLINIC, CONV, "book them")
+    assert not any(op == "book" for _, op, _ in data.calls)
+
+
+async def test_a_light_turn_has_no_delegate_tool():
+    model = ScriptedModel([call("delegate_lookup", task="x"), "Hi!"], topic="conversation", effort="light")
+    await service(model).chat(ALICE, CLINIC, CONV, "hi")
+    assert model.efforts == ["light", "light"]  # the call was not run as a delegation
 
 
 # ------------------------------------------------------------------ booking
@@ -470,9 +531,9 @@ class DeclaringModel(ScriptedModel):
         super().__init__(*a, **k)
         self.declared: list[set[str]] = []
 
-    async def generate(self, *, system, contents, tools):
+    async def generate(self, *, system, contents, tools, effort="deep"):
         self.declared.append({d.name for t in tools for d in t.function_declarations})
-        return await super().generate(system=system, contents=contents, tools=tools)
+        return await super().generate(system=system, contents=contents, tools=tools, effort=effort)
 
 
 def test_find_app_tools_ranks_by_name_and_description_and_skips_short_words():

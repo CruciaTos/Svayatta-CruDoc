@@ -52,6 +52,45 @@ from app.curo.tools import (
 MAX_TOOL_ROUNDS = 14
 HISTORY_CONTENTS = 40
 
+# Delegation, for deep turns: the full model plans, decides, acts and writes
+# the reply; fact-gathering it hands to a fast helper (the light model) with
+# read-only tools, which returns a short report. The bulky tool results stay
+# in the helper's own short conversation, never in the main one, and the
+# helper's calls never mix into the main model's turn (thought signatures
+# stay with the model that made them).
+DELEGATE = "delegate_lookup"
+HELPER_TOOLS = frozenset({
+    "get_clinic_context", "crudoc_help", "resolve_person", "find_patient_by_phone",
+    "get_patient_summary", "get_clinical_notes", "get_prescriptions",
+    "check_availability", "list_appointments", "get_clinic_hours", "get_team",
+})
+HELPER_MAX_ROUNDS = 6
+DELEGATE_DECLARATION = types.FunctionDeclaration(
+    name=DELEGATE,
+    description=(
+        "Hand a fact-gathering task to a fast helper that has the read-only clinic "
+        "tools (appointments, availability, patients, notes, prescriptions, team, "
+        "hours, CruDoc help). Describe exactly what to find, with markers copied "
+        "exactly. Returns a short report. The helper cannot change anything."
+    ),
+    parameters=types.Schema(
+        type=types.Type.OBJECT,
+        properties={"task": types.Schema(type=types.Type.STRING, description="What to find out.")},
+        required=["task"],
+    ),
+)
+
+
+def helper_prompt(today: str) -> str:
+    return f"""You are the lookup helper for Curo, the assistant inside CruDoc, a clinic
+management app in India. Now: {today}.
+- Gather the facts the task asks for with your read-only tools, then answer with a
+  short factual report: plain text, one fact per line starting "- ".
+- People appear only as markers like [[patient:ID]]; copy them exactly, never guess
+  who they are, never invent one.
+- Never invent facts. If a tool fails or something isn't recorded, say so plainly.
+- You cannot change anything; only report what you found."""
+
 
 def _merge_messages(left: list[str], right: Any) -> list[str]:
     """Append, or replace the last message (a reply the output check changed)."""
@@ -74,6 +113,7 @@ class CuroState(TypedDict, total=False):
     # stores it faithfully (function calls keep their thought signatures).
     messages: Annotated[list[str], _merge_messages]
     topic: str
+    effort: str  # "light" or "deep": which model answers this turn
     rounds: int
     refused: bool
     reply: str
@@ -118,7 +158,17 @@ def calls_of(content: types.Content) -> list[types.FunctionCall]:
     return [p.function_call for p in content.parts or [] if p.function_call]
 
 
-def system_prompt(today: str, screen: str = "", app_tools: bool = False) -> str:
+_DELEGATE_PROMPT = """
+DELEGATING
+- For gathering facts (lists, summaries, checking several slots or records), call
+  delegate_lookup with a precise task; a fast helper does the lookups and reports back.
+  Several independent lookups can be separate delegate_lookup calls at once.
+- Call a read tool yourself only when you need its exact result to act right away.
+- Bookings, cancellations, app actions and your reply to the person stay with you.
+"""
+
+
+def system_prompt(today: str, screen: str = "", app_tools: bool = False, delegate: bool = False) -> str:
     return f"""You are Curo, the AI assistant inside CruDoc, a clinic management app used by
 doctors and clinic staff in India. Now: {today}.
 
@@ -149,7 +199,7 @@ ACTIONS
 - To book or cancel, call propose_booking or propose_cancellation. They only prepare
   the change: tell the user to press Confirm. Never say it is done before that.
 - Check availability before proposing a time, and offer free times when one is taken.
-{_app_tools_prompt(screen) if app_tools else ""}
+{_app_tools_prompt(screen) if app_tools else ""}{_DELEGATE_PROMPT if delegate else ""}
 HOW YOU THINK
 - Before acting, work out what the person actually wants: the goal behind the words,
   not just the words. Use what you already know: the screen they are on, the patient
@@ -235,12 +285,18 @@ async def screen(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]
     deps = runtime.context
     contents = [load(m) for m in state["messages"]]
     message = text_of(contents[-1])
-    fresh = {"rounds": 0, "refused": False, "reply": "", "topic": "conversation", "client_used": 0}
+    fresh = {
+        "rounds": 0, "refused": False, "reply": "", "topic": "conversation",
+        "effort": "deep", "client_used": 0,
+    }
     if guardrails.obviously_unrelated(message):
         return {**fresh, "refused": True, "topic": "out_of_scope"}
     recent = [f"{c.role}: {text_of(c)}" for c in contents[:-1] if text_of(c)]
     verdict = await guardrails.classify_scope(deps.model, message, recent)
-    return {**fresh, "topic": verdict.topic, "refused": not verdict.in_scope}
+    return {
+        **fresh, "topic": verdict.topic, "effort": verdict.effort,
+        "refused": not verdict.in_scope,
+    }
 
 
 async def refuse(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
@@ -257,11 +313,17 @@ async def agent(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
     # find_app_tools only makes sense when the phone sent tools to search.
     server = [d for d in DECLARATIONS if deps.client_tools or d.name != FIND_APP_TOOLS]
     shown = visible_client_tools(deps.client_tools, state.get("active_tools"))
-    declarations = [*server, *client_declarations(shown)]
+    effort = state.get("effort", "deep")
+    deep = effort != "light"
+    declarations = [*server, *client_declarations(shown), *([DELEGATE_DECLARATION] if deep else [])]
+    # One model for the whole turn (thought signatures stay with the model
+    # that made them): light turns go to the fast model, the rest to the full
+    # one, which may hand lookups to the helper (delegate_lookup).
     reply = await deps.model.generate(
-        system=system_prompt(deps.today, deps.screen, bool(deps.client_tools)),
+        system=system_prompt(deps.today, deps.screen, bool(deps.client_tools), delegate=deep),
         contents=contents,
         tools=[types.Tool(function_declarations=declarations)],
+        effort=effort,
     )
     reply = types.Content(role="model", parts=list(reply.parts or []) or [types.Part(text="")])
     return {"messages": [dump(reply)], "rounds": state.get("rounds", 0) + 1}
@@ -324,6 +386,10 @@ async def tools(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
 
     parts = []
     for i, call in enumerate(calls):
+        # After the interrupt, so a resumed turn never runs the helper twice.
+        # Only deep turns were offered the tool; a light one gets unknown_tool.
+        if i not in answers and call.name == DELEGATE and state.get("effort", "deep") != "light":
+            answers[i] = await run_helper(deps, str((call.args or {}).get("task") or ""))
         response = answers[i] if i in answers else await deps.runner.run(call.name or "", dict(call.args or {}))
         parts.append(types.Part(function_response=types.FunctionResponse(
             id=call.id, name=call.name, response=response,
@@ -337,6 +403,45 @@ async def tools(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:
     if deps.runner.refused:
         update["refused"] = True
     return update
+
+
+async def run_helper(deps: TurnDeps, task: str) -> dict[str, Any]:
+    """The helper's own short conversation on the light model, with read-only
+    tools only. Same privacy line as the main agent: everything sent is
+    checked for names first, and tool results come back masked."""
+    task = task.strip()[:2000]
+    if not task:
+        return {"error": "empty_task"}
+    deps.runner.used.append(DELEGATE)
+    declarations = [d for d in DECLARATIONS if d.name in HELPER_TOOLS]
+    contents = [types.Content(role="user", parts=[types.Part(text=task)])]
+    for _ in range(HELPER_MAX_ROUNDS):
+        deps.redactor.assert_clean(json.dumps(
+            [c.model_dump(mode="json", exclude_none=True) for c in contents], ensure_ascii=False,
+        ))
+        reply = await deps.model.generate(
+            system=helper_prompt(deps.today),
+            contents=contents,
+            tools=[types.Tool(function_declarations=declarations)],
+            effort="light",
+        )
+        reply = types.Content(role="model", parts=list(reply.parts or []) or [types.Part(text="")])
+        contents.append(reply)
+        calls = calls_of(reply)
+        if not calls:
+            return {"report": text_of(reply).strip() or "Nothing found."}
+        parts = []
+        for call in calls:
+            name = call.name or ""
+            response = (
+                await deps.runner.run(name, dict(call.args or {}))
+                if name in HELPER_TOOLS else {"error": "not_allowed"}
+            )
+            parts.append(types.Part(function_response=types.FunctionResponse(
+                id=call.id, name=name, response=response,
+            )))
+        contents.append(types.Content(role="user", parts=parts))
+    return {"error": "too_many_steps", "message": "The lookup needed more steps; split it into smaller tasks."}
 
 
 async def finish(state: CuroState, runtime: Runtime[TurnDeps]) -> dict[str, Any]:

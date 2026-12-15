@@ -118,10 +118,17 @@ class CuroChatController extends Notifier<CuroChatState> {
   CuroToolHost? _host;
   Completer<bool>? _confirm;
 
-  void attach(CuroToolHost? host) => _host = host;
+  void attach(CuroToolHost? host) {
+    _host = host;
+    if (host != null) _client.warmUp();
+  }
 
   @override
-  CuroChatState build() => const CuroChatState();
+  CuroChatState build() {
+    // The chat bar is on Home: wake the server as soon as Curo is in view.
+    Future.microtask(() => _client.warmUp());
+    return const CuroChatState();
+  }
 
   CuroMessage _say(
     String text, {

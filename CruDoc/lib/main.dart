@@ -46,6 +46,7 @@ import 'package:doctor_management_app/features/radiology/data/radiology_cloud_sy
 import 'package:doctor_management_app/features/scribe/data/services/scribe_audio_sync.dart';
 import 'package:doctor_management_app/features/scribe/presentation/consultation_scribe_launcher.dart';
 import 'package:doctor_management_app/core/theme/cru_theme.dart';
+import 'package:doctor_management_app/features/calendar_sync/calendar_sync_providers.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_overlay.dart';
 import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor_overlay.dart';
@@ -547,6 +548,8 @@ class MoodyDashboardApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final appearance = ref.watch(resolvedAppearanceProvider);
     final textSize = ref.watch(textSizePreferenceProvider);
+    // Copies upcoming visits to the phone's calendar while one is connected.
+    ref.watch(calendarSyncRunnerProvider);
     final isEvening = appearance == CruAppearance.evening;
 
     return MaterialApp.router(

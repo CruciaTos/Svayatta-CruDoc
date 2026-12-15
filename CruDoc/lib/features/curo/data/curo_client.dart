@@ -222,6 +222,25 @@ class CuroClient {
     null,
   );
 
+  static DateTime? _lastWarmUp;
+
+  /// Wakes the server while the person is still typing: it sleeps when idle
+  /// and takes about 30 s to start, which would otherwise land on the first
+  /// message. Fire-and-forget, at most once every 5 minutes.
+  void warmUp() {
+    if (!configured) return;
+    final now = DateTime.now();
+    final last = _lastWarmUp;
+    if (last != null && now.difference(last) < const Duration(minutes: 5)) {
+      return;
+    }
+    _lastWarmUp = now;
+    _http
+        .get(Uri.parse('$baseUrl/health'))
+        .timeout(const Duration(seconds: 45))
+        .then((_) {}, onError: (_) {});
+  }
+
   String get _clinic {
     final id = _clinicId();
     if (id == null || id.isEmpty) {

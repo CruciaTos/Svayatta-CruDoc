@@ -33,6 +33,9 @@ import 'package:doctor_management_app/core/utils/device_info_helper.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/messaging/data/providers/gmail_auth_providers.dart';
+import 'package:doctor_management_app/features/calendar_sync/calendar_sync_providers.dart';
+import 'package:doctor_management_app/features/calendar_sync/calendar_sync_service.dart';
+import 'package:doctor_management_app/features/calendar_sync/connect_calendar_sheet.dart';
 import 'package:doctor_management_app/features/onboarding/presentation/doctor_loyalty_card.dart';
 import 'package:doctor_management_app/features/subscription/data/doctor_subscription_service.dart';
 import 'package:doctor_management_app/features/subscription/presentation/subscription_billing_page.dart';
@@ -862,7 +865,7 @@ class _AccountsSection extends ConsumerWidget {
       );
     }
 
-    return _SettingsCard(
+    final gmailCard = _SettingsCard(
       title: 'Gmail',
       child: _ActionRow(
         leading: const CruIconTile(
@@ -872,6 +875,35 @@ class _AccountsSection extends ConsumerWidget {
         title: status,
         action: action,
       ),
+    );
+    // Tablets use this layout too; the phone's own calendars live there.
+    if (!CalendarSync.supported) return gmailCard;
+    final cal = ref.watch(calendarSyncSettingsProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        gmailCard,
+        const SizedBox(height: CruSpace.s16),
+        _SettingsCard(
+          title: 'Calendar',
+          child: _ActionRow(
+            leading: CruIconTile(
+              icon: CruIcons.calendar,
+              tone: cal.connected ? CruTileTone.green : CruTileTone.neutral,
+            ),
+            title: cal.connected
+                ? (cal.calendarName ?? 'Connected')
+                : 'Not connected',
+            action: CruButton(
+              label: cal.connected ? 'Manage' : 'Connect calendar',
+              kind: cal.connected
+                  ? CruButtonKind.inset
+                  : CruButtonKind.secondary,
+              onPressed: () => ConnectCalendarSheet.show(context),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

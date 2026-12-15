@@ -9,6 +9,7 @@ with a server error.
 """
 import asyncio
 import json
+import os
 import time
 from typing import Any, Awaitable, Callable, Protocol, TypeVar
 
@@ -31,7 +32,8 @@ class ModelUnavailable(Exception):
 
 class CuroModel(Protocol):
     async def generate(
-        self, *, system: str, contents: list[types.Content], tools: list[types.Tool]
+        self, *, system: str, contents: list[types.Content], tools: list[types.Tool],
+        effort: str = "deep",
     ) -> types.Content: ...
 
     async def classify(self, *, system: str, prompt: str, schema: types.Schema) -> dict[str, Any]: ...
@@ -51,7 +53,10 @@ def _retryable(exc: Exception) -> bool:
 COOL_DOWN_SECONDS = 300
 # Per call: the scope check must be quick; an answer may take longer.
 CLASSIFY_TIMEOUT_MS = 8_000
-GENERATE_TIMEOUT_MS = 30_000
+# A model Google is struggling with tends to hang, then answer 504, at about
+# 30 s; giving up at 15 s moves on to a fallback while the person is still
+# waiting, inside the app's 60 s limit even after a cold start.
+GENERATE_TIMEOUT_MS = 15_000
 # Curo thinks before it answers or calls a tool (plan the steps, work out
 # what the person means), like a careful assistant. Thinking tokens count
 # against the output limit, so the limit leaves room for both.
@@ -60,6 +65,10 @@ MAX_OUTPUT_TOKENS = 8192
 # The scope check is a one-word classification: the light model does it well
 # and fast, so it goes first there.
 CLASSIFY_MODEL = "gemini-3.5-flash-lite"
+# Light turns (a greeting, one lookup, one simple action) go to a fast, cheap
+# model that thinks briefly; everything else to the configured full model.
+LIGHT_MODEL = os.environ.get("CURO_LIGHT_MODEL", "").strip() or "gemini-3.5-flash-lite"
+LIGHT_THINKING_LEVEL = "low"
 
 
 class GeminiModel:
@@ -110,8 +119,12 @@ class GeminiModel:
         raise ModelUnavailable()
 
     async def generate(
-        self, *, system: str, contents: list[types.Content], tools: list[types.Tool]
+        self, *, system: str, contents: list[types.Content], tools: list[types.Tool],
+        effort: str = "deep",
     ) -> types.Content:
+        light = effort == "light"
+        thinking = LIGHT_THINKING_LEVEL if light else THINKING_LEVEL
+
         async def once(model: str) -> types.Content:
             if gateway_enabled():
                 payload: dict[str, Any] = {
@@ -124,7 +137,7 @@ class GeminiModel:
                     "generationConfig": {
                         "temperature": 0.2,
                         "maxOutputTokens": MAX_OUTPUT_TOKENS,
-                        "thinkingConfig": {"thinkingLevel": THINKING_LEVEL},
+                        "thinkingConfig": {"thinkingLevel": thinking},
                     },
                     # Curo already redacts PII via privacy.Redactor.
                     "mask": {"off": True},
@@ -154,7 +167,7 @@ class GeminiModel:
                     tools=tools,
                     temperature=0.2,
                     max_output_tokens=MAX_OUTPUT_TOKENS,
-                    thinking_config=types.ThinkingConfig(thinking_level=THINKING_LEVEL),
+                    thinking_config=types.ThinkingConfig(thinking_level=thinking),
                     http_options=types.HttpOptions(timeout=GENERATE_TIMEOUT_MS),
                     # Curo runs every tool itself, through its own checks.
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
@@ -165,7 +178,9 @@ class GeminiModel:
                 return types.Content(role="model", parts=[])
             return candidate.content
 
-        return await self._first_available(once)
+        # Light turns try the fast model first; if it is busy the usual
+        # order (full model, then fallbacks) takes over.
+        return await self._first_available(once, prefer=LIGHT_MODEL if light else None)
 
     async def classify(self, *, system: str, prompt: str, schema: types.Schema) -> dict[str, Any]:
         async def once(model: str) -> dict[str, Any]:

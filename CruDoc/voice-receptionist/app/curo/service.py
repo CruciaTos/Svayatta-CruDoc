@@ -264,6 +264,7 @@ class CuroService:
             who=_who(user.uid),
             conversation=conversation_id[:8],
             topic=result.get("topic"),
+            effort=result.get("effort"),
             refused=bool(result.get("refused")),
             tools=runner.used,
             client_calls=[c.get("name") for c in calls],

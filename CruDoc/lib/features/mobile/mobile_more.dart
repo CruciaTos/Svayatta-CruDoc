@@ -6,6 +6,9 @@ import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_service.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
+import 'package:doctor_management_app/features/calendar_sync/calendar_sync_providers.dart';
+import 'package:doctor_management_app/features/calendar_sync/calendar_sync_service.dart';
+import 'package:doctor_management_app/features/calendar_sync/connect_calendar_sheet.dart';
 import 'package:doctor_management_app/core/widgets/legal_links_row.dart';
 import 'package:doctor_management_app/features/settings/presentation/delete_account_dialog.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
@@ -718,6 +721,22 @@ class _MobileSettingsList extends ConsumerWidget {
                 ),
                 chevron: true,
                 onTap: () => openMobileSettings(context, ref, s),
+              ),
+            if (CalendarSync.supported)
+              MobileRow(
+                leading: const MobileIconTile(
+                  icon: CruIcons.calendar,
+                  tone: MobileTone.slate,
+                ),
+                title: 'Calendar',
+                titleStyle: MobileType.row.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+                subtitle: ref.watch(calendarSyncSettingsProvider).connected
+                    ? ref.watch(calendarSyncSettingsProvider).calendarName
+                    : 'Not connected',
+                chevron: true,
+                onTap: () => ConnectCalendarSheet.show(context),
               ),
             if (isDoctor || canEditClinic)
               MobileRow(

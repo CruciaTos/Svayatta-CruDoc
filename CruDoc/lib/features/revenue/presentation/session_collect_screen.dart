@@ -20,8 +20,8 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
-import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/payment_sms.dart';
+import 'package:doctor_management_app/features/revenue/data/record_collection.dart';
 import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
@@ -421,6 +421,11 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
               patientName: _patientName,
               paise: (_total * 100).round(),
               since: since,
+              single: _single,
+              sessions: {
+                for (final v in _chosen) v.id: _value(_amounts[v.id]!),
+              },
+              note: _note.text.trim(),
             ),
           ),
     );
@@ -447,9 +452,10 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   bool _matches(int paise) =>
       (_open != null || _qrOpen) && _amountMatches(paise);
 
-  /// A credit for exactly the total is offered to the doctor, once per
-  /// message. The amount alone can't say who paid it, so nothing is recorded
-  /// without a yes.
+  /// A credit for exactly the total, once per message. Within
+  /// [unconfirmedAfter] of the QR or bank details going up it is recorded
+  /// straight away; later, the doctor is asked first, as the amount alone
+  /// can't say who paid it.
   Future<void> _onSms(BankSms sms, DateTime since) async {
     // Sent well before we were waiting: a late message for earlier money.
     final late = sms.sent.isBefore(since.subtract(const Duration(minutes: 1)));
@@ -461,7 +467,12 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       // The bank way stays open; the QR is closed so the answer shows.
       final viaBank = _open == _Way.bank;
       if (_qrOpen) Navigator.of(context, rootNavigator: true).pop();
-      final yes = await showDialog<bool>(
+      final asked = _askedAt;
+      final inTime =
+          asked != null &&
+          sms.sent.difference(asked) <= unconfirmedAfter &&
+          !sms.sent.isBefore(asked.subtract(const Duration(minutes: 1)));
+      final yes = inTime || await showDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
@@ -484,8 +495,8 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
             ),
           ],
         ),
-      );
-      if (yes != true || !_amountMatches(sms.paise)) return;
+      ) == true;
+      if (!yes || !_amountMatches(sms.paise)) return;
       await _collect(
         viaBank ? PaymentMode.bankTransfer : PaymentMode.upi,
         proof: ['Bank SMS', ?sms.ref].join(' '),
@@ -522,62 +533,27 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     final visits = ref.read(visitRepositoryProvider);
     final revenue = ref.read(revenueRepositoryProvider);
     try {
-      if (single) {
-        final now = DateTime.now();
-        await revenue.createRevenueEntry(
-          RevenueEntry(
-            id: '',
-            date: now,
-            description: note.isEmpty ? 'Payment' : 'Payment · $note',
-            amount: singleAmount,
-            type: RevenueType.miscellaneous,
-            payer: patientName,
-            paymentMode: mode.value,
-            patientId: patientId,
-            createdAt: now,
-            updatedAt: now,
-          ),
-        );
-        _recorded = singleAmount;
-      }
-      for (final v in chosen) {
-        var amount = amounts[v.id]!;
-        // Paid or removed elsewhere since this screen opened.
-        final now = await visits.getVisit(v.id);
-        if (now == null || now.isPaid) {
-          _done.add(v.id);
-          continue;
-        }
-        final due = await revenue.getPendingPaymentForVisit(v.id);
-        if (due != null && due.isPaid) {
-          // The money is in the ledger already; only the visit lags behind.
-          amount = due.amount;
-          await visits.updateVisit(v.id, {
-            'isPaid': true,
-            'amountCharged': amount,
-          });
-        } else if (due != null) {
-          // Settle the due rather than add a second entry beside it.
-          if (due.amount != amount) {
-            await revenue.updatePendingPayment(due.id, {'amount': amount});
+      await recordCollection(
+        visits: visits,
+        revenue: revenue,
+        patientId: patientId,
+        patientName: patientName,
+        single: single,
+        singleAmount: singleAmount,
+        sessions: amounts,
+        mode: mode,
+        note: note,
+        onDone: (visitId, amount) {
+          if (visitId == null) {
+            _recorded = amount!;
+            return;
           }
-          await visits.markVisitationPaymentPaid(
-            due.id,
-            mode: mode,
-            note: note,
-          );
-        } else {
-          await visits.recordPayment(
-            v.id,
-            amount: amount,
-            mode: mode,
-            note: note,
-          );
-        }
-        _done.add(v.id);
-        _recorded += amount;
-        _recordedCount++;
-      }
+          _done.add(visitId);
+          if (amount == null) return;
+          _recorded += amount;
+          _recordedCount++;
+        },
+      );
       await PaymentModeMemory.save(mode);
       _askTimer?.cancel();
       unawaited(

@@ -19,6 +19,9 @@ class UnconfirmedPayment {
     required this.patientName,
     required this.paise,
     required this.since,
+    this.single = true,
+    this.sessions = const {},
+    this.note = '',
   });
 
   final String patientId;
@@ -26,22 +29,42 @@ class UnconfirmedPayment {
   final int paise;
   final DateTime since;
 
+  /// What was being collected, so a bank SMS that comes after the screen
+  /// closed can still be recorded the same way: one plain amount, or these
+  /// sessions (visit id to rupees).
+  final bool single;
+  final Map<String, double> sessions;
+  final String note;
+
+  // Short keys: PaymentSmsReceiver.kt reads p, n, a and s too.
   Map<String, Object> toJson() => {
     'p': patientId,
     'n': patientName,
     'a': paise,
     's': since.millisecondsSinceEpoch,
+    'g': single,
+    'v': sessions,
+    't': note,
   };
 
   static UnconfirmedPayment? fromJson(Object? json) {
     if (json is! Map) return null;
     final id = json['p'], name = json['n'], paise = json['a'], at = json['s'];
     if (id is! String || paise is! int || at is! int) return null;
+    final sessions = json['v'];
+    final note = json['t'];
     return UnconfirmedPayment(
       patientId: id,
       patientName: name is String ? name : '',
       paise: paise,
       since: DateTime.fromMillisecondsSinceEpoch(at),
+      single: json['g'] != false,
+      sessions: {
+        if (sessions is Map)
+          for (final MapEntry(:key, :value) in sessions.entries)
+            if (key is String && value is num) key: value.toDouble(),
+      },
+      note: note is String ? note : '',
     );
   }
 }

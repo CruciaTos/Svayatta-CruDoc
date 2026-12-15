@@ -2,6 +2,9 @@
 /// on this phone only and never uploaded.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -129,21 +132,56 @@ abstract final class PaymentSms {
 
   /// Bank credits arriving while listened to. One listener at a time.
   static Stream<BankSms> credits() =>
-      _events.receiveBroadcastStream().expand((event) {
-        final m = event as Map;
-        final sender = m['sender'] as String? ?? '';
-        final body = m['body'] as String? ?? '';
-        final credit = parseBankCredit(sender, body);
-        if (credit == null) return const <BankSms>[];
-        return [
-          (
-            paise: credit.paise,
-            ref: credit.ref,
-            key: credit.ref ?? '$sender ${body.hashCode}',
-            sent: DateTime.fromMillisecondsSinceEpoch(m['time'] as int? ?? 0),
-          ),
-        ];
-      });
+      _events.receiveBroadcastStream().expand((event) => _credit(event));
+
+  static List<BankSms> _credit(Object? event) {
+    if (event is! Map) return const [];
+    final sender = event['sender'] as String? ?? '';
+    final body = event['body'] as String? ?? '';
+    final credit = parseBankCredit(sender, body);
+    if (credit == null) return const [];
+    return [
+      (
+        paise: credit.paise,
+        ref: credit.ref,
+        key: credit.ref ?? '$sender ${body.hashCode}',
+        sent: DateTime.fromMillisecondsSinceEpoch(event['time'] as int? ?? 0),
+      ),
+    ];
+  }
+
+  // Bank credits PaymentSmsReceiver.kt kept while CruDoc was closed or on
+  // another screen, matching a payment waiting to be confirmed.
+  static const _inbox = MethodChannel('crudoc/payment_sms_inbox');
+  static const _inboxKey = 'payment_sms.inbox';
+
+  /// [onChanged] runs when a match arrives with CruDoc in front.
+  static void watchInbox(VoidCallback onChanged) {
+    if (!supported) return;
+    _inbox.setMethodCallHandler((call) async {
+      if (call.method == 'changed') onChanged();
+    });
+  }
+
+  /// The kept credits, oldest first, removed as they are read.
+  static Future<List<BankSms>> takeInbox() async {
+    if (!supported) return const [];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // Written by the receiver, outside this app's cached copy.
+      await prefs.reload();
+      final raw = prefs.getString(_inboxKey);
+      if (raw == null) return const [];
+      await prefs.remove(_inboxKey);
+      unawaited(_inbox.invokeMethod<void>('clearNotice'));
+      return [
+        for (final item in jsonDecode(raw) as List) ..._credit(item),
+      ];
+    } catch (e) {
+      debugPrint('payment SMS inbox failed: $e');
+      return const [];
+    }
+  }
 
   /// Marks a message as used. False if it already confirmed a collection.
   static Future<bool> claim(String key) async {

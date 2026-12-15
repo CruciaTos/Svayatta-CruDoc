@@ -17,8 +17,18 @@ class MainActivity : FlutterActivity() {
     private var paymentSms: PaymentSms? = null
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        paymentSms?.onCancel(null)
+        paymentSms?.dispose()
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PaymentSms.inFront = true
+    }
+
+    override fun onPause() {
+        PaymentSms.inFront = false
+        super.onPause()
     }
 
     override fun onRequestPermissionsResult(

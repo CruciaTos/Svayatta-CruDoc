@@ -211,11 +211,14 @@ jobs:
         env:
           RUN_NUMBER: ${{ github.run_number }}
           MAPS_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          # Web OAuth client for clinic Gmail reminders; a client ID is not secret.
+          GMAIL_CLIENT_ID: ${{ vars.GMAIL_OAUTH_CLIENT_ID }}
         run: >
           flutter build windows --release
           --build-name=$env:VERSION --build-number=$env:RUN_NUMBER
           --dart-define-from-file=google_desktop_oauth.json
           --dart-define=GOOGLE_MAPS_API_KEY=$env:MAPS_KEY
+          --dart-define=GMAIL_OAUTH_CLIENT_ID=$env:GMAIL_CLIENT_ID
 
       - name: Build installer
         run: |
@@ -317,11 +320,13 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           MAPS_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
           ORG_GRADLE_PROJECT_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          GMAIL_CLIENT_ID: ${{ vars.GMAIL_OAUTH_CLIENT_ID }}
         run: >
           flutter build apk --release --split-per-abi
           --target-platform android-arm,android-arm64
           --build-name="$VERSION" --build-number="$RUN_NUMBER"
           --dart-define=GOOGLE_MAPS_API_KEY="$MAPS_KEY"
+          --dart-define=GMAIL_OAUTH_CLIENT_ID="$GMAIL_CLIENT_ID"
 
       - name: Name the APKs
         run: |

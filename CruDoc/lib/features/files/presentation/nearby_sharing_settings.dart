@@ -208,8 +208,8 @@ class _NearbySharingSettingsCardState
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(
                       (dev.platform == 'android' || dev.platform == 'ios')
-                          ? Icons.phone_android
-                          : Icons.computer,
+                          ? PhosphorIconsRegular.deviceMobile
+                          : PhosphorIconsRegular.desktop,
                       color: isMe ? c.accent : c.label2,
                     ),
                     title: Row(
@@ -244,7 +244,7 @@ class _NearbySharingSettingsCardState
                     ),
                     trailing: (isMine && !isMe)
                         ? IconButton(
-                            icon: const Icon(Icons.delete_outline, size: 20),
+                            icon: const Icon(PhosphorIconsRegular.trash, size: 20),
                             tooltip: 'Remove',
                             onPressed: () => _removeDevice(dev),
                           )

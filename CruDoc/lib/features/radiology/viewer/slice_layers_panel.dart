@@ -4,18 +4,9 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Icons the slice overlay needs that [CruIcons] doesn't have.
 abstract final class RadSliceIcons {
-  static const lock = CruIconData(
-    'M8 10.5V8a4 4 0 0 1 8 0v2.5',
-    rects: [(5, 10.5, 14, 10, 2.5)],
-  );
-  static const unlock = CruIconData(
-    'M8 10.5V8a4 4 0 0 1 7.6-1.7',
-    rects: [(5, 10.5, 14, 10, 2.5)],
-  );
-  static const layers = CruIconData(
-    'M12 3.5 3.5 8 12 12.5 20.5 8zM3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 '
-    '20.5 16',
-  );
+  static const lock = CruIconData.glyph(PhosphorIconsRegular.lock);
+  static const unlock = CruIconData.glyph(PhosphorIconsRegular.lockOpen);
+  static const layers = CruIconData.glyph(PhosphorIconsRegular.stack);
 }
 
 /// One slice of a stack that has marks on it.

@@ -296,7 +296,7 @@ class _IncomingOffersCardState extends ConsumerState<IncomingOffersCard> {
                   color: c.accentWash,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.move_to_inbox, color: c.accentText, size: 20),
+                child: Icon(PhosphorIconsRegular.trayArrowDown, color: c.accentText, size: 20),
               ),
               const SizedBox(width: CruSpace.s12),
               Expanded(

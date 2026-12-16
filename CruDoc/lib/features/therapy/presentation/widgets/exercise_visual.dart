@@ -41,12 +41,12 @@ class ExerciseVisual extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.photo_camera_outlined),
+                leading: const Icon(PhosphorIconsRegular.camera),
                 title: Text(video ? 'Record a video' : 'Take a photo'),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
+                leading: const Icon(PhosphorIconsRegular.images),
                 title: const Text('Choose from gallery'),
                 onTap: () => Navigator.pop(ctx, ImageSource.gallery),
               ),
@@ -255,7 +255,7 @@ class _VideoDialogState extends State<_VideoDialog> {
             top: CruSpace.s4,
             right: CruSpace.s4,
             child: IconButton(
-              icon: const Icon(Icons.close, color: Colors.white),
+              icon: const Icon(PhosphorIconsRegular.x, color: Colors.white),
               onPressed: () => Navigator.of(context).pop(),
             ),
           ),

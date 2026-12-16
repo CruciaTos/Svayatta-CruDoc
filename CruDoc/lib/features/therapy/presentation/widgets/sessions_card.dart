@@ -58,7 +58,7 @@ class SessionsCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(CruRadius.control),
                   ),
                   child: Icon(
-                    Icons.event_repeat_rounded,
+                    PhosphorIconsRegular.repeat,
                     size: 18,
                     color: c.label2,
                   ),

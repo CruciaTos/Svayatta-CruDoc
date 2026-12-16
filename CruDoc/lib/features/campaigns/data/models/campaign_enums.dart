@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 /// Whether WhatsApp may be chosen as a campaign broadcast channel.
 ///
@@ -43,19 +44,19 @@ enum CampaignCategory {
   IconData get icon {
     switch (this) {
       case CampaignCategory.healthAwareness:
-        return Icons.health_and_safety_rounded;
+        return PhosphorIconsRegular.shieldPlus;
       case CampaignCategory.vaccinationDrive:
-        return Icons.vaccines_rounded;
+        return PhosphorIconsRegular.syringe;
       case CampaignCategory.checkupCamp:
-        return Icons.medical_services_rounded;
+        return PhosphorIconsRegular.firstAidKit;
       case CampaignCategory.clinicUpdate:
-        return Icons.access_time_filled_rounded;
+        return PhosphorIconsFill.clock;
       case CampaignCategory.seasonalAdvisory:
-        return Icons.wb_sunny_rounded;
+        return PhosphorIconsRegular.sun;
       case CampaignCategory.generalAnnouncement:
-        return Icons.campaign_rounded;
+        return PhosphorIconsRegular.megaphone;
       case CampaignCategory.followUp:
-        return Icons.favorite_rounded;
+        return PhosphorIconsFill.heart;
     }
   }
 

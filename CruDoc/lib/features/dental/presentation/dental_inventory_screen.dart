@@ -371,7 +371,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
                         ),
                       ),
                       IconButton(
-                        icon: Icon(Icons.close, color: c.label2),
+                        icon: Icon(PhosphorIconsRegular.x, color: c.label2),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -502,7 +502,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
                             child: const Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.tune, size: 18, color: Colors.white),
+                                Icon(PhosphorIconsRegular.sliders, size: 18, color: Colors.white),
                                 SizedBox(width: 8),
                                 Text(
                                   'Adjust Stock with Audit Note',
@@ -570,8 +570,8 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
                                 contentPadding: EdgeInsets.zero,
                                 leading: Icon(
                                   isIncrease
-                                      ? Icons.arrow_downward
-                                      : Icons.arrow_upward,
+                                      ? PhosphorIconsRegular.arrowDown
+                                      : PhosphorIconsRegular.arrowUp,
                                   color: isIncrease ? Colors.green : Colors.red,
                                   size: 18,
                                 ),
@@ -657,7 +657,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
           IconButton(
             tooltip: _dentalOnly ? 'Show All Clinic Stock' : 'Show Dental Only',
             icon: Icon(
-              _dentalOnly ? Icons.filter_alt : Icons.filter_alt_off,
+              _dentalOnly ? PhosphorIconsRegular.funnel : PhosphorIconsRegular.funnelX,
               color: c.accent,
             ),
             onPressed: () => setState(() => _dentalOnly = !_dentalOnly),
@@ -667,7 +667,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: const Color(0xFF2563EB),
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
+        icon: const Icon(PhosphorIconsRegular.plus),
         label: const Text('Add Consumable'),
         onPressed: _openAddConsumableDialog,
       ),
@@ -681,10 +681,10 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
               controller: _searchController,
               decoration: InputDecoration(
                 hintText: 'Search consumable or batch...',
-                prefixIcon: const Icon(Icons.search, size: 20),
+                prefixIcon: const Icon(PhosphorIconsRegular.magnifyingGlass, size: 20),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
-                        icon: const Icon(Icons.clear, size: 18),
+                        icon: const Icon(PhosphorIconsRegular.x, size: 18),
                         onPressed: () {
                           _searchController.clear();
                           setState(() => _searchQuery = '');
@@ -776,7 +776,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               const Icon(
-                                Icons.inventory_2_outlined,
+                                PhosphorIconsRegular.package,
                                 size: 48,
                                 color: Color(0xFF94A3B8),
                               ),
@@ -801,7 +801,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
                                 style: FilledButton.styleFrom(
                                   backgroundColor: _accentTeal,
                                 ),
-                                icon: const Icon(Icons.add),
+                                icon: const Icon(PhosphorIconsRegular.plus),
                                 label: const Text('Add Consumable'),
                                 onPressed: _openAddConsumableDialog,
                               ),
@@ -843,7 +843,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
                                   if (item.isLowStock) ...[
                                     const SizedBox(width: 6),
                                     const Icon(
-                                      Icons.warning_amber_rounded,
+                                      PhosphorIconsRegular.warning,
                                       size: 14,
                                       color: Colors.orange,
                                     ),
@@ -879,7 +879,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
                                   const SizedBox(width: 8),
                                   IconButton(
                                     icon: const Icon(
-                                      Icons.remove_circle_outline,
+                                      PhosphorIconsRegular.minusCircle,
                                       size: 20,
                                     ),
                                     color: Colors.redAccent,
@@ -888,7 +888,7 @@ class _DentalInventoryScreenState extends ConsumerState<DentalInventoryScreen> {
                                   ),
                                   IconButton(
                                     icon: const Icon(
-                                      Icons.add_circle_outline,
+                                      PhosphorIconsRegular.plusCircle,
                                       size: 20,
                                     ),
                                     color: _accentTeal,

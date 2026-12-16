@@ -161,6 +161,9 @@ app.*.map.json
 
 # Local speech models for the voice demo (hundreds of MB; download separately).
 /assets/voice/*/
+# The phone model's small files are tracked; CI fetches the .onnx files.
+!/assets/voice/fast_en/
+/assets/voice/fast_en/*.onnx
 /tool/voice_server/.venv/
 /tool/voice_server/models/
 

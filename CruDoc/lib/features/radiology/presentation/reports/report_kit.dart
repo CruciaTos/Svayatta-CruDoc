@@ -8,26 +8,20 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// Icons only the reporting screens use (24-unit viewBox, like CruIcons).
 abstract final class RadReportIcons {
   /// Lesion: an outlined blob with its centre.
+  // Kept drawn: no Phosphor match.
   static const lesion = CruIconData(
     'M12 4.5c4.4 0 7.5 2.9 7.5 7 0 4.4-3.4 8-7.8 8-4 0-7.2-3.1-7.2-7.2 0-4.4 3.1-7.8 7.5-7.8z',
     circles: [(12, 12, 2)],
   );
 
   /// Addendum: a page with a plus.
-  static const addendum = CruIconData(
-    'M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8zM14 3.5V8h4.5M12 11v6M9 14h6',
-  );
+  static const addendum = CruIconData.glyph(PhosphorIconsRegular.filePlus);
 
   /// Signed and locked.
-  static const lock = CruIconData(
-    'M8 10.5V8a4 4 0 0 1 8 0v2.5',
-    rects: [(5.5, 10.5, 13, 9.5, 2)],
-  );
+  static const lock = CruIconData.glyph(PhosphorIconsRegular.lock);
 
   /// Show in folder.
-  static const folderOpen = CruIconData(
-    'M3.5 17V7a2 2 0 0 1 2-2h4l2 2.5h6a2 2 0 0 1 2 2V11M3.5 17l2.6-5.2a1.5 1.5 0 0 1 1.3-.8H20a1 1 0 0 1 .9 1.4L18.5 17.5a2 2 0 0 1-1.8 1H5.5a2 2 0 0 1-2-1.5z',
-  );
+  static const folderOpen = CruIconData.glyph(PhosphorIconsRegular.folderOpen);
 }
 
 // ───────────────────────────── Phrases ─────────────────────────────

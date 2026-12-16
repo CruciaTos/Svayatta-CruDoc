@@ -39,6 +39,12 @@ enum TutorialTarget {
   navMore,
   mobileAddPatient,
   island,
+
+  /// Home's Curo bar (ask or talk).
+  curoBar,
+
+  /// Home's Quick actions row.
+  quickActions,
 }
 
 /// The cut-out's shape around a target.

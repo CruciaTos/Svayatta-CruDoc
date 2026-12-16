@@ -76,11 +76,7 @@ class _PosterCameraButton extends StatelessWidget {
 
   final VoidCallback onTap;
 
-  static const _cameraIcon = CruIconData(
-    'M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5l1.5 2h2a2 2 0 0 1 2 2V17'
-    'a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
-    circles: [(12, 12.5, 3.5)],
-  );
+  static const _cameraIcon = CruIconData.glyph(PhosphorIconsRegular.camera);
 
   @override
   Widget build(BuildContext context) {

@@ -42,7 +42,7 @@ class SpecialTestsCard extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(CruRadius.control),
                 ),
                 child: Icon(
-                  Icons.fact_check_outlined,
+                  PhosphorIconsRegular.listChecks,
                   size: 18,
                   color: c.label2,
                 ),

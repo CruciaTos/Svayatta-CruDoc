@@ -8,6 +8,7 @@ import 'package:doctor_management_app/core/services/google_places_service.dart';
 import 'package:doctor_management_app/core/theme/cru_theme.dart';
 import 'package:doctor_management_app/core/utils/maps_link.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 /// Result returned by [PlacesAutocompleteField] when the user selects a
 /// place from the suggestions, containing both the address text and the
@@ -187,7 +188,7 @@ class _PlacesAutocompleteFieldState
   Widget _pinIcon(CruColors c) {
     final active = widget.pinActive;
     final icon = Icon(
-      active ? Icons.location_pin : Icons.place_outlined,
+      active ? PhosphorIconsRegular.mapPin : PhosphorIconsRegular.mapPin,
       size: CruSpace.s20,
       color: widget.onPinTap == null ? c.label3 : c.accent,
     );
@@ -275,7 +276,7 @@ class _PlacesAutocompleteFieldState
                   return ListTile(
                     dense: true,
                     leading: Icon(
-                      Icons.place_outlined,
+                      PhosphorIconsRegular.mapPin,
                       size: CruSpace.s18,
                       color: c.label3,
                     ),

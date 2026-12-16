@@ -1,12 +1,14 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/tutorial/domain/tutorial_step.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
 
-// The tours, as data. Core features only, at most 8 steps per platform,
+// The tours, as data. Core features only, about 10 steps per platform,
 // one short sentence each. Specialty steps (dental, radiology, homeopathy,
 // therapy) can be added here later behind a guard.
 
@@ -212,68 +214,113 @@ const List<TutorialStep> mobileVoiceSteps = [
 ];
 
 /// The phone tour (MobileShell). The gestures named here match
-/// `showMobileGestureGuide`.
-const List<TutorialStep> mobileTutorialSteps = [
-  TutorialStep(
+/// `showMobileGestureGuide`. Each step shows one real thing on screen;
+/// gesture steps act the move out on the card.
+final List<TutorialStep> mobileTutorialSteps = [
+  const TutorialStep(
     id: 'welcome',
     title: 'Welcome to CruDoc',
-    body: 'A quick look at the essentials. Skip any time.',
+    body: 'A one-minute walk around your clinic on the phone. Skip any time.',
     tab: MobileTab.home,
   ),
-  TutorialStep(
+  const TutorialStep(
     id: 'up_next',
     title: 'Your day at a glance',
-    body: "Who's next and what's waiting, right on Home.",
+    body: "Who's next and what's waiting, right on Home. Tap it to begin.",
+    icon: CruIcons.home,
     spots: [
       TutorialSpot(TutorialTarget.mobileUpNext),
       TutorialSpot(TutorialTarget.navHome),
     ],
     tab: MobileTab.home,
   ),
-  TutorialStep(
+  const TutorialStep(
+    id: 'curo',
+    title: 'Ask Curo',
+    body: 'Type what you need, like "book Riya tomorrow at 5". Curo does it.',
+    icon: CruIcons.sparkle,
+    ai: true,
+    spots: [TutorialSpot(TutorialTarget.curoBar)],
+    tab: MobileTab.home,
+  ),
+  const TutorialStep(
+    id: 'quick_actions',
+    title: 'One tap away',
+    body: 'Check in a walk-in, scan paper, take a payment, straight from Home.',
+    icon: CruIcons.plus,
+    spots: [TutorialSpot(TutorialTarget.quickActions)],
+    tab: MobileTab.home,
+  ),
+  const TutorialStep(
+    id: 'voice_hold',
+    title: 'Hold to talk',
+    body: 'Hold the bottom bar and say what you need. Let go when done.',
+    icon: CruIcons.mic,
+    gesture: TutorialGesture.hold,
+    spots: [TutorialSpot(TutorialTarget.voiceNav)],
+    tab: MobileTab.home,
+  ),
+  const TutorialStep(
+    id: 'swipe_tabs',
+    title: 'Swipe between tabs',
+    body: 'Swipe sideways anywhere, or slide your thumb along the bar.',
+    icon: CruIcons.importExport,
+    gesture: TutorialGesture.swipe,
+    spots: [TutorialSpot(TutorialTarget.voiceNav)],
+    tab: MobileTab.home,
+  ),
+  const TutorialStep(
     id: 'schedule',
     title: 'Schedule',
-    body: "Today's visits. Swipe a row right for its next step.",
+    body: "Today's visits. Swipe a row right for its next step: check in, done.",
+    icon: CruIcons.calendar,
+    gesture: TutorialGesture.swipeRight,
     spots: [TutorialSpot(TutorialTarget.navSchedule)],
     tab: MobileTab.schedule,
     when: _phoneSchedule,
   ),
-  TutorialStep(
+  const TutorialStep(
     id: 'patients',
     title: 'Patients',
-    body: 'All your patients. Tap + to add a new one.',
+    body: 'Tap + to add someone. Hold any person to call, WhatsApp or book.',
+    icon: CruIcons.patients,
+    gesture: TutorialGesture.hold,
     spots: [
       TutorialSpot(TutorialTarget.mobileAddPatient),
       TutorialSpot(
         TutorialTarget.navPatients,
-        body: 'All your patients, in one list.',
+        body: 'All your patients. Hold anyone to call, WhatsApp or book.',
       ),
     ],
     tab: MobileTab.patients,
     when: _phonePatients,
   ),
-  TutorialStep(
+  const TutorialStep(
     id: 'tasks',
     title: 'Tasks',
-    body: 'Follow-ups and to-dos so nothing slips.',
+    body: 'Follow-ups and to-dos, so nothing slips.',
+    icon: CruIcons.check,
     spots: [TutorialSpot(TutorialTarget.navTasks)],
     tab: MobileTab.tasks,
   ),
-  TutorialStep(
+  const TutorialStep(
     id: 'island',
     title: 'The black pill',
-    body: "Tap it for who's next and the live queue.",
+    body: "Tap it any time for who's next and the live queue.",
+    icon: CruIcons.clock,
+    gesture: TutorialGesture.tap,
     spots: [TutorialSpot(TutorialTarget.island)],
   ),
-  TutorialStep(
+  const TutorialStep(
     id: 'more',
     title: "You're set",
-    body: 'Revenue, settings and this tour again are in More.',
+    body: 'Revenue, settings and this tour live in More.',
+    icon: CruIcons.more,
     spots: [
       TutorialSpot(TutorialTarget.navMore, when: _phoneRevenue),
       TutorialSpot(
         TutorialTarget.navMore,
-        body: 'Settings and this tour again are in More.',
+        body: 'Settings and this tour live in More.',
       ),
     ],
     tab: MobileTab.more,

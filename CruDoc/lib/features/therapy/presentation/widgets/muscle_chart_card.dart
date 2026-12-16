@@ -105,7 +105,7 @@ class _MuscleChartCardState extends ConsumerState<MuscleChartCard> {
                   color: c.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(CruRadius.control),
                 ),
-                child: Icon(Icons.accessibility_new_rounded, size: 18, color: c.accent),
+                child: Icon(PhosphorIconsRegular.person, size: 18, color: c.accent),
               ),
               const SizedBox(width: CruSpace.s12),
               Expanded(

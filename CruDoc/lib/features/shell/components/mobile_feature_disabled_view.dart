@@ -69,7 +69,7 @@ class MobileFeatureDisabledView extends StatelessWidget {
                                 border: Border.all(color: c.hairline),
                               ),
                               child: Icon(
-                                Icons.lock_outline_rounded,
+                                PhosphorIconsRegular.lock,
                                 size: 14,
                                 color: c.label2,
                               ),

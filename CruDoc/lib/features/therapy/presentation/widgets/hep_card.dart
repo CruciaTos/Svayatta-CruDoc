@@ -47,7 +47,7 @@ class HepCard extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(CruRadius.control),
                 ),
                 child: Icon(
-                  Icons.fitness_center_rounded,
+                  PhosphorIconsRegular.barbell,
                   size: 18,
                   color: c.label2,
                 ),

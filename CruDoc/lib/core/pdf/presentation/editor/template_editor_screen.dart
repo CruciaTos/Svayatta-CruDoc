@@ -560,7 +560,7 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
                     children: [
                       Text('PDF Preview (Sample)', style: CruType.headline),
                       IconButton(
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(PhosphorIconsRegular.x),
                         onPressed: () => Navigator.pop(dialogCtx),
                       ),
                     ],
@@ -697,7 +697,7 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.system_update_alt, size: 48, color: c.amberText),
+              Icon(PhosphorIconsRegular.arrowCircleUp, size: 48, color: c.amberText),
               const SizedBox(height: 16),
               Text(
                 'Update CruDoc to edit this template',

@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 /// Body regions the exercise library is grouped by.
 enum ExerciseRegion {
-  neck('Neck', Icons.face_rounded),
-  shoulder('Shoulder', Icons.accessibility_new_rounded),
-  elbowWrist('Elbow / wrist', Icons.back_hand_outlined),
-  upperBack('Upper back', Icons.airline_seat_recline_normal_rounded),
-  lowBack('Low back', Icons.airline_seat_flat_rounded),
-  hip('Hip', Icons.directions_walk_rounded),
-  knee('Knee', Icons.directions_run_rounded),
-  ankleFoot('Ankle / foot', Icons.do_not_step_rounded),
-  core('Core', Icons.self_improvement_rounded),
-  balance('Balance', Icons.balance_rounded),
-  breathing('Breathing', Icons.air_rounded);
+  neck('Neck', PhosphorIconsRegular.smiley),
+  shoulder('Shoulder', PhosphorIconsRegular.person),
+  elbowWrist('Elbow / wrist', PhosphorIconsRegular.hand),
+  upperBack('Upper back', PhosphorIconsRegular.armchair),
+  lowBack('Low back', PhosphorIconsRegular.bed),
+  hip('Hip', PhosphorIconsRegular.personSimpleWalk),
+  knee('Knee', PhosphorIconsRegular.personSimpleRun),
+  ankleFoot('Ankle / foot', PhosphorIconsRegular.footprints),
+  core('Core', PhosphorIconsRegular.personSimpleTaiChi),
+  balance('Balance', PhosphorIconsRegular.scales),
+  breathing('Breathing', PhosphorIconsRegular.wind);
 
   const ExerciseRegion(this.label, this.icon);
   final String label;

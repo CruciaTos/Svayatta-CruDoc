@@ -1,16 +1,23 @@
 # Fast lane model (phones)
 
-`sherpa-onnx-streaming-zipformer-en-20M-2023-02-17`, int8, from the official
-release https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+`sherpa-onnx-streaming-zipformer-en-2023-06-26` (chunk-16, left-128), from the
+official release https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
 (Apache-2.0). Used by `lib/features/voice/services/fast_lane.dart`.
 
-Files (renamed from `*-epoch-99-avg-1.int8.onnx`):
+Why this one: the earlier 20M model (2023-02-17) lost the first second of
+every utterance (the official test wav too, also on sherpa 1.13.8), so "go to
+tasks" came out as "S" and "add patient" as "T". This model keeps the first
+words.
 
-- `encoder.int8.onnx` (42.8 MB), `decoder.int8.onnx`, `joiner.int8.onnx`
+Files (renamed from `*-epoch-99-avg-1-chunk-16-left-128*.onnx`):
+
+- `encoder.int8.onnx` (70.1 MB), `joiner.int8.onnx` (0.26 MB)
+- `decoder.onnx`: the float decoder (2.1 MB); the int8 one is not used
 - `tokens.txt`
 - `bpe.vocab`: the release has none, but hotwords need it to turn text into
-  tokens. Made from the `bpe.model` the model was trained with
-  (huggingface.co/desh2608/icefall-asr-librispeech-pruned-transducer-stateless7-streaming-small,
-  `data/lang_bpe_500/bpe.model`) with `tool/voice_kws/export_bpe_vocab.py`.
+  tokens. Made from the `bpe.model` the model was trained with, with
+  `tool/voice_kws/export_bpe_vocab.py` (500 pieces, identical to the old
+  model's).
 
-Total about 43.7 MB, bundled in every build.
+Total about 72.5 MB, bundled in every build. The folder is git-ignored except
+this README.

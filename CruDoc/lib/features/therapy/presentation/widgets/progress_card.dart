@@ -54,7 +54,7 @@ class ProgressCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(CruRadius.control),
                   ),
                   child: Icon(
-                    Icons.show_chart_rounded,
+                    PhosphorIconsRegular.chartLine,
                     size: 18,
                     color: c.label2,
                   ),

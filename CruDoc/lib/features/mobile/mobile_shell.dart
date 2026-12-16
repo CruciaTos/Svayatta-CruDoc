@@ -106,15 +106,15 @@ class _MobileShellState extends ConsumerState<MobileShell> {
       MobileTab.schedule => (
         const ['appointments', 'queue'],
         'Schedule',
-        Icons.calendar_today_outlined,
+        PhosphorIconsRegular.calendarBlank,
       ),
       MobileTab.patients => (
         const ['patients'],
         'Patient Records',
-        Icons.groups_rounded,
+        PhosphorIconsRegular.usersThree,
       ),
       // Tasks gathers what this person has; each source is gated inside.
-      _ => (const <String>[], '', Icons.grid_view_rounded),
+      _ => (const <String>[], '', PhosphorIconsRegular.squaresFour),
     };
     final access = ref.watch(clinicAccessProvider).value;
     if (!clinicAllowsMobileTab(access, index)) {

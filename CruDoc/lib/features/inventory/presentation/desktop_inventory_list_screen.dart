@@ -325,7 +325,7 @@ class _VendorsTabState extends State<_VendorsTab> {
 
     if (widget.medications.isEmpty) {
       return const _PlaceholderScreen(
-        icon: Icons.storefront_outlined,
+        icon: PhosphorIconsRegular.storefront,
         title: 'No vendors yet',
         message: 'Add an item with a supplier to see it grouped here.',
       );
@@ -394,7 +394,7 @@ class _VendorsTabState extends State<_VendorsTab> {
                         child: Row(
                           children: [
                             Icon(
-                              Icons.storefront,
+                              PhosphorIconsRegular.storefront,
                               size: 16,
                               color: context.cru.label2,
                             ),
@@ -542,8 +542,8 @@ class _VendorCard extends StatelessWidget {
                 ),
                 child: Icon(
                   isUnassigned
-                      ? Icons.help_outline_rounded
-                      : Icons.storefront_rounded,
+                      ? PhosphorIconsRegular.question
+                      : PhosphorIconsRegular.storefront,
                   size: 20,
                   color: isUnassigned ? context.cru.label3 : context.cru.accent,
                 ),
@@ -779,7 +779,7 @@ class _OrdersTabState extends State<_OrdersTab> {
 
     if (queue.isEmpty) {
       return const _PlaceholderScreen(
-        icon: Icons.receipt_long_outlined,
+        icon: PhosphorIconsRegular.receipt,
         title: 'No reorders needed',
         message: 'Every item is above its reorder threshold.',
       );
@@ -962,7 +962,7 @@ class _ReorderRow extends StatelessWidget {
                     Row(
                       children: [
                         Icon(
-                          Icons.history_rounded,
+                          PhosphorIconsRegular.clockCounterClockwise,
                           size: 12,
                           color: context.cru.label3,
                         ),
@@ -1149,7 +1149,7 @@ class _UsageAnalyticsTabState extends State<_UsageAnalyticsTab> {
 
     if (widget.transactions.isEmpty) {
       return const _PlaceholderScreen(
-        icon: Icons.insights_outlined,
+        icon: PhosphorIconsRegular.chartLineUp,
         title: 'No activity yet',
         message: 'Restock or dispense an item to see usage trends here.',
       );
@@ -1587,8 +1587,8 @@ class _UsageTransactionRow extends StatelessWidget {
         children: [
           Icon(
             _isIncrease
-                ? Icons.arrow_upward_rounded
-                : Icons.arrow_downward_rounded,
+                ? PhosphorIconsRegular.arrowUp
+                : PhosphorIconsRegular.arrowDown,
             size: 14,
             color: color,
           ),

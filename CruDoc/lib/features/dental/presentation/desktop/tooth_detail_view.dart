@@ -2065,21 +2065,11 @@ class _MiniTooth extends CustomPainter {
 
 /// Endodontic test icons (24-unit viewBox).
 abstract final class _TestIcons {
-  static const cold = CruIconData(
-    'M12 3V21M4.2 7.5L19.8 16.5M4.2 16.5L19.8 7.5M9.5 4.6L12 6.2L14.5 4.6M9.5 19.4L12 17.8L14.5 19.4',
-  );
-  static const heat = CruIconData(
-    'M12 21C8.4 21 6 18.5 6 15.2C6 12 8.4 10.2 9.4 7.5C9.8 9.2 10.8 10.3 11.8 10.8'
-    'C12 7.8 13.3 5 15.5 3C15.9 5.9 17.1 7.6 18.2 9.3C19.2 10.8 20 12.3 20 14.6'
-    'C20 18.2 16.4 21 12 21Z',
-  );
-  static const bolt = CruIconData('M13 3L5 13.5H11L10 21L18 10.5H12L13 3Z');
-  static const tap = CruIconData('M5 19L13 11M11 6.5L15.5 2L20 6.5L15.5 11Z');
-  static const touch = CruIconData(
-    'M9 12V5.5A1.5 1.5 0 0 1 12 5.5V11M12 10.5V9A1.5 1.5 0 0 1 15 9V11.5'
-    'M15 10.5A1.5 1.5 0 0 1 18 10.5V14C18 18 15.5 21 12 21C9.8 21 8.3 19.9 7.3 18.2'
-    'L5.2 14.6A1.4 1.4 0 0 1 7.6 13.2L9 15',
-  );
+  static const cold = CruIconData.glyph(PhosphorIconsRegular.snowflake);
+  static const heat = CruIconData.glyph(PhosphorIconsRegular.fire);
+  static const bolt = CruIconData.glyph(PhosphorIconsRegular.lightning);
+  static const tap = CruIconData.glyph(PhosphorIconsRegular.hammer);
+  static const touch = CruIconData.glyph(PhosphorIconsRegular.handPointing);
 }
 
 class _EndoCard extends StatelessWidget {

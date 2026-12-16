@@ -392,7 +392,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
           const SizedBox(width: 12),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.close_rounded, color: context.cru.label2),
+            icon: Icon(PhosphorIconsRegular.x, color: context.cru.label2),
             tooltip: 'Cancel',
           ),
         ],
@@ -643,8 +643,8 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                     children: [
                       Icon(
                         isSelected
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_off,
+                            ? PhosphorIconsFill.radioButton
+                            : PhosphorIconsRegular.circle,
                         size: 16,
                         color: isSelected
                             ? context.cru.accent
@@ -690,7 +690,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
                       hintText: 'e.g. Diabetes, Hypertension, Asthma, Thyroid',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      prefixIcon: const Icon(PhosphorIconsRegular.magnifyingGlass, size: 18),
                       filled: true,
                       fillColor: context.cru.surface,
                       border: OutlineInputBorder(
@@ -838,7 +838,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                     ),
                     decoration: InputDecoration(
                       hintText: 'Search patients by name or phone...',
-                      prefixIcon: const Icon(Icons.search, size: 18),
+                      prefixIcon: const Icon(PhosphorIconsRegular.magnifyingGlass, size: 18),
                       filled: true,
                       fillColor: context.cru.surface,
                       contentPadding: const EdgeInsets.symmetric(
@@ -912,7 +912,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
             child: Row(
               children: [
                 Icon(
-                  Icons.groups_rounded,
+                  PhosphorIconsRegular.usersThree,
                   color: context.cru.greenText,
                   size: 28,
                 ),
@@ -962,7 +962,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                     ),
                   ),
                   secondary: Icon(
-                    Icons.email_rounded,
+                    PhosphorIconsRegular.envelopeSimple,
                     color: context.cru.accent,
                   ),
                   title: Text(
@@ -993,7 +993,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                       ),
                     ),
                     secondary: Icon(
-                      Icons.chat_rounded,
+                      PhosphorIconsRegular.chatCircle,
                       color: kWhatsAppCampaignsEnabled
                           ? context.cru.greenText
                           : context.cru.label3,
@@ -1056,7 +1056,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.groups_outlined, size: 48, color: context.cru.label3),
+              Icon(PhosphorIconsRegular.usersThree, size: 48, color: context.cru.label3),
               SizedBox(height: 14),
               Text(
                 'No recipients to preview',
@@ -1103,11 +1103,11 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
               indicatorWeight: 3,
               tabs: [
                 Tab(
-                  icon: Icon(Icons.email_outlined, size: 18),
+                  icon: Icon(PhosphorIconsRegular.envelopeSimple, size: 18),
                   text: 'Email Preview',
                 ),
                 Tab(
-                  icon: Icon(Icons.chat_bubble_outline, size: 18),
+                  icon: Icon(PhosphorIconsRegular.chatCircle, size: 18),
                   text: 'WhatsApp Preview',
                 ),
               ],
@@ -1331,7 +1331,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                                       ),
                                       SizedBox(width: 4),
                                       Icon(
-                                        Icons.done_all_rounded,
+                                        PhosphorIconsRegular.checks,
                                         size: 14,
                                         color: Color(0xFF53BDEB),
                                       ),
@@ -1410,7 +1410,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.error_outline_rounded,
+                PhosphorIconsRegular.warningCircle,
                 color: context.cru.label2,
                 size: 56,
               ),
@@ -1451,7 +1451,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                 color: context.cru.greenTint,
               ),
               child: Icon(
-                Icons.check_circle_rounded,
+                PhosphorIconsFill.checkCircle,
                 color: context.cru.greenText,
                 size: 54,
               ),
@@ -1495,7 +1495,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
             const SizedBox(height: 32),
             ElevatedButton.icon(
               onPressed: () => Navigator.of(context).pop(true),
-              icon: const Icon(Icons.done_all_rounded, size: 18),
+              icon: const Icon(PhosphorIconsRegular.checks, size: 18),
               label: const Text('Done & Return to Dashboard'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: context.cru.accent,
@@ -1546,7 +1546,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
           if (_currentStep > 0)
             OutlinedButton.icon(
               onPressed: () => setState(() => _currentStep--),
-              icon: const Icon(Icons.arrow_back_rounded, size: 16),
+              icon: const Icon(PhosphorIconsRegular.arrowLeft, size: 16),
               label: const Text('Previous'),
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
@@ -1575,7 +1575,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                 }
                 setState(() => _currentStep++);
               },
-              icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+              icon: const Icon(PhosphorIconsRegular.arrowRight, size: 16),
               label: const Text('Next Step'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: context.cru.accent,
@@ -1592,7 +1592,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
           else
             ElevatedButton.icon(
               onPressed: _handlePublish,
-              icon: const Icon(Icons.send_rounded, size: 16),
+              icon: const Icon(PhosphorIconsRegular.paperPlaneRight, size: 16),
               label: const Text('Publish & Send Campaign'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: context.cru.accent,

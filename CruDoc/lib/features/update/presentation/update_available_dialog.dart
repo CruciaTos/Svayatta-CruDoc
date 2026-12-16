@@ -13,6 +13,7 @@ import 'package:doctor_management_app/core/update/models/app_release.dart';
 import 'package:doctor_management_app/core/update/models/update_progress.dart';
 import 'package:doctor_management_app/features/update/controllers/update_controller.dart';
 import 'package:doctor_management_app/features/update/presentation/update_progress_sheet.dart';
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 /// Opens [UpdateAvailableDialog] for [release].
 ///
@@ -76,7 +77,7 @@ class UpdateAvailableDialog extends ConsumerWidget {
                 shape: BoxShape.circle,
               ),
               child: const Icon(
-                Icons.system_update_rounded,
+                PhosphorIconsRegular.arrowCircleUp,
                 color: AppColors.chartBarLight,
               ),
             ),
@@ -106,7 +107,7 @@ class UpdateAvailableDialog extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Icon(
-                      Icons.priority_high_rounded,
+                      PhosphorIconsRegular.exclamationMark,
                       size: 16,
                       color: Colors.redAccent,
                     ),

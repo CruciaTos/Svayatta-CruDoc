@@ -1264,14 +1264,14 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
               ),
             ),
           ),
-          tool(Icons.crop_rounded, 'Crop photo', () => _crop(shot)),
-          tool(Icons.photo_camera_outlined, 'Retake', () => _retake(shot)),
+          tool(PhosphorIconsRegular.crop, 'Crop photo', () => _crop(shot)),
+          tool(PhosphorIconsRegular.camera, 'Retake', () => _retake(shot)),
           tool(
-            Icons.rotate_90_degrees_ccw_outlined,
+            PhosphorIconsRegular.arrowCounterClockwise,
             'Rotate',
             () => _rotate(shot),
           ),
-          tool(Icons.flip_rounded, 'Mirror', () => _mirror(shot)),
+          tool(PhosphorIconsRegular.flipHorizontal, 'Mirror', () => _mirror(shot)),
         ],
       ),
     );
@@ -2485,7 +2485,7 @@ class _NoteEditor extends StatelessWidget {
                 builder: (context, _) => const SizedBox.square(
                   dimension: 40,
                   child: Icon(
-                    Icons.format_list_bulleted_rounded,
+                    PhosphorIconsRegular.listBullets,
                     size: 20,
                     color: Colors.black87,
                   ),

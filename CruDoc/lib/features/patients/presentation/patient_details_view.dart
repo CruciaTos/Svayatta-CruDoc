@@ -1717,19 +1717,9 @@ class _PatientPosterSection extends ConsumerStatefulWidget {
 }
 
 class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
-  static const _cameraIcon = CruIconData(
-    'M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5l1.5 2h2a2 2 0 0 1 2 2V17'
-    'a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
-    circles: [(12, 12.5, 3.5)],
-  );
-  static const _galleryIcon = CruIconData(
-    'M20.5 15.5l-4.5-4.5-8.5 8.5',
-    rects: [(3.5, 4.5, 17, 15, 2.5)],
-    circles: [(9, 9.5, 1.6)],
-  );
-  static const _trashIcon = CruIconData(
-    'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5',
-  );
+  static const _cameraIcon = CruIconData.glyph(PhosphorIconsRegular.camera);
+  static const _galleryIcon = CruIconData.glyph(PhosphorIconsRegular.image);
+  static const _trashIcon = CruIconData.glyph(PhosphorIconsRegular.trash);
 
   PatientFile? _lastFile;
   String? _resolvedForId;

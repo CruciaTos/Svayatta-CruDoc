@@ -954,7 +954,7 @@ class _GrowFromPin extends StatelessWidget {
                     ),
                     child: IgnorePointer(
                       child: Icon(
-                        Icons.location_pin,
+                        PhosphorIconsRegular.mapPin,
                         size: size,
                         color: c.accent,
                       ),

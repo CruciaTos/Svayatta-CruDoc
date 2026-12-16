@@ -228,7 +228,7 @@ class _PrescriptionGenerationSheetState
                         shape: cruShape(CruRadius.iconTile),
                       ),
                       child: Icon(
-                        Icons.medication_rounded,
+                        PhosphorIconsRegular.pill,
                         color: c.label2,
                         size: 18,
                       ),
@@ -284,7 +284,7 @@ class _PrescriptionGenerationSheetState
                                 height: 54,
                                 fit: BoxFit.cover,
                                 errorWidget: (context, url, error) => Icon(
-                                  Icons.local_hospital_rounded,
+                                  PhosphorIconsRegular.hospital,
                                   size: 36,
                                   color: c.label3,
                                 ),
@@ -301,7 +301,7 @@ class _PrescriptionGenerationSheetState
                               shape: cruShape(CruRadius.control),
                             ),
                             child: Icon(
-                              Icons.local_hospital_rounded,
+                              PhosphorIconsRegular.hospital,
                               size: 30,
                               color: c.label3,
                             ),
@@ -445,7 +445,7 @@ class _PrescriptionGenerationSheetState
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Icon(Icons.draw_rounded, color: c.label2, size: 24),
+                          Icon(PhosphorIconsRegular.pencilLine, color: c.label2, size: 24),
                           const SizedBox(height: CruSpace.s4),
                           Text(
                             cfg.doctorName,
@@ -601,7 +601,7 @@ class _PrescriptionGenerationSheetState
                 IconButton(
                   tooltip: 'Remove drug',
                   icon: Icon(
-                    Icons.delete_outline_rounded,
+                    PhosphorIconsRegular.trash,
                     color: c.label3,
                     size: 18,
                   ),

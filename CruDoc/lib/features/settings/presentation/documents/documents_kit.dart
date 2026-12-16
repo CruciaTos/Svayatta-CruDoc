@@ -6,27 +6,14 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Icons the Documents page needs that [CruIcons] doesn't have.
 abstract final class DocIcons {
-  static const image = CruIconData(
-    'M20.5 15.5l-4.5-4.5-8.5 8.5',
-    rects: [(3.5, 4.5, 17, 15, 2.5)],
-    circles: [(9, 9.5, 1.6)],
-  );
+  static const image = CruIconData.glyph(PhosphorIconsRegular.image);
 
   /// A rubber stamp.
-  static const stamp = CruIconData(
-    'M10.5 10v4.5M13.5 10v4.5M5 16.5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2V18H5z'
-    'M6.5 20.5h11',
-    circles: [(12, 7, 3)],
-  );
+  static const stamp = CruIconData.glyph(PhosphorIconsRegular.stamp);
 
-  static const trash = CruIconData(
-    'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5',
-  );
+  static const trash = CruIconData.glyph(PhosphorIconsRegular.trash);
 
-  static const lock = CruIconData(
-    'M8 10.5V8a4 4 0 0 1 8 0v2.5',
-    rects: [(5, 10.5, 14, 10, 2.5)],
-  );
+  static const lock = CruIconData.glyph(PhosphorIconsRegular.lock);
 }
 
 /// A card's title, a short line under it and an optional control at the

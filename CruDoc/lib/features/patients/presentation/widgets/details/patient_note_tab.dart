@@ -16,10 +16,7 @@ import 'package:doctor_management_app/features/patients/domain/patients_builder.
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The copy button's icon, shared by every note.
-const noteCopyIcon = CruIconData(
-  'M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15',
-  rects: [(9, 9, 11, 11, 2)],
-);
+const noteCopyIcon = CruIconData.glyph(PhosphorIconsRegular.copy);
 
 /// Adds [text] under what the patient note already says, the way typing it
 /// there would: a dentist's note lives in their oral medicine history, any

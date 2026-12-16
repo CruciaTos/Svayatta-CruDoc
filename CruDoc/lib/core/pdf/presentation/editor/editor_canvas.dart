@@ -604,7 +604,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.notes, size: 12, color: Colors.grey.shade400),
+                    Icon(PhosphorIconsRegular.textAlignLeft, size: 12, color: Colors.grey.shade400),
                     const SizedBox(width: 6),
                     Text(
                       DocSection.labels[sec.id] ?? sec.id,
@@ -720,7 +720,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
                     shape: BoxShape.circle,
                     border: Border.all(color: c.accent, width: 1.5),
                   ),
-                  child: Icon(Icons.lock, size: 11, color: c.accentText),
+                  child: Icon(PhosphorIconsRegular.lock, size: 11, color: c.accentText),
                 ),
               )
             else if (!widget.touch) ...[

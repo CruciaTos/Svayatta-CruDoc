@@ -7,40 +7,19 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// (requested in design/clinic-redesign/NEEDS.md, Builder 3).
 abstract final class InventoryIcons {
   /// Shopping cart ("New order").
-  static const cart = CruIconData(
-    'M3.5 4.5h2.5l2.2 10.5h10.3l2-7.5H7',
-    circles: [(9.5, 19, 1.4), (17, 19, 1.4)],
-  );
+  static const cart = CruIconData.glyph(PhosphorIconsRegular.shoppingCart);
 
   /// Bulleted list (list view toggle).
-  static const list = CruIconData(
-    'M9 6.5h11M9 12h11M9 17.5h11',
-    circles: [(4.8, 6.5, 1.1), (4.8, 12, 1.1), (4.8, 17.5, 1.1)],
-  );
+  static const list = CruIconData.glyph(PhosphorIconsRegular.listBullets);
 
   /// Four squares (grid view toggle).
-  static const grid = CruIconData(
-    '',
-    rects: [
-      (3.5, 3.5, 7, 7, 2),
-      (13.5, 3.5, 7, 7, 2),
-      (3.5, 13.5, 7, 7, 2),
-      (13.5, 13.5, 7, 7, 2),
-    ],
-  );
+  static const grid = CruIconData.glyph(PhosphorIconsRegular.gridFour);
 
   /// A capsule tilted 45° with its seam (tablets, capsules, strips).
-  static const pill = CruIconData(
-    'M18.36 10.59 10.59 18.36a3.5 3.5 0 0 1-4.95-4.95'
-    'L13.41 5.64a3.5 3.5 0 0 1 4.95 4.95z'
-    'M8.8 8.8l6.4 6.4',
-  );
+  static const pill = CruIconData.glyph(PhosphorIconsRegular.pill);
 
   /// Camera (take photo of medicine packaging or bill for OCR).
-  static const camera = CruIconData(
-    'M4 8a2 2 0 0 1 2-2h2.2l1.6-2.2A1 1 0 0 1 10.6 3.5h2.8a1 1 0 0 1 .8.3L15.8 6H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z',
-    circles: [(12, 13, 3.5)],
-  );
+  static const camera = CruIconData.glyph(PhosphorIconsRegular.camera);
 }
 
 /// Item type is a GAP; the stored unit decides between a pill and a box.

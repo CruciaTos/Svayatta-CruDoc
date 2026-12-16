@@ -246,7 +246,7 @@ class _PhysioPhotosDialogState extends ConsumerState<PhysioPhotosDialog> {
                   ],
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                  icon: const Icon(PhosphorIconsRegular.x, color: Colors.white, size: 28),
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
               ],
@@ -569,7 +569,7 @@ class _PhysioPhotosDialogState extends ConsumerState<PhysioPhotosDialog> {
                                   IconButton(
                                     tooltip: 'Delete session',
                                     icon: Icon(
-                                      Icons.delete_outline,
+                                      PhosphorIconsRegular.trash,
                                       color: c.label2,
                                       size: 20,
                                     ),
@@ -686,7 +686,7 @@ class _PhysioPhotosDialogState extends ConsumerState<PhysioPhotosDialog> {
                                                           minHeight: 26,
                                                         ),
                                                     icon: const Icon(
-                                                      Icons.refresh,
+                                                      PhosphorIconsRegular.arrowsClockwise,
                                                       size: 16,
                                                       color: Colors.white,
                                                     ),
@@ -704,7 +704,7 @@ class _PhysioPhotosDialogState extends ConsumerState<PhysioPhotosDialog> {
                                                           minHeight: 26,
                                                         ),
                                                     icon: const Icon(
-                                                      Icons.delete_outline,
+                                                      PhosphorIconsRegular.trash,
                                                       size: 16,
                                                       color: Colors.white,
                                                     ),
@@ -732,7 +732,7 @@ class _PhysioPhotosDialogState extends ConsumerState<PhysioPhotosDialog> {
                                                     MainAxisAlignment.center,
                                                 children: [
                                                   Icon(
-                                                    Icons.camera_alt_outlined,
+                                                    PhosphorIconsRegular.camera,
                                                     size: 28,
                                                     color: c.label3,
                                                   ),

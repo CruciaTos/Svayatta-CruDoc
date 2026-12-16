@@ -231,7 +231,7 @@ class _CampaignAnalyticsDialogState
           ),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.close_rounded, color: context.cru.label2),
+            icon: Icon(PhosphorIconsRegular.x, color: context.cru.label2),
           ),
         ],
       ),
@@ -325,7 +325,7 @@ class _CampaignAnalyticsDialogState
                 decoration: InputDecoration(
                   hintText:
                       'Search recipients by patient name, phone, or email...',
-                  prefixIcon: const Icon(Icons.search, size: 16),
+                  prefixIcon: const Icon(PhosphorIconsRegular.magnifyingGlass, size: 16),
                   filled: true,
                   fillColor: context.cru.surface,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10),
@@ -445,7 +445,7 @@ class _CampaignAnalyticsDialogState
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.email_outlined,
+                        PhosphorIconsRegular.envelopeSimple,
                         size: 14,
                         color: context.cru.label2,
                       ),
@@ -468,7 +468,7 @@ class _CampaignAnalyticsDialogState
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.chat_bubble_outline,
+                        PhosphorIconsRegular.chatCircle,
                         size: 14,
                         color: context.cru.label2,
                       ),
@@ -557,7 +557,7 @@ class _CampaignAnalyticsDialogState
       children.add(
         Tooltip(
           message: 'Reason: $error',
-          child: Icon(Icons.info_outline, size: 14, color: context.cru.label2),
+          child: Icon(PhosphorIconsRegular.info, size: 14, color: context.cru.label2),
         ),
       );
     }
@@ -584,7 +584,7 @@ class _CampaignAnalyticsDialogState
                         color: context.cru.label,
                       ),
                     )
-                  : const Icon(Icons.replay_rounded, size: 16),
+                  : const Icon(PhosphorIconsRegular.arrowCounterClockwise, size: 16),
               label: Text(
                 _isRetrying
                     ? 'Retrying...'

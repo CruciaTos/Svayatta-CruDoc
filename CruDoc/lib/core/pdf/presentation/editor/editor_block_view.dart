@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/core/pdf/render/doc_context.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 const Map<String, String> kDocFieldLabels = {
   'clinic.name': 'Clinic name',
@@ -241,7 +242,7 @@ class EditorBlockView extends StatelessWidget {
         borderRadius: BorderRadius.circular(2),
       ),
       child: const Center(
-        child: Icon(Icons.qr_code_2, color: Color(0xFF0F172A), size: 24),
+        child: Icon(PhosphorIconsRegular.qrCode, color: Color(0xFF0F172A), size: 24),
       ),
     );
   }

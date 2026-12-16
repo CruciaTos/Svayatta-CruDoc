@@ -955,16 +955,9 @@ class _DesktopAddEditMedicineDialogState
   }
 }
 
-const _receiptIcon = CruIconData(
-  'M6 3.5h12v17l-2.5-1.5-2 1.5-1.5-1.5-1.5 1.5-2-1.5L6 20.5z'
-  'M9 8h6M9 12h6M9 16h3',
-);
+const _receiptIcon = CruIconData.glyph(PhosphorIconsRegular.receipt);
 
-const _imageIcon = CruIconData(
-  'M20.5 15.5l-4.5-4.5-8.5 8.5',
-  rects: [(3.5, 4.5, 17, 15, 3)],
-  circles: [(9, 10, 1.6)],
-);
+const _imageIcon = CruIconData.glyph(PhosphorIconsRegular.image);
 
 /// A text field with preset values as capsules underneath. The current
 /// value is left out; typing narrows the list.

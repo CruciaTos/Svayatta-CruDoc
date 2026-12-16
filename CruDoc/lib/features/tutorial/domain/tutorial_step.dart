@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:crudoc_shared/widgets/cru/cru_icons.dart';
+
 import 'package:doctor_management_app/core/clinic/clinic_access.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_tabs.dart';
@@ -76,6 +78,21 @@ class TutorialSpot {
   bool allows(TutorialScope scope) => when?.call(scope) ?? true;
 }
 
+/// A gesture the card acts out in a small looping demo.
+enum TutorialGesture {
+  /// Sideways swipe (between tabs).
+  swipe,
+
+  /// A row swiped to the right.
+  swipeRight,
+
+  /// Press and hold.
+  hold,
+
+  /// A single tap.
+  tap,
+}
+
 /// One card of the tour. Data only: the copy lives in tutorial_steps.dart.
 @immutable
 class TutorialStep {
@@ -87,7 +104,15 @@ class TutorialStep {
     this.tab,
     this.when,
     this.ai = false,
+    this.icon,
+    this.gesture,
   });
+
+  /// Shown in a tile beside the title.
+  final CruIconData? icon;
+
+  /// Acted out on the card, so the reader sees the move before trying it.
+  final TutorialGesture? gesture;
 
   final String id;
   final String title;

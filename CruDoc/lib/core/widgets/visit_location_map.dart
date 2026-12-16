@@ -7,6 +7,7 @@ import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/theme/cru_theme.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart'
     show staticMapUrlFor;
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 /// Whether the current platform supports the native `GoogleMap` widget.
 ///
@@ -83,7 +84,7 @@ class VisitLocationMap extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.map_outlined, size: CruSpace.s32, color: c.label3),
+            Icon(PhosphorIconsRegular.mapTrifold, size: CruSpace.s32, color: c.label3),
             const SizedBox(height: CruSpace.s8),
             Text(
               'No location available',
@@ -170,7 +171,7 @@ class VisitLocationMap extends StatelessWidget {
                   color: c.inset,
                   child: Center(
                     child: Icon(
-                      Icons.map_outlined,
+                      PhosphorIconsRegular.mapTrifold,
                       color: c.label3,
                       size: CruSpace.s32,
                     ),
@@ -216,7 +217,7 @@ class _OpenInMapsPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.open_in_new, size: CruSpace.s14, color: c.label2),
+              Icon(PhosphorIconsRegular.arrowSquareOut, size: CruSpace.s14, color: c.label2),
               if (label) ...[
                 const SizedBox(width: CruSpace.s4),
                 Text(

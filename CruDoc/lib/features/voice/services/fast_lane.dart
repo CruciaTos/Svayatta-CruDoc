@@ -24,7 +24,7 @@ class FastLane {
   static const _assetDir = 'assets/voice/fast_en';
   static const _files = [
     'encoder.int8.onnx',
-    'decoder.int8.onnx',
+    'decoder.onnx',
     'joiner.int8.onnx',
     'tokens.txt',
     'bpe.vocab',
@@ -179,7 +179,7 @@ void _workerMain((SendPort, String) args) {
         model: sherpa.OnlineModelConfig(
           transducer: sherpa.OnlineTransducerModelConfig(
             encoder: g('encoder.int8.onnx'),
-            decoder: g('decoder.int8.onnx'),
+            decoder: g('decoder.onnx'),
             joiner: g('joiner.int8.onnx'),
           ),
           tokens: g('tokens.txt'),

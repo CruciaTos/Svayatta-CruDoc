@@ -38,14 +38,14 @@ class RadSaveStatus extends StatelessWidget {
       builder: (context, s, _) {
         final (IconData? icon, String text, Color color) = switch (s) {
           RadSaveState.none => (null, '', c.label3),
-          RadSaveState.saving => (Icons.sync, 'Saving…', c.label2),
+          RadSaveState.saving => (PhosphorIconsRegular.arrowsClockwise, 'Saving…', c.label2),
           RadSaveState.savedHere => (
-            Icons.cloud_upload_outlined,
+            PhosphorIconsRegular.cloudArrowUp,
             'Saved on this device',
             c.label2,
           ),
-          RadSaveState.synced => (Icons.cloud_done_outlined, 'Synced', c.label2),
-          RadSaveState.failed => (Icons.error_outline, 'Not saved', c.redText),
+          RadSaveState.synced => (PhosphorIconsRegular.cloudCheck, 'Synced', c.label2),
+          RadSaveState.failed => (PhosphorIconsRegular.warningCircle, 'Not saved', c.redText),
         };
         if (icon == null) return const SizedBox.shrink();
         final tip = switch (s) {

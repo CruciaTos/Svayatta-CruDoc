@@ -14,19 +14,11 @@ String formatScribeDuration(Duration d) {
 
 /// Icons the scribe needs beyond [CruIcons], drawn the same way.
 abstract final class ScribeIcons {
-  static const pause = CruIconData('M8.5 5.5v13M15.5 5.5v13');
-  static const stop = CruIconData(
-    'M7 6.5h10a.5.5 0 0 1 .5.5v10a.5.5 0 0 1-.5.5H7a.5.5 0 0 1-.5-.5V7a.5.5 0 0 1 .5-.5z',
-  );
-  static const trash = CruIconData(
-    'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5',
-  );
-  static const retry = CruIconData(
-    'M4.5 12a7.5 7.5 0 0 1 13-5.1M19.5 12a7.5 7.5 0 0 1-13 5.1M17.5 3.5v3.4h-3.4M6.5 20.5v-3.4h3.4',
-  );
-  static const lock = CruIconData(
-    'M7 10.5V8a5 5 0 0 1 10 0v2.5M6 10.5h12v9.5H6z',
-  );
+  static const pause = CruIconData.glyph(PhosphorIconsRegular.pause);
+  static const stop = CruIconData.glyph(PhosphorIconsRegular.stop);
+  static const trash = CruIconData.glyph(PhosphorIconsRegular.trash);
+  static const retry = CruIconData.glyph(PhosphorIconsRegular.arrowsClockwise);
+  static const lock = CruIconData.glyph(PhosphorIconsRegular.lock);
 }
 
 /// Live microphone level bars, newest on the right.

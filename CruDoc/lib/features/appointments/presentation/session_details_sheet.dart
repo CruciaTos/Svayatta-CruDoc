@@ -175,7 +175,7 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
         ),
         title: Row(
           children: [
-            Icon(Icons.delete_outline, color: c.redText, size: 24),
+            Icon(PhosphorIconsRegular.trash, color: c.redText, size: 24),
             const SizedBox(width: CruSpace.s8),
             Expanded(
               child: Text(
@@ -340,13 +340,13 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                 ),
                 if (patient != null)
                   _InfoPill(
-                    icon: Icons.person_outline,
+                    icon: PhosphorIconsRegular.user,
                     label: '${patient.gender}, ${patient.age} yrs',
                   ),
                 _InfoPill(
                   icon: isPaid
-                      ? Icons.check_circle_outline
-                      : Icons.error_outline,
+                      ? PhosphorIconsRegular.checkCircle
+                      : PhosphorIconsRegular.warningCircle,
                   iconColor: isPaid ? c.green : c.amber,
                   label: isPaid ? 'Paid' : 'Payment Pending',
                 ),
@@ -725,7 +725,7 @@ class _LocationInfo extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.location_on_outlined, size: 16, color: c.label2),
+              Icon(PhosphorIconsRegular.mapPin, size: 16, color: c.label2),
               const SizedBox(width: CruSpace.s10),
               Expanded(
                 child: Text(

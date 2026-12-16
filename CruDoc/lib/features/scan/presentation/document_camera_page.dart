@@ -1541,7 +1541,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
             onTap: _camera == null ? null : _toggleTorch,
             selected: _torch,
             child: Icon(
-              _torch ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+              _torch ? PhosphorIconsRegular.lightning : PhosphorIconsRegular.lightningSlash,
               color: _torch ? Colors.black : Colors.white,
               size: 20,
             ),
@@ -1554,7 +1554,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
             onTap: _manualPending ? null : _toggleFramer,
             selected: _framer,
             child: Icon(
-              Icons.crop_free_rounded,
+              PhosphorIconsRegular.cornersOut,
               color: _framer ? Colors.black : Colors.white,
               size: 20,
             ),
@@ -1617,7 +1617,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
                 onTap: busy ? null : _importPhotos,
                 size: 48,
                 child: const Icon(
-                  Icons.photo_library_outlined,
+                  PhosphorIconsRegular.images,
                   color: Colors.white,
                   size: 22,
                 ),

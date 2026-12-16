@@ -9,6 +9,7 @@ import 'package:doctor_management_app/core/update/models/app_release.dart';
 import 'package:doctor_management_app/core/update/models/update_progress.dart';
 import 'package:doctor_management_app/features/update/controllers/update_controller.dart';
 import 'package:doctor_management_app/features/update/providers/update_providers.dart';
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 /// Opens [UpdateProgressSheet] and starts downloading + installing
 /// [release]. This is the only call site for `UpdateController.startUpdate`
@@ -278,7 +279,7 @@ class _FailedBody extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.error_outline, color: Colors.redAccent, size: 18),
+            const Icon(PhosphorIconsRegular.warningCircle, color: Colors.redAccent, size: 18),
             const SizedBox(width: 8),
             Expanded(
               child: Text(

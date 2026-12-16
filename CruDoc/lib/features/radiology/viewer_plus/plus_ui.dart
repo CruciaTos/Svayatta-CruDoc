@@ -22,43 +22,30 @@ abstract final class PlusSize {
 
 /// Tool icons (24-unit viewBox, stroke).
 abstract final class PlusIcons {
-  static const fit = CruIconData(
-    'M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9'
-    'M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15',
-  );
+  static const fit = CruIconData.glyph(PhosphorIconsRegular.cornersOut);
 
   /// Invert: a circle split in half.
-  static const invert = CruIconData('M12 3.5v17', circles: [(12, 12, 8.5)]);
+  static const invert = CruIconData.glyph(PhosphorIconsRegular.circleHalfTilt);
 
   /// Planes: crossing lines.
-  static const planes = CruIconData(
-    'M3.5 8.5 20.5 6M3.5 15.5l17 3.5M8.5 3.5l3 17',
-  );
+  static const planes = CruIconData.glyph(PhosphorIconsRegular.cubeTransparent);
 
   /// Labels: a tag.
-  static const labels = CruIconData('M4 4.5h7.5l8 8-7 7-8-8zM8.5 8.5h.01');
+  static const labels = CruIconData.glyph(PhosphorIconsRegular.tag);
 
-  static const ruler = CruIconData(
-    'M3.5 16.5 16.5 3.5l4 4-13 13zM7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2',
-  );
+  static const ruler = CruIconData.glyph(PhosphorIconsRegular.ruler);
 
   /// Reset the window.
-  static const resetWindow = CruIconData(
-    'M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4',
-  );
+  static const resetWindow = CruIconData.glyph(PhosphorIconsRegular.arrowCounterClockwise);
 
-  static const undo = CruIconData(
-    'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
-  );
-  static const redo = CruIconData(
-    'M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
-  );
+  static const undo = CruIconData.glyph(PhosphorIconsRegular.arrowUUpLeft);
+  static const redo = CruIconData.glyph(PhosphorIconsRegular.arrowUUpRight);
 
   /// Key image: a bookmark.
-  static const keyImage = CruIconData('M7 3.5h10v17l-5-3.5-5 3.5z');
+  static const keyImage = CruIconData.glyph(PhosphorIconsRegular.bookmarkSimple);
 
   /// Skip a landmark.
-  static const skip = CruIconData('M6 6l7 6-7 6zM17 6v12');
+  static const skip = CruIconData.glyph(PhosphorIconsRegular.skipForward);
 }
 
 /// Full-screen page header: back, title and subtitle, then [actions]

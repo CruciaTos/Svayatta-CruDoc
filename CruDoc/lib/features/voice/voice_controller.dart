@@ -47,6 +47,7 @@ import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
 
+import 'package:doctor_management_app/features/voice/domain/early_action.dart';
 import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
@@ -55,6 +56,7 @@ import 'package:doctor_management_app/features/voice/forms/voice_form_filler.dar
 import 'package:doctor_management_app/features/voice/forms/voice_form_scan.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 import 'package:doctor_management_app/features/voice/services/speech_engine.dart';
+import 'package:doctor_management_app/features/voice/services/voice_timing.dart';
 import 'package:doctor_management_app/features/voice/services/voice_form_ai.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -81,6 +83,7 @@ class VoiceAsk {
     required this.options,
     required this.onPick,
     this.match,
+    this.early = false,
   });
 
   final String prompt;
@@ -89,11 +92,28 @@ class VoiceAsk {
 
   /// Understands answers beyond the options' words ("the 34-year-old").
   final int? Function(VoiceCommand cmd, String text)? match;
+
+  /// Picking only opens a form (nothing is saved or sent), so an answer
+  /// heard twice on live partials is taken without waiting for the final.
+  final bool early;
 }
 
 /// Turns live transcripts into app actions. Opening a screen or a form
 /// happens while the doctor is still talking; saving waits for "confirm"
 /// (or a tap on the form's own Save).
+///
+/// What acts on a partial and what waits for the final words (the decision
+/// itself lives in [EarlyActionPolicy], which tests replay):
+/// - REVERSIBLE, on a confident partial: navigate, open a patient's page,
+///   open a form, fill or refill its fields, pick the patient for a form
+///   (ask-card), switch patient or screen when later words say otherwise,
+///   show an answer. The phone's quick model needs a sure name said on two
+///   partials in a row; the final words always win.
+/// - IRREVERSIBLE, final words + the confirm flow: save / confirm, delete,
+///   cancel an appointment, mark done or missed, record a payment, add a
+///   note, send a message, start a consultation, undo, "go back", closing a
+///   dialog, hands-free off, the AI agent, and the one-shot AI reads of
+///   other forms and the careful reading of a booking.
 class VoiceController {
   VoiceController(this._ref, this._context) {
     VoiceBus.missing.addListener(_onMissing);
@@ -153,7 +173,13 @@ class VoiceController {
   VoiceIntent? _open;
 
   /// This utterance already opened something; later partials only fill.
-  bool _acted = false;
+  bool __acted = false;
+  bool get _acted => __acted;
+  set _acted(bool v) {
+    if (v && !__acted) VoiceTiming.action('act');
+    __acted = v;
+  }
+
   List<Patient> _patients = const [];
   Patient? _patient;
   DateTime? _date;
@@ -172,7 +198,12 @@ class VoiceController {
   /// Opened by voice during this utterance, so the final (more accurate)
   /// pass can correct the quick live pass.
   Patient? _openedNow;
-  bool _formOpenedNow = false;
+  bool __formOpenedNow = false;
+  bool get _formOpenedNow => __formOpenedNow;
+  set _formOpenedNow(bool v) {
+    if (v && !__formOpenedNow) VoiceTiming.action('form');
+    __formOpenedNow = v;
+  }
 
   /// The last booking voice saved or moved, so "nah, make it today 6 pm"
   /// changes that booking instead of making a second one.
@@ -213,6 +244,60 @@ class VoiceController {
   /// Fills any other form on screen (see [VoiceFormFiller]).
   final _forms = VoiceFormFiller();
 
+  /// Decides what opens while the doctor is still talking.
+  late final _policy = EarlyActionPolicy(
+    const [],
+    onPhone: SpeechEngine.onPhone,
+    screen: _gateScreen,
+  );
+
+  /// An ask-card answer needs to be heard twice before an early pick.
+  final _pickStable = PartialStability();
+
+  VoiceTranscript? _earlyFor;
+  EarlyDecision _early = const EarlyDecision(EarlyKind.none);
+
+  /// The policy's decision for [t], worked out once however many places ask.
+  EarlyDecision _decide(VoiceTranscript t, {bool formOpen = false}) {
+    if (identical(_earlyFor, t)) return _early;
+    _earlyFor = t;
+    _policy.focus = _focus;
+    return _early = _policy.onTranscript(
+      t.text,
+      source: t.source,
+      isFinal: t.isFinal,
+      settled: t.settled,
+      formOpen: formOpen,
+    );
+  }
+
+  /// Quick-lane partials only arrive when the text changes, so a keyword
+  /// said last never gets a second one. 250 ms with nothing newer counts as
+  /// the same words, settled (phone only; the end of the utterance sends the
+  /// same).
+  Timer? _settle;
+
+  /// The accurate final words came: the quick lane has nothing more to say.
+  bool _utteranceDone = false;
+
+  void _armSettle(VoiceTranscript t) {
+    _settle?.cancel();
+    if (!SpeechEngine.onPhone || t.settled || t.isFinal) return;
+    _settle = Timer(const Duration(milliseconds: 250), () {
+      if (_utteranceDone) return;
+      unawaited(
+        onTranscript(
+          VoiceTranscript(
+            t.text,
+            isFinal: false,
+            source: 'fast',
+            settled: true,
+          ),
+        ),
+      );
+    });
+  }
+
   /// Call on talk-key down.
   Future<void> beginUtterance() async {
     _acted = false;
@@ -230,10 +315,12 @@ class VoiceController {
             _time!.minute,
           )
         : null;
-    _navNow = null;
     _fastTook = null;
-    _fastForm = false;
-    _gate?.reset();
+    _policy.reset();
+    _pickStable.reset();
+    _earlyFor = null;
+    _settle?.cancel();
+    _utteranceDone = false;
     _openedNow = null;
     _formOpenedNow = false;
     if (_notesNow != null) {
@@ -245,6 +332,7 @@ class VoiceController {
     } catch (_) {
       _patients = _ref.read(patientsStreamProvider).value ?? const [];
     }
+    _policy.patients = _patients;
     SpeechEngine.instance.hints = [
       for (final p in _patients) p.fullName.trim(),
     ];
@@ -272,6 +360,7 @@ class VoiceController {
   }
 
   Future<void> onTranscript(VoiceTranscript t) async {
+    VoiceTiming.transcript(t);
     // A consultation the scribe is writing down, not a command.
     if (t.dictation || VoiceBus.perioListening.value) return;
     // An inventory item, payment or invoice form: everything said goes
@@ -282,8 +371,15 @@ class VoiceController {
       return;
     }
     if (t.source == 'fast') {
+      // Nothing from the quick lane after the final words.
+      if (_utteranceDone) return;
+      _armSettle(t);
       await _onFastTranscript(t);
     } else {
+      if (t.isFinal) {
+        _utteranceDone = true;
+        _settle?.cancel();
+      }
       await _onAccurateTranscript(t);
     }
   }
@@ -338,15 +434,17 @@ class VoiceController {
 
     if (_tryNavigate(t, cmd)) return;
 
-    // The phone's quick model only opens screens and empty forms: anything
-    // with a patient or values waits for Sarvam's words.
-    if (SpeechEngine.onPhone) return;
+    // The phone's quick model is weaker: a patient only opens from a sure
+    // name said on two partials in a row; anything else waits for Sarvam's
+    // words (see [EarlyActionPolicy]).
+    if (SpeechEngine.onPhone && !_decide(t).acts) return;
 
     // "Rahul Patel tomorrow at 5" with no verb is a booking.
     var intent = cmd.intent;
     if (intent == VoiceIntent.none &&
         cmd.name.isNotEmpty &&
-        (cmd.date != null || cmd.time != null)) {
+        (cmd.date != null || cmd.time != null) &&
+        EarlyActionPolicy.nameStartsUtterance(t.text, cmd.name)) {
       intent = VoiceIntent.addAppointment;
     }
     // "The last patient", "the next patient" on their own: open them.
@@ -477,7 +575,10 @@ class VoiceController {
       // Check if user answered the question ("the second one", "yes", etc.)
       final i = _matchChoice(pendingAsk, cmd, t.text);
       if (i != null) {
-        if (t.isFinal) await pickChoice(i);
+        if (t.isFinal ||
+            (pendingAsk.early && _pickStable.confirm('pick|$i', fast: false))) {
+          await pickChoice(i);
+        }
         return;
       }
       if (t.isFinal) asking.value = null;
@@ -485,11 +586,16 @@ class VoiceController {
 
     if (_open != null) {
       if (_switchTo != null) return;
+      final early = _decide(t, formOpen: true);
       if (t.isFinal && cmd.intent == VoiceIntent.confirm) {
         _confirm();
       } else if (t.isFinal && cmd.intent == VoiceIntent.cancel) {
         VoiceBus.emit(const VoiceCancel());
-      } else if (!_switchedPatient(cmd, t.isFinal)) {
+      } else if (!_switchedPatient(
+        cmd,
+        t.isFinal,
+        to: early.kind == EarlyKind.switchPatient ? early.patient : null,
+      )) {
         // High accuracy progressive field fill
         _fill(cmd, isFinal: t.isFinal, rawText: t.text);
         if (t.isFinal) {
@@ -531,15 +637,22 @@ class VoiceController {
     if (_acted) {
       // The accurate final pass heard a different patient than the quick
       // live pass that opened this one: open the right one.
+      // Later words (a partial heard twice on the phone, or the final)
+      // resolved to someone else: open them instead. The final wins.
       final opened = _openedNow;
-      if (t.isFinal && opened != null && cmd.name.isNotEmpty) {
+      final early = _decide(t);
+      var to = early.kind == EarlyKind.switchPatient ? early.patient : null;
+      if (to == null && t.isFinal && cmd.name.isNotEmpty) {
         final m = matchPatient(cmd.name, _patients);
-        if (m.isSure && m.best!.id != opened.id) {
-          _openedNow = m.best;
-          _focus = m.best;
-          understood.value = 'Opened ${m.best!.fullName}';
-          DashboardActions.openPatient(_context(), m.best!);
-        }
+        if (m.isSure) to = m.best;
+      }
+      if (opened != null && to != null && to.id != opened.id) {
+        _openedNow = to;
+        _focus = to;
+        understood.value = t.isFinal
+            ? 'Opened ${to.fullName}'
+            : 'Opening ${to.fullName}…';
+        DashboardActions.openPatient(_context(), to);
       }
       return;
     }
@@ -558,7 +671,10 @@ class VoiceController {
           ? null
           : _matchChoice(question, cmd, t.text);
       if (i != null) {
-        if (t.isFinal) await pickChoice(i);
+        if (t.isFinal ||
+            (question.early && _pickStable.confirm('pick|$i', fast: false))) {
+          await pickChoice(i);
+        }
         return;
       }
       if (t.isFinal) asking.value = null;
@@ -569,7 +685,8 @@ class VoiceController {
     var intent = cmd.intent;
     if (intent == VoiceIntent.none &&
         cmd.name.isNotEmpty &&
-        (cmd.date != null || cmd.time != null)) {
+        (cmd.date != null || cmd.time != null) &&
+        EarlyActionPolicy.nameStartsUtterance(t.text, cmd.name)) {
       intent = VoiceIntent.addAppointment;
     }
     if (intent == VoiceIntent.none && _patientRef(t.text) != null) {
@@ -672,20 +789,28 @@ class VoiceController {
   /// the same form for the right patient, keeping what was said.
   Patient? _switchTo;
 
-  bool _switchedPatient(VoiceCommand cmd, bool isFinal) {
-    final selfCorrect = isFinal && _formOpenedNow;
-    if (!(cmd.corrected || selfCorrect) || cmd.name.isEmpty) return false;
-    if (_open != VoiceIntent.addAppointment &&
-        _open != VoiceIntent.reschedule) {
+  /// [to]: [EarlyActionPolicy] saw later words resolve to someone else than
+  /// the patient this form was opened for (also for Edit patient).
+  bool _switchedPatient(VoiceCommand cmd, bool isFinal, {Patient? to}) {
+    final booking =
+        _open == VoiceIntent.addAppointment || _open == VoiceIntent.reschedule;
+    if (!booking && !(to != null && _open == VoiceIntent.editPatient)) {
       return false;
     }
-    final m = matchPatient(cmd.name, _patients);
-    if (!m.isSure || m.best!.id == _patient?.id) return false;
+    var next = to;
+    if (next == null) {
+      final selfCorrect = isFinal && _formOpenedNow;
+      if (!(cmd.corrected || selfCorrect) || cmd.name.isEmpty) return false;
+      final m = matchPatient(cmd.name, _patients);
+      if (!m.isSure) return false;
+      next = m.best;
+    }
+    if (next == null || next.id == _patient?.id) return false;
     _date = cmd.date ?? _date;
     _time = cmd.time ?? _time;
-    _switchTo = m.best;
-    _focus = m.best;
-    understood.value = '${_label(_open!)} · ${m.best!.fullName}';
+    _switchTo = next;
+    _focus = next;
+    understood.value = '${_label(_open!)} · ${next.fullName}';
     VoiceBus.emit(const VoiceCancel());
     return true;
   }
@@ -973,7 +1098,7 @@ class VoiceController {
           } else {
             _askPatient(hits.take(4).toList(), (p) async {
               await _actOn(cmd, intent, p, true);
-            });
+            }, early: EarlyActionPolicy.reversible.contains(intent));
           }
         }
         return false;
@@ -1021,12 +1146,21 @@ class VoiceController {
         await _showPatientSearch(q, hits);
       } else if (match.runnerUp != null) {
         final tied = match.tied.take(4).toList();
-        _askPatient(tied, (p) async {
-          final opened = await _actOn(cmd, intent, p, true);
-          if (opened && intent != VoiceIntent.openPatient && cmd.confirmAtEnd) {
-            unawaited(_confirmWhenReady());
-          }
-        });
+        _askPatient(
+          tied,
+          (p) async {
+            final opened = await _actOn(cmd, intent, p, true);
+            if (opened &&
+                intent != VoiceIntent.openPatient &&
+                cmd.confirmAtEnd) {
+              unawaited(_confirmWhenReady());
+            }
+          },
+          // Picking only opens a form; a save after it waits for the final.
+          early:
+              EarlyActionPolicy.reversible.contains(intent) &&
+              !cmd.confirmAtEnd,
+        );
       } else if (intent == VoiceIntent.openPatient &&
           await _semanticNavigate(text)) {
         // "Show me who owes me money": a place, not a patient.
@@ -1040,21 +1174,7 @@ class VoiceController {
 
   /// Which patient "the last / next / newest patient" means, if said:
   /// 'last' (last seen), 'next' (next booked) or 'newest' (last added).
-  static String? _patientRef(String text) {
-    final s = text.toLowerCase();
-    if (!RegExp(r'\b(patient|one|person)\b').hasMatch(s)) return null;
-    if (RegExp(
-      r'\b(newest|latest|recently added|last added|just added)\b',
-    ).hasMatch(s)) {
-      return 'newest';
-    }
-    // "last name" is a field, not a patient.
-    if (RegExp(r'\b(last|previous|prev|earlier)\b(?! name)').hasMatch(s)) {
-      return 'last';
-    }
-    if (RegExp(r'\bnext\b').hasMatch(s)) return 'next';
-    return null;
-  }
+  static String? _patientRef(String text) => EarlyActionPolicy.patientRef(text);
 
   Patient? _byId(String id) => _patients.where((p) => p.id == id).firstOrNull;
 
@@ -1124,6 +1244,7 @@ class VoiceController {
     List<VoiceChoice> options,
     Future<void> Function(int index) onPick, {
     int? Function(VoiceCommand cmd, String text)? match,
+    bool early = false,
   }) {
     hint.value = null;
     ready.value = false;
@@ -1133,6 +1254,7 @@ class VoiceController {
       options: options,
       onPick: onPick,
       match: match,
+      early: early,
     );
   }
 
@@ -1173,7 +1295,11 @@ class VoiceController {
 
   /// "Which Rahul Patel?" with what tells them apart; [then] runs for the
   /// one said or tapped.
-  void _askPatient(List<Patient> tied, Future<void> Function(Patient) then) {
+  void _askPatient(
+    List<Patient> tied,
+    Future<void> Function(Patient) then, {
+    bool early = false,
+  }) {
     final sameName =
         tied.map((p) => p.fullName.trim().toLowerCase()).toSet().length == 1;
     _ask(
@@ -1184,6 +1310,7 @@ class VoiceController {
         final p = _pickDetail(cmd, text, tied);
         return p == null ? null : tied.indexOf(p);
       },
+      early: early,
     );
   }
 
@@ -1295,7 +1422,9 @@ class VoiceController {
     _focus = p;
     switch (intent) {
       case VoiceIntent.openPatient:
-        understood.value = 'Opened ${p.fullName}';
+        understood.value = isFinal
+            ? 'Opened ${p.fullName}'
+            : 'Opening ${p.fullName}…';
         _openedNow = p;
         _history.add(_ref.read(shellCurrentTabProvider));
         DashboardActions.openPatient(_context(), p);
@@ -2108,10 +2237,6 @@ class VoiceController {
   /// The question already answered live in this utterance.
   String? _answeredLive;
 
-  /// Where this utterance already navigated to, so later partials only
-  /// act when the target changes ("schedule" → "schedule for Friday").
-  NavTarget? _navNow;
-
   /// Tabs visited by voice, for "go back".
   final _history = <int>[];
 
@@ -2138,8 +2263,9 @@ class VoiceController {
       VoiceIntent.startConsultation,
     };
     final result = resolveNavigation(t.text, _visibleTabs(), DateTime.now());
-    final fast = t.source == 'fast' && !t.isFinal;
-    final verdict = fast ? _observeGate(t, cmd) : null;
+    // What opens now, if anything: the quick model's gate, the partials seen
+    // so far and the screen already opened this utterance (EarlyActionPolicy).
+    final early = _decide(t);
     _noteFastMiss(t, result);
     // Questions first: "when is Rahul's next appointment?" names a patient.
     if (result is NavAsk) {
@@ -2167,26 +2293,55 @@ class VoiceController {
         (cmd.name.isNotEmpty || _focus != null)) {
       return false;
     }
-    final action = result is NavScreen
-        ? result.target.spots.where(isActionSpot).firstOrNull
-        : null;
-    // A patient's name wins: "open Rahul Patel", "show Priya's file". The
-    // forms that take a patient get them instead ("record payment for
-    // Rahul", "upload Priya's x-ray").
-    Patient? who;
-    if (cmd.name.isNotEmpty) {
-      final m = matchPatient(cmd.name, _patients);
-      if (m.isSure) {
-        if (!_patientActions.contains(action)) return false;
-        who = m.best;
+    // The policy read the words the way they were meant (the quick model's
+    // habitual mishearings, a "no, patients" correction) and says what, if
+    // anything, opens now.
+    if (early.why == 'sentence') return false;
+    final nav = early.nav;
+    if (nav != null) {
+      final action = early.spot;
+      switch (early.kind) {
+        case EarlyKind.suggest:
+          understood.value = '${_gateLabel(nav, action)}?';
+        case EarlyKind.waitForFinal:
+          // A form waits for the last word: "record payment" may still go
+          // on "…for Rahul".
+          if (action != null) understood.value = '${_spotLabel(action)}…';
+        case EarlyKind.navigate:
+        case EarlyKind.openForm:
+        case EarlyKind.fillForm:
+          // The quick model's pass; Sarvam's words redirect it (the
+          // policy sends a different target) or add to the form.
+          if (t.source == 'fast' && !t.isFinal) _fastTook = nav;
+          _bumpUsage(navTargetId(nav));
+          // "Add Paracetamol 500mg, 100 tablets": the details go into the
+          // form that opens, once the cursor has landed and it has.
+          final form = _actionForms[action];
+          final opened = _navigate(
+            nav,
+            who: early.patient,
+            amount: cmd.payment,
+          );
+          if (form != null && _hasDetails(t.text, action!)) {
+            unawaited(
+              opened.then(
+                (_) => _fillFields(form, t.text, thenSave: cmd.confirmAtEnd),
+              ),
+            );
+          }
+        default:
       }
+      return true;
     }
+    // A screen's name said alone that is still waiting for more words, or
+    // the gate holding back: consumed, nothing opens yet.
+    if (early.kind == EarlyKind.none && early.target != null) return true;
     switch (result) {
       case NavNone():
         if (t.isFinal && cmd.intent == VoiceIntent.cancel) {
-          final nav = Navigator.of(_context(), rootNavigator: true);
-          if (nav.canPop()) {
-            nav.pop();
+          final dialog = Navigator.of(_context(), rootNavigator: true);
+          if (dialog.canPop()) {
+            dialog.pop();
           } else if (_recent != null) {
             // Nothing to close: "cancel it" means the booking just made.
             unawaited(_askCancel(cmd, t));
@@ -2210,62 +2365,16 @@ class VoiceController {
       case NavAsk():
         if (t.isFinal) unawaited(_answer(result));
         return true;
-      case NavScreen(:final target):
-        if (verdict != null) {
-          // The quick model: only a sure place, with no patient or amount
-          // said, opens now (a form only if nothing but its name was said).
-          final id = navTargetId(target);
-          if (who != null || cmd.payment != null) return true;
-          if (verdict.target == null || verdict.target != id) return true;
-          if (verdict.action == GateAction.suggest) {
-            understood.value = '${_gateLabel(target, action)}?';
-            return true;
-          }
-          if (verdict.action != GateAction.act) return true;
-          if (action != null && _hasDetails(t.text, action)) return true;
-          if (!target.sameAs(_navNow)) {
-            _fastTook = target;
-            _fastForm = action != null;
-          }
-        } else if (action != null && !t.isFinal) {
-          // A form waits for the last word: "record payment" may still go
-          // on "…for Rahul".
-          understood.value = '${_spotLabel(action)}…';
-          return true;
-        }
-        // The accurate words add what the quick pass left out: the patient
-        // or amount for a form it opened empty.
-        final fill =
-            _fastForm &&
-            verdict == null &&
-            t.isFinal &&
-            target.sameAs(_navNow) &&
-            action != null &&
-            (who != null || cmd.payment != null || _hasDetails(t.text, action));
-        if (fill) _fastForm = false;
-        if (!target.sameAs(_navNow) || fill) {
-          _navNow = target;
-          _bumpUsage(navTargetId(target));
-          // "Add Paracetamol 500mg, 100 tablets": the details go into the
-          // form that opens, once the cursor has landed and it has.
-          final form = _actionForms[action];
-          final opened = _navigate(target, who: who, amount: cmd.payment);
-          if (form != null && _hasDetails(t.text, action!)) {
-            unawaited(
-              opened.then(
-                (_) => _fillFields(form, t.text, thenSave: cmd.confirmAtEnd),
-              ),
-            );
-          }
-        }
-        return true;
+      case NavScreen():
+        // The policy took it for a patient's or form's words.
+        return false;
     }
   }
 
   // ── The fast lane's confidence gate ────────────────────────────────
 
-  FastIntentGate? _gate;
   String _gateKey = '';
+  List<String>? _screenHotwords;
   final _usage = <String, int>{};
   bool _usageLoaded = false;
 
@@ -2273,20 +2382,23 @@ class VoiceController {
   /// checked against it.
   NavTarget? _fastTook;
 
-  /// The quick pass opened a form with nothing filled in.
-  bool _fastForm = false;
-
   /// Builds the gate for the screens this login has (again if they change)
-  /// and gives the phone's quick model the names to listen for.
+  /// and gives the phone's quick model the names to listen for: the screens
+  /// and commands, then the patients' names (on the device only), refreshed
+  /// each utterance.
   void _prepareGate() {
     final visible = _visibleTabs();
     final key = visible.map((v) => v.tab).join(',');
-    if (_gate == null || key != _gateKey) {
+    if (_screenHotwords == null || key != _gateKey) {
       _gateKey = key;
-      _gate = FastIntentGate(fastGatePhrases(visible), usage: _usage);
-      if (SpeechEngine.onPhone) {
-        SpeechEngine.instance.hotwords = voiceHotwords(visible);
-      }
+      _policy.configure(visible: visible, usage: _usage);
+      _screenHotwords = voiceHotwords(visible);
+    }
+    if (SpeechEngine.onPhone) {
+      SpeechEngine.instance.hotwords = [
+        ..._screenHotwords!,
+        ...patientHotwords(_patients),
+      ];
     }
     if (!_usageLoaded) {
       _usageLoaded = true;
@@ -2342,23 +2454,6 @@ class VoiceController {
     };
   }
 
-  GateDecision _observeGate(VoiceTranscript t, VoiceCommand cmd) {
-    final gate = _gate;
-    if (gate == null) return GateDecision.none;
-    final named = cmd.name.isNotEmpty
-        ? matchPatient(cmd.name, _patients).score >= 0.6
-        : false;
-    return gate.observe(
-      t.text,
-      screen: _gateScreen(),
-      facts: GateFacts(
-        name: named,
-        dateOrTime: cmd.date != null || cmd.time != null,
-        number: cmd.payment != null || cmd.phone != null || cmd.age != null,
-      ),
-    );
-  }
-
   String _gateLabel(NavTarget target, String? action) {
     if (action != null) return _spotLabel(action) ?? 'Open';
     final spot = target.spots.firstOrNull;
@@ -2368,8 +2463,9 @@ class VoiceController {
     return tab == DesktopTab.queue ? 'Queue' : DesktopTab.label(tab);
   }
 
-  /// Sarvam's final disagrees with where the quick pass went: follow Sarvam
-  /// (the ordinary flow does) and say so in the log. Ids only, no words.
+  /// Sarvam's final disagrees with where the quick pass went: the policy has
+  /// already sent the screen to Sarvam's target (see [_tryNavigate]); this
+  /// only says so in the log. Ids only, no words.
   void _noteFastMiss(VoiceTranscript t, NavResult result) {
     final took = _fastTook;
     if (took == null || t.source == 'fast' || !t.isFinal) return;
@@ -2389,54 +2485,8 @@ class VoiceController {
   };
 
   /// Whether [text] says more than the command that opens [spot]'s form.
-  static bool _hasDetails(String text, String spot) {
-    final command = {
-      for (final s in voiceSpots)
-        if (s.id == spot)
-          for (final p in s.phrases) ...p.split(' '),
-    };
-    const glue = {
-      'a',
-      'an',
-      'the',
-      'new',
-      'to',
-      'in',
-      'into',
-      'for',
-      'my',
-      'please',
-      'and',
-      'now',
-      'inventory',
-      'stock',
-      'open',
-      'show',
-      'can',
-      'you',
-      'i',
-      'want',
-      'need',
-      'let',
-      'us',
-      'lets',
-      'one',
-      'some',
-    };
-    return tokenize(text).any(
-      (w) =>
-          !command.contains(w) &&
-          !command.contains('${w}s') &&
-          !glue.contains(w),
-    );
-  }
-
-  /// Action spots whose form takes the patient said.
-  static const _patientActions = {
-    'action.recordPayment',
-    'action.newInvoice',
-    'action.addFiles',
-  };
+  static bool _hasDetails(String text, String spot) =>
+      EarlyActionPolicy.hasDetails(text, spot);
 
   static String? _spotLabel(String id) =>
       voiceSpots.where((s) => s.id == id).firstOrNull?.label;
@@ -2483,6 +2533,7 @@ class VoiceController {
   }
 
   void _navigateNow(NavTarget target, {Patient? who, double? amount}) {
+    VoiceTiming.action('nav:${navTargetId(target)}');
     final tab = target.tab;
     String? name;
     if (tab != null) {
@@ -2740,7 +2791,9 @@ class VoiceController {
     if (_ref.read(shellCurrentTabProvider) == tab) {
       go(tab);
     } else {
-      unawaited(LiveCursor.pressOn(LiveCursorIds.desktopTab(tab), () => go(tab)));
+      unawaited(
+        LiveCursor.pressOn(LiveCursorIds.desktopTab(tab), () => go(tab)),
+      );
     }
     understood.value = 'Back to ${DesktopTab.label(tab)}';
   }
@@ -3331,6 +3384,14 @@ class VoiceController {
             _patient = next;
             if (_open == VoiceIntent.reschedule) {
               unawaited(_openReschedule(next));
+            } else if (_open == VoiceIntent.editPatient) {
+              _track(
+                showDesktopAddEditPatientDialog(
+                  _context(),
+                  patient: next,
+                  repository: _ref.read(patientRepositoryProvider),
+                ).then((saved) => saved == true),
+              );
             } else {
               _openAppointment(next);
             }
@@ -3386,6 +3447,7 @@ class VoiceController {
     VoiceBus.refused.removeListener(_onRefused);
     VoiceBus.openKind.removeListener(_onFormKind);
     _saveCheck?.cancel();
+    _settle?.cancel();
     understood.dispose();
     ready.dispose();
     hint.dispose();

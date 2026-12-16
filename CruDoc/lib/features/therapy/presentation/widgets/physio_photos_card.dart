@@ -53,7 +53,7 @@ class PhysioPhotosCard extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(CruRadius.control),
                     ),
                     child: Icon(
-                      Icons.accessibility_new_rounded,
+                      PhosphorIconsRegular.person,
                       size: 18,
                       color: c.accent,
                     ),

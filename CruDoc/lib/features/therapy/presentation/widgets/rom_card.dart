@@ -40,7 +40,7 @@ class RomCard extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(CruRadius.control),
                 ),
                 child: Icon(
-                  Icons.straighten_rounded,
+                  PhosphorIconsRegular.ruler,
                   size: 18,
                   color: c.label2,
                 ),

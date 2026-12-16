@@ -213,7 +213,7 @@ class _MapPickerPanelState extends State<MapPickerPanel> {
                   bottom: _pinSize + (_moving ? CruSpace.s16 : 0),
                 ),
                 child: Icon(
-                  Icons.location_pin,
+                  PhosphorIconsRegular.mapPin,
                   size: _pinSize,
                   color: c.accent,
                 ),

@@ -67,7 +67,7 @@ class _ProtocolSheetState extends State<_ProtocolSheet> {
                   if (open != null)
                     IconButton(
                       tooltip: 'Back',
-                      icon: const Icon(Icons.arrow_back_rounded),
+                      icon: const Icon(PhosphorIconsRegular.arrowLeft),
                       onPressed: () => setState(() => _open = null),
                     ),
                   Expanded(
@@ -102,7 +102,7 @@ class _ProtocolSheetState extends State<_ProtocolSheet> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
+                        trailing: const Icon(PhosphorIconsRegular.caretRight),
                         onTap: () => setState(() => _open = p),
                       )
                   else

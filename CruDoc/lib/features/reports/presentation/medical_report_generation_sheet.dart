@@ -189,7 +189,7 @@ class _MedicalReportGenerationSheetState
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
-                      Icons.description_rounded,
+                      PhosphorIconsRegular.fileText,
                       color: _c.accent,
                       size: 20,
                     ),
@@ -202,7 +202,7 @@ class _MedicalReportGenerationSheetState
                 ],
               ),
               IconButton(
-                icon: Icon(Icons.close_rounded, color: _c.label2),
+                icon: Icon(PhosphorIconsRegular.x, color: _c.label2),
                 onPressed: () => Navigator.pop(context),
               ),
             ],
@@ -237,7 +237,7 @@ class _MedicalReportGenerationSheetState
                       height: 54,
                       fit: BoxFit.cover,
                       errorWidget: (_, _, _) => Icon(
-                        Icons.local_hospital_rounded,
+                        PhosphorIconsRegular.hospital,
                         size: 36,
                         color: context.cru.accent,
                       ),
@@ -254,7 +254,7 @@ class _MedicalReportGenerationSheetState
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
-                    Icons.local_hospital_rounded,
+                    PhosphorIconsRegular.hospital,
                     size: 30,
                     color: context.cru.accent,
                   ),
@@ -319,7 +319,7 @@ class _MedicalReportGenerationSheetState
           const SizedBox(height: 12),
           _buildDatePicker(),
           const SizedBox(height: 12),
-          _buildInput(_reportTitleCtrl, 'Report Title', Icons.title_rounded),
+          _buildInput(_reportTitleCtrl, 'Report Title', PhosphorIconsRegular.textT),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -328,7 +328,7 @@ class _MedicalReportGenerationSheetState
                 child: _buildInput(
                   _patientNameCtrl,
                   'Patient Full Name',
-                  Icons.person_rounded,
+                  PhosphorIconsRegular.user,
                 ),
               ),
               const SizedBox(width: 12),
@@ -337,7 +337,7 @@ class _MedicalReportGenerationSheetState
                 child: _buildInput(
                   _patientAgeGenderCtrl,
                   'Age / Gender',
-                  Icons.cake_rounded,
+                  PhosphorIconsRegular.cake,
                 ),
               ),
             ],
@@ -346,14 +346,14 @@ class _MedicalReportGenerationSheetState
           _buildInput(
             _patientPhoneCtrl,
             'WhatsApp / Phone',
-            Icons.phone_rounded,
+            PhosphorIconsRegular.phone,
           ),
           const SizedBox(height: 12),
           CruMoreFields(
             label: 'Report number',
             open: _reportNumberCtrl.text != _autoNumber,
             children: [
-              _buildInput(_reportNumberCtrl, 'Report #', Icons.tag_rounded),
+              _buildInput(_reportNumberCtrl, 'Report #', PhosphorIconsRegular.hash),
             ],
           ),
         ],
@@ -381,7 +381,7 @@ class _MedicalReportGenerationSheetState
         ),
         child: Row(
           children: [
-            Icon(Icons.calendar_today_rounded, size: 16, color: _c.accent),
+            Icon(PhosphorIconsRegular.calendarBlank, size: 16, color: _c.accent),
             const SizedBox(width: 8),
             Text(
               DateFormat('dd MMM yyyy').format(_reportDate),
@@ -412,42 +412,42 @@ class _MedicalReportGenerationSheetState
           _buildInput(
             _clinicalSummaryCtrl,
             'Clinical Summary',
-            Icons.summarize_rounded,
+            PhosphorIconsRegular.fileText,
             maxLines: 3,
           ),
           const SizedBox(height: 12),
           _buildInput(
             _observationsCtrl,
             'Observations / Findings',
-            Icons.visibility_rounded,
+            PhosphorIconsRegular.eye,
             maxLines: 3,
           ),
           const SizedBox(height: 12),
           _buildInput(
             _investigationsCtrl,
             'Investigation Results',
-            Icons.biotech_rounded,
+            PhosphorIconsRegular.microscope,
             maxLines: 3,
           ),
           const SizedBox(height: 12),
           _buildInput(
             _impressionCtrl,
             'Impression / Conclusion',
-            Icons.fact_check_rounded,
+            PhosphorIconsRegular.listChecks,
             maxLines: 3,
           ),
           const SizedBox(height: 12),
           _buildInput(
             _recommendationsCtrl,
             'Recommendations',
-            Icons.recommend_rounded,
+            PhosphorIconsRegular.thumbsUp,
             maxLines: 3,
           ),
           const SizedBox(height: 12),
           _buildInput(
             _notesCtrl,
             'Footer Notes for this Report',
-            Icons.notes_rounded,
+            PhosphorIconsRegular.notepad,
             maxLines: 2,
           ),
         ],
@@ -475,7 +475,7 @@ class _MedicalReportGenerationSheetState
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Icon(Icons.draw_rounded, color: _c.accent, size: 24),
+              Icon(PhosphorIconsRegular.pencilLine, color: _c.accent, size: 24),
               const SizedBox(height: 4),
               Text(cfg.doctorName, style: CruType.caption.w700.tint(_c.label)),
               Text(
@@ -500,7 +500,7 @@ class _MedicalReportGenerationSheetState
         width: double.infinity,
         child: ElevatedButton.icon(
           onPressed: _generateReportPreview,
-          icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+          icon: const Icon(PhosphorIconsRegular.filePdf, size: 16),
           label: const Text('Preview & Print Report'),
           style: ElevatedButton.styleFrom(
             backgroundColor: _c.accent,

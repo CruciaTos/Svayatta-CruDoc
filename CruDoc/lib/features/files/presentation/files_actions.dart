@@ -259,7 +259,7 @@ abstract final class FilesActions {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
-                  leading: const Icon(Icons.document_scanner_outlined),
+                  leading: const Icon(PhosphorIconsRegular.scan),
                   title: const Text('Scan a document'),
                   subtitle: const Text(
                     'Reports and letters: found, cropped and straightened',
@@ -267,13 +267,13 @@ abstract final class FilesActions {
                   onTap: () => Navigator.pop(sheet, _AddSource.scan),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.photo_camera_outlined),
+                  leading: const Icon(PhosphorIconsRegular.camera),
                   title: const Text('Take a photo'),
                   subtitle: const Text('Anything else, kept as it is'),
                   onTap: () => Navigator.pop(sheet, _AddSource.photo),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.folder_open_outlined),
+                  leading: const Icon(PhosphorIconsRegular.folderOpen),
                   title: const Text('Choose files'),
                   onTap: () => Navigator.pop(sheet, _AddSource.files),
                 ),

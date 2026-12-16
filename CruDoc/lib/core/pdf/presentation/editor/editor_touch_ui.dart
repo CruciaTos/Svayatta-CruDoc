@@ -7,90 +7,27 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Icons the template editor needs that [CruIcons] doesn't have.
 abstract final class EditorIcons {
-  static const undo = CruIconData(
-    'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
-  );
-  static const redo = CruIconData(
-    'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
-  );
-  static const eye = CruIconData(
-    'M2.5 12C4.5 8 8 5.5 12 5.5S19.5 8 21.5 12C19.5 16 16 18.5 12 18.5'
-    'S4.5 16 2.5 12z',
-    circles: [(12, 12, 2.8)],
-  );
-  static const eyeOff = CruIconData(
-    'M3.5 3.5l17 17M10.5 5.6A9 9 0 0 1 12 5.5c4 0 7.5 2.5 9.5 6.5a13 13 0 0 1'
-    '-2.4 3.2M6.7 6.6C4.9 7.8 3.5 9.7 2.5 12c2 4 5.5 6.5 9.5 6.5 1.6 0 3.1-.4'
-    ' 4.4-1.1M10 10a2.8 2.8 0 0 0 4 4',
-  );
-  static const lock = CruIconData(
-    'M8 10.5V8a4 4 0 0 1 8 0v2.5',
-    rects: [(5, 10.5, 14, 10, 2.5)],
-  );
-  static const unlock = CruIconData(
-    'M8 10.5V8a4 4 0 0 1 7.6-1.7',
-    rects: [(5, 10.5, 14, 10, 2.5)],
-  );
-  static const reset = CruIconData(
-    'M3.5 12a8.5 8.5 0 1 0 8.5-8.5 9.2 9.2 0 0 0-6.4 2.6L3.5 8.2M3.5 3.5v4.7'
-    'h4.7',
-  );
-  static const copy = CruIconData(
-    'M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 '
-    '15.5h2.5',
-    rects: [(8.5, 8.5, 12, 12, 2.5)],
-  );
-  static const trash = CruIconData(
-    'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5',
-  );
-  static const layers = CruIconData(
-    'M12 3.5 3.5 8 12 12.5 20.5 8zM3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 '
-    '20.5 16',
-  );
-  static const text = CruIconData('M5 7V5h14v2M12 5v14M9 19h6');
-  static const image = CruIconData(
-    'M20.5 15.5l-4.5-4.5-8.5 8.5',
-    rects: [(3.5, 4.5, 17, 15, 2.5)],
-    circles: [(9, 9.5, 1.6)],
-  );
-  static const line = CruIconData('M4 12h16');
-  static const minus = CruIconData('M5 12h14');
-  static const chevronUp = CruIconData('m6 14.5 6-6 6 6');
-  static const zoomIn = CruIconData(
-    'M11 8v6M8 11h6m6 9-4.2-4.2',
-    circles: [(11, 11, 6.5)],
-  );
-  static const zoomOut = CruIconData(
-    'M8 11h6m6 9-4.2-4.2',
-    circles: [(11, 11, 6.5)],
-  );
-  static const fit = CruIconData(
-    'M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5'
-    'a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15',
-  );
-  static const grip = CruIconData(
-    '',
-    filled: true,
-    circles: [
-      (9, 6.5, 1.4),
-      (15, 6.5, 1.4),
-      (9, 12, 1.4),
-      (15, 12, 1.4),
-      (9, 17.5, 1.4),
-      (15, 17.5, 1.4),
-    ],
-  );
-  static const box = CruIconData(
-    'M6 6h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z',
-  );
-  static const qr = CruIconData(
-    'M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 20.5h1.5',
-    rects: [
-      (3.5, 3.5, 7, 7, 1.5),
-      (13.5, 3.5, 7, 7, 1.5),
-      (3.5, 13.5, 7, 7, 1.5),
-    ],
-  );
+  static const undo = CruIconData.glyph(PhosphorIconsRegular.arrowUUpLeft);
+  static const redo = CruIconData.glyph(PhosphorIconsRegular.arrowUUpRight);
+  static const eye = CruIconData.glyph(PhosphorIconsRegular.eye);
+  static const eyeOff = CruIconData.glyph(PhosphorIconsRegular.eyeSlash);
+  static const lock = CruIconData.glyph(PhosphorIconsRegular.lock);
+  static const unlock = CruIconData.glyph(PhosphorIconsRegular.lockOpen);
+  static const reset = CruIconData.glyph(PhosphorIconsRegular.arrowCounterClockwise);
+  static const copy = CruIconData.glyph(PhosphorIconsRegular.copy);
+  static const trash = CruIconData.glyph(PhosphorIconsRegular.trash);
+  static const layers = CruIconData.glyph(PhosphorIconsRegular.stack);
+  static const text = CruIconData.glyph(PhosphorIconsRegular.textT);
+  static const image = CruIconData.glyph(PhosphorIconsRegular.image);
+  static const line = CruIconData.glyph(PhosphorIconsRegular.minus);
+  static const minus = CruIconData.glyph(PhosphorIconsRegular.minus);
+  static const chevronUp = CruIconData.glyph(PhosphorIconsRegular.caretUp);
+  static const zoomIn = CruIconData.glyph(PhosphorIconsRegular.magnifyingGlassPlus);
+  static const zoomOut = CruIconData.glyph(PhosphorIconsRegular.magnifyingGlassMinus);
+  static const fit = CruIconData.glyph(PhosphorIconsRegular.cornersOut);
+  static const grip = CruIconData.glyph(PhosphorIconsRegular.dotsSixVertical);
+  static const box = CruIconData.glyph(PhosphorIconsRegular.square);
+  static const qr = CruIconData.glyph(PhosphorIconsRegular.qrCode);
 }
 
 /// What a block is called in the editor ("Clinic name", "Logo"…).

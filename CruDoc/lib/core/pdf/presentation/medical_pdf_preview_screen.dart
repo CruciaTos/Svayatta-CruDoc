@@ -651,7 +651,7 @@ class _MedicalPdfPreviewScreenState
                     const SizedBox(width: CruSpace.s8),
                     IconButton(
                       icon: Icon(
-                        Icons.share_outlined,
+                        PhosphorIconsRegular.shareNetwork,
                         size: 20,
                         color: c.label,
                       ),
@@ -699,7 +699,7 @@ class _MedicalPdfPreviewScreenState
         child: Row(
           children: [
             Icon(
-              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+              isSelected ? PhosphorIconsFill.radioButton : PhosphorIconsRegular.circle,
               size: 16,
               color: isSelected ? c.accent : c.label2,
             ),
@@ -997,7 +997,7 @@ class _MedicalPdfPreviewScreenState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.picture_as_pdf_rounded, size: 42, color: c.amberText),
+            Icon(PhosphorIconsRegular.filePdf, size: 42, color: c.amberText),
             const SizedBox(height: CruSpace.s12),
             Text(
               'Unable to generate PDF preview',

@@ -94,7 +94,7 @@ class TransferProgressTray extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.wifi_tethering, color: c.accent, size: 24),
+          Icon(PhosphorIconsRegular.wifiHigh, color: c.accent, size: 24),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(
@@ -140,7 +140,7 @@ class TransferProgressTray extends ConsumerWidget {
           ),
           const SizedBox(width: CruSpace.s12),
           IconButton(
-            icon: const Icon(Icons.close, size: 18),
+            icon: const Icon(PhosphorIconsRegular.x, size: 18),
             tooltip: 'Cancel',
             onPressed: () =>
                 ref.read(activeTransfersProvider.notifier).cancel(p.offerId),

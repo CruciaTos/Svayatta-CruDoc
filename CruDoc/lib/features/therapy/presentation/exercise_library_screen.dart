@@ -216,8 +216,8 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                       : 'Star this exercise',
                                   icon: Icon(
                                     e.favourite
-                                        ? Icons.star_rounded
-                                        : Icons.star_outline_rounded,
+                                        ? PhosphorIconsFill.star
+                                        : PhosphorIconsRegular.star,
                                     size: 20,
                                     color: e.favourite ? c.amberText : c.label3,
                                   ),
@@ -287,7 +287,7 @@ class ExerciseDetailScreen extends ConsumerWidget {
             if (e.isCustom && e.recordId != null)
               IconButton(
                 tooltip: 'Delete exercise',
-                icon: Icon(Icons.delete_outline, color: c.label2),
+                icon: Icon(PhosphorIconsRegular.trash, color: c.label2),
                 onPressed: () async {
                   final rec =
                       (ref

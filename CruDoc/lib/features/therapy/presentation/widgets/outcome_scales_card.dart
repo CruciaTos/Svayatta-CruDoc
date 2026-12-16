@@ -531,8 +531,8 @@ class _ItemBlock extends StatelessWidget {
                   children: [
                     Icon(
                       chosen == i
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_unchecked_rounded,
+                          ? PhosphorIconsFill.radioButton
+                          : PhosphorIconsRegular.circle,
                       size: 18,
                       color: chosen == i ? c.accent : c.label3,
                     ),

@@ -213,7 +213,7 @@ class _HepBuilderScreenState extends ConsumerState<HepBuilderScreen> {
             if (_saved != null)
               IconButton(
                 tooltip: 'Delete program',
-                icon: Icon(Icons.delete_outline, color: c.label2),
+                icon: Icon(PhosphorIconsRegular.trash, color: c.label2),
                 onPressed: _busy ? null : _deleteProgram,
               ),
             CruCapsuleButton(
@@ -375,7 +375,7 @@ class _ItemCard extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Remove',
-                icon: Icon(Icons.delete_outline, size: 20, color: c.label2),
+                icon: Icon(PhosphorIconsRegular.trash, size: 20, color: c.label2),
                 onPressed: onRemove,
               ),
             ],
@@ -446,7 +446,7 @@ class _Stepper extends StatelessWidget {
           children: [
             IconButton(
               visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.remove_circle_outline, size: 20),
+              icon: const Icon(PhosphorIconsRegular.minusCircle, size: 20),
               onPressed: value - step >= min
                   ? () => onChanged(value - step)
                   : null,
@@ -463,7 +463,7 @@ class _Stepper extends StatelessWidget {
             ),
             IconButton(
               visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.add_circle_outline, size: 20),
+              icon: const Icon(PhosphorIconsRegular.plusCircle, size: 20),
               onPressed: () => onChanged(value + step),
             ),
           ],

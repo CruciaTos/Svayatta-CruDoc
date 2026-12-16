@@ -434,8 +434,8 @@ class _CautionsState extends State<_Cautions> {
                 ),
                 Icon(
                   _open
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
+                      ? PhosphorIconsRegular.caretUp
+                      : PhosphorIconsRegular.caretDown,
                   size: 18,
                   color: c.amberText,
                 ),

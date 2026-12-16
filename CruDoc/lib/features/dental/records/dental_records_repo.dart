@@ -508,62 +508,41 @@ void recToast(BuildContext context, String message) {
 /// Stroke icons for the clinical records (24-unit viewBox).
 abstract final class RecIcons {
   /// Perio: a tooth with the gum line.
-  static const perio = CruIconData(
-    'M7 4c-2 0-3 1.6-3 3.8 0 2 .8 3.5 1.4 5 .6 1.5.8 3.3 1 5 .2 1.4.8 2.2 1.6 2.2 1 0 1.3-.9 1.6-2.4l.6-3c.2-1 .9-1.6 1.8-1.6s1.6.6 1.8 1.6l.6 3c.3 1.5.6 2.4 1.6 2.4.8 0 1.4-.8 1.6-2.2.2-1.7.4-3.5 1-5 .6-1.5 1.4-3 1.4-5C20 5.6 19 4 17 4c-1.6 0-2.9.9-5 .9S8.6 4 7 4zM3 11.5c3 1.5 6 1.5 9 0s6-1.5 9 0',
-  );
+  static const perio = CruIconData.glyph(PhosphorIconsRegular.tooth);
 
   /// Endo: a root with its canal.
+  // Kept drawn: no Phosphor match.
   static const endo = CruIconData(
     'M8 3.5h8M9 3.5c0 5 1 10 3 17 2-7 3-12 3-17M12 6v10',
   );
 
   /// Consent: a page with a signature.
-  static const consent = CruIconData(
-    'M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8zM14 3.5V8h4.5'
-    'M8.5 16c1.2 0 1.6-3 2.5-3s.4 2.5 1.4 2.5 1-1 1.8-1 .6 1 1.3 1',
-  );
+  static const consent = CruIconData.glyph(PhosphorIconsRegular.signature);
 
   /// Recall: a bell.
-  static const recall = CruIconData(
-    'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
-  );
+  static const recall = CruIconData.glyph(PhosphorIconsRegular.bell);
 
   /// Pain: a pulse line.
-  static const pain = CruIconData('M3 12h4l2-5 3 10 2.5-7 1.5 2H21');
+  static const pain = CruIconData.glyph(PhosphorIconsRegular.pulse);
 
   /// Behaviour: a face.
-  static const frankl = CruIconData(
-    'M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8',
-    circles: [(12, 12, 8.5), (9, 10, 0.6), (15, 10, 0.6)],
-  );
+  static const frankl = CruIconData.glyph(PhosphorIconsRegular.smiley);
 
   /// Medical history: a page with a medical cross.
-  static const history = CruIconData(
-    'M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8zM14 3.5V8h4.5'
-    'M12 11.5v6M9 14.5h6',
-  );
+  static const history = CruIconData.glyph(PhosphorIconsRegular.firstAid);
 
   /// Root planing: a curette.
+  // Kept drawn: no Phosphor match.
   static const srp = CruIconData(
     'M4.5 19.5l9.5-9.5M14 10c-1-2-.5-4 1.3-5.2 1.6-1.1 3.7-.6 4.2 1',
   );
 
   /// Photo series: a camera.
-  static const camera = CruIconData(
-    'M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5l1.5 2h2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
-    circles: [(12, 12.5, 3.5)],
-  );
+  static const camera = CruIconData.glyph(PhosphorIconsRegular.camera);
 
   /// Forms: a page with ticked lines.
-  static const form = CruIconData(
-    'M7.5 3.5h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z'
-    'M8.5 9l1 1 2-2M13.5 9H16M8.5 14l1 1 2-2M13.5 14H16',
-  );
+  static const form = CruIconData.glyph(PhosphorIconsRegular.listChecks);
 
   /// Checklist: a clipboard with a tick.
-  static const checklist = CruIconData(
-    'M9 4.5H7.5A2.5 2.5 0 0 0 5 7v11.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V7a2.5 2.5 0 0 0-2.5-2.5H15'
-    'M9 13l2 2 4-4',
-    rects: [(9, 3, 6, 3, 1.5)],
-  );
+  static const checklist = CruIconData.glyph(PhosphorIconsRegular.checkSquare);
 }

@@ -531,7 +531,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Icon(
-                        Icons.check_circle,
+                        PhosphorIconsFill.checkCircle,
                         size: 16,
                         color: Colors.greenAccent,
                       ),

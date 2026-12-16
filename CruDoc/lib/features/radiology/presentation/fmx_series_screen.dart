@@ -396,7 +396,7 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
             style: CruType.headline.w600.tint(c.label),
           ),
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
+            icon: const Icon(PhosphorIconsRegular.arrowLeft),
             onPressed: _leave,
           ),
         ),
@@ -636,7 +636,7 @@ class FmxMount extends StatelessWidget {
                 Positioned(
                   top: CruSpace.s8,
                   right: CruSpace.s8,
-                  child: Icon(Icons.check_circle, size: 18, color: c.green),
+                  child: Icon(PhosphorIconsFill.checkCircle, size: 18, color: c.green),
                 ),
             ],
           ),

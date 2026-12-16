@@ -173,7 +173,7 @@ class _PackageSheetState extends State<_PackageSheet> {
                   ),
                   IconButton(
                     tooltip: 'Fewer',
-                    icon: const Icon(Icons.remove_rounded),
+                    icon: const Icon(PhosphorIconsRegular.minus),
                     onPressed: _total > 1
                         ? () => setState(() => _total--)
                         : null,
@@ -188,7 +188,7 @@ class _PackageSheetState extends State<_PackageSheet> {
                   ),
                   IconButton(
                     tooltip: 'More',
-                    icon: const Icon(Icons.add_rounded),
+                    icon: const Icon(PhosphorIconsRegular.plus),
                     onPressed: _total < 99
                         ? () => setState(() => _total++)
                         : null,
@@ -223,7 +223,7 @@ class _PackageSheetState extends State<_PackageSheet> {
                   if (_valid != null)
                     IconButton(
                       tooltip: 'Clear date',
-                      icon: Icon(Icons.close_rounded, color: c.label2),
+                      icon: Icon(PhosphorIconsRegular.x, color: c.label2),
                       onPressed: () => setState(() => _valid = null),
                     ),
                   CruCapsuleButton(
@@ -377,7 +377,7 @@ class SessionsScreen extends ConsumerWidget {
                       IconButton(
                         tooltip: 'Delete',
                         icon: Icon(
-                          Icons.delete_outline,
+                          PhosphorIconsRegular.trash,
                           size: 20,
                           color: c.label2,
                         ),

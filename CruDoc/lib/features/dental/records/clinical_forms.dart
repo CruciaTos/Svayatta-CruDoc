@@ -485,8 +485,8 @@ class _FranklDialogState extends ConsumerState<_FranklDialog> {
                   children: [
                     Icon(
                       _rating == int.parse(v)
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_off,
+                          ? PhosphorIconsFill.radioButton
+                          : PhosphorIconsRegular.circle,
                       size: 18,
                       color: _rating == int.parse(v) ? c.label : c.label3,
                     ),

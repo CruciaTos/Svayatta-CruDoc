@@ -71,12 +71,20 @@ class MobileHomeScreen extends ConsumerWidget {
         const SizedBox(height: CruSpace.s16),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
-          child: MobileEntranceItem(order: 2, child: CuroChatBar()),
+          child: TutorialAnchor(
+            target: TutorialTarget.curoBar,
+            shape: TutorialShape.stadium,
+            child: MobileEntranceItem(order: 2, child: CuroChatBar()),
+          ),
         ),
         // The Quick actions heading brings its own 14 px above it.
-        MobileEntranceItem(
-          order: 3,
-          child: _QuickActions(modules: enabledModules),
+        TutorialAnchor(
+          target: TutorialTarget.quickActions,
+          radius: CruRadius.card,
+          child: MobileEntranceItem(
+            order: 3,
+            child: _QuickActions(modules: enabledModules),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),

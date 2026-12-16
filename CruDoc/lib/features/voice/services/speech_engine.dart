@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:record/record.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
+import 'package:doctor_management_app/features/voice/services/voice_timing.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
@@ -26,6 +27,7 @@ class VoiceTranscript {
     this.latencyMs,
     this.source = 'fast',
     this.dictation = false,
+    this.settled = false,
   });
 
   final String text;
@@ -40,6 +42,10 @@ class VoiceTranscript {
   /// Part of a scribe dictation ([SpeechEngine.startDictation]): a
   /// consultation being written down, not a command.
   final bool dictation;
+
+  /// A quick-lane partial that has held for 250 ms with nothing newer, or
+  /// the lane's last words on release: take it as what was said so far.
+  final bool settled;
 }
 
 /// Speech-to-text for the Windows demo build: through
@@ -410,6 +416,7 @@ class SpeechEngine {
   /// the scribe owns the mic then, and cuts sentences itself.
   Future<void> start() async {
     if (_dictating) return;
+    VoiceTiming.press();
     if (onPhone) {
       _phoneHeld = true;
       return _beginOnPhone(held: true);
@@ -421,6 +428,7 @@ class SpeechEngine {
   /// rather than a hold.
   Future<void> listenOnce() async {
     if (_dictating || !onPhone) return;
+    VoiceTiming.press();
     _phoneHeld = false;
     await _beginOnPhone(held: false);
   }
@@ -430,6 +438,7 @@ class SpeechEngine {
   /// can't cut the consultation's transcript short.
   Future<void> stop() async {
     if (_dictating) return;
+    VoiceTiming.release();
     if (onPhone) _phoneHeld = false;
     await _end();
   }
@@ -839,7 +848,12 @@ class SpeechEngine {
   static bool get onPhone => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   /// The relay's address, from `--dart-define=VOICE_RELAY_URL=wss://...`.
-  static const _relayUrl = String.fromEnvironment('VOICE_RELAY_URL');
+  /// Defaults to the deployed relay: release builds didn't pass the
+  /// define, so phones fell back to sending the whole clip after release.
+  static const _relayUrl = String.fromEnvironment(
+    'VOICE_RELAY_URL',
+    defaultValue: 'wss://voice-relay-474729174031.asia-south1.run.app',
+  );
 
   /// Upper-case phrases the fast lane should favour: the names of screens
   /// and places. Set by the voice controller.
@@ -991,8 +1005,27 @@ class SpeechEngine {
     _streamFinal = null;
     // The fast lane finishes its last word while Sarvam finishes the final.
     final fastEnd = _fast.end();
+    var finished = false;
+    // Its last words, once finished: nothing newer is coming, so a keyword
+    // said last (no later partial to confirm it) can act now.
+    unawaited(
+      fastEnd.then((end) {
+        final text = _clean(end);
+        if (text.isNotEmpty && utterance == _utterance && !finished) {
+          _transcripts.add(
+            VoiceTranscript(
+              text,
+              isFinal: false,
+              source: 'fast',
+              settled: true,
+            ),
+          );
+        }
+      }),
+    );
 
     if (_samples < _sampleRate ~/ 4) {
+      finished = true;
       unawaited(ready?.then((ws) => ws?.close()));
       _transcripts.add(
         const VoiceTranscript('', isFinal: true, source: 'accurate'),
@@ -1019,6 +1052,7 @@ class SpeechEngine {
       }
     }
     if (utterance != _utterance) return;
+    finished = true;
     _transcripts.add(
       VoiceTranscript(text, isFinal: true, latencyMs: ms, source: 'accurate'),
     );

@@ -8,6 +8,7 @@ import 'package:doctor_management_app/core/update/models/update_check_result.dar
 import 'package:doctor_management_app/features/update/controllers/update_controller.dart';
 import 'package:doctor_management_app/features/update/presentation/update_available_dialog.dart';
 import 'package:doctor_management_app/features/update/providers/update_providers.dart';
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 /// Soft, dismissible inline alternative to [UpdateAvailableDialog].
 ///
@@ -58,7 +59,7 @@ class UpdateBanner extends ConsumerWidget {
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
-                  Icons.system_update_rounded,
+                  PhosphorIconsRegular.arrowCircleUp,
                   color: AppColors.chartBarLight,
                   size: 18,
                 ),
@@ -97,7 +98,7 @@ class UpdateBanner extends ConsumerWidget {
               ),
               IconButton(
                 icon: const Icon(
-                  Icons.close,
+                  PhosphorIconsRegular.x,
                   size: 18,
                   color: AppColors.textSecondary,
                 ),

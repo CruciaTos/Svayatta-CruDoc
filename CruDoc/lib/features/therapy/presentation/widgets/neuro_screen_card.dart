@@ -352,8 +352,8 @@ class _NeuroSheetState extends ConsumerState<_NeuroSheet> {
                             children: [
                               Icon(
                                 _signs.contains(sign.id)
-                                    ? Icons.check_box_rounded
-                                    : Icons.check_box_outline_blank_rounded,
+                                    ? PhosphorIconsFill.checkSquare
+                                    : PhosphorIconsRegular.square,
                                 size: 20,
                                 color: _signs.contains(sign.id)
                                     ? c.amberText

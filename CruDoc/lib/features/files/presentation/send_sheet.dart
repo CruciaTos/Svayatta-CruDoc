@@ -208,7 +208,7 @@ class _SendSheetState extends State<_SendSheet> {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.close),
+                icon: const Icon(PhosphorIconsRegular.x),
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ],

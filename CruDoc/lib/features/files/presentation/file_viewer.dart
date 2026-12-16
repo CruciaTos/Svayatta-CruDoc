@@ -640,12 +640,12 @@ class _PdfDocumentViewerState extends State<_PdfDocumentViewer> {
               child: _Capsule(
                 children: [
                   _CapsuleButton(
-                    icon: Icons.print_outlined,
+                    icon: PhosphorIconsRegular.printer,
                     label: 'Print',
                     onTap: _print,
                   ),
                   _CapsuleButton(
-                    icon: Icons.ios_share,
+                    icon: PhosphorIconsRegular.export,
                     label: 'Share',
                     onTap: _share,
                   ),
@@ -797,7 +797,7 @@ class _PdfDocumentViewerState extends State<_PdfDocumentViewer> {
                           ),
                         ),
                       _CapsuleButton(
-                        icon: Icons.close,
+                        icon: PhosphorIconsRegular.x,
                         label: 'Back to all pages',
                         onTap: _exitZoom,
                       ),

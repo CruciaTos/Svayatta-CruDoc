@@ -291,7 +291,7 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
               const SizedBox(height: 8),
               TextButton.icon(
                 onPressed: () => Navigator.pop(ctx, 'delete'),
-                icon: const Icon(Icons.delete_outline),
+                icon: const Icon(PhosphorIconsRegular.trash),
                 label: const Text('Delete photo'),
               ),
             ],
@@ -414,7 +414,7 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.videocam_off_outlined, size: 40, color: c.label2),
+            Icon(PhosphorIconsRegular.videoCameraSlash, size: 40, color: c.label2),
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -520,7 +520,7 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
           onPressed: (_controller == null || _capturing || _saving)
               ? null
               : _capture,
-          icon: const Icon(Icons.camera_alt_outlined),
+          icon: const Icon(PhosphorIconsRegular.camera),
           label: const Text('Capture'),
         ),
         const SizedBox(width: 12),

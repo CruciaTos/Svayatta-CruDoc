@@ -321,7 +321,7 @@ class SpecialTestDetailScreen extends ConsumerWidget {
                             IconButton(
                               tooltip: 'Delete',
                               icon: Icon(
-                                Icons.delete_outline,
+                                PhosphorIconsRegular.trash,
                                 size: 20,
                                 color: c.label2,
                               ),

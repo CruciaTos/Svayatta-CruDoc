@@ -683,6 +683,46 @@ Future<void> showMobileGestureGuide(BuildContext context) =>
       ],
     );
 
+/// "Take a tour": the walk-around, the voice tour, or the shortcuts list.
+void _showTourChooser(BuildContext context, WidgetRef ref) {
+  void start(TutorialTour tour) {
+    // Back to the tabs; the tour starts from Home.
+    Navigator.of(context, rootNavigator: true).pop();
+    ref
+        .read(tutorialControllerProvider.notifier)
+        .requestReplay(TutorialPlatform.mobile, tour: tour);
+  }
+
+  showMobileActionSheet(
+    context,
+    title: 'Take a tour',
+    subtitle: 'Pick one. Each takes about a minute.',
+    actions: [
+      MobileSheetAction(
+        label: 'Walk around the app',
+        detail: 'Home, Curo, Schedule, Patients and the gestures',
+        icon: const CruIconData.glyph(PhosphorIconsRegular.compass),
+        tone: MobileTone.blue,
+        onTap: () => start(TutorialTour.app),
+      ),
+      MobileSheetAction(
+        label: 'Voice',
+        detail: 'Talk to CruDoc to add patients and book visits',
+        icon: CruIcons.mic,
+        tone: MobileTone.violet,
+        onTap: () => start(TutorialTour.voice),
+      ),
+      MobileSheetAction(
+        label: 'Shortcuts',
+        detail: 'Every swipe and hold, on one page',
+        icon: const CruIconData.glyph(PhosphorIconsRegular.handPointing),
+        tone: MobileTone.slate,
+        onTap: () => showMobileGestureGuide(context),
+      ),
+    ],
+  );
+}
+
 /// Settings on the phone: the sections as a list, each on its own page.
 class _MobileSettingsList extends ConsumerWidget {
   const _MobileSettingsList();
@@ -767,13 +807,13 @@ class _MobileSettingsList extends ConsumerWidget {
             const _LowEndRow(),
             MobileRow(
               leading: const MobileIconTile(
-                icon: CruIcons.help,
+                icon: CruIconData.glyph(PhosphorIconsRegular.compass),
                 tone: MobileTone.slate,
               ),
-              title: 'How the phone app works',
+              title: 'Take a tour',
               titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
               chevron: true,
-              onTap: () => showMobileGestureGuide(context),
+              onTap: () => _showTourChooser(context, ref),
             ),
             MobileRow(
               leading: const MobileIconTile(
@@ -784,40 +824,6 @@ class _MobileSettingsList extends ConsumerWidget {
               titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
               chevron: true,
               onTap: () => showFeedbackDialog(context),
-            ),
-            MobileRow(
-              leading: const MobileIconTile(
-                icon: CruIcons.help,
-                tone: MobileTone.slate,
-              ),
-              title: 'Take the tour again',
-              titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
-              chevron: true,
-              // Back to the tabs; the tour starts from Home.
-              onTap: () {
-                Navigator.of(context, rootNavigator: true).pop();
-                ref
-                    .read(tutorialControllerProvider.notifier)
-                    .requestReplay(TutorialPlatform.mobile);
-              },
-            ),
-            MobileRow(
-              leading: const MobileIconTile(
-                icon: CruIcons.mic,
-                tone: MobileTone.slate,
-              ),
-              title: 'Voice tour',
-              titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
-              chevron: true,
-              onTap: () {
-                Navigator.of(context, rootNavigator: true).pop();
-                ref
-                    .read(tutorialControllerProvider.notifier)
-                    .requestReplay(
-                      TutorialPlatform.mobile,
-                      tour: TutorialTour.voice,
-                    );
-              },
             ),
             MobileRow(
               leading: const MobileIconTile(

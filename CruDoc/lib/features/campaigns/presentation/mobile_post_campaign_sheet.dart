@@ -270,7 +270,7 @@ class _MobilePostCampaignSheetState
                   color: c.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(CruRadius.control),
                 ),
-                child: Icon(Icons.campaign_rounded, color: c.accent, size: 20),
+                child: Icon(PhosphorIconsRegular.megaphone, color: c.accent, size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -291,7 +291,7 @@ class _MobilePostCampaignSheetState
               ),
               IconButton(
                 onPressed: () => Navigator.pop(context),
-                icon: Icon(Icons.close_rounded, color: c.label2, size: 22),
+                icon: Icon(PhosphorIconsRegular.x, color: c.label2, size: 22),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
               ),
@@ -508,8 +508,8 @@ class _MobilePostCampaignSheetState
                     children: [
                       Icon(
                         isSelected
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_off,
+                            ? PhosphorIconsFill.radioButton
+                            : PhosphorIconsRegular.circle,
                         size: 18,
                         color: isSelected ? c.accent : c.label2,
                       ),
@@ -766,8 +766,8 @@ class _MobilePostCampaignSheetState
           children: [
             Icon(
               selected
-                  ? Icons.check_box_rounded
-                  : Icons.check_box_outline_blank_rounded,
+                  ? PhosphorIconsFill.checkSquare
+                  : PhosphorIconsRegular.square,
               size: 20,
               color: selected ? c.accent : c.label2,
             ),
@@ -811,7 +811,7 @@ class _MobilePostCampaignSheetState
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.groups_outlined, size: 40, color: c.label3),
+            Icon(PhosphorIconsRegular.usersThree, size: 40, color: c.label3),
             const SizedBox(height: 12),
             Text(
               'No recipients to preview',
@@ -899,7 +899,7 @@ class _MobilePostCampaignSheetState
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Icon(
-                                Icons.local_hospital_rounded,
+                                PhosphorIconsRegular.hospital,
                                 size: 16,
                                 color: c.accent,
                               ),
@@ -981,7 +981,7 @@ class _MobilePostCampaignSheetState
                                 ),
                                 const SizedBox(width: 4),
                                 const Icon(
-                                  Icons.done_all_rounded,
+                                  PhosphorIconsRegular.checks,
                                   size: 14,
                                   color: Color(0xFF53BDEB),
                                 ),
@@ -1049,7 +1049,7 @@ class _MobilePostCampaignSheetState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.error_outline_rounded, color: c.redText, size: 48),
+              Icon(PhosphorIconsRegular.warningCircle, color: c.redText, size: 48),
               const SizedBox(height: 14),
               Text(
                 _dispatchError!,
@@ -1185,7 +1185,7 @@ class _MobilePostCampaignSheetState
           else
             FilledButton.icon(
               onPressed: _handlePublish,
-              icon: const Icon(Icons.send_rounded, size: 16),
+              icon: const Icon(PhosphorIconsRegular.paperPlaneRight, size: 16),
               label: const Text(
                 'Publish & Send',
                 style: TextStyle(fontWeight: FontWeight.w700),

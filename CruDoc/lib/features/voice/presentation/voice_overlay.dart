@@ -22,6 +22,7 @@ import 'package:doctor_management_app/features/tutorial/presentation/tutorial_ta
 import 'package:doctor_management_app/features/voice/services/speech_engine.dart';
 import 'package:doctor_management_app/features/voice/voice_controller.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
+import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
 
 /// Hold F2 anywhere in the app to talk. A pill at the top shows the words
 /// live while talking, then what the app understood, and prompts for
@@ -681,10 +682,10 @@ class _Strip extends StatelessWidget {
           _micIcon(
             c,
             error != null
-                ? Icons.mic_off_outlined
+                ? PhosphorIconsRegular.microphoneSlash
                 : handsFree
-                ? Icons.hearing
-                : Icons.mic_none,
+                ? PhosphorIconsRegular.ear
+                : PhosphorIconsRegular.microphone,
             lit: handsFree && error == null,
           ),
           const SizedBox(width: CruSpace.s8),
@@ -765,7 +766,7 @@ class _Strip extends StatelessWidget {
                             horizontal: CruSpace.s8,
                           ),
                           child: Icon(
-                            Icons.arrow_forward_rounded,
+                            PhosphorIconsRegular.arrowRight,
                             size: 14,
                             color: c.fg2,
                           ),
@@ -898,7 +899,7 @@ class _Strip extends StatelessWidget {
           children: [
             _micIcon(
               c,
-              handsFree ? Icons.hearing : Icons.mic_none,
+              handsFree ? PhosphorIconsRegular.ear : PhosphorIconsRegular.microphone,
               lit: ready || handsFree,
             ),
             const SizedBox(width: CruSpace.s8),
@@ -955,7 +956,7 @@ class _Strip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: CruSpace.s4),
             child: Row(
               children: [
-                Icon(Icons.help_outline, size: 18, color: c.ai),
+                Icon(PhosphorIconsRegular.question, size: 18, color: c.ai),
                 const SizedBox(width: CruSpace.s8),
                 Expanded(
                   child: Text(

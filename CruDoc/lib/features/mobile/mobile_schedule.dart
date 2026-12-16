@@ -430,7 +430,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                                       : null)
                                 : (_pageOf(now) == _page ? now : null),
                           ),
-                          const SizedBox(height: CruSpace.s4),
+                          const SizedBox(height: CruSpace.s12),
                           AnimatedBuilder(
                             animation: _expand,
                             builder: (context, _) {

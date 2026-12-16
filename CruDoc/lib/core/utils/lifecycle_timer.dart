@@ -49,6 +49,8 @@ class LifecyclePeriodicTimer {
         return;
       }
       onTick(t);
+      // A caller that cancels the tick's Timer means "stop for good".
+      if (!t.isActive) cancel();
     });
   }
 

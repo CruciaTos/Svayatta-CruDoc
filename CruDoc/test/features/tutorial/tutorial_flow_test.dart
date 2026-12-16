@@ -716,7 +716,7 @@ void main() {
     await _settle(tester);
     expect(_state(tester).platform, TutorialPlatform.mobile);
     expect(
-      find.text('A quick look at the essentials. Skip any time.'),
+      find.text('A one-minute walk around your clinic on the phone. Skip any time.'),
       findsOneWidget,
     );
     await _tap(tester, 'Skip');

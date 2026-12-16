@@ -43,7 +43,7 @@ class _NavGroup {
 
 /// Extra sidebar pages per dental feature. Only features with a built
 /// page have one; the rest were placeholders and are gone.
-List<_NavItem> specialtyNav(DentalFeature f) => switch (f) {
+List<_NavItem> _specialtyNav(DentalFeature f) => switch (f) {
   DentalFeature.perio => const [
     _NavItem(DesktopTab.perioPatients, 'Perio patients', RecIcons.perio),
   ],
@@ -154,7 +154,7 @@ List<_NavGroup> _groupsFor({
 List<_NavGroup> _allGroupsFor({required Set<DentalFeature> dental}) {
   final specialtyItems = <_NavItem>[
     for (final f in DentalFeature.values)
-      if (dental.contains(f)) ...specialtyNav(f),
+      if (dental.contains(f)) ..._specialtyNav(f),
   ];
   // Scans and reports, treatment plans, or lab cases.
   final hasClinicalTasks =

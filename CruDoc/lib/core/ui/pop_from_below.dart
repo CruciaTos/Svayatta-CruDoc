@@ -19,7 +19,7 @@ Future<T?> showDialog<T>({
   );
   return Navigator.of(context, rootNavigator: useRootNavigator).push<T>(
     RawDialogRoute<T>(
-      pageBuilder: (ctx, _, __) {
+      pageBuilder: (ctx, _, _) {
         final size = MediaQuery.sizeOf(ctx);
         final wide = size.width >= 700;
         final base = Theme.of(ctx);

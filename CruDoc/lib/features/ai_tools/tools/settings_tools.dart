@@ -45,8 +45,9 @@ List<AiTool> settingsTools() => [
     params: const {'enabled': AiParam.boolean('True for on.')},
     run: (ctx, args) async {
       final on = args['enabled'];
-      if (on is! bool)
+      if (on is! bool) {
         return AiToolResult.error('enabled must be true or false.');
+      }
       final was = ctx.read(whatsAppRemindersEnabledProvider);
       await setWhatsAppRemindersEnabled(on);
       return AiToolResult.ok(
@@ -66,8 +67,9 @@ List<AiTool> settingsTools() => [
     params: const {'enabled': AiParam.boolean('True for on.')},
     run: (ctx, args) async {
       final on = args['enabled'];
-      if (on is! bool)
+      if (on is! bool) {
         return AiToolResult.error('enabled must be true or false.');
+      }
       final was = ctx.read(recallsEnabledProvider);
       await setRecallsEnabled(on);
       return AiToolResult.ok(
@@ -139,8 +141,9 @@ List<AiTool> settingsTools() => [
     },
     run: (ctx, args) async {
       final mb = (args['limitMb'] as num?)?.toInt();
-      if (mb == null || mb < 0)
+      if (mb == null || mb < 0) {
         return AiToolResult.error('Give the limit in MB.');
+      }
       final mgr = LocalStorageManager.instance;
       final was = await mgr.limitBytes();
       await mgr.setLimitBytes(mb * _mb);

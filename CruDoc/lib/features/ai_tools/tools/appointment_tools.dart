@@ -272,8 +272,9 @@ List<AiTool> appointmentTools() => [
       final patientId = _s(args['patientId']);
       final day = _parseDate(args['date']);
       final t = _parseTime(args['time']);
-      if (patientId == null)
+      if (patientId == null) {
         return AiToolResult.error('patientId is required.');
+      }
       if (day == null || t == null) {
         return AiToolResult.error('Need date YYYY-MM-DD and time HH:MM.');
       }
@@ -524,8 +525,9 @@ List<AiTool> appointmentTools() => [
       if (lead == null || lead.isDeleted) {
         return AiToolResult.error('No appointment with that id.');
       }
-      if (patientId == null)
+      if (patientId == null) {
         return AiToolResult.error('patientId is required.');
+      }
       final name = await _patientName(ctx, patientId);
       if (name == null) return AiToolResult.error('No patient with that id.');
       if (lead.patientId == patientId) {

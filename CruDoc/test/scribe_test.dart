@@ -29,6 +29,7 @@ class _FakeGemini extends GeminiJsonClient {
     Duration timeout = const Duration(seconds: 60),
     String feature = 'other',
     bool quick = false,
+    List<String>? maskNames,
   }) async {
     calls++;
     lastPrompt = prompt;

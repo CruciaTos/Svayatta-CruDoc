@@ -169,8 +169,9 @@ Future<void> _logOut(WidgetTester tester) async {
       tester,
       () => find.text('Log out').evaluate().isNotEmpty,
       3,
-    ))
+    )) {
       break;
+    }
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await _until(tester, () => false, 2);
   }

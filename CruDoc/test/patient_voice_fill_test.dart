@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/messaging/data/providers/reminder_settings_providers.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_form.dart';
@@ -99,6 +101,12 @@ void main() {
   });
 
   group('GeminiJsonClient REST transport', () {
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      await AiConsent.set(true);
+    });
+
     test('sends audio + schema and joins non-thought text parts', () async {
       late Map<String, dynamic> sent;
       late http.Request request;
@@ -278,11 +286,17 @@ void main() {
       expect(find.text('Package Balance'), findsNothing);
 
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Name'),
+        find.descendant(
+          of: find.widgetWithText(CruTextField, 'Name'),
+          matching: find.byType(TextField),
+        ),
         'Maya Patel',
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Phone Number'),
+        find.descendant(
+          of: find.widgetWithText(CruTextField, 'Phone Number'),
+          matching: find.byType(TextField),
+        ),
         '9876543210',
       );
 

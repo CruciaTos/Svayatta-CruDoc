@@ -220,7 +220,7 @@ class _GlanceLine extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: CruSpace.s4,
                   children: [
-                    if (leading != null) leading!,
+                    ?leading,
                     Text(
                       value,
                       textAlign: TextAlign.end,

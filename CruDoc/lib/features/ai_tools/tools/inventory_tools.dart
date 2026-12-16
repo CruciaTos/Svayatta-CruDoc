@@ -153,8 +153,9 @@ List<AiTool> inventoryTools() => [
         );
       }
       final minQ = _num(args, 'minQuantity')?.round() ?? 10;
-      if (minQ < 0)
+      if (minQ < 0) {
         return AiToolResult.error('minQuantity cannot be negative.');
+      }
       DateTime? expiry;
       final expiryText = _str(args, 'expiry');
       if (expiryText != null) {

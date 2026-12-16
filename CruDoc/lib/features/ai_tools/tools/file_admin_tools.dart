@@ -182,14 +182,16 @@ List<AiTool> fileAdminTools() => [
       final repo = FilesRepository.instance;
       await repo.changePatient(f.id, pid);
       ctx.refresh(patientFilesProvider(pid));
-      if (f.patientId.isNotEmpty)
+      if (f.patientId.isNotEmpty) {
         ctx.refresh(patientFilesProvider(f.patientId));
+      }
       return AiToolResult.ok(
         {'fileId': f.id, 'patientId': pid},
         summary: 'Attached "${f.name}" to the patient',
         undo: () async {
-          if (f.patientId.isNotEmpty)
+          if (f.patientId.isNotEmpty) {
             await repo.changePatient(f.id, f.patientId);
+          }
         },
       );
     },
@@ -215,8 +217,9 @@ List<AiTool> fileAdminTools() => [
       final f = await _file(ctx, _str(args, 'fileId'));
       if (f == null) return AiToolResult.error('No file with that id.');
       await FilesRepository.instance.deleteFile(f.id);
-      if (f.patientId.isNotEmpty)
+      if (f.patientId.isNotEmpty) {
         ctx.refresh(patientFilesProvider(f.patientId));
+      }
       return AiToolResult.ok({'fileId': f.id}, summary: 'Deleted "${f.name}"');
     },
   ),

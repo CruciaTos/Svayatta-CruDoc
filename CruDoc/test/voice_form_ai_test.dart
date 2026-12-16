@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
@@ -7,6 +8,7 @@ import 'package:doctor_management_app/features/voice/domain/voice_navigation.dar
 import 'package:doctor_management_app/features/voice/services/voice_form_ai.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeGemini extends GeminiJsonClient {
   _FakeGemini(this.reply) : super(apiKey: 'test', model: 'gemini-2.5-flash');
@@ -28,6 +30,7 @@ class _FakeGemini extends GeminiJsonClient {
     Duration timeout = const Duration(seconds: 60),
     String feature = 'other',
     bool quick = false,
+    List<String>? maskNames,
   }) async {
     calls++;
     lastPrompt = prompt;
@@ -46,6 +49,12 @@ void main() {
   final now = DateTime(2026, 10, 15, 10);
 
   group('VoiceFormAi', () {
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      await AiConsent.set(true);
+    });
+
     test('sends the sentence, form values and lists; no thinking', () async {
       final gemini = _FakeGemini(() => {'name': 'Paracetamol 500mg'});
       final ai = VoiceFormAi(client: gemini);

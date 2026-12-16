@@ -166,7 +166,7 @@ class CampaignAudienceHelper {
         ? doctorName!.trim()
         : 'Your Healthcare Provider';
     final badgeColorHex =
-        '#${category.color.value.toRadixString(16).substring(2)}';
+        '#${category.color.toARGB32().toRadixString(16).substring(2)}';
 
     return '''
 <!DOCTYPE html>

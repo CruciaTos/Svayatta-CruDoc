@@ -540,10 +540,6 @@ class _ActivityCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
     final log = ref.watch(reminderLogProvider).value;
-    final names = <String, String>{
-      for (final p in ref.watch(patientsStreamProvider).value ?? const [])
-        p.id: p.fullName,
-    };
 
     return _Card(
       title: 'Recent activity',
@@ -558,7 +554,7 @@ class _ActivityCard extends ConsumerWidget {
               children: [
                 for (var i = 0; i < log.length; i++) ...[
                   if (i > 0) const CruSeparator(),
-                  _ActivityRow(entry: log[i], name: names[log[i].patientId]),
+                  _ActivityRow(entry: log[i]),
                 ],
               ],
             ),
@@ -566,11 +562,10 @@ class _ActivityCard extends ConsumerWidget {
   }
 }
 
-class _ActivityRow extends StatelessWidget {
-  const _ActivityRow({required this.entry, this.name});
+class _ActivityRow extends ConsumerWidget {
+  const _ActivityRow({required this.entry});
 
   final ReminderLogEntry entry;
-  final String? name;
 
   static String _reason(String? r) => switch (r) {
     'no_channel' => 'No way to reach them',
@@ -580,8 +575,11 @@ class _ActivityRow extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
+    final pid = entry.patientId;
+    final rawName = pid == null ? '' : ref.watch(patientNameByIdProvider(pid));
+    final name = rawName.isEmpty ? null : rawName;
     final (label, bg, fg) = switch (entry.status) {
       'sent' => ('Sent', c.greenTint, c.greenText),
       'queued' => ('Queued', c.amberTint, c.amberText),

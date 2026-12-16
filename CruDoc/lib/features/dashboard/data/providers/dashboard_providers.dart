@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_builder.dart';
@@ -12,12 +16,21 @@ import 'package:doctor_management_app/features/revenue/data/providers/revenue_pr
 /// stay current without new data arriving.
 ///
 /// Errors on the tick stream are swallowed so a hiccup never stops the clock.
-final dashboardClockProvider = StreamProvider<DateTime>((ref) async* {
-  yield DateTime.now();
-  yield* Stream.periodic(
+final dashboardClockProvider = StreamProvider<DateTime>((ref) {
+  final controller = StreamController<DateTime>();
+  controller.add(DateTime.now());
+  final timer = LifecyclePeriodicTimer(
     const Duration(seconds: 30),
-    (_) => DateTime.now(),
-  ).handleError((Object _) {});
+    (_) {
+      if (!controller.isClosed) controller.add(DateTime.now());
+    },
+    fireOnResume: true,
+  );
+  ref.onDispose(() {
+    timer.cancel();
+    unawaited(controller.close());
+  });
+  return controller.stream;
 });
 
 /// The dashboard's notion of "now". Tests override this.

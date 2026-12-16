@@ -401,10 +401,10 @@ class _PdfViewState extends State<_PdfView>
 
   /// Pixels per inch that fill the page width on this screen.
   double _dpi() {
-    final mq = MediaQuery.of(context);
     final width =
-        math.min(mq.size.width, _maxPageWidth) - _pageMargin.horizontal;
-    final ratio = mq.devicePixelRatio.clamp(1.0, 3.0);
+        math.min(MediaQuery.sizeOf(context).width, _maxPageWidth) -
+        _pageMargin.horizontal;
+    final ratio = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
     return math.max(48, width) * ratio / PdfPageFormat.a4.width * 72;
   }
 

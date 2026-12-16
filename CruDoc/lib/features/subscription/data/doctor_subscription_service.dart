@@ -86,77 +86,76 @@ class DoctorSubscriptionService {
 
   static const List<FeaturePricingItem> availableFeatures = featureCatalog;
 
+  /// Parses subscription details from a `users/{uid}` document map.
+  static DoctorSubscriptionInfo infoFromMap(Map<String, dynamic>? data) {
+    if (data == null) {
+      return const DoctorSubscriptionInfo(
+        planName: 'Starter',
+        doctorStatus: 'active',
+        isExpired: false,
+        enabledModules: DoctorFeatureGuard.defaultModules,
+      );
+    }
+
+    var planName = (data['subscriptionPlan'] as String?) ?? 'Starter';
+    final status = (data['status'] as String?) ?? 'active';
+    // Paying for a trial leaves subscriptionPlan as "Trial" (the Super
+    // Admin owns that field); status "active" says it is paid now.
+    if (status.toLowerCase() == 'active' &&
+        planName.toLowerCase() == 'trial') {
+      planName = 'Paid';
+    }
+    final isCancelled = (data['subscriptionCancelled'] as bool?) ?? false;
+    final modulesRaw =
+        (data['enabledModules'] as List<dynamic>?)
+            ?.map((e) => e.toString().toLowerCase())
+            .toList() ??
+        DoctorFeatureGuard.defaultModules;
+
+    DateTime? expiresDate;
+    final rawExpires = data['expiresDate'];
+    if (rawExpires is Timestamp) {
+      expiresDate = rawExpires.toDate();
+    } else if (rawExpires is String) {
+      expiresDate = DateTime.tryParse(rawExpires);
+    }
+
+    final now = DateTime.now();
+    bool isExpired = false;
+    int? daysRemaining;
+
+    if (expiresDate != null) {
+      final diff = expiresDate.difference(now);
+      daysRemaining = diff.inDays;
+      isExpired = expiresDate.isBefore(now);
+    } else if (status.toLowerCase() == 'expired') {
+      isExpired = true;
+      daysRemaining = 0;
+    }
+
+    return DoctorSubscriptionInfo(
+      planName: planName,
+      doctorStatus: status,
+      expiresDate: expiresDate,
+      isExpired: isExpired,
+      daysRemaining: daysRemaining,
+      enabledModules: modulesRaw,
+      isCancelled: isCancelled,
+    );
+  }
+
   /// Watches real-time subscription details for the current doctor.
   Stream<DoctorSubscriptionInfo> watchSubscriptionInfo() {
     final user = _auth.currentUser;
     if (user == null) {
-      return Stream.value(
-        const DoctorSubscriptionInfo(
-          planName: 'Starter',
-          doctorStatus: 'active',
-          isExpired: false,
-          enabledModules: DoctorFeatureGuard.defaultModules,
-        ),
-      );
+      return Stream.value(infoFromMap(null));
     }
 
-    return _firestore.collection('users').doc(user.uid).snapshots().map((doc) {
-      if (!doc.exists || doc.data() == null) {
-        return const DoctorSubscriptionInfo(
-          planName: 'Starter',
-          doctorStatus: 'active',
-          isExpired: false,
-          enabledModules: DoctorFeatureGuard.defaultModules,
-        );
-      }
-
-      final data = doc.data()!;
-      var planName = (data['subscriptionPlan'] as String?) ?? 'Starter';
-      final status = (data['status'] as String?) ?? 'active';
-      // Paying for a trial leaves subscriptionPlan as "Trial" (the Super
-      // Admin owns that field); status "active" says it is paid now.
-      if (status.toLowerCase() == 'active' &&
-          planName.toLowerCase() == 'trial') {
-        planName = 'Paid';
-      }
-      final isCancelled = (data['subscriptionCancelled'] as bool?) ?? false;
-      final modulesRaw =
-          (data['enabledModules'] as List<dynamic>?)
-              ?.map((e) => e.toString().toLowerCase())
-              .toList() ??
-          DoctorFeatureGuard.defaultModules;
-
-      DateTime? expiresDate;
-      final rawExpires = data['expiresDate'];
-      if (rawExpires is Timestamp) {
-        expiresDate = rawExpires.toDate();
-      } else if (rawExpires is String) {
-        expiresDate = DateTime.tryParse(rawExpires);
-      }
-
-      final now = DateTime.now();
-      bool isExpired = false;
-      int? daysRemaining;
-
-      if (expiresDate != null) {
-        final diff = expiresDate.difference(now);
-        daysRemaining = diff.inDays;
-        isExpired = expiresDate.isBefore(now);
-      } else if (status.toLowerCase() == 'expired') {
-        isExpired = true;
-        daysRemaining = 0;
-      }
-
-      return DoctorSubscriptionInfo(
-        planName: planName,
-        doctorStatus: status,
-        expiresDate: expiresDate,
-        isExpired: isExpired,
-        daysRemaining: daysRemaining,
-        enabledModules: modulesRaw,
-        isCancelled: isCancelled,
-      );
-    });
+    return _firestore
+        .collection('users')
+        .doc(user.uid)
+        .snapshots()
+        .map((doc) => infoFromMap(doc.exists ? doc.data() : null));
   }
 
   /// Opens a UPI checkout for [modules] through CruDoc's payment gateway.

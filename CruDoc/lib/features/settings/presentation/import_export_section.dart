@@ -479,9 +479,9 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
 
   Widget _start(BuildContext context) {
     final c = context.cru;
-    final patients = ref.watch(patientsStreamProvider).value ?? const [];
-    final loaded = ref.watch(patientsStreamProvider).hasValue;
-    final empty = loaded && patients.isEmpty;
+    final loaded = ref.watch(patientsLoadedProvider);
+    final count = ref.watch(patientCountProvider);
+    final empty = count == 0;
     final isVisits = _startKind == _ImportKind.visits;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -613,7 +613,9 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
                     icon: CruIcons.download,
                     onPressed: _busy || !loaded || empty
                         ? null
-                        : () => _export(patients),
+                        : () => _export(
+                            ref.read(patientsStreamProvider).value ?? const [],
+                          ),
                   ),
                   if (empty)
                     Text(

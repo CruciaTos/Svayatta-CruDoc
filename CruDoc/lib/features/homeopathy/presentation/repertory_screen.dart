@@ -402,7 +402,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
                         CruSpace.s20,
                         CruSpace.s12,
                         CruSpace.s20,
-                        CruSpace.s12 + MediaQuery.of(context).padding.bottom,
+                        CruSpace.s12 + MediaQuery.paddingOf(context).bottom,
                       ),
                       decoration: BoxDecoration(
                         color: c.surface,

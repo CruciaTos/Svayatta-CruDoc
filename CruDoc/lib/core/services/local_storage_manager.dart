@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:doctor_management_app/core/services/local_database_service.dart';
 import 'package:doctor_management_app/core/services/medical_storage_service.dart';
 import 'package:doctor_management_app/core/services/storage_sync_queue.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 
 /// One file this device holds that may be removed to save space: a copy of
 /// something already in the cloud (an original), or a cache the app can
@@ -212,7 +213,7 @@ class LocalStorageManager {
   final List<LocalAssetSource> _sources = [];
   Future<LocalCleanupResult>? _running;
   Timer? _soon;
-  Timer? _periodic;
+  LifecyclePeriodicTimer? _periodic;
   StreamSubscription<int>? _queueSub;
 
   void registerSource(LocalAssetSource source) {
@@ -244,7 +245,10 @@ class LocalStorageManager {
     _queueSub = StorageSyncQueue.instance.watchPendingCount().listen((n) {
       if (n == 0) schedule();
     });
-    _periodic = Timer.periodic(const Duration(hours: 1), (_) => schedule());
+    _periodic = LifecyclePeriodicTimer(
+      const Duration(hours: 1),
+      (_) => schedule(),
+    );
     schedule(delay: const Duration(minutes: 2));
   }
 

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/files/data/colleague_send.dart';
 import 'package:doctor_management_app/features/files/data/file_models.dart';
 import 'package:doctor_management_app/features/files/data/file_offer_model.dart';
@@ -77,7 +78,11 @@ class ColleaguesOnWifi extends Notifier<Map<String, bool>> {
       final known = {for (final m in prev ?? const <ClinicMember>[]) m.uid};
       if (next.any((m) => !known.contains(m.uid))) unawaited(refresh());
     });
-    final timer = Timer.periodic(_every, (_) => unawaited(refresh()));
+    final timer = LifecyclePeriodicTimer(
+      _every,
+      (_) => unawaited(refresh()),
+      fireOnResume: true,
+    );
     final net = Connectivity().onConnectivityChanged.listen(
       (_) => Future.delayed(_settle, refresh),
     );

@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/core/utils/upi_payment.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
@@ -1430,23 +1431,24 @@ class _UpiQrCard extends StatefulWidget {
 class _UpiQrCardState extends State<_UpiQrCard> {
   late int _index = widget.initial.clamp(0, widget.upiIds.length - 1);
 
-  /// Ticks the countdown once a second.
-  Timer? _tick;
+  void _onTick() {
+    if (_left == Duration.zero) {
+      SecondClock.instance.removeListener(_onTick);
+    }
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
-    if (widget.askedAt != null) {
-      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (_left == Duration.zero) _tick?.cancel();
-        setState(() {});
-      });
+    if (widget.askedAt != null && _left > Duration.zero) {
+      SecondClock.instance.addListener(_onTick);
     }
   }
 
   @override
   void dispose() {
-    _tick?.cancel();
+    SecondClock.instance.removeListener(_onTick);
     super.dispose();
   }
 

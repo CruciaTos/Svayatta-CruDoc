@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/local_env.dart';
+import 'package:doctor_management_app/core/utils/json_isolate.dart';
 
 /// A change Curo prepared (a booking or cancellation). Nothing happens until
 /// the person presses Confirm; the server then makes it, without the AI.
@@ -280,7 +281,7 @@ class CuroClient {
     if (res.statusCode == 204) return null;
     Map<String, dynamic>? json;
     try {
-      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      final decoded = await decodeJsonInBackground(utf8.decode(res.bodyBytes));
       if (decoded is Map<String, dynamic>) json = decoded;
     } catch (_) {}
     if (res.statusCode >= 200 && res.statusCode < 300 && json != null) {

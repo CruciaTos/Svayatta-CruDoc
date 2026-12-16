@@ -1064,11 +1064,11 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
         child: SafeArea(
           child: Padding(
             padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom,
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
             ),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.9,
+                maxHeight: MediaQuery.sizeOf(context).height * 0.9,
               ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
@@ -1244,11 +1244,11 @@ class _EditPatientSheetState extends State<EditPatientSheet> {
         child: SafeArea(
           child: Padding(
             padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom,
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
             ),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.9,
+                maxHeight: MediaQuery.sizeOf(context).height * 0.9,
               ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),

@@ -8,6 +8,7 @@ import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/utils/json_isolate.dart';
 
 /// Service that leverages Gemini 2.0 Flash to extract structured homeopathic case
 /// data (Chief complaint, Modalities, Generals, Physicals, Mind, Totality, Remedy)
@@ -382,7 +383,9 @@ JSON SCHEMA STRUCTURE:
             );
 
             if (response.statusCode == 200) {
-              final body = jsonDecode(response.body) as Map<String, dynamic>;
+              final body =
+                  await decodeJsonInBackground(response.body)
+                      as Map<String, dynamic>;
               final candidates = body['candidates'] as List<dynamic>?;
               if (candidates != null && candidates.isNotEmpty) {
                 final content =

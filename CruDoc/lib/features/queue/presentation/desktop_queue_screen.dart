@@ -1,5 +1,4 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
-import 'dart:async';
 
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
@@ -10,6 +9,7 @@ import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_format.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appts_header.dart';
+import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/glance_card.dart';
@@ -105,7 +105,6 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
   /// Everyone on each shared token (patients seen together), by group id;
   /// rebuilt with the board.
   Map<String, List<QueueEntryWithPatient>> _groups = const {};
-  Timer? _ticker;
 
   @override
   void initState() {
@@ -117,15 +116,10 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
         ref.read(queuePeriodProvider.notifier).state = QueuePeriod.today;
       }
     });
-    // Keeps wait timers and breach flags current without new data arriving.
-    _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
   }
 
   @override
   void dispose() {
-    _ticker?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -375,7 +369,7 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
       isAppointmentsFeatureEnabledProvider,
     );
 
-    final now = DateTime.now();
+    final now = ref.watch(dashboardNowProvider);
     final isToday = selectedPeriod == QueuePeriod.today;
     final loaded = queueAsync.hasValue;
     final allTokens = queueAsync.value ?? const <QueueEntryWithPatient>[];

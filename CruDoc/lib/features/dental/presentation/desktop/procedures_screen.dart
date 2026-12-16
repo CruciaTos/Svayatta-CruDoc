@@ -462,22 +462,39 @@ class _ProceduresScreenState extends ConsumerState<ProceduresScreen> {
                         ),
                       ),
                     )
-                  : ListView(
-                      children: [
-                        for (final k in orderedKeys) ...[
-                          DentalGroupLabel(
-                            categoryLabel(k),
-                            trailing: DashFormat.plural(
-                              groups[k]!.length,
-                              'procedure',
-                            ),
-                          ),
-                          for (var i = 0; i < groups[k]!.length; i++) ...[
-                            if (i > 0) const CruSeparator(indent: 12),
-                            _ProcedureRow(item: groups[k]![i]),
+                  : Builder(
+                      builder: (context) {
+                        final entries = <(dynamic, int)>[
+                          for (final k in orderedKeys) ...[
+                            (k, -1),
+                            for (var i = 0; i < groups[k]!.length; i++) (k, i),
                           ],
-                        ],
-                      ],
+                        ];
+                        return ListView.builder(
+                          itemCount: entries.length,
+                          itemBuilder: (context, idx) {
+                            final (k, i) = entries[idx];
+                            if (i < 0) {
+                              return DentalGroupLabel(
+                                categoryLabel(k),
+                                trailing: DashFormat.plural(
+                                  groups[k]!.length,
+                                  'procedure',
+                                ),
+                              );
+                            }
+                            final row = _ProcedureRow(item: groups[k]![i]);
+                            if (i == 0) return row;
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const CruSeparator(indent: 12),
+                                row,
+                              ],
+                            );
+                          },
+                        );
+                      },
                     ),
             ),
           ),

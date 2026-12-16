@@ -590,8 +590,9 @@ class _RadStudyFormDialogState extends ConsumerState<RadStudyFormDialog> {
   @override
   Widget build(BuildContext context) {
     final g = widget.group;
-    final patients =
-        ref.watch(patientsStreamProvider).value ?? const <Patient>[];
+    final patients = _isImport
+        ? (ref.watch(patientsStreamProvider).value ?? const <Patient>[])
+        : const <Patient>[];
     final matches = _isImport
         ? _matches(patients).take(3).toList()
         : const <Patient>[];

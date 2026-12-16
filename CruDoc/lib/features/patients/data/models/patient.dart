@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 /// Core Patient data model.
 ///
@@ -350,4 +351,62 @@ class Patient {
 
     return [raw];
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is Patient &&
+        other.id == id &&
+        other.doctorId == doctorId &&
+        other.firstName == firstName &&
+        other.lastName == lastName &&
+        other.phone == phone &&
+        other.email == email &&
+        other.gender == gender &&
+        other.dateOfBirth == dateOfBirth &&
+        listEquals(other.diagnosis, diagnosis) &&
+        other.notes == notes &&
+        other.oldId == oldId &&
+        other.address == address &&
+        other.addressLat == addressLat &&
+        other.addressLng == addressLng &&
+        other.abhaNumber == abhaNumber &&
+        other.abhaAddress == abhaAddress &&
+        other.abhaVerifiedAt == abhaVerifiedAt &&
+        other.aadhaarLast4 == aadhaarLast4 &&
+        other.aadhaarConsentAt == aadhaarConsentAt &&
+        other.packageBalance == packageBalance &&
+        other.isArchived == isArchived &&
+        other.createdAt == createdAt &&
+        other.updatedAt == updatedAt &&
+        listEquals(other.assignedDoctorUids, assignedDoctorUids);
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    doctorId,
+    firstName,
+    lastName,
+    phone,
+    email,
+    gender,
+    dateOfBirth,
+    Object.hashAll(diagnosis),
+    notes,
+    oldId,
+    address,
+    addressLat,
+    addressLng,
+    abhaNumber,
+    abhaAddress,
+    abhaVerifiedAt,
+    aadhaarLast4,
+    aadhaarConsentAt,
+    packageBalance,
+    isArchived,
+    createdAt,
+    updatedAt,
+    Object.hashAll(assignedDoctorUids),
+  ]);
 }

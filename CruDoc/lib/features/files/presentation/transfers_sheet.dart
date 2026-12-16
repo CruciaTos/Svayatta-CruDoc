@@ -173,7 +173,7 @@ class _TransfersBodyState extends ConsumerState<_TransfersBody> {
     final history = historyAsync.value ?? const [];
     final sent = sentAsync.value ?? const [];
     final members = ref.watch(clinicMembersProvider).value ?? const [];
-    final patients = ref.watch(patientsStreamProvider).value ?? const [];
+    final patientsById = ref.watch(patientsByIdProvider).value ?? const {};
     final canKeep = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
 
     final waitingIds = {for (final o in waiting) o.id};
@@ -194,10 +194,7 @@ class _TransfersBodyState extends ConsumerState<_TransfersBody> {
 
     String patient(String id) {
       if (isUnassignedPatientId(id)) return 'No patient yet';
-      for (final p in patients) {
-        if (p.id == id) return p.fullName.trim();
-      }
-      return '';
+      return patientsById[id]?.fullName.trim() ?? '';
     }
 
     final incoming = _tab == _Tab.received;

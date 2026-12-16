@@ -1,6 +1,5 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart' hide showDialog;
+import 'package:doctor_management_app/core/providers/clock_providers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,28 +38,15 @@ class _EmergencyProtocolsScreenState
     extends ConsumerState<EmergencyProtocolsScreen> {
   DateTime? _started;
   Duration _elapsed = Duration.zero;
-  Timer? _tick;
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
 
   void _startTimer() {
-    _tick?.cancel();
     setState(() {
       _started = DateTime.now();
       _elapsed = Duration.zero;
     });
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || _started == null) return;
-      setState(() => _elapsed = DateTime.now().difference(_started!));
-    });
   }
 
   void _stopTimer() {
-    _tick?.cancel();
     setState(() => _started = null);
   }
 
@@ -73,6 +59,11 @@ class _EmergencyProtocolsScreenState
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    if (_started != null) {
+      final now = ref.watch(secondClockProvider).value ?? DateTime.now();
+      final diff = now.difference(_started!);
+      _elapsed = diff.isNegative ? Duration.zero : diff;
+    }
     final protocols =
         [
           ...(ref

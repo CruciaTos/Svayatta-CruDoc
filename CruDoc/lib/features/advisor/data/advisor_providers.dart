@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +14,7 @@ import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
 import 'package:doctor_management_app/core/services/local_database_service.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
 import 'package:doctor_management_app/features/advisor/data/working_hours_repository.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_engine.dart';
@@ -49,6 +49,7 @@ import 'package:doctor_management_app/features/revenue/domain/revenue_unbilled.d
 import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/scribe/data/services/consultation_note_local_service.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
+import 'package:doctor_management_app/features/subscription/data/scan_credits_provider.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/features/todos/data/todo.dart';
 import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
@@ -93,7 +94,11 @@ final _tickProvider = NotifierProvider<_Tick, int>(_Tick.new);
 class _Tick extends Notifier<int> {
   @override
   int build() {
-    final timer = Timer.periodic(const Duration(minutes: 5), (_) => state++);
+    final timer = LifecyclePeriodicTimer(
+      const Duration(minutes: 5),
+      (_) => state++,
+      fireOnResume: true,
+    );
     ref.onDispose(timer.cancel);
     return 0;
   }
@@ -254,22 +259,6 @@ final _notedVisitsProvider =
       final db = await LocalDatabaseService.instance.localDatabase;
       return queryAdvisorNotedVisits(db);
     });
-
-/// Remaining scan credits only when `scan_credits/{clinic}` exists (so clinics
-/// that have never used credits don't get warned for having 0).
-final _trackedScanCreditsProvider = StreamProvider<int?>((ref) {
-  final access = ref.watch(clinicAccessProvider).value;
-  final clinic = access?.clinicId ?? ClinicSession.instance.tenantId;
-  if (clinic == null || clinic.isEmpty) return Stream.value(null);
-  return FirebaseFirestore.instance
-      .collection('scan_credits')
-      .doc(clinic)
-      .snapshots()
-      .map((snap) {
-        if (!snap.exists) return null;
-        return (snap.data()?['balance'] as num?)?.toInt() ?? 0;
-      });
-});
 
 /// Packages expiring within 14 days with sessions still left.
 List<AdvisorFact> advisorExpiringPackages(
@@ -670,7 +659,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
       subscriptionDaysRemaining = sub.daysRemaining;
     }
     scanCreditsBalance = _optional(
-      () => ref.watch(_trackedScanCreditsProvider).value,
+      () => ref.watch(scanCreditsMaybeProvider).value,
     );
     final docSettings = _optional(
       () => ref.watch(clinicDocSettingsProvider).value,

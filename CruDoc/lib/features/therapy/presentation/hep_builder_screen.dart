@@ -295,26 +295,23 @@ class _HepBuilderScreenState extends ConsumerState<HepBuilderScreen> {
                       ),
                     )
                   else
-                    ReorderableListView(
+                    ReorderableListView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       buildDefaultDragHandles: true,
+                      itemCount: _items.length,
                       onReorderItem: (from, to) => setState(() {
                         _items.insert(to, _items.removeAt(from));
                       }),
-                      children: [
-                        for (var i = 0; i < _items.length; i++)
-                          Padding(
-                            key: ValueKey(_items[i].exerciseId),
-                            padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                            child: _ItemCard(
-                              item: _items[i],
-                              onChanged: (v) => setState(() => _items[i] = v),
-                              onRemove: () =>
-                                  setState(() => _items.removeAt(i)),
-                            ),
-                          ),
-                      ],
+                      itemBuilder: (context, i) => Padding(
+                        key: ValueKey(_items[i].exerciseId),
+                        padding: const EdgeInsets.only(bottom: CruSpace.s8),
+                        child: _ItemCard(
+                          item: _items[i],
+                          onChanged: (v) => setState(() => _items[i] = v),
+                          onRemove: () => setState(() => _items.removeAt(i)),
+                        ),
+                      ),
                     ),
                   const SizedBox(height: CruSpace.s12),
                   CruMoreFields(

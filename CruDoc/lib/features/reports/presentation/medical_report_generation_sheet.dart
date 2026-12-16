@@ -122,7 +122,7 @@ class _MedicalReportGenerationSheetState
     final cfg = widget.letterheadConfig;
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.94,
+      height: MediaQuery.sizeOf(context).height * 0.94,
       decoration: BoxDecoration(
         color: _c.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),

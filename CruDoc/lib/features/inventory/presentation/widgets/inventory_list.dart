@@ -57,13 +57,12 @@ class InventoryList extends StatelessWidget {
       if (i > 0) {
         final prevSelected = rows[i - 1].id == selectedId;
         children.add(
-          Opacity(
-            opacity: selected || prevSelected ? 0 : 1,
-            child: const CruSeparator(
-              indent: CruSize.patientTextInset,
-              endIndent: CruSpace.s16,
-            ),
-          ),
+          selected || prevSelected
+              ? const SizedBox(height: 1)
+              : const CruSeparator(
+                  indent: CruSize.patientTextInset,
+                  endIndent: CruSpace.s16,
+                ),
         );
       }
       final row = InventoryRow(

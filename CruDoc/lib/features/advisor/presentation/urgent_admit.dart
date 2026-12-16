@@ -197,7 +197,7 @@ class _UrgentShiftPanelState extends ConsumerState<UrgentShiftPanel> {
   Widget build(BuildContext context) {
     final c = context.cru;
     // Keeps the lookup for sending alive while open.
-    ref.watch(patientsStreamProvider);
+    ref.listen(patientsStreamProvider, (_, _) {});
     final rows = [
       for (final m in widget.moved) (row: m.row, moved: true),
       for (final row in widget.waiting) (row: row, moved: false),

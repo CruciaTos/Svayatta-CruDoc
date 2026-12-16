@@ -1,8 +1,8 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The Curo composer's surface: the chat bar on Home and the input in the
@@ -126,14 +126,14 @@ class CuroHintTyper {
   final ValueNotifier<String> text;
 
   int _index = 0;
-  Timer? _rotate;
-  Timer? _type;
+  LifecyclePeriodicTimer? _rotate;
+  LifecyclePeriodicTimer? _type;
 
   /// The question the bar is settled on (or typing towards).
   String get target => questions[_index];
 
   void start() {
-    _rotate ??= Timer.periodic(every, (_) => _next());
+    _rotate ??= LifecyclePeriodicTimer(every, (_) => _next());
   }
 
   /// Stops rotating and settles on the current question at once.
@@ -160,9 +160,9 @@ class CuroHintTyper {
       text.value = next;
       return;
     }
-    final steps = math.max(next.length, old.length);
+    final steps = next.length > old.length ? next.length : old.length;
     var k = 0;
-    _type = Timer.periodic(perCharacter, (timer) {
+    _type = LifecyclePeriodicTimer(perCharacter, (timer) {
       k++;
       if (k >= steps) {
         timer.cancel();

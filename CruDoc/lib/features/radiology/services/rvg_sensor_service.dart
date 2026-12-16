@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
+
 /// State of the RVG intraoral sensor hardware.
 enum RvgState {
   idle,
@@ -92,7 +94,7 @@ class RvgSensorService {
   final _statusController = StreamController<RvgStatus>.broadcast();
   Stream<RvgStatus> get statusStream => _statusController.stream;
 
-  Timer? _pollTimer;
+  LifecyclePeriodicTimer? _pollTimer;
   bool _isPolling = false;
   RvgState _lastState = RvgState.idle;
 
@@ -269,7 +271,9 @@ class RvgSensorService {
   void _startPolling() {
     _pollTimer?.cancel();
     _isPolling = true;
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 300), (_) async {
+    _pollTimer = LifecyclePeriodicTimer(
+      const Duration(milliseconds: 300),
+      (_) async {
       if (!_isPolling) return;
       try {
         final res = await _http

@@ -52,7 +52,7 @@ class VoiceLine {
 
 /// The signed-in person's AI line: the clinic's line that books for them,
 /// else the clinic's first line. Null when the clinic has none.
-final clinicVoiceLineProvider = StreamProvider<VoiceLine?>((ref) {
+final clinicVoiceLineProvider = StreamProvider.autoDispose<VoiceLine?>((ref) {
   final uid = ref.watch(authStateProvider).value?.uid;
   final clinicId = ref.watch(clinicAccessProvider).value?.clinicId ?? uid;
   if (uid == null || clinicId == null) return Stream.value(null);

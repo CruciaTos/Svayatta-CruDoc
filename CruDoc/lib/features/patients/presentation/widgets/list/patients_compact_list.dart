@@ -61,13 +61,12 @@ class PatientsCompactList extends StatelessWidget {
       if (i > 0) {
         final hidden = selected || rows[i - 1].id == selectedId;
         children.add(
-          Opacity(
-            opacity: hidden ? 0 : 1,
-            child: const CruSeparator(
-              indent: CruSize.patientTextInset,
-              endIndent: CruSpace.s16,
-            ),
-          ),
+          hidden
+              ? const SizedBox(height: 1)
+              : const CruSeparator(
+                  indent: CruSize.patientTextInset,
+                  endIndent: CruSpace.s16,
+                ),
         );
       }
       final row = _CompactRow(

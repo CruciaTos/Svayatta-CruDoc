@@ -68,7 +68,7 @@ final clinicInvitesProvider = StreamProvider<List<ClinicInvite>>((ref) {
 
 /// Invites turned down while they were still open, so the admin knows
 /// (they drop off once they would have expired).
-final clinicDeclinedInvitesProvider = StreamProvider<List<ClinicInvite>>((
+final clinicDeclinedInvitesProvider = StreamProvider.autoDispose<List<ClinicInvite>>((
   ref,
 ) {
   final access = ref.watch(clinicAccessProvider).value;

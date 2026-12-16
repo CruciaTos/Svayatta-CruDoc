@@ -39,8 +39,8 @@ class _LabCasesScreenState extends ConsumerState<LabCasesScreen> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final cases = ref.watch(allLabCasesProvider);
-    final patients =
-        ref.watch(patientsStreamProvider).value ?? const <Patient>[];
+    final patientsById =
+        ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final nextWeek = today.add(const Duration(days: 7));
@@ -70,7 +70,7 @@ class _LabCasesScreenState extends ConsumerState<LabCasesScreen> {
     final filtered = cases.where((lc) {
       if (_stageFilter != null && lc.stage != _stageFilter) return false;
       if (query.isNotEmpty) {
-        final p = patients.where((pt) => pt.id == lc.patientId).firstOrNull;
+        final p = patientsById[lc.patientId];
         final patientName = p?.fullName.toLowerCase() ?? '';
         final labName = lc.labName.toLowerCase();
         final type = lc.type.toLowerCase();
@@ -263,16 +263,17 @@ class _LabCasesScreenState extends ConsumerState<LabCasesScreen> {
                             if (i > 0) const CruSeparator(),
                             _LabCaseListRow(
                               labCase: filtered[i],
-                              patient: patients
-                                  .where((p) => p.id == filtered[i].patientId)
-                                  .firstOrNull,
+                              patient: patientsById[filtered[i].patientId],
                             ),
                           ],
                         ],
                       ),
                     )
                   else
-                    _LabCaseBoardView(cases: filtered, patients: patients),
+                    _LabCaseBoardView(
+                      cases: filtered,
+                      patientsById: patientsById,
+                    ),
                 ],
               ),
             ),
@@ -478,10 +479,13 @@ class _LabCaseListRow extends ConsumerWidget {
 // ───────────────────────────── Board View with Drag & Drop ─────────────────────────────
 
 class _LabCaseBoardView extends ConsumerWidget {
-  const _LabCaseBoardView({required this.cases, required this.patients});
+  const _LabCaseBoardView({
+    required this.cases,
+    required this.patientsById,
+  });
 
   final List<LabCase> cases;
-  final List<Patient> patients;
+  final Map<String, Patient> patientsById;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -501,9 +505,7 @@ class _LabCaseBoardView extends ConsumerWidget {
                     details.data.stage != stage,
                 onAcceptWithDetails: (details) {
                   final droppedCase = details.data;
-                  final p = patients
-                      .where((pt) => pt.id == droppedCase.patientId)
-                      .firstOrNull;
+                  final p = patientsById[droppedCase.patientId];
                   updateLabCaseStage(
                     context,
                     ref,
@@ -606,16 +608,12 @@ class _LabCaseBoardView extends ConsumerWidget {
                                   opacity: 0.3,
                                   child: _BoardCard(
                                     labCase: lc,
-                                    patient: patients
-                                        .where((p) => p.id == lc.patientId)
-                                        .firstOrNull,
+                                    patient: patientsById[lc.patientId],
                                   ),
                                 ),
                                 child: _BoardCard(
                                   labCase: lc,
-                                  patient: patients
-                                      .where((p) => p.id == lc.patientId)
-                                      .firstOrNull,
+                                  patient: patientsById[lc.patientId],
                                 ),
                               ),
                             ),

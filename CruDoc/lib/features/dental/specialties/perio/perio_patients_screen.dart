@@ -162,11 +162,8 @@ class _PerioPatientsScreenState extends ConsumerState<PerioPatientsScreen> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final overview = ref.watch(perioOverviewProvider);
-    final patients = {
-      for (final p
-          in ref.watch(patientsStreamProvider).value ?? const <Patient>[])
-        p.id: p,
-    };
+    final patients =
+        ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
     final rows = overview?.rows ?? const <PerioPatientRow>[];
     final shown = rows
         .where(
@@ -273,19 +270,17 @@ class _PerioPatientsScreenState extends ConsumerState<PerioPatientsScreen> {
                         ),
                       ),
                     )
-                  : ListView(
-                      children: [
-                        const SizedBox(height: CruSpace.s8),
-                        for (var i = 0; i < shown.length; i++) ...[
-                          if (i > 0) const CruSeparator(indent: 12 + 36 + 12),
-                          _PatientRow(
-                            row: shown[i],
-                            patient: patients[shown[i].patientId],
-                            today: today,
-                            onTap: () => _open(patients[shown[i].patientId]),
-                          ),
-                        ],
-                      ],
+                  : ListView.separated(
+                      padding: const EdgeInsets.only(top: CruSpace.s8),
+                      itemCount: shown.length,
+                      separatorBuilder: (_, _) =>
+                          const CruSeparator(indent: 12 + 36 + 12),
+                      itemBuilder: (context, i) => _PatientRow(
+                        row: shown[i],
+                        patient: patients[shown[i].patientId],
+                        today: today,
+                        onTap: () => _open(patients[shown[i].patientId]),
+                      ),
                     ),
             ),
           ),

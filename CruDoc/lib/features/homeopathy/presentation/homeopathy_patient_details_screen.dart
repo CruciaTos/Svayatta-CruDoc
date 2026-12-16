@@ -71,7 +71,7 @@ class _HomeopathyPatientDetailsScreenState
           left: CruSpace.s20,
           right: CruSpace.s20,
           top: CruSpace.s14,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + CruSpace.s20,
+          bottom: MediaQuery.viewInsetsOf(ctx).bottom + CruSpace.s20,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -181,16 +181,8 @@ class _HomeopathyPatientDetailsScreenState
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final patientsAsync = ref.watch(patientsStreamProvider);
-    final patient = patientsAsync.maybeWhen(
-      data: (list) {
-        for (final p in list) {
-          if (p.id == widget.patient.id) return p;
-        }
-        return widget.patient;
-      },
-      orElse: () => widget.patient,
-    );
+    final patient =
+        ref.watch(patientByIdProvider(widget.patient.id)) ?? widget.patient;
 
     final visitsAsync = ref.watch(visitsForPatientProvider(patient.id));
     final caseSheetAsync = ref.watch(homeopathyCaseSheetProvider(patient.id));

@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'package:doctor_management_app/core/services/auth_service.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The grab handle at the top of the sheet.
@@ -54,27 +53,41 @@ class _PhoneAuthSheetState extends State<PhoneAuthSheet> {
   // Resend cooldown. One timer at a time, so changing the number and
   // sending again doesn't leave an old countdown running alongside.
   int _resendCountdown = 0;
-  Timer? _resendTimer;
+  DateTime? _resendEndsAt;
 
   @override
   void dispose() {
-    _resendTimer?.cancel();
+    _stopResendTimer();
     _phoneController.dispose();
     _otpController.dispose();
     super.dispose();
   }
 
+  void _onResendTick() {
+    final endsAt = _resendEndsAt;
+    if (!mounted || endsAt == null) {
+      _stopResendTimer();
+      return;
+    }
+    final remaining = endsAt.difference(DateTime.now()).inSeconds;
+    if (remaining <= 0) {
+      _stopResendTimer();
+      setState(() => _resendCountdown = 0);
+    } else if (remaining != _resendCountdown) {
+      setState(() => _resendCountdown = remaining);
+    }
+  }
+
+  void _stopResendTimer() {
+    _resendEndsAt = null;
+    SecondClock.instance.removeListener(_onResendTick);
+  }
+
   void _startResendTimer() {
-    _resendTimer?.cancel();
+    _stopResendTimer();
+    _resendEndsAt = DateTime.now().add(const Duration(seconds: 60));
     setState(() => _resendCountdown = 60);
-    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() => _resendCountdown--);
-      if (_resendCountdown <= 0) timer.cancel();
-    });
+    SecondClock.instance.addListener(_onResendTick);
   }
 
   Future<void> _sendOTP({bool resend = false}) async {
@@ -221,7 +234,7 @@ class _PhoneAuthSheetState extends State<PhoneAuthSheet> {
   }
 
   void _changeNumber() => setState(() {
-    _resendTimer?.cancel();
+    _stopResendTimer();
     _resendCountdown = 0;
     _otpSent = false;
     _verificationId = null;
@@ -254,7 +267,7 @@ class _PhoneAuthSheetState extends State<PhoneAuthSheet> {
       child: SafeArea(
         child: Padding(
           padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom,
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(

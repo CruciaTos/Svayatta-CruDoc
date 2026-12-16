@@ -90,8 +90,8 @@ final filesUidProvider = Provider<String>((ref) {
 
 /// Patient names by id, for the list.
 final _patientNamesProvider = Provider<Map<String, String>>((ref) {
-  final patients = ref.watch(patientsStreamProvider).value ?? const [];
-  return {for (final p in patients) p.id: p.fullName.trim()};
+  final byId = ref.watch(patientsByIdProvider).value ?? const {};
+  return {for (final e in byId.entries) e.key: e.value.fullName.trim()};
 });
 
 /// Colleagues' names by uid ("Shared by Dr Rao").

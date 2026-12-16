@@ -11,6 +11,7 @@ import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gateway_gemini.dart';
+import 'package:doctor_management_app/core/utils/json_isolate.dart';
 
 /// Sends a prompt (with optional audio) to Gemini and returns the model's
 /// JSON reply, constrained by a response [Schema]. Shared by the AI Scribe
@@ -213,7 +214,7 @@ class GeminiJsonClient {
     if (text.trim().isEmpty) {
       throw const FormatException('Empty response from the model.');
     }
-    final decoded = jsonDecode(extractJson(text));
+    final decoded = await decodeJsonInBackground(extractJson(text));
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Response was not a JSON object.');
     }
@@ -391,13 +392,13 @@ class GeminiJsonClient {
       if (response.statusCode != 200) {
         throw GeminiHttpException(response.statusCode, raw);
       }
-      final body = jsonDecode(raw);
+      final body = await decodeJsonInBackground(raw);
       final usage = body is Map ? body['usageMetadata'] : null;
       int tokens(String key) =>
           usage is Map ? (usage[key] as num?)?.toInt() ?? 0 : 0;
-      final parts = (body is Map ? body['candidates'] : null) is List
-          ? ((body['candidates'] as List).firstOrNull
-                as Map?)?['content']?['parts']
+      final rawCandidates = body is Map ? body['candidates'] : null;
+      final parts = rawCandidates is List
+          ? (rawCandidates.firstOrNull as Map?)?['content']?['parts']
           : null;
       // Thinking models may return thought parts first; join the text parts.
       final text = parts is! List

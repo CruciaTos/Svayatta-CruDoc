@@ -15,6 +15,7 @@ import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/utils/json_isolate.dart';
 
 // Regulatory note: AI findings shown to clinicians may fall under India's
 // CDSCO Software-as-a-Medical-Device rules. Keep them clearly labelled as
@@ -315,10 +316,10 @@ Note: Coordinates in "box" must be normalised floats from 0.0 to 1.0 representin
         throw GeminiHttpException(response.statusCode, raw);
       }
 
-      final body = jsonDecode(raw);
-      final parts = (body is Map ? body['candidates'] : null) is List
-          ? ((body['candidates'] as List).firstOrNull
-                as Map?)?['content']?['parts']
+      final body = await decodeJsonInBackground(raw);
+      final rawCandidates = body is Map ? body['candidates'] : null;
+      final parts = rawCandidates is List
+          ? (rawCandidates.firstOrNull as Map?)?['content']?['parts']
           : null;
       if (parts is! List) return [];
 
@@ -331,7 +332,7 @@ Note: Coordinates in "box" must be normalised floats from 0.0 to 1.0 representin
     }
 
     final jsonStr = GeminiJsonClient.extractJson(text);
-    final decoded = jsonDecode(jsonStr);
+    final decoded = await decodeJsonInBackground(jsonStr);
     final list = decoded is List
         ? decoded
         : (decoded is Map && decoded['findings'] is List

@@ -88,9 +88,8 @@ class _TreatmentPlansScreenState extends ConsumerState<TreatmentPlansScreen> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final itemsAsync = ref.watch(clinicTreatmentPlansProvider);
-    final patients =
-        ref.watch(patientsStreamProvider).value ?? const <Patient>[];
-    final byId = {for (final p in patients) p.id: p};
+    final byId =
+        ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
     final items = itemsAsync.value;
 
     final plans = <_PatientPlan>[];

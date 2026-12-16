@@ -39,8 +39,8 @@ class _ReferralsScreenState extends ConsumerState<ReferralsScreen> {
   Widget build(BuildContext context) {
     final referrals = ref.watch(allReferralsProvider);
     final sharesError = ref.watch(referralSharesErrorProvider);
-    final patients =
-        ref.watch(patientsStreamProvider).value ?? const <Patient>[];
+    final patientsById =
+        ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
     final c = context.cru;
 
     // Compute glance metrics
@@ -94,7 +94,7 @@ class _ReferralsScreenState extends ConsumerState<ReferralsScreen> {
       if (_tab == _ReferralTab.completed && r.status.isOpen) return false;
 
       if (query.isNotEmpty) {
-        final p = patients.where((p) => p.id == r.patientId).firstOrNull;
+        final p = patientsById[r.patientId];
         final patientName = (p?.fullName ?? r.share?.patientName ?? '')
             .toLowerCase();
         final reason = r.reason.toLowerCase();
@@ -292,9 +292,7 @@ class _ReferralsScreenState extends ConsumerState<ReferralsScreen> {
                             if (i > 0) const CruSeparator(),
                             _ReferralListRow(
                               referral: filtered[i],
-                              patient: patients
-                                  .where((p) => p.id == filtered[i].patientId)
-                                  .firstOrNull,
+                              patient: patientsById[filtered[i].patientId],
                             ),
                           ],
                         ],

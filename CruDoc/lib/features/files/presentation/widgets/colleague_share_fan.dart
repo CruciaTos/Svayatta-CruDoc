@@ -38,7 +38,7 @@ class _ColleagueShareFanState extends State<ColleagueShareFan> {
   var _capsuleKey = GlobalKey<_FanCapsuleState>();
   OverlayEntry? _fan;
   Timer? _closeTimer;
-  Timer? _pager;
+  LifecyclePeriodicTimer? _pager;
   int _page = 0;
 
   bool get _open => _fan != null;
@@ -131,7 +131,7 @@ class _ColleagueShareFanState extends State<ColleagueShareFan> {
   void _startPaging() {
     _keepOpen();
     _pager?.cancel();
-    _pager = Timer.periodic(_pageEvery, (_) => _nextPage());
+    _pager = LifecyclePeriodicTimer(_pageEvery, (_) => _nextPage());
   }
 
   void _stopPaging() {

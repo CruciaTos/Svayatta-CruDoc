@@ -185,8 +185,9 @@ final activityFeedProvider = Provider<ActivityFeed>((ref) {
 
   final me = ref.watch(currentUserProvider)?.uid ?? '';
 
-  final patients = ref.watch(patientsStreamProvider).value ?? const <Patient>[];
-  final byId = {for (final p in patients) p.id: p};
+  final byId =
+      ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
+  final patients = byId.values;
   String nameOf(String? id, [String fallback = 'A patient']) {
     final n = byId[id]?.fullName.trim() ?? '';
     return n.isEmpty ? fallback : n;

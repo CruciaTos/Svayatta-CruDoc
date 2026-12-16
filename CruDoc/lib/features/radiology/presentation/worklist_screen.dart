@@ -382,27 +382,47 @@ class _RadWorklistScreenState extends ConsumerState<RadWorklistScreen> {
                         ),
                       ),
                     )
-                  : ListView(
-                      children: [
-                        for (final g in groups) ...[
-                          DentalGroupLabel(
-                            g.$1,
-                            trailing: DashFormat.plural(
-                              g.$2.length,
-                              'study',
-                              'studies',
-                            ),
-                          ),
-                          for (var i = 0; i < g.$2.length; i++) ...[
-                            if (i > 0) const CruSeparator(indent: 12 + 58 + 14),
-                            _StudyRow(
-                              study: g.$2[i],
-                              referrer: referrers[g.$2[i].referrerId],
-                              now: now,
-                            ),
+                  : Builder(
+                      builder: (context) {
+                        final entries = <(int, int)>[
+                          for (var gIdx = 0; gIdx < groups.length; gIdx++) ...[
+                            (gIdx, -1),
+                            for (var i = 0; i < groups[gIdx].$2.length; i++)
+                              (gIdx, i),
                           ],
-                        ],
-                      ],
+                        ];
+                        return ListView.builder(
+                          itemCount: entries.length,
+                          itemBuilder: (context, idx) {
+                            final (gIdx, i) = entries[idx];
+                            final g = groups[gIdx];
+                            if (i < 0) {
+                              return DentalGroupLabel(
+                                g.$1,
+                                trailing: DashFormat.plural(
+                                  g.$2.length,
+                                  'study',
+                                  'studies',
+                                ),
+                              );
+                            }
+                            final study = g.$2[i];
+                            final row = _StudyRow(
+                              study: study,
+                              referrer: referrers[study.referrerId],
+                              now: now,
+                            );
+                            if (i == 0) return row;
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const CruSeparator(indent: 12 + 58 + 14),
+                                row,
+                              ],
+                            );
+                          },
+                        );
+                      },
                     ),
             ),
           ),

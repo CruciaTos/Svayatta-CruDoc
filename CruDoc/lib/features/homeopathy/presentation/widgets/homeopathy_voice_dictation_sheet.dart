@@ -1,6 +1,6 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/services/voice_transcription_service.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Modal bottom sheet for hands-free voice dictation into a specific clinical field.
@@ -44,12 +44,12 @@ class _HomeopathyVoiceDictationSheetState
 
   late AnimationController _pulseController;
   late AnimationController _waveController;
-  Timer? _timer;
-  Timer? _amplitudeTimer;
+  LifecyclePeriodicTimer? _amplitudeTimer;
 
   bool _isListening = false;
   bool _isTranscribing = false;
   String? _errorMessage;
+  DateTime? _recordingStartedAt;
   int _secondsRecorded = 0;
   List<double> _amplitudeBars = List.filled(7, 0.2);
 
@@ -78,9 +78,23 @@ class _HomeopathyVoiceDictationSheetState
     super.dispose();
   }
 
+  void _onRecordingTick() {
+    final started = _recordingStartedAt;
+    if (!mounted || !_isListening || started == null) return;
+    final secs = DateTime.now().difference(started).inSeconds;
+    if (secs != _secondsRecorded) {
+      setState(() {
+        _secondsRecorded = secs;
+      });
+    }
+    if (_secondsRecorded >= 45) {
+      _stopAndTranscribe();
+    }
+  }
+
   void _stopTimers() {
-    _timer?.cancel();
-    _timer = null;
+    _recordingStartedAt = null;
+    SecondClock.instance.removeListener(_onRecordingTick);
     _amplitudeTimer?.cancel();
     _amplitudeTimer = null;
   }
@@ -105,20 +119,13 @@ class _HomeopathyVoiceDictationSheetState
       _pulseController.repeat(reverse: true);
 
       // Duration timer
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
-        setState(() {
-          _secondsRecorded++;
-        });
-        if (_secondsRecorded >= 45) {
-          _stopAndTranscribe();
-        }
-      });
+      _recordingStartedAt = DateTime.now();
+      SecondClock.instance.addListener(_onRecordingTick);
 
       // Amplitude polling
-      _amplitudeTimer = Timer.periodic(const Duration(milliseconds: 100), (
-        _,
-      ) async {
+      _amplitudeTimer = LifecyclePeriodicTimer(
+        const Duration(milliseconds: 100),
+        (_) async {
         if (!mounted || !_isListening) return;
         final amp = await _transcriptionService.getAmplitude();
         final normalized = ((amp.current + 60) / 60).clamp(0.12, 1.0);
@@ -209,7 +216,7 @@ class _HomeopathyVoiceDictationSheetState
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Container(
       decoration: BoxDecoration(

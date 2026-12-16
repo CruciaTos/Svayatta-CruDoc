@@ -820,8 +820,8 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
         ? ref.watch(clinicTreatmentPlansProvider)
         : null;
     final labCases = labOn ? ref.watch(allLabCasesProvider) : null;
-    final patientsAsync = (radiologyOn || dentalOn || labOn)
-        ? ref.watch(patientsStreamProvider)
+    final patientsByIdAsync = (radiologyOn || dentalOn || labOn)
+        ? ref.watch(patientsByIdProvider)
         : null;
 
     final uid = ref.watch(clinicAccessProvider).value?.uid ?? '';
@@ -832,10 +832,10 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
     final isLoading =
         (radiologyOn && studiesAsync?.value == null) ||
         (dentalOn &&
-            (planItemsAsync?.value == null || patientsAsync?.value == null));
+            (planItemsAsync?.value == null ||
+                patientsByIdAsync?.value == null));
 
-    final patients = patientsAsync?.value ?? const <Patient>[];
-    final patientsById = {for (final p in patients) p.id: p};
+    final patientsById = patientsByIdAsync?.value ?? const <String, Patient>{};
 
     final board = buildTaskBoard(
       studies: studiesAsync?.value,

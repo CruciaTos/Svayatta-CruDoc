@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/patients/services/patient_voice_fill_service.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -30,7 +31,7 @@ class _PatientVoiceFillBarState extends State<PatientVoiceFillBar> {
   _Phase _phase = _Phase.idle;
   String _message = '';
   Duration _elapsed = Duration.zero;
-  Timer? _ticker;
+  LifecyclePeriodicTimer? _ticker;
 
   @override
   void dispose() {
@@ -58,7 +59,7 @@ class _PatientVoiceFillBarState extends State<PatientVoiceFillBar> {
       _phase = _Phase.recording;
       _elapsed = Duration.zero;
     });
-    _ticker = Timer.periodic(const Duration(milliseconds: 200), (_) {
+    _ticker = LifecyclePeriodicTimer(const Duration(milliseconds: 200), (_) {
       if (!mounted || _phase != _Phase.recording) return;
       setState(() {
         _elapsed += const Duration(milliseconds: 200);

@@ -319,9 +319,10 @@ class _DayColumn extends StatelessWidget {
           children: [
             if (isToday)
               Positioned.fill(
-                child: Opacity(
-                  opacity: 1 - dayLook,
-                  child: ColoredBox(color: c.accentWash),
+                child: ColoredBox(
+                  color: c.accentWash.withValues(
+                    alpha: c.accentWash.a * (1 - dayLook),
+                  ),
                 ),
               ),
             for (final m in _hours(startMinute, endMinute))
@@ -340,9 +341,10 @@ class _DayColumn extends StatelessWidget {
               top: 0,
               bottom: 0,
               width: 1,
-              child: Opacity(
-                opacity: 1 - dayLook,
-                child: ColoredBox(color: c.separator),
+              child: ColoredBox(
+                color: c.separator.withValues(
+                  alpha: c.separator.a * (1 - dayLook),
+                ),
               ),
             ),
             if (!opening)

@@ -290,7 +290,7 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final patient = _patient;
     final statusColor = _colorForStatus(_visit.status, c);
     final isPaid = _visit.isPaid;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
@@ -69,8 +71,22 @@ final doctorIdentityProvider = Provider<DoctorIdentity>((ref) {
   );
 });
 
-/// Plan and days remaining for the sidebar footer.
+/// Plan and days remaining for the sidebar footer (shares [doctorProfileProvider]
+/// so `users/{uid}` is only listened to once).
 final subscriptionInfoProvider = StreamProvider<DoctorSubscriptionInfo>((ref) {
-  ref.watch(authStateProvider);
-  return DoctorSubscriptionService().watchSubscriptionInfo();
+  final controller = StreamController<DoctorSubscriptionInfo>();
+  ref.listen<AsyncValue<Map<String, dynamic>?>>(
+    doctorProfileProvider,
+    (_, next) {
+      if (controller.isClosed) return;
+      next.when(
+        data: (data) => controller.add(DoctorSubscriptionService.infoFromMap(data)),
+        error: controller.addError,
+        loading: () {},
+      );
+    },
+    fireImmediately: true,
+  );
+  ref.onDispose(() => unawaited(controller.close()));
+  return controller.stream;
 });

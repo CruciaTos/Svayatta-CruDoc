@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/repo/consultation_note_repository.dart';
@@ -150,8 +151,8 @@ class ScribeSessionController extends ChangeNotifier {
   String? _audioPath;
   DateTime? _consentAt;
   final Stopwatch _stopwatch = Stopwatch();
-  Timer? _ticker;
-  Timer? _processingTicker;
+  LifecyclePeriodicTimer? _ticker;
+  DateTime? _processingStartedAt;
   StreamSubscription<Amplitude>? _amplitudeSub;
   double _peakDb = -160;
   double? _firstDb;
@@ -219,7 +220,10 @@ class ScribeSessionController extends ChangeNotifier {
     _stopwatch
       ..reset()
       ..start();
-    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
+    _ticker = LifecyclePeriodicTimer(
+      const Duration(milliseconds: 250),
+      (_) => _tick(),
+    );
     _amplitudeSub = _recorder
         .onAmplitudeChanged(const Duration(milliseconds: 90))
         .listen(_onAmplitude, onError: (_) {});
@@ -375,15 +379,19 @@ class ScribeSessionController extends ChangeNotifier {
 
   // ---- Internals ----
 
+  void _onProcessingTick() {
+    final started = _processingStartedAt;
+    if (_disposed || started == null) return;
+    processingSeconds.value = DateTime.now().difference(started).inSeconds;
+  }
+
   Future<void> _process() async {
     _error = null;
     _failureKind = null;
     _phase = ScribeSessionPhase.processing;
     processingSeconds.value = 0;
-    _processingTicker = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => processingSeconds.value++,
-    );
+    _processingStartedAt = DateTime.now();
+    SecondClock.instance.addListener(_onProcessingTick);
     _notify();
 
     try {
@@ -409,8 +417,8 @@ class ScribeSessionController extends ChangeNotifier {
       _error = "The session note couldn't be saved. Try again.";
       _phase = ScribeSessionPhase.failed;
     } finally {
-      _processingTicker?.cancel();
-      _processingTicker = null;
+      _processingStartedAt = null;
+      SecondClock.instance.removeListener(_onProcessingTick);
     }
     _notify();
   }
@@ -539,7 +547,8 @@ class ScribeSessionController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _ticker?.cancel();
-    _processingTicker?.cancel();
+    _processingStartedAt = null;
+    SecondClock.instance.removeListener(_onProcessingTick);
     _amplitudeSub?.cancel();
     _transcriptSub?.cancel();
     _transcriptSub = null;

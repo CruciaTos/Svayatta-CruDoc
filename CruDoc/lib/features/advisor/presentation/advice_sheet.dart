@@ -873,7 +873,7 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
         ref.watch(clinicAccessProvider).value?.allowsModule('ai_assistant') ??
         false;
     // Keep the lookups the row actions read alive while open.
-    ref.watch(patientsStreamProvider);
+    ref.listen(patientsStreamProvider, (_, _) {});
     ref.watch(workingHoursProvider);
     final moves =
         canSchedule &&

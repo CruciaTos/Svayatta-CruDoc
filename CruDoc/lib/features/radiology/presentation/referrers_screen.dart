@@ -187,18 +187,16 @@ class _RadReferrersScreenState extends ConsumerState<RadReferrersScreen> {
                         ),
                       ),
                     )
-                  : ListView(
-                      children: [
-                        const SizedBox(height: CruSpace.s8),
-                        for (var i = 0; i < shown.length; i++) ...[
-                          if (i > 0) const CruSeparator(indent: 12 + 34 + 12),
-                          _ReferrerRow(
-                            referrer: shown[i],
-                            studies: byReferrer[shown[i].id] ?? const [],
-                            now: now,
-                          ),
-                        ],
-                      ],
+                  : ListView.separated(
+                      padding: const EdgeInsets.only(top: CruSpace.s8),
+                      itemCount: shown.length,
+                      separatorBuilder: (_, _) =>
+                          const CruSeparator(indent: 12 + 34 + 12),
+                      itemBuilder: (context, i) => _ReferrerRow(
+                        referrer: shown[i],
+                        studies: byReferrer[shown[i].id] ?? const [],
+                        now: now,
+                      ),
                     ),
             ),
           ),

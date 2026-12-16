@@ -274,23 +274,22 @@ class _ContactInvitePickerState extends State<ContactInvitePicker> {
                       )
                     : RefreshIndicator(
                         onRefresh: _match,
-                        child: ListView(
+                        child: ListView.builder(
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.only(bottom: CruSpace.s24),
-                          children: rows.isEmpty
-                              ? [
-                                  Padding(
-                                    padding: const EdgeInsets.all(CruSpace.s24),
-                                    child: Text(
-                                      _contacts.isEmpty
-                                          ? 'No contacts with phone numbers.'
-                                          : 'No contacts match.',
-                                      textAlign: TextAlign.center,
-                                      style: CruType.text.tint(c.label2),
-                                    ),
+                          itemCount: rows.isEmpty ? 1 : rows.length,
+                          itemBuilder: (context, index) => rows.isEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.all(CruSpace.s24),
+                                  child: Text(
+                                    _contacts.isEmpty
+                                        ? 'No contacts with phone numbers.'
+                                        : 'No contacts match.',
+                                    textAlign: TextAlign.center,
+                                    style: CruType.text.tint(c.label2),
                                   ),
-                                ]
-                              : rows,
+                                )
+                              : rows[index],
                         ),
                       ),
               ),

@@ -17,15 +17,15 @@ final visitWhatsAppStatusProvider = StreamProvider.autoDispose
     });
 
 /// Reminders that failed to send (Notifications).
-final failedRemindersProvider = StreamProvider<List<WhatsAppNotificationLog>>(
-  (ref) {
+final failedRemindersProvider =
+    StreamProvider.autoDispose<List<WhatsAppNotificationLog>>((ref) {
     ref.watch(authStateProvider);
     return ref.watch(whatsappRepositoryProvider).watchFailedLogs();
   },
 );
 
 /// Patients' replies to the reminder number (Notifications).
-final whatsAppRepliesProvider = StreamProvider<List<WhatsAppReply>>((ref) {
+final whatsAppRepliesProvider = StreamProvider.autoDispose<List<WhatsAppReply>>((ref) {
   ref.watch(authStateProvider);
   return ref.watch(whatsappRepositoryProvider).watchRecentReplies();
 });

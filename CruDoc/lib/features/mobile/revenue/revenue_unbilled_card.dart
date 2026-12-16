@@ -21,10 +21,9 @@ final _unbilledProvider = Provider<List<(UnbilledPatient, Patient)>>((ref) {
   final visits = ref.watch(allVisitsProvider).value;
   final invoices = ref.watch(invoicesStreamProvider).value;
   final entries = ref.watch(recentRevenueEntriesProvider).value;
-  final patients = ref.watch(patientsStreamProvider).value;
+  final byId = ref.watch(patientsByIdProvider).value;
   // Wait for the bill and payment records so nothing billed shows up.
-  if (invoices == null || entries == null || patients == null) return const [];
-  final byId = {for (final p in patients) p.id: p};
+  if (invoices == null || entries == null || byId == null) return const [];
   final rows = RevenueUnbilled.compute(
     plans: plans ?? const [],
     visits: visits ?? const [],

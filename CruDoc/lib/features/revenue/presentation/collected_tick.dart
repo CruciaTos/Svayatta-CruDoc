@@ -131,8 +131,8 @@ class _ConfirmedState extends State<_Confirmed>
                     ),
                   ),
                   const SizedBox(height: CruSpace.s32),
-                  Opacity(
-                    opacity: words.value,
+                  FadeTransition(
+                    opacity: words,
                     child: Column(
                       children: [
                         Text(

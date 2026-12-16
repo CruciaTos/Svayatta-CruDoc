@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
@@ -144,7 +144,7 @@ class _ApptDropAreaState extends ConsumerState<ApptDropArea> {
   ApptDrop? _hover;
   ApptDragData? _data;
   Offset? _global;
-  Timer? _timer;
+  LifecyclePeriodicTimer? _timer;
 
   RenderBox? get _box => context.findRenderObject() as RenderBox?;
 
@@ -169,7 +169,10 @@ class _ApptDropAreaState extends ConsumerState<ApptDropArea> {
     _data = d.data;
     _global = d.offset;
     _update();
-    _timer ??= Timer.periodic(const Duration(milliseconds: 16), (_) => _tick());
+    _timer ??= LifecyclePeriodicTimer(
+      const Duration(milliseconds: 16),
+      (_) => _tick(),
+    );
   }
 
   /// Moves the view a day back or on while the block is held at a side.

@@ -1,5 +1,5 @@
-import 'dart:convert';
 import 'dart:io';
+import 'package:doctor_management_app/core/utils/json_isolate.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
@@ -134,7 +134,7 @@ class PaddleOcrService {
 
       final String output = result.stdout as String;
       final Map<String, dynamic> jsonMap =
-          jsonDecode(output) as Map<String, dynamic>;
+          await decodeJsonInBackground(output) as Map<String, dynamic>;
       return PaddleOcrResult.fromJson(jsonMap);
     } catch (e) {
       debugPrint("Desktop OCR Error: $e");
@@ -168,7 +168,7 @@ class PaddleOcrService {
 
       final responseBody = await response.stream.bytesToString();
       final Map<String, dynamic> jsonMap =
-          jsonDecode(responseBody) as Map<String, dynamic>;
+          await decodeJsonInBackground(responseBody) as Map<String, dynamic>;
       return PaddleOcrResult.fromJson(jsonMap);
     } catch (e) {
       debugPrint("Mobile OCR Error: $e");

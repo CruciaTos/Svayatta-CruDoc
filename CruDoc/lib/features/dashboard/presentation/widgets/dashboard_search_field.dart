@@ -209,17 +209,15 @@ class _OptionsView extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360, maxHeight: 320),
-            child: ListView(
+            child: ListView.builder(
               padding: const EdgeInsets.all(CruSpace.s6),
               shrinkWrap: true,
-              children: [
-                for (var i = 0; i < options.length; i++)
-                  _OptionRow(
-                    option: options[i],
-                    highlighted: i == highlighted,
-                    onTap: () => onSelected(options[i]),
-                  ),
-              ],
+              itemCount: options.length,
+              itemBuilder: (context, i) => _OptionRow(
+                option: options[i],
+                highlighted: i == highlighted,
+                onTap: () => onSelected(options[i]),
+              ),
             ),
           ),
         ),

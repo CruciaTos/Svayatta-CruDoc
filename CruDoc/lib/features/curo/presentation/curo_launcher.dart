@@ -121,12 +121,14 @@ class _CuroMorphState extends State<_CuroMorph> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final mq = MediaQuery.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final topPad = MediaQuery.paddingOf(context).top;
     // The sheet: full width, 90% of what is left under the status bar and
     // above the keyboard, standing on the keyboard.
-    final bottom = mq.size.height - mq.viewInsets.bottom;
-    final height = (bottom - mq.padding.top) * 0.9;
-    final sheet = Rect.fromLTRB(0, bottom - height, mq.size.width, bottom);
+    final bottom = size.height - bottomInset;
+    final height = (bottom - topPad) * 0.9;
+    final sheet = Rect.fromLTRB(0, bottom - height, size.width, bottom);
 
     final panel = CuroChatPanel(
       hint: widget.hint ?? 'Ask Curo…',

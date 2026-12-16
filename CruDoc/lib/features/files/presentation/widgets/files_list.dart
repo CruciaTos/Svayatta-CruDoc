@@ -299,13 +299,12 @@ class FilesList extends ConsumerWidget {
     void separate(bool hideSeparator) {
       if (index++ == 0) return;
       children.add(
-        Opacity(
-          opacity: hideSeparator ? 0 : 1,
-          child: const CruSeparator(
-            indent: CruSize.patientTextInset,
-            endIndent: CruSpace.s16,
-          ),
-        ),
+        hideSeparator
+            ? const SizedBox(height: 1)
+            : const CruSeparator(
+                indent: CruSize.patientTextInset,
+                endIndent: CruSpace.s16,
+              ),
       );
     }
 

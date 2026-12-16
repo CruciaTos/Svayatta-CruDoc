@@ -259,7 +259,7 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
     final status = _status;
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.90,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.90,
       ),
       decoration: BoxDecoration(
         color: c.surface,

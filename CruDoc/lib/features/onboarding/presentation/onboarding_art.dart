@@ -11,7 +11,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Ambient motion is off on low-end phones and with reduced motion.
 bool onboardingMotionOn(BuildContext context) =>
-    !LowEndMode.enabled.value && !MediaQuery.of(context).disableAnimations;
+    !LowEndMode.enabled.value && !MediaQuery.disableAnimationsOf(context);
 
 // ---------------------------------------------------------------------------
 // Doodles (the celebration burst uses these)

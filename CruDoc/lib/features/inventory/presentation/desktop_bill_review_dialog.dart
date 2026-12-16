@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -197,12 +198,24 @@ class _DesktopBillReviewDialogState extends State<DesktopBillReviewDialog> {
   bool _includeGst = true;
 
   int _seconds = 0;
-  Timer? _clock;
+  DateTime? _scanStartedAt;
 
   bool _dirty = false;
   bool _saving = false;
   bool _submitted = false;
   String? _notice;
+
+  void _onClockTick() {
+    final started = _scanStartedAt;
+    if (!mounted || started == null) return;
+    final secs = DateTime.now().difference(started).inSeconds;
+    if (secs != _seconds) setState(() => _seconds = secs);
+  }
+
+  void _stopClock() {
+    _scanStartedAt = null;
+    SecondClock.instance.removeListener(_onClockTick);
+  }
 
   @override
   void initState() {
@@ -212,7 +225,7 @@ class _DesktopBillReviewDialogState extends State<DesktopBillReviewDialog> {
 
   @override
   void dispose() {
-    _clock?.cancel();
+    _stopClock();
     for (final r in _allRows) {
       r.dispose();
     }
@@ -236,10 +249,9 @@ class _DesktopBillReviewDialogState extends State<DesktopBillReviewDialog> {
     }
 
     first ? reset() : setState(reset);
-    _clock?.cancel();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _seconds++);
-    });
+    _stopClock();
+    _scanStartedAt = DateTime.now();
+    SecondClock.instance.addListener(_onClockTick);
     final inventory = widget.repository.watchMedicines().first.catchError(
       (Object _) => <MedicineModel>[],
     );
@@ -279,7 +291,7 @@ class _DesktopBillReviewDialogState extends State<DesktopBillReviewDialog> {
           _failure = 'No medicines found on this bill.';
         }
       });
-      _clock?.cancel();
+      _stopClock();
       if (earlier.isNotEmpty && _rows.isNotEmpty) {
         await _warnAlreadyAdded(bill, earlier);
       }
@@ -289,7 +301,7 @@ class _DesktopBillReviewDialogState extends State<DesktopBillReviewDialog> {
       debugPrint('[Add from bill] $e');
       _fail("Couldn't read this bill.");
     } finally {
-      _clock?.cancel();
+      _stopClock();
     }
   }
 

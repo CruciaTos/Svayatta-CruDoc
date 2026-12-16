@@ -207,11 +207,11 @@ class _MobilePostCampaignSheetState
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final c = _c;
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.90,
+      height: MediaQuery.sizeOf(context).height * 0.90,
       margin: EdgeInsets.only(bottom: bottomInset),
       decoration: BoxDecoration(
         color: c.surface,

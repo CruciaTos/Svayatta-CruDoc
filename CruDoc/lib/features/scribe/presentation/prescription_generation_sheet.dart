@@ -180,7 +180,7 @@ class _PrescriptionGenerationSheetState
     final c = context.cru;
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.94,
+      height: MediaQuery.sizeOf(context).height * 0.94,
       decoration: BoxDecoration(
         color: c.canvas,
         borderRadius: const BorderRadius.vertical(

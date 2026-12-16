@@ -1,6 +1,6 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/services/voice_transcription_service.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/features/homeopathy/services/homeopathy_voice_scribe_service.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -44,8 +44,7 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
 
   late AnimationController _pulseController;
   late AnimationController _waveController;
-  Timer? _timer;
-  Timer? _amplitudeTimer;
+  LifecyclePeriodicTimer? _amplitudeTimer;
 
   /// Nothing is recorded until the patient has agreed.
   bool _awaitingConsent = true;
@@ -56,6 +55,7 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
   CaseSheetScribeResult? _proposal;
   String _processingStage = '';
   String? _errorMessage;
+  DateTime? _recordingStartedAt;
   int _secondsRecorded = 0;
   List<double> _amplitudeBars = List.filled(9, 0.2);
 
@@ -81,9 +81,24 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
     super.dispose();
   }
 
+  void _onRecordingTick() {
+    final started = _recordingStartedAt;
+    if (!mounted || !_isRecording || started == null) return;
+    final secs = DateTime.now().difference(started).inSeconds;
+    if (secs != _secondsRecorded) {
+      setState(() {
+        _secondsRecorded = secs;
+      });
+    }
+    // Auto-stop at 5 minutes
+    if (_secondsRecorded >= 300) {
+      _stopAndProcess();
+    }
+  }
+
   void _stopTimers() {
-    _timer?.cancel();
-    _timer = null;
+    _recordingStartedAt = null;
+    SecondClock.instance.removeListener(_onRecordingTick);
     _amplitudeTimer?.cancel();
     _amplitudeTimer = null;
   }
@@ -109,20 +124,12 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
       await _transcriptionService.startRecording();
       _pulseController.repeat(reverse: true);
 
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
-        setState(() {
-          _secondsRecorded++;
-        });
-        // Auto-stop at 5 minutes
-        if (_secondsRecorded >= 300) {
-          _stopAndProcess();
-        }
-      });
+      _recordingStartedAt = DateTime.now();
+      SecondClock.instance.addListener(_onRecordingTick);
 
-      _amplitudeTimer = Timer.periodic(const Duration(milliseconds: 100), (
-        _,
-      ) async {
+      _amplitudeTimer = LifecyclePeriodicTimer(
+        const Duration(milliseconds: 100),
+        (_) async {
         if (!mounted || !_isRecording) return;
         final amp = await _transcriptionService.getAmplitude();
         final normalized = ((amp.current + 60) / 60).clamp(0.12, 1.0);
@@ -228,7 +235,7 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Container(
       decoration: BoxDecoration(

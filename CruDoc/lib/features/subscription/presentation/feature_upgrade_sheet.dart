@@ -118,7 +118,7 @@ class _FeatureUpgradeSheetState extends State<FeatureUpgradeSheet> {
     final c = context.cru;
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.90,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.90,
       ),
       decoration: BoxDecoration(
         color: c.surface,

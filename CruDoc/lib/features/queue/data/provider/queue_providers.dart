@@ -278,7 +278,7 @@ final periodQueueUnfilteredProvider = Provider<AsyncValue<List<QueueEntryWithPat
   ref,
 ) {
   final queueAsync = ref.watch(allQueueProvider);
-  final patientsAsync = ref.watch(patientsStreamProvider);
+  final patientsAsync = ref.watch(patientsByIdProvider);
   final bounds = ref.watch(activeQueueDateBoundsProvider);
   final isAppointmentsEnabled = ref.watch(isAppointmentsFeatureEnabledProvider);
 
@@ -303,7 +303,7 @@ final periodQueueUnfilteredProvider = Provider<AsyncValue<List<QueueEntryWithPat
   }
 
   final allEntries = queueAsync.value!.where((e) => !e.isDeleted).toList();
-  final patientsById = {for (final p in patientsAsync.value!) p.id: p};
+  final patientsById = patientsAsync.value!;
   final allVisits = (visitsAsync?.value ?? const <Visit>[])
       .where((v) => !v.isDeleted)
       .toList();

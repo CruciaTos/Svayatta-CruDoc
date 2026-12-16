@@ -136,36 +136,37 @@ class _HomeopathyRemedyFieldState extends State<HomeopathyRemedyField> {
                     maxHeight: 280,
                     maxWidth: 420,
                   ),
-                  child: ListView(
+                  child: ListView.builder(
                     padding: EdgeInsets.zero,
                     shrinkWrap: true,
-                    children: [
-                      for (final r in options)
-                        InkWell(
-                          onTap: () => onSelected(r),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: CruSpace.s12,
-                              vertical: CruSpace.s12,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    r.name,
-                                    style: CruType.text.tint(c.label),
-                                  ),
+                    itemCount: options.length,
+                    itemBuilder: (context, index) {
+                      final r = options.elementAt(index);
+                      return InkWell(
+                        onTap: () => onSelected(r),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: CruSpace.s12,
+                            vertical: CruSpace.s12,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  r.name,
+                                  style: CruType.text.tint(c.label),
                                 ),
-                                const SizedBox(width: CruSpace.s8),
-                                Text(
-                                  r.abbr,
-                                  style: CruType.caption.tint(c.label3),
-                                ),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: CruSpace.s8),
+                              Text(
+                                r.abbr,
+                                style: CruType.caption.tint(c.label3),
+                              ),
+                            ],
                           ),
                         ),
-                    ],
+                      );
+                    },
                   ),
                 ),
               ),

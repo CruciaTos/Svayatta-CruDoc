@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
+import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 
 /// Months a doctor collects before the next one is free.
 const int kLoyaltySlots = 5;
@@ -49,8 +52,9 @@ class LoyaltyCard {
 String loyaltyMonthKey(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}';
 
-/// The signed-in doctor's card; null until it is first created.
-final loyaltyCardProvider = StreamProvider<LoyaltyCard?>((ref) {
+/// The signed-in doctor's card; null until it is first created (shares
+/// [doctorProfileProvider] so `users/{uid}` is only listened to once).
+final loyaltyCardProvider = StreamProvider.autoDispose<LoyaltyCard?>((ref) {
   if (DemoSessionService.isDemoMode) {
     return Stream.value(
       const LoyaltyCard(
@@ -60,13 +64,21 @@ final loyaltyCardProvider = StreamProvider<LoyaltyCard?>((ref) {
       ),
     );
   }
-  final user = FirebaseAuth.instance.currentUser;
-  if (user == null) return Stream.value(null);
-  return FirebaseFirestore.instance
-      .collection('users')
-      .doc(user.uid)
-      .snapshots()
-      .map((doc) => LoyaltyCard.fromMap(doc.data()?['loyalty']));
+  final controller = StreamController<LoyaltyCard?>();
+  ref.listen<AsyncValue<Map<String, dynamic>?>>(
+    doctorProfileProvider,
+    (_, next) {
+      if (controller.isClosed) return;
+      next.when(
+        data: (data) => controller.add(LoyaltyCard.fromMap(data?['loyalty'])),
+        error: controller.addError,
+        loading: () {},
+      );
+    },
+    fireImmediately: true,
+  );
+  ref.onDispose(() => unawaited(controller.close()));
+  return controller.stream;
 });
 
 class LoyaltyService {

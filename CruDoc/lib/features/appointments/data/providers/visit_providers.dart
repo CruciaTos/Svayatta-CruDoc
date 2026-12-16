@@ -46,7 +46,7 @@ final allVisitsProvider = StreamProvider<List<Visit>>((ref) {
 /// Streams a single patient's visit history, most recent first. Family
 /// parameter is the patientId. Used by the patient details screen (real
 /// session history + stats) and by the Last Patient card (session count).
-final visitsForPatientProvider = StreamProvider.family<List<Visit>, String>(
+final visitsForPatientProvider = StreamProvider.autoDispose.family<List<Visit>, String>(
   (ref, patientId) =>
       ref.watch(visitRepositoryProvider).watchVisitsForPatient(patientId),
 );
@@ -70,7 +70,7 @@ class VisitWithPatient {
 final visitsWithPatientsProvider = Provider<AsyncValue<List<VisitWithPatient>>>(
   (ref) {
     final visitsAsync = ref.watch(upcomingVisitsProvider);
-    final patientsAsync = ref.watch(patientsStreamProvider);
+    final patientsAsync = ref.watch(patientsByIdProvider);
 
     if (visitsAsync.isLoading || patientsAsync.isLoading) {
       return const AsyncValue.loading();
@@ -83,7 +83,7 @@ final visitsWithPatientsProvider = Provider<AsyncValue<List<VisitWithPatient>>>(
     }
 
     final visits = visitsAsync.value!.where((v) => !v.isDeleted).toList();
-    final patientsById = {for (final p in patientsAsync.value!) p.id: p};
+    final patientsById = patientsAsync.value!;
 
     final combined = visits
         .where((v) => patientsById.containsKey(v.patientId))
@@ -101,7 +101,7 @@ final visitsWithPatientsProvider = Provider<AsyncValue<List<VisitWithPatient>>>(
 final todaysVisitsWithPatientsProvider =
     Provider<AsyncValue<List<VisitWithPatient>>>((ref) {
       final visitsAsync = ref.watch(todaysVisitsProvider);
-      final patientsAsync = ref.watch(patientsStreamProvider);
+      final patientsAsync = ref.watch(patientsByIdProvider);
 
       if (visitsAsync.isLoading || patientsAsync.isLoading) {
         return const AsyncValue.loading();
@@ -117,7 +117,7 @@ final todaysVisitsWithPatientsProvider =
       }
 
       final visits = visitsAsync.value!.where((v) => !v.isDeleted).toList();
-      final patientsById = {for (final p in patientsAsync.value!) p.id: p};
+      final patientsById = patientsAsync.value!;
 
       final combined = visits
           .where((v) => patientsById.containsKey(v.patientId))
@@ -135,7 +135,7 @@ final todaysVisitsWithPatientsProvider =
 final allVisitsWithPatientsProvider =
     Provider<AsyncValue<List<VisitWithPatient>>>((ref) {
       final visitsAsync = ref.watch(allVisitsProvider);
-      final patientsAsync = ref.watch(patientsStreamProvider);
+      final patientsAsync = ref.watch(patientsByIdProvider);
 
       if (visitsAsync.isLoading || patientsAsync.isLoading) {
         return const AsyncValue.loading();
@@ -151,7 +151,7 @@ final allVisitsWithPatientsProvider =
       }
 
       final visits = visitsAsync.value!.where((v) => !v.isDeleted).toList();
-      final patientsById = {for (final p in patientsAsync.value!) p.id: p};
+      final patientsById = patientsAsync.value!;
 
       final combined = visits
           .where((v) => patientsById.containsKey(v.patientId))

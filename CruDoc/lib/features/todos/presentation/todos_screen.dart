@@ -121,25 +121,54 @@ class _TodosScreenState extends ConsumerState<TodosScreen> {
                               child: _empty(context, view),
                             ),
                           )
-                        : ListView(
-                            children: [
-                              for (final e in groups.entries)
-                                if (e.value.isNotEmpty) ...[
-                                  DentalGroupLabel(
-                                    e.key,
-                                    trailing: '${e.value.length}',
-                                  ),
-                                  for (var i = 0; i < e.value.length; i++) ...[
-                                    if (i > 0)
-                                      const CruSeparator(indent: 12 + 24 + 12),
-                                    TodoRow(
-                                      todo: e.value[i],
-                                      uid: uid,
-                                      now: now,
-                                    ),
-                                  ],
+                        : Builder(
+                            builder: (context) {
+                              final groupList = [
+                                for (final e in groups.entries)
+                                  if (e.value.isNotEmpty) e,
+                              ];
+                              final entries = <(int, int)>[
+                                for (
+                                  var gIdx = 0;
+                                  gIdx < groupList.length;
+                                  gIdx++
+                                ) ...[
+                                  (gIdx, -1),
+                                  for (
+                                    var i = 0;
+                                    i < groupList[gIdx].value.length;
+                                    i++
+                                  )
+                                    (gIdx, i),
                                 ],
-                            ],
+                              ];
+                              return ListView.builder(
+                                itemCount: entries.length,
+                                itemBuilder: (context, idx) {
+                                  final (gIdx, i) = entries[idx];
+                                  final e = groupList[gIdx];
+                                  if (i < 0) {
+                                    return DentalGroupLabel(
+                                      e.key,
+                                      trailing: '${e.value.length}',
+                                    );
+                                  }
+                                  final row = TodoRow(
+                                    todo: e.value[i],
+                                    uid: uid,
+                                    now: now,
+                                  );
+                                  if (i == 0) return row;
+                                  return Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const CruSeparator(indent: 12 + 24 + 12),
+                                      row,
+                                    ],
+                                  );
+                                },
+                              );
+                            },
                           ),
                   ),
           ),

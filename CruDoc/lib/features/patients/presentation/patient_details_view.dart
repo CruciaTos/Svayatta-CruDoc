@@ -868,22 +868,17 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                         // The pages stay laid out under a sub-screen, so
                         // Overview keeps its scroll; they fade away as the
                         // box grows.
-                        AnimatedBuilder(
-                          animation: _t,
-                          builder: (context, child) => IgnorePointer(
-                            ignoring: open != null,
-                            child: Opacity(
-                              opacity: open == null
-                                  ? 1
-                                  : 1 -
-                                        const Interval(
-                                          0,
-                                          0.5,
-                                        ).transform(_t.value),
-                              child: child,
-                            ),
-                          ),
-                          child: SwipePages<_Tab>(
+                        IgnorePointer(
+                          ignoring: open != null,
+                          child: FadeTransition(
+                            opacity: open == null
+                                ? const AlwaysStoppedAnimation<double>(1)
+                                : Tween<double>(begin: 1, end: 0)
+                                      .chain(
+                                        CurveTween(curve: const Interval(0, 0.5)),
+                                      )
+                                      .animate(_t),
+                            child: SwipePages<_Tab>(
                             values: tabs,
                             value: tab,
                             onChanged: _go,
@@ -915,6 +910,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                               child: t == _Tab.overview
                                   ? (phone ? phoneOverview : overview)
                                   : clinicalScreen(),
+                            ),
                             ),
                           ),
                         ),

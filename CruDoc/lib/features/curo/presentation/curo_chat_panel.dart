@@ -116,12 +116,10 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
     // Everything above the composer arrives in the second part of the morph.
     Widget reveal(Widget child) => morph == null
         ? child
-        : AnimatedBuilder(
-            animation: morph,
-            builder: (context, child) => Opacity(
-              opacity: ((morph.value - 0.35) / 0.65).clamp(0.0, 1.0),
-              child: child,
-            ),
+        : FadeTransition(
+            opacity: Tween<double>(begin: 0, end: 1)
+                .chain(CurveTween(curve: const Interval(0.35, 1.0)))
+                .animate(morph),
             child: child,
           );
     final composer = _Composer(
@@ -169,9 +167,12 @@ class _CuroChatPanelState extends ConsumerState<CuroChatPanel> {
           // keyboard up the keyboard is the edge, so no extra inset there.
           Builder(
             builder: (context) {
-              final media = MediaQuery.of(context);
-              final home = (media.viewPadding.bottom - media.viewInsets.bottom)
-                  .clamp(0.0, double.infinity);
+              final viewPadBottom = MediaQuery.viewPaddingOf(context).bottom;
+              final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+              final home = (viewPadBottom - insetBottom).clamp(
+                0.0,
+                double.infinity,
+              );
               final bottom = CruSpace.s12 + CruSpace.s8 + home;
               if (morph == null) {
                 return Padding(

@@ -66,7 +66,7 @@ class AccountsRepository {
   }
 }
 
-final accountsBookProvider = StreamProvider<AccountsBook?>((ref) {
+final accountsBookProvider = StreamProvider.autoDispose<AccountsBook?>((ref) {
   ref.watch(clinicAccessProvider);
   final tenant = AccountsRepository.instance.tenantOrNull;
   if (tenant == null ||
@@ -77,7 +77,7 @@ final accountsBookProvider = StreamProvider<AccountsBook?>((ref) {
 });
 
 /// Balances and ledgers; null until the accounts and entries have loaded.
-final accountsSummaryProvider = Provider<AccountsSummary?>((ref) {
+final accountsSummaryProvider = Provider.autoDispose<AccountsSummary?>((ref) {
   final book = ref.watch(accountsBookProvider).value;
   final entries = ref.watch(recentRevenueEntriesProvider).value;
   if (book == null || entries == null) return null;

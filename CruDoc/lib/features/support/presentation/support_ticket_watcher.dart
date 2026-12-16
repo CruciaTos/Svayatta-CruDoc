@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/push_notifications.dart';
+import 'package:doctor_management_app/features/support/data/resolved_tickets.dart';
 
 /// A bug report or feedback this doctor sent, as far as the watcher cares.
 @immutable
@@ -82,12 +83,13 @@ class SupportTicketWatcher extends ConsumerStatefulWidget {
 
 class _SupportTicketWatcherState extends ConsumerState<SupportTicketWatcher>
     with WidgetsBindingObserver {
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
   String? _uid;
   final Set<String> _announced = {};
   final Set<String> _seenOpen = {};
   bool _fresh = false;
   bool _foreground = true;
+  bool _loadingPrefs = false;
+  QuerySnapshot<Map<String, dynamic>>? _pendingSnap;
 
   static bool get _phone => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
@@ -102,13 +104,26 @@ class _SupportTicketWatcherState extends ConsumerState<SupportTicketWatcher>
       (_, next) => _watch(next.value?.uid),
       fireImmediately: true,
     );
+    ref.listenManual(
+      supportTicketSnapshotsProvider,
+      (_, next) {
+        final snap = next.value;
+        final uid = _uid;
+        if (snap == null || uid == null) return;
+        if (_loadingPrefs) {
+          _pendingSnap = snap;
+          return;
+        }
+        unawaited(_onTickets(uid, snap));
+      },
+      fireImmediately: true,
+    );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     PushNotifications.instance.clearRoute('support_ticket', _noRoute);
-    _sub?.cancel();
     super.dispose();
   }
 
@@ -123,13 +138,16 @@ class _SupportTicketWatcherState extends ConsumerState<SupportTicketWatcher>
 
   Future<void> _watch(String? uid) async {
     if (uid == _uid) return;
-    await _sub?.cancel();
-    _sub = null;
     _uid = uid;
     _announced.clear();
     _seenOpen.clear();
-    if (uid == null) return;
+    _pendingSnap = null;
+    if (uid == null) {
+      _loadingPrefs = false;
+      return;
+    }
 
+    _loadingPrefs = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getStringList(_key(uid));
@@ -137,18 +155,13 @@ class _SupportTicketWatcherState extends ConsumerState<SupportTicketWatcher>
       _announced.addAll(saved ?? const []);
     } catch (_) {
       _fresh = true;
+    } finally {
+      _loadingPrefs = false;
     }
     if (_uid != uid || !mounted) return;
-
-    _sub = FirebaseFirestore.instance
-        .collection('support_tickets')
-        .where('doctorId', isEqualTo: uid)
-        .snapshots()
-        .listen(
-          (snap) => _onTickets(uid, snap),
-          onError: (Object e) =>
-              debugPrint('[SupportTicketWatcher] listen failed: $e'),
-        );
+    final snap = _pendingSnap ?? ref.read(supportTicketSnapshotsProvider).value;
+    _pendingSnap = null;
+    if (snap != null) unawaited(_onTickets(uid, snap));
   }
 
   Future<void> _onTickets(

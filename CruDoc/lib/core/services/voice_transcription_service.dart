@@ -14,6 +14,7 @@ import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/utils/json_isolate.dart';
 
 /// Exception thrown when audio recording or transcription fails.
 class VoiceTranscriptionException implements Exception {
@@ -305,7 +306,9 @@ class VoiceTranscriptionService {
         );
 
         if (response.statusCode == 200) {
-          final body = jsonDecode(response.body) as Map<String, dynamic>;
+          final body =
+              await decodeJsonInBackground(response.body)
+                  as Map<String, dynamic>;
           final candidates = body['candidates'] as List<dynamic>?;
           if (candidates != null && candidates.isNotEmpty) {
             final content = candidates[0]['content'] as Map<String, dynamic>?;

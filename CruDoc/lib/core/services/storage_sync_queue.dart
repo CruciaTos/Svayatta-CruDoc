@@ -12,6 +12,7 @@ import 'package:doctor_management_app/features/files/data/file_types.dart';
 import 'package:doctor_management_app/core/services/medical_storage_service.dart';
 import 'package:doctor_management_app/core/services/storage_upload_store.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 
 export 'package:doctor_management_app/core/services/storage_upload_store.dart'
     show PendingUpload, UploadKind, UploadLink, UploadStatus;
@@ -230,7 +231,7 @@ class StorageSyncQueue {
 
   StreamSubscription<User?>? _authSub;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
-  Timer? _timer;
+  LifecyclePeriodicTimer? _timer;
   bool _started = false;
   Future<void>? _inFlight;
   bool _rerun = false;
@@ -256,7 +257,10 @@ class StorageSyncQueue {
         unawaited(processPending(ignoreBackoff: true));
       }
     });
-    _timer = Timer.periodic(_sweepEvery, (_) => unawaited(processPending()));
+    _timer = LifecyclePeriodicTimer(
+      _sweepEvery,
+      (_) => unawaited(processPending()),
+    );
 
     unawaited(processPending(ignoreBackoff: true));
   }

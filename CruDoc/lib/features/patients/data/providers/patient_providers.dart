@@ -59,6 +59,37 @@ final patientsStreamProvider = StreamProvider<List<Patient>>((ref) {
   );
 });
 
+/// True once [patientsStreamProvider] has emitted a value.
+final patientsLoadedProvider = Provider<bool>(
+  (ref) => ref.watch(patientsStreamProvider.select((a) => a.hasValue)),
+);
+
+/// Number of patients currently in [patientsStreamProvider], or null while loading.
+final patientCountProvider = Provider<int?>(
+  (ref) => ref.watch(patientsStreamProvider.select((a) => a.value?.length)),
+);
+
+/// Shared index of patients by id, built once per [patientsStreamProvider] emit.
+final patientsByIdProvider = Provider<AsyncValue<Map<String, Patient>>>((ref) {
+  return ref
+      .watch(patientsStreamProvider)
+      .whenData((patients) => {for (final p in patients) p.id: p});
+});
+
+/// Watches a single [Patient] by id; rebuilds only when that patient changes.
+final patientByIdProvider = Provider.family<Patient?, String>((ref, id) {
+  if (id.isEmpty) return null;
+  return ref.watch(patientsByIdProvider.select((a) => a.value?[id]));
+});
+
+/// Watches a single patient's trimmed full name by id.
+final patientNameByIdProvider = Provider.family<String, String>((ref, id) {
+  if (id.isEmpty) return '';
+  return ref.watch(
+    patientsByIdProvider.select((a) => a.value?[id]?.fullName.trim() ?? ''),
+  );
+});
+
 final searchQueryProvider = riverpod_legacy.StateProvider<String>((ref) => '');
 
 final filteredPatientsProvider = Provider<AsyncValue<List<Patient>>>((ref) {
@@ -95,13 +126,6 @@ final filteredPatientsProvider = Provider<AsyncValue<List<Patient>>>((ref) {
 /// and "Upcoming Patient" summary cards.
 typedef PatientVisit = ({Patient patient, Visit visit});
 
-Patient? _findPatientById(List<Patient> patients, String patientId) {
-  for (final patient in patients) {
-    if (patient.id == patientId) return patient;
-  }
-  return null;
-}
-
 /// The most recently created or updated patient, or null if no patients exist.
 /// Feeds [LastPatientsCard].
 final lastPatientProvider = Provider<AsyncValue<PatientVisit?>>((ref) {
@@ -114,11 +138,10 @@ final lastPatientProvider = Provider<AsyncValue<PatientVisit?>>((ref) {
     data: (patients) {
       if (patients.isEmpty) return const AsyncValue.data(null);
 
-      // Sort patients by updatedAt descending to get the newest patient added
-      final sortedPatients = List<Patient>.from(patients)
-        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-
-      final newestPatient = sortedPatients.first;
+      var newestPatient = patients.first;
+      for (final p in patients.skip(1)) {
+        if (p.updatedAt.isAfter(newestPatient.updatedAt)) newestPatient = p;
+      }
 
       return lastVisitsAsync.when(
         loading: () => AsyncValue.data((
@@ -172,24 +195,25 @@ final lastPatientProvider = Provider<AsyncValue<PatientVisit?>>((ref) {
 /// The patient from the earliest upcoming scheduled visit, or null if
 /// nothing is scheduled. Feeds [UpcomingPatientCard].
 final upcomingPatientProvider = Provider<AsyncValue<PatientVisit?>>((ref) {
-  final patientsAsync = ref.watch(patientsStreamProvider);
   final upcomingAsync = ref.watch(upcomingVisitsProvider);
-
-  return patientsAsync.when(
-    loading: () => const AsyncValue.loading(),
-    error: (error, stack) => AsyncValue.error(error, stack),
-    data: (patients) => upcomingAsync.when(
-      loading: () => const AsyncValue.loading(),
-      error: (error, stack) => AsyncValue.error(error, stack),
-      data: (upcoming) {
-        if (upcoming.isEmpty) return const AsyncValue.data(null);
-
-        final nextVisit = upcoming.first; // already ordered soonest-first
-        final patient = _findPatientById(patients, nextVisit.patientId);
-        if (patient == null) return const AsyncValue.data(null);
-
-        return AsyncValue.data((patient: patient, visit: nextVisit));
-      },
-    ),
-  );
+  if (upcomingAsync.isLoading) return const AsyncValue.loading();
+  if (upcomingAsync.hasError) {
+    return AsyncValue.error(upcomingAsync.error!, upcomingAsync.stackTrace!);
+  }
+  final upcoming = upcomingAsync.value!;
+  if (upcoming.isEmpty) {
+    if (!ref.watch(patientsLoadedProvider)) {
+      return ref.watch(patientsStreamProvider).whenData((_) => null);
+    }
+    return const AsyncValue.data(null);
+  }
+  final nextVisit = upcoming.first; // already ordered soonest-first
+  final patient = ref.watch(patientByIdProvider(nextVisit.patientId));
+  if (patient == null) {
+    if (!ref.watch(patientsLoadedProvider)) {
+      return ref.watch(patientsStreamProvider).whenData((_) => null);
+    }
+    return const AsyncValue.data(null);
+  }
+  return AsyncValue.data((patient: patient, visit: nextVisit));
 });

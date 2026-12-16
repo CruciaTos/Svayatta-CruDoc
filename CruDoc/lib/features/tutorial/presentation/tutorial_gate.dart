@@ -4,21 +4,35 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
-import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
+import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/tutorial/data/tutorial_repository.dart';
 import 'package:doctor_management_app/features/tutorial/domain/tutorial_step.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_controller.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// The plan's modules, as the shells read them.
+/// The plan's modules, as the shells read them (shared with
+/// [doctorEnabledModulesStreamProvider] so only one Firestore stream opens).
 final tutorialModulesProvider = StreamProvider.autoDispose<List<String>>((ref) {
-  ref.watch(authStateProvider);
-  return DoctorFeatureGuard.watchEnabledModules();
+  final controller = StreamController<List<String>>();
+  ref.listen<AsyncValue<List<String>>>(
+    doctorEnabledModulesStreamProvider,
+    (_, next) {
+      if (controller.isClosed) return;
+      next.when(
+        data: controller.add,
+        error: controller.addError,
+        loading: () {},
+      );
+    },
+    fireImmediately: true,
+  );
+  ref.onDispose(() => unawaited(controller.close()));
+  return controller.stream;
 });
 
 /// Decides when the tour opens, in one place. Wraps the desktop or phone

@@ -853,18 +853,23 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                   const SizedBox(height: 10),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 180),
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: _allPatients
-                          .where(
-                            (p) =>
-                                _patientSearchQuery.isEmpty ||
-                                p.fullName.toLowerCase().contains(
-                                  _patientSearchQuery,
-                                ) ||
-                                p.phone.contains(_patientSearchQuery),
-                          )
-                          .map((patient) {
+                    child: Builder(
+                      builder: (context) {
+                        final filteredPatients = _allPatients
+                            .where(
+                              (p) =>
+                                  _patientSearchQuery.isEmpty ||
+                                  p.fullName.toLowerCase().contains(
+                                    _patientSearchQuery,
+                                  ) ||
+                                  p.phone.contains(_patientSearchQuery),
+                            )
+                            .toList();
+                        return ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: filteredPatients.length,
+                          itemBuilder: (context, index) {
+                            final patient = filteredPatients[index];
                             final isChecked = _selectedPatientIds.contains(
                               patient.id,
                             );
@@ -889,8 +894,9 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                                 });
                               },
                             );
-                          })
-                          .toList(),
+                          },
+                        );
+                      },
                     ),
                   ),
                 ],

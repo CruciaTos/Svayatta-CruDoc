@@ -216,7 +216,7 @@ class _MateriaMedicaScreenState extends State<MateriaMedicaScreen> {
                         CruSpace.s20,
                         CruSpace.s12,
                         CruSpace.s20,
-                        CruSpace.s12 + MediaQuery.of(context).padding.bottom,
+                        CruSpace.s12 + MediaQuery.paddingOf(context).bottom,
                       ),
                       decoration: BoxDecoration(
                         color: c.surface,

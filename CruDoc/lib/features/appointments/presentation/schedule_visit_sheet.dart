@@ -584,8 +584,9 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
           : doctors.first.uid;
     }
 
-    final media = MediaQuery.of(context);
-    final keyboard = media.viewInsets.bottom;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final topPad = MediaQuery.paddingOf(context).top;
     final keyboardUp = keyboard > 0;
     final home =
         _selectedType == VisitType.home &&
@@ -593,8 +594,8 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
     final isLink = looksLikeMapsLink(_addressController.text);
     // As tall as ever, but never taller than the room the keyboard leaves.
     final height = math.min(
-      media.size.height * _heightFactor,
-      media.size.height - media.padding.top - keyboard,
+      screenHeight * _heightFactor,
+      screenHeight - topPad - keyboard,
     );
     // With the map open over a keyboard, the title gives its room to the map.
     final compactHeader = _mapOpen && keyboardUp;

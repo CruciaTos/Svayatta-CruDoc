@@ -12,6 +12,7 @@ import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/core/services/storage_sync_queue.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/patients/data/repo/digilocker_repository.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart'
@@ -199,10 +200,13 @@ class _DigiLockerViewState extends State<_DigiLockerView> {
   DigiLockerSession? _session;
   DigiLockerRequest? _request;
   StreamSubscription<DigiLockerRequest>? _watch;
-  Timer? _tick;
   String? _error;
   bool _copied = false;
   bool _received = false;
+
+  void _onTick() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
@@ -219,7 +223,7 @@ class _DigiLockerViewState extends State<_DigiLockerView> {
   /// Stops watching, and tells the server to close a session that never
   /// delivered.
   void _drop() {
-    _tick?.cancel();
+    SecondClock.instance.removeListener(_onTick);
     _watch?.cancel();
     final session = _session;
     _session = null;
@@ -250,9 +254,7 @@ class _DigiLockerViewState extends State<_DigiLockerView> {
       _watch = _repository
           .watch(widget.clinicId, session.sessionId)
           .listen(_onRequest, onError: (Object _) => _fail());
-      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
-      });
+      SecondClock.instance.addListener(_onTick);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = _errorText(e));

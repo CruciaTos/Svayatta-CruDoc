@@ -51,22 +51,31 @@ class ResolvedTicket {
 /// How long a resolved ticket stays in Notifications.
 const resolvedTicketShownFor = Duration(days: 14);
 
+/// Shared Firestore snapshot stream for this doctor's support tickets, so
+/// [resolvedTicketsProvider] and [SupportTicketWatcher] share one listener.
+final supportTicketSnapshotsProvider =
+    StreamProvider<QuerySnapshot<Map<String, dynamic>>?>((ref) {
+      final uid = ref.watch(currentUserProvider)?.uid;
+      if (uid == null) return Stream.value(null);
+      return FirebaseFirestore.instance
+          .collection('support_tickets')
+          .where('doctorId', isEqualTo: uid)
+          .snapshots();
+    });
+
 /// This doctor's tickets resolved in the last [resolvedTicketShownFor],
 /// newest first, for the Notifications panel and its bell's dot.
-final resolvedTicketsProvider = StreamProvider<List<ResolvedTicket>>((ref) {
-  final uid = ref.watch(currentUserProvider)?.uid;
-  if (uid == null) return Stream.value(const []);
-  return FirebaseFirestore.instance
-      .collection('support_tickets')
-      .where('doctorId', isEqualTo: uid)
-      .snapshots()
-      .map((snap) {
-        final since = DateTime.now().subtract(resolvedTicketShownFor);
-        final list =
-            [for (final d in snap.docs) ?ResolvedTicket.fromDoc(d.id, d.data())]
-                .where((t) => t.resolvedAt.isAfter(since))
-                .toList()
-              ..sort((a, b) => b.resolvedAt.compareTo(a.resolvedAt));
-        return list;
-      });
+final resolvedTicketsProvider = Provider<AsyncValue<List<ResolvedTicket>>>((
+  ref,
+) {
+  return ref.watch(supportTicketSnapshotsProvider).whenData((snap) {
+    if (snap == null) return const [];
+    final since = DateTime.now().subtract(resolvedTicketShownFor);
+    final list =
+        [for (final d in snap.docs) ?ResolvedTicket.fromDoc(d.id, d.data())]
+            .where((t) => t.resolvedAt.isAfter(since))
+            .toList()
+          ..sort((a, b) => b.resolvedAt.compareTo(a.resolvedAt));
+    return list;
+  });
 });

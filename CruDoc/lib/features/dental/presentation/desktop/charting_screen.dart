@@ -467,12 +467,10 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
               alignment: Alignment.centerRight,
               children: [
                 // Pills, search and recall fade while perio is open.
-                AnimatedBuilder(
-                  animation: _t,
-                  builder: (context, child) => Opacity(
-                    opacity: 1 - const Interval(0, 0.5).transform(_t.value),
-                    child: child,
-                  ),
+                FadeTransition(
+                  opacity: Tween<double>(begin: 1, end: 0)
+                      .chain(CurveTween(curve: const Interval(0, 0.5)))
+                      .animate(_t),
                   child: IgnorePointer(
                     ignoring: _perio,
                     child: ExcludeFocus(
@@ -943,13 +941,10 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
                       // The studio fades out as perio grows over it. It
                       // stays built, so scroll and workspaces survive.
                       Positioned.fill(
-                        child: AnimatedBuilder(
-                          animation: _t,
-                          builder: (context, child) => Opacity(
-                            opacity:
-                                1 - const Interval(0, 0.5).transform(_t.value),
-                            child: child,
-                          ),
+                        child: FadeTransition(
+                          opacity: Tween<double>(begin: 1, end: 0)
+                              .chain(CurveTween(curve: const Interval(0, 0.5)))
+                              .animate(_t),
                           child: IgnorePointer(
                             ignoring: _perio,
                             child: ExcludeFocus(

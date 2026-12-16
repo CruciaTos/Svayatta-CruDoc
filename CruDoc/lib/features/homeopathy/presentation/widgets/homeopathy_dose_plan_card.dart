@@ -459,7 +459,7 @@ class _DosePlanSheetState extends ConsumerState<_DosePlanSheet> {
         left: CruSpace.s20,
         right: CruSpace.s20,
         top: CruSpace.s14,
-        bottom: MediaQuery.of(context).viewInsets.bottom + CruSpace.s20,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + CruSpace.s20,
       ),
       child: SingleChildScrollView(
         child: Column(

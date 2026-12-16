@@ -224,32 +224,52 @@ class _RadReportsScreenState extends ConsumerState<RadReportsScreen> {
                         ),
                       ),
                     )
-                  : ListView(
-                      children: [
-                        for (final g in groups.entries) ...[
-                          DentalGroupLabel(
-                            g.key,
-                            trailing: DashFormat.plural(
-                              g.value.length,
-                              'report',
-                            ),
-                          ),
-                          for (var i = 0; i < g.value.length; i++) ...[
-                            if (i > 0)
-                              const CruSeparator(
-                                indent:
-                                    CruSpace.s12 +
-                                    CruSize.monogramRow +
-                                    CruSpace.s12,
-                              ),
-                            _ReportRow(
-                              report: g.value[i].$1,
-                              study: g.value[i].$2,
-                              referrer: referrers[g.value[i].$2.referrerId],
-                            ),
+                  : Builder(
+                      builder: (context) {
+                        final groupList = groups.entries.toList();
+                        final entries = <(int, int)>[
+                          for (var gIdx = 0; gIdx < groupList.length; gIdx++) ...[
+                            (gIdx, -1),
+                            for (var i = 0; i < groupList[gIdx].value.length; i++)
+                              (gIdx, i),
                           ],
-                        ],
-                      ],
+                        ];
+                        return ListView.builder(
+                          itemCount: entries.length,
+                          itemBuilder: (context, idx) {
+                            final (gIdx, i) = entries[idx];
+                            final g = groupList[gIdx];
+                            if (i < 0) {
+                              return DentalGroupLabel(
+                                g.key,
+                                trailing: DashFormat.plural(
+                                  g.value.length,
+                                  'report',
+                                ),
+                              );
+                            }
+                            final item = g.value[i];
+                            final row = _ReportRow(
+                              report: item.$1,
+                              study: item.$2,
+                              referrer: referrers[item.$2.referrerId],
+                            );
+                            if (i == 0) return row;
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const CruSeparator(
+                                  indent:
+                                      CruSpace.s12 +
+                                      CruSize.monogramRow +
+                                      CruSpace.s12,
+                                ),
+                                row,
+                              ],
+                            );
+                          },
+                        );
+                      },
                     ),
             ),
           ),

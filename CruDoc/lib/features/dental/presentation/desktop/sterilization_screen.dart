@@ -398,22 +398,42 @@ class _SterilizationScreenState extends ConsumerState<SterilizationScreen> {
                         ),
                       ),
                     )
-                  : ListView(
-                      children: [
-                        for (final e in groups.entries) ...[
-                          DentalGroupLabel(
-                            e.key,
-                            trailing: DashFormat.plural(
-                              e.value.length,
-                              'cycle',
-                            ),
-                          ),
-                          for (var i = 0; i < e.value.length; i++) ...[
-                            if (i > 0) const CruSeparator(indent: 12 + 76 + 12),
-                            _CycleRow(log: e.value[i]),
+                  : Builder(
+                      builder: (context) {
+                        final groupList = groups.entries.toList();
+                        final entries = <(int, int)>[
+                          for (var g = 0; g < groupList.length; g++) ...[
+                            (g, -1),
+                            for (var i = 0; i < groupList[g].value.length; i++)
+                              (g, i),
                           ],
-                        ],
-                      ],
+                        ];
+                        return ListView.builder(
+                          itemCount: entries.length,
+                          itemBuilder: (context, idx) {
+                            final (g, i) = entries[idx];
+                            final entry = groupList[g];
+                            if (i < 0) {
+                              return DentalGroupLabel(
+                                entry.key,
+                                trailing: DashFormat.plural(
+                                  entry.value.length,
+                                  'cycle',
+                                ),
+                              );
+                            }
+                            final row = _CycleRow(log: entry.value[i]);
+                            if (i == 0) return row;
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const CruSeparator(indent: 12 + 76 + 12),
+                                row,
+                              ],
+                            );
+                          },
+                        );
+                      },
                     ),
             ),
           ),

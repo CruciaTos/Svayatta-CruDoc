@@ -315,42 +315,43 @@ class _RemindAllSheetState extends ConsumerState<_RemindAllSheet> {
               ),
             ),
             Flexible(
-              child: ListView(
+              child: ListView.builder(
                 shrinkWrap: true,
                 padding: const EdgeInsets.only(bottom: CruSpace.s12),
-                children: [
-                  for (final g in widget.groups)
-                    MobileRow(
-                      leading: MobileAvatar(name: g.name, size: 32),
-                      title: g.name,
-                      subtitle: g.detail,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            DashFormat.rupees(g.total),
-                            style: MobileType.callout.tabular.tint(c.label),
+                itemCount: widget.groups.length,
+                itemBuilder: (context, index) {
+                  final g = widget.groups[index];
+                  return MobileRow(
+                    leading: MobileAvatar(name: g.name, size: 32),
+                    title: g.name,
+                    subtitle: g.detail,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          DashFormat.rupees(g.total),
+                          style: MobileType.callout.tabular.tint(c.label),
+                        ),
+                        const SizedBox(width: CruSpace.s12),
+                        if (_sent.contains(g.key))
+                          CruIcon(
+                            CruIcons.check,
+                            size: 18,
+                            strokeWidth: 2.4,
+                            color: c.greenText,
+                          )
+                        else
+                          _Capsule(
+                            label: 'Send',
+                            onTap: () async {
+                              setState(() => _sent.add(g.key));
+                              await _send(context, ref, g, widget.clinic);
+                            },
                           ),
-                          const SizedBox(width: CruSpace.s12),
-                          if (_sent.contains(g.key))
-                            CruIcon(
-                              CruIcons.check,
-                              size: 18,
-                              strokeWidth: 2.4,
-                              color: c.greenText,
-                            )
-                          else
-                            _Capsule(
-                              label: 'Send',
-                              onTap: () async {
-                                setState(() => _sent.add(g.key));
-                                await _send(context, ref, g, widget.clinic);
-                              },
-                            ),
-                        ],
-                      ),
+                      ],
                     ),
-                ],
+                  );
+                },
               ),
             ),
           ],

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/files/data/file_offer_model.dart';
 import 'package:doctor_management_app/features/files/data/file_offers_repository.dart';
 import 'package:doctor_management_app/features/files/lan/lan_server.dart';
@@ -86,7 +87,7 @@ class WifiOffers {
   StreamSubscription<List<FileOffer>>? _sentSub;
   StreamSubscription<List<FileOffer>>? _incomingSub;
   StreamSubscription<List<ConnectivityResult>>? _netSub;
-  Timer? _timer;
+  LifecyclePeriodicTimer? _timer;
   List<FileOffer> _incoming = const [];
   final Set<String> _served = {};
   bool _trying = false;
@@ -113,7 +114,11 @@ class WifiOffers {
           _updateNotice();
           unawaited(_tryWaiting());
         }, onError: (Object e) => debugPrint('[WifiOffers] incoming: $e'));
-    _timer = Timer.periodic(_every, (_) => unawaited(_tryWaiting()));
+    _timer = LifecyclePeriodicTimer(
+      _every,
+      (_) => unawaited(_tryWaiting()),
+      fireOnResume: true,
+    );
     _netSub = Connectivity().onConnectivityChanged.listen(
       (_) => Future.delayed(const Duration(seconds: 2), _tryWaiting),
     );

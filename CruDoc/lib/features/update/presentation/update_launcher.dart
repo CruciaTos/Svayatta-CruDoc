@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/update/models/app_release.dart';
 import 'package:doctor_management_app/core/update/models/update_check_result.dart';
 import 'package:doctor_management_app/core/update/models/update_progress.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/update/controllers/update_controller.dart';
 import 'package:doctor_management_app/features/update/presentation/update_available_dialog.dart';
 
@@ -41,7 +42,7 @@ class _UpdateLauncherState extends ConsumerState<UpdateLauncher> {
   static const _minTimeAway = Duration(seconds: 30);
 
   Timer? _first;
-  Timer? _again;
+  LifecyclePeriodicTimer? _again;
   AppLifecycleListener? _lifecycle;
   DateTime? _wentAwayAt;
 
@@ -63,7 +64,7 @@ class _UpdateLauncherState extends ConsumerState<UpdateLauncher> {
       _prompt(next);
     });
     _first = Timer(_firstCheckDelay, _check);
-    _again = Timer.periodic(_recheckEvery, (_) => _check());
+    _again = LifecyclePeriodicTimer(_recheckEvery, (_) => _check());
     _lifecycle = AppLifecycleListener(
       // Hidden (minimised on Windows, backgrounded on Android) — not just
       // losing focus to another window, which is only "inactive".

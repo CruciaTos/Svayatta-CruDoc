@@ -154,21 +154,21 @@ class _AllTasksScreenState extends ConsumerState<AllTasksScreen> {
         ? ref.watch(clinicTreatmentPlansProvider)
         : null;
     final labCases = labOn ? ref.watch(allLabCasesProvider) : null;
-    final patientsAsync = (radiologyOn || plansOn || labOn)
-        ? ref.watch(patientsStreamProvider)
+    final patientsByIdAsync = (radiologyOn || plansOn || labOn)
+        ? ref.watch(patientsByIdProvider)
         : null;
 
     final loading =
         (radiologyOn && studiesAsync?.value == null) ||
         (plansOn &&
-            (planItemsAsync?.value == null || patientsAsync?.value == null));
+            (planItemsAsync?.value == null ||
+                patientsByIdAsync?.value == null));
 
-    final patients = patientsAsync?.value ?? const <Patient>[];
     final board = buildTaskBoard(
       studies: studiesAsync?.value,
       referrers: referrers,
       planItems: planItemsAsync?.value,
-      patientsById: {for (final p in patients) p.id: p},
+      patientsById: patientsByIdAsync?.value ?? const <String, Patient>{},
       now: now,
       labCases: labCases,
     );

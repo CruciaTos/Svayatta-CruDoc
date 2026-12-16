@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import 'package:doctor_management_app/core/models/device_session.dart';
 import 'package:doctor_management_app/core/utils/device_info_helper.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
 
 /// Manages active device sessions for doctors and enforces single-device
@@ -21,7 +22,7 @@ class DeviceSessionService {
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sessionSub;
-  Timer? _heartbeatTimer;
+  LifecyclePeriodicTimer? _heartbeatTimer;
 
   String? _localSessionToken;
   String? _monitoredDoctorId;
@@ -430,7 +431,7 @@ class DeviceSessionService {
   /// Heartbeat updates lastActiveAt on Firestore every 5 minutes.
   void _startHeartbeat(String doctorId, String token) {
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(minutes: 5), (_) async {
+    _heartbeatTimer = LifecyclePeriodicTimer(const Duration(minutes: 5), (_) async {
       try {
         await FirebaseFirestore.instance
             .collection('users')

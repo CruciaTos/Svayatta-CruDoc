@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' hide showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
+import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -95,7 +95,7 @@ class _AbhaFlowDialogState extends State<_AbhaFlowDialog> {
   bool _noMobileAbhaFound = false;
 
   // OTP timer
-  Timer? _timer;
+  DateTime? _countdownEndsAt;
   int _secondsLeft = 0;
   int _resendsLeft = 2;
 
@@ -125,7 +125,7 @@ class _AbhaFlowDialogState extends State<_AbhaFlowDialog> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _stopCountdown();
     _aadhaarCtrl.clear();
     _identifierCtrl.clear();
     _otpCtrl.clear();
@@ -137,26 +137,36 @@ class _AbhaFlowDialogState extends State<_AbhaFlowDialog> {
     super.dispose();
   }
 
+  void _onCountdownTick() {
+    final endsAt = _countdownEndsAt;
+    if (!mounted || endsAt == null) {
+      _stopCountdown();
+      return;
+    }
+    final remaining = endsAt.difference(DateTime.now()).inSeconds;
+    if (remaining <= 0) {
+      _stopCountdown();
+      setState(() => _secondsLeft = 0);
+    } else if (remaining != _secondsLeft) {
+      setState(() => _secondsLeft = remaining);
+    }
+  }
+
+  void _stopCountdown() {
+    _countdownEndsAt = null;
+    SecondClock.instance.removeListener(_onCountdownTick);
+  }
+
   void _startCountdown() {
-    _timer?.cancel();
+    _stopCountdown();
+    _countdownEndsAt = DateTime.now().add(const Duration(seconds: 60));
     setState(() => _secondsLeft = 60);
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) {
-        t.cancel();
-        return;
-      }
-      if (_secondsLeft <= 1) {
-        t.cancel();
-        setState(() => _secondsLeft = 0);
-      } else {
-        setState(() => _secondsLeft--);
-      }
-    });
+    SecondClock.instance.addListener(_onCountdownTick);
   }
 
   void _switchTab(_AbhaTab tab) {
     if (_busy || _tab == tab) return;
-    _timer?.cancel();
+    _stopCountdown();
     setState(() {
       _tab = tab;
       _step = _FlowStep.input;

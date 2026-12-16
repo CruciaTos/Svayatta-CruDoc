@@ -13,6 +13,7 @@ import 'package:doctor_management_app/features/files/data/file_offers_repository
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
 import 'package:doctor_management_app/features/files/data/wifi_offers.dart';
 import 'package:doctor_management_app/features/files/lan/lan_server.dart';
+import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/team/data/team_providers.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -222,7 +223,8 @@ class _IncomingOffersCardState extends ConsumerState<IncomingOffersCard> {
     if (offers.isEmpty) return const SizedBox.shrink();
 
     final members = ref.watch(clinicMembersProvider).value ?? const [];
-    final patients = ref.watch(patientsStreamProvider).value ?? const [];
+    final patientsById =
+        ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
 
     // Group offers by batchId
     final batches = <String, List<FileOffer>>{};
@@ -237,7 +239,7 @@ class _IncomingOffersCardState extends ConsumerState<IncomingOffersCard> {
             context,
             entry.value,
             members,
-            patients,
+            patientsById,
             _processingBatches.contains(entry.key),
           ),
       ],
@@ -248,7 +250,7 @@ class _IncomingOffersCardState extends ConsumerState<IncomingOffersCard> {
     BuildContext context,
     List<FileOffer> batch,
     List<dynamic> members,
-    List<dynamic> patients,
+    Map<String, Patient> patientsById,
     bool isProcessing,
   ) {
     final c = context.cru;
@@ -258,8 +260,8 @@ class _IncomingOffersCardState extends ConsumerState<IncomingOffersCard> {
         ? (sender!.name.startsWith('Dr') ? sender.name : 'Dr. ${sender.name}')
         : 'A colleague';
 
-    final patient = patients.where((p) => p.id == first.patientId).firstOrNull;
-    final patientName = patient?.fullName?.trim().isNotEmpty == true
+    final patient = patientsById[first.patientId];
+    final patientName = patient?.fullName.trim().isNotEmpty == true
         ? patient!.fullName.trim()
         : 'Patient';
 

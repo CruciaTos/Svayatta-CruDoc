@@ -1,5 +1,4 @@
-import 'dart:convert';
-
+import 'package:doctor_management_app/core/utils/json_isolate.dart';
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -200,7 +199,7 @@ Future<ScaleLoad> loadOutcomeScales({
   for (final path in assets) {
     try {
       final text = await from.loadString(path);
-      final decoded = jsonDecode(text);
+      final decoded = await decodeJsonInBackground(text);
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('the file must hold one JSON object');
       }

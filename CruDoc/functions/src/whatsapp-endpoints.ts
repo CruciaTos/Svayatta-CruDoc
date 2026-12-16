@@ -147,14 +147,14 @@ export const whatsappWebhook = onRequest(
       }
     }
 
-    // Acknowledge first, then work. Meta retries anything it does not see a
-    // 200 for within seconds, and disables a callback that keeps failing.
-    res.status(200).send("EVENT_RECEIVED");
-
+    // Work first, then acknowledge: Cloud Functions throttles the CPU once the
+    // response is sent, so work after it can be cut off. Always 200 so Meta
+    // does not retry or disable the callback.
     try {
       await processWebhook(req.body);
     } catch (err) {
       console.error("[WhatsApp Webhook] processing failed", err);
     }
+    res.status(200).send("EVENT_RECEIVED");
   },
 );

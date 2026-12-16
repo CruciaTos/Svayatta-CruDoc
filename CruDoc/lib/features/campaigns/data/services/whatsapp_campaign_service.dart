@@ -47,14 +47,30 @@ class WhatsAppCampaignService {
     required String clinicPhone,
     required List<WhatsAppCampaignRecipient> recipients,
   }) async {
-    final res = await _functions.call('enqueueCampaign', {
-      'campaignId': campaignId,
-      'message': message,
-      'clinicName': clinicName,
-      'clinicPhone': clinicPhone,
-      'recipients': [for (final r in recipients) r.toMap()],
-    });
-    return WhatsAppEnqueueResult.fromMap(Map<String, dynamic>.from(res as Map));
+    // The server takes at most 1000 recipients a call; re-sends are idempotent.
+    var queued = 0, alreadyQueued = 0;
+    final skipped = <String, int>{};
+    for (var i = 0; i < recipients.length || i == 0; i += 1000) {
+      final res = await _functions.call('enqueueCampaign', {
+        'campaignId': campaignId,
+        'message': message,
+        'clinicName': clinicName,
+        'clinicPhone': clinicPhone,
+        'recipients': [
+          for (final r in recipients.skip(i).take(1000)) r.toMap(),
+        ],
+      });
+      final part =
+          WhatsAppEnqueueResult.fromMap(Map<String, dynamic>.from(res as Map));
+      queued += part.queued;
+      alreadyQueued += part.alreadyQueued;
+      part.skipped.forEach((k, n) => skipped[k] = (skipped[k] ?? 0) + n);
+    }
+    return WhatsAppEnqueueResult(
+      queued: queued,
+      alreadyQueued: alreadyQueued,
+      skipped: skipped,
+    );
   }
 }
 

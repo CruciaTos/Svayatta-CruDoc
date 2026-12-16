@@ -1118,9 +1118,11 @@ service cloud.firestore {
       // screen find a profile the Super Admin created before first sign-in.
       allow get: if isSuperAdmin()
         || isSelf(userId)
-        || (isAuthenticated() && resource.data.email == request.auth.token.email);
+        || (isAuthenticated() && resource.data.email == request.auth.token.email
+            && request.auth.token.email_verified == true);
       allow list: if isSuperAdmin()
-        || (isAuthenticated() && resource.data.email == request.auth.token.email);
+        || (isAuthenticated() && resource.data.email == request.auth.token.email
+            && request.auth.token.email_verified == true);
 
       // Subscription/entitlement fields are written only by the
       // youpiWebhook (a verified UPI payment) / startDoctorTrial Cloud Functions (admin

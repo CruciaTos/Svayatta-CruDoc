@@ -35,6 +35,8 @@ import {
 } from "./whatsapp/tenants";
 import {recordApiUsage} from "./api-usage";
 import {requirePlanModule} from "./clinic-app-guard";
+import {loadCaller, requirePerm} from "./clinic";
+import {getDb} from "./whatsapp/db";
 
 /**
  * The per-clinic WhatsApp campaign path: a callable the app invokes to queue a
@@ -84,6 +86,8 @@ interface EnqueueCampaignData {
   recipients?: unknown;
 }
 
+const MAX_CAMPAIGN_RECIPIENTS = 1000;
+
 function asString(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
@@ -103,6 +107,12 @@ export const enqueueCampaign = onCall({region: REGION}, async (request) => {
   }
   // Campaigns come with the WhatsApp, SMS & Email module.
   await requirePlanModule(doctorId, "omnichannel_messaging", "Campaigns");
+  // Staff need the clinic's messaging permission to send in its name.
+  const me = (await getDb().collection("users").doc(doctorId).get()).data() ?? {};
+  const clinicId = typeof me.clinicId === "string" && me.clinicId ?
+    me.clinicId :
+    doctorId;
+  requirePerm(await loadCaller(request, clinicId), "messaging");
 
   const data = (request.data || {}) as EnqueueCampaignData;
   const campaignId = asString(data.campaignId).trim();
@@ -127,6 +137,12 @@ export const enqueueCampaign = onCall({region: REGION}, async (request) => {
   }
   if (!recipients.length) {
     throw new HttpsError("invalid-argument", "recipients is empty.");
+  }
+  if (recipients.length > MAX_CAMPAIGN_RECIPIENTS) {
+    throw new HttpsError(
+      "invalid-argument",
+      `A campaign can have at most ${MAX_CAMPAIGN_RECIPIENTS} recipients.`,
+    );
   }
 
   // A reauth-required tenant must reconnect before anything queues for it; a
@@ -163,6 +179,9 @@ export const enqueueCampaign = onCall({region: REGION}, async (request) => {
       kind: "campaign",
       patientId: m.patientId ?? undefined,
       dedupeKey: m.dedupeKey,
+      // Not due yet, so onWhatsAppOutboxQueued skips it and the per-minute
+      // drain sends campaign rows at its own rate.
+      notBefore: new Date(Date.now() + 60_000),
     });
     if (result.created) queued++;
   }

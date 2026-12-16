@@ -22,6 +22,23 @@ const GEMINI_MODEL = "gemini-3.5-flash";
 const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
 /**
+ * Replaces the patient's name (whole, and each part of 3+ letters) in [text]
+ * with "the patient", case-insensitively. Used on the direct Gemini path; the
+ * gateway masks names itself.
+ */
+function maskPatientName(text: string, name: string): string {
+  const parts = [name, ...name.split(/\s+/)].filter((p) => p.length >= 3);
+  let out = text;
+  for (const part of parts) {
+    out = out.replace(
+      new RegExp(part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+      "the patient",
+    );
+  }
+  return out;
+}
+
+/**
  * Doctor-authenticated audio transcription callable function.
  * Transcribes audio recordings using Gemini multimodal capability.
  */
@@ -88,10 +105,11 @@ export const transcribeVoiceAudio = onCall(
           throw new HttpsError("failed-precondition", "Transcription service is currently unconfigured.");
         }
 
-        const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+        const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
+        // Audio cannot be masked: a spoken name goes to Gemini as is.
         const response = await fetch(url, {
           method: "POST",
-          headers: {"Content-Type": "application/json"},
+          headers: {"Content-Type": "application/json", "x-goog-api-key": apiKey},
           body: JSON.stringify({
             contents,
             generationConfig,
@@ -177,15 +195,17 @@ CRITICAL: Return ONLY valid raw JSON with NO markdown formatting, NO backticks, 
           throw new HttpsError("failed-precondition", "AI Scribe service is currently unconfigured.");
         }
 
-        const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+        const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
         const response = await fetch(url, {
           method: "POST",
-          headers: {"Content-Type": "application/json"},
+          headers: {"Content-Type": "application/json", "x-goog-api-key": apiKey},
           body: JSON.stringify({
             system_instruction: {
               parts: [{text: systemPrompt}],
             },
-            contents,
+            contents: maskName ?
+              [{role: "user", parts: [{text: maskPatientName(transcript, maskName)}]}] :
+              contents,
             generationConfig,
           }),
         });

@@ -193,10 +193,6 @@ export const startDoctorTrial = onCall(
       const patch: Record<string, unknown> = {};
       if (existing.role !== "doctor") patch.role = "doctor";
       if (existing.isDeleted !== false) patch.isDeleted = false;
-      if (data.modules && Array.isArray(data.modules)) {
-        patch.enabledModules = modules;
-        patch.allowMultiDevice = allowMultiDevice;
-      }
       if (Object.keys(patch).length > 0) {
         await userRef.set(patch, {merge: true});
       }
@@ -205,10 +201,15 @@ export const startDoctorTrial = onCall(
         started: false,
         alreadyActive: true,
         validUntil: new Date(expiresMs).toISOString(),
-        enabledModules: Array.isArray(existing.enabledModules) && !data.modules ?
+        enabledModules: Array.isArray(existing.enabledModules) ?
           existing.enabledModules :
-          modules,
+          [],
       };
+    }
+
+    // One trial per account: an expired or cancelled trial is not restarted.
+    if (existing.trialStartedAt) {
+      return {started: false, alreadyActive: false, trialUsed: true};
     }
 
     const now = Timestamp.now();
@@ -231,7 +232,10 @@ export const startDoctorTrial = onCall(
     );
 
     try {
+      // Merge so other claims (e.g. nonClinicalOwner) survive.
+      const authUser = await admin.auth().getUser(uid);
       await admin.auth().setCustomUserClaims(uid, {
+        ...(authUser.customClaims ?? {}),
         role: "doctor",
         enabledModules: modules,
       });

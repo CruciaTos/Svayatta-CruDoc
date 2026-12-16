@@ -282,20 +282,30 @@ export async function cleanupEligibleBlobs(
         const sha256 = blobDoc.id;
         const sizeBytes = Number(data.sizeBytes) || 0;
 
-        // 1. Delete bucket objects (original and view)
+        // 1. Re-read in a transaction: a new reference may have arrived since
+        // the scan. Only if refCount is still 0 do we delete the doc (this
+        // claims the purge), and only then the bytes.
+        const stillUnreferenced = await db.runTransaction(async (txn) => {
+          const fresh = await txn.get(blobDoc.ref);
+          if (!fresh.exists || (Number(fresh.data()?.refCount) || 0) !== 0) {
+            return false;
+          }
+          txn.delete(blobDoc.ref);
+          return true;
+        });
+        if (!stillUnreferenced) continue;
+
+        // 2. Delete bucket objects (original and view)
         if (bucket) {
           await bucket.file(`clinic-blobs/${clinicId}/${sha256}/original`).delete().catch(() => undefined);
           await bucket.file(`clinic-blobs/${clinicId}/${sha256}/view`).delete().catch(() => undefined);
         }
 
-        // 2. Delete all refs subcollection documents
+        // 3. Delete all refs subcollection documents
         const refsSnap = await blobDoc.ref.collection("refs").get();
         for (const r of refsSnap.docs) {
           await r.ref.delete().catch(() => undefined);
         }
-
-        // 3. Delete blob doc
-        await blobDoc.ref.delete().catch(() => undefined);
 
         // 4. Subtract storage usage from clinic
         if (sizeBytes > 0) {

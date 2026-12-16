@@ -379,34 +379,6 @@ export const createAppointment = functions.onRequest(
       // clinic (its id is the owner's uid), the visit to this doctor.
       const clinicId = clinicOf(doctorId, doctorDoc.data());
 
-      // ---- Reject a slot that is already taken ----
-      // The voice platform documents the provider call as the real
-      // availability check -- its local UNIQUE(doctor_id, slot_start) is
-      // only a last-resort guard, and it cannot see appointments the
-      // doctor booked inside the app. Without this check two concurrent
-      // callers both get a confirmation for the same slot.
-      const scheduledEnd = new Date(
-        scheduledStart.getTime() + durationMinutes * 60_000,
-      );
-      const conflictId = await findConflictingAppointment(
-        clinicId,
-        doctorId,
-        scheduledStart,
-        scheduledEnd,
-      );
-      if (conflictId) {
-        console.warn(
-          `Rejected AI booking for doctor ${doctorId} at ` +
-          `${scheduledStart.toISOString()} -- conflicts with ${conflictId}`,
-        );
-        res.status(409).json({
-          success: false,
-          error: "Slot no longer available",
-          conflict_appointment_id: conflictId,
-        });
-        return;
-      }
-
       // ---- Find or create patient ----
       const patientId = await findOrCreatePatient(
         clinicId,
@@ -443,9 +415,40 @@ export const createAppointment = functions.onRequest(
         updatedAt: now,
       };
 
-      const appointmentRef = await getDb()
-        .collection("appointments")
-        .add(appointmentData);
+      // ---- Reject a slot that is already taken, and create ----
+      // The voice platform documents the provider call as the real
+      // availability check; its local UNIQUE(doctor_id, slot_start) cannot
+      // see appointments booked inside the app. The check and the write
+      // share one transaction so two concurrent callers cannot both get
+      // the same slot (same approach as bookFollowUpAppointment).
+      const scheduledEnd = new Date(
+        scheduledStart.getTime() + durationMinutes * 60_000,
+      );
+      const appointmentRef = getDb().collection("appointments").doc();
+      const conflictId = await getDb().runTransaction(async (tx) => {
+        const snapshot = await tx.get(
+          busyQuery(clinicId, scheduledStart, scheduledEnd),
+        );
+        const startMillis = scheduledStart.getTime();
+        const endMillis = scheduledEnd.getTime();
+        const clash = busyIntervalsFrom(snapshot.docs, clinicId, doctorId)
+          .find((b) => b.start < endMillis && startMillis < b.end);
+        if (clash) return clash.id;
+        tx.set(appointmentRef, appointmentData);
+        return null;
+      });
+      if (conflictId) {
+        console.warn(
+          `Rejected AI booking for doctor ${doctorId} at ` +
+          `${scheduledStart.toISOString()} -- conflicts with ${conflictId}`,
+        );
+        res.status(409).json({
+          success: false,
+          error: "Slot no longer available",
+          conflict_appointment_id: conflictId,
+        });
+        return;
+      }
 
       console.log(
         `AI receptionist created appointment ${appointmentRef.id} ` +
@@ -667,9 +670,8 @@ export const cancelAppointment = functions.onRequest(
         await docRef.update({
           status: "cancelled",
           isDeleted: true,
-          therapistNotes: reason ?
-            `Cancelled by AI receptionist: ${reason}` :
-            (existing.therapistNotes ?? null),
+          // Own field: therapistNotes is the clinician's, not ours to overwrite.
+          cancelReason: reason ? `Cancelled by AI receptionist: ${reason}` : null,
           updatedAt: admin.firestore.Timestamp.now(),
         });
         console.log(
@@ -777,31 +779,13 @@ export async function loadBusyIntervals(
 }
 
 /**
- * Returns the id of an appointment overlapping [start, end) for this
- * doctor, or null when the slot is free.
- */
-async function findConflictingAppointment(
-  clinicId: string,
-  doctorId: string,
-  start: Date,
-  end: Date,
-): Promise<string | null> {
-  const busy = await loadBusyIntervals(clinicId, doctorId, start, end);
-  const startMillis = start.getTime();
-  const endMillis = end.getTime();
-  const clash = busy.find((b) => b.start < endMillis && startMillis < b.end);
-  return clash ? clash.id : null;
-}
-
-/**
  * Books one appointment for an existing patient, refusing if the doctor's
  * calendar already has a blocking visit overlapping it.
  *
  * Used by the WhatsApp follow-up flow, where two patients can pick the same
  * slot a second apart. The conflict check and the write share one Firestore
  * transaction (a transaction re-runs if a competing write lands between the
- * read and the commit), which createAppointment's check-then-add does not.
- * That handler is left as it is.
+ * read and the commit), as createAppointment's now does.
  *
  * Writes the same document shape as createAppointment, which carries every
  * field Visit.fromMap reads (lib/features/appointments/data/model/
@@ -925,7 +909,7 @@ async function findOrCreatePatient(
 
   const patientRef = await getDb().collection("patients").add(patientData);
   console.log(
-    `AI receptionist created patient ${patientRef.id} (${name}, ${phone})`,
+    `AI receptionist created patient ${patientRef.id}`,
   );
   return patientRef.id;
 }

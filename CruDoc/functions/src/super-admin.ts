@@ -41,9 +41,8 @@ export const logAdminAction = functions.region("asia-south1").https.onCall(async
     );
   }
 
+  // The actor comes from the verified token, never from the client.
   const {
-    adminEmail,
-    adminName,
     actionType,
     targetDoctorId,
     targetDoctorName,
@@ -57,8 +56,8 @@ export const logAdminAction = functions.region("asia-south1").https.onCall(async
 
   try {
     const logEntry: Record<string, unknown> = {
-      adminEmail: adminEmail || context.auth.token.email,
-      adminName: adminName || context.auth.token.name || "Admin",
+      adminEmail: context.auth.token.email || null,
+      adminName: context.auth.token.name || "Admin",
       actionType,
       targetDoctorId: targetDoctorId || null,
       targetDoctorName: targetDoctorName || null,
@@ -510,23 +509,24 @@ export const sendAnnouncement = functions.region("asia-south1").https.onCall(asy
     }
 
     const doctorsSnapshot = await doctorsQuery.get();
-    const batch = db.batch();
     const now = admin.firestore.Timestamp.now();
 
-    doctorsSnapshot.docs.forEach((doc: admin.firestore.QueryDocumentSnapshot) => {
-      const notifRef = db.collection("notifications").doc();
-      batch.set(notifRef, {
-        doctorId: doc.id,
-        title,
-        message,
-        type: "announcement",
-        read: false,
-        createdAt: now,
-        sentBy: context.auth?.token.email || "unknown",
+    // Firestore allows 500 writes a batch; stay under it.
+    for (let i = 0; i < doctorsSnapshot.docs.length; i += 400) {
+      const batch = db.batch();
+      doctorsSnapshot.docs.slice(i, i + 400).forEach((doc: admin.firestore.QueryDocumentSnapshot) => {
+        batch.set(db.collection("notifications").doc(), {
+          doctorId: doc.id,
+          title,
+          message,
+          type: "announcement",
+          read: false,
+          createdAt: now,
+          sentBy: context.auth?.token.email || "unknown",
+        });
       });
-    });
-
-    await batch.commit();
+      await batch.commit();
+    }
 
     // Log audit
     await logAudit(context, "sentAnnouncement", undefined, undefined, undefined, {

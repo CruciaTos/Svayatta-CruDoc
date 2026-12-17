@@ -1,0 +1,584 @@
+part of 'mobile_schedule.dart';
+
+/// The calendar card's blue: the nav bar's gradient, deep navy into royal
+/// blue, so the white day card sits between two blue anchors.
+const _calNavy = Color(0xFF1E2B6F);
+const _calRoyal = Color(0xFF3454D1);
+
+/// The calendar's hero card: a diagonal navy-to-royal gradient with a soft
+/// blue glow behind its top-right corner. Everything inside reads white.
+class _Glass extends StatelessWidget {
+  const _Glass({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(CruRadius.card),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_calNavy, _calRoyal],
+          ),
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment.topRight,
+              radius: 0.9,
+              colors: [
+                const Color(0xFF8FA8FF).withValues(alpha: 0.35),
+                const Color(0xFF8FA8FF).withValues(alpha: 0),
+              ],
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s8,
+              CruSpace.s8,
+              CruSpace.s8,
+              CruSpace.s4,
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Weekday initials above the week strip and the month grid. They stay put
+/// while the days move beneath them; today's column is tinted when today is
+/// on screen.
+class _WeekdayInitials extends StatelessWidget {
+  const _WeekdayInitials({required this.today});
+
+  final DateTime? today;
+
+  static const _letters = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  @override
+  Widget build(BuildContext context) {
+    // Always on the blue calendar card: muted white, today's column full.
+    const accent = Colors.white;
+    final ink = Colors.white.withValues(alpha: 0.6);
+    return Padding(
+      padding: EdgeInsets.zero,
+      child: Row(
+        children: [
+          for (var i = 0; i < 7; i++)
+            Expanded(
+              child: Text(
+                _letters[i],
+                textAlign: TextAlign.center,
+                style: MobileType.micro
+                    .copyWith(
+                      fontSize: 14,
+                      height: 18 / 14,
+                      fontWeight: FontWeight.w700,
+                    )
+                    .tint(today?.weekday == i + 1 ? accent : ink),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One day in the week strip or the month grid: a number in a circle and a
+/// dot when the day is booked.
+class _DayCell extends ConsumerWidget {
+  const _DayCell({
+    required this.day,
+    required this.selected,
+    required this.today,
+    required this.onSelect,
+  });
+
+  static const rowHeight = 44.0;
+
+  final DateTime day;
+  final DateTime selected;
+  final DateTime today;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // On the blue calendar card: white numbers, the selected day a white
+    // circle with bold blue text.
+    const ink = Colors.white;
+    const selFill = Colors.white;
+    const selText = _calRoyal;
+    const accent = Colors.white;
+    final isSel = ApptsBuilder.sameDay(day, selected);
+    final isToday = ApptsBuilder.sameDay(day, today);
+    final count = ref.watch(apptDayItemsProvider(day)).value?.length ?? 0;
+    return CruPressable(
+      onTap: () => onSelect(day),
+      semanticLabel: DateFormat('EEEE d MMMM').format(day),
+      scaleOnPress: false,
+      builder: (context, _) => SizedBox(
+        height: rowHeight,
+        child: Column(
+          children: [
+            AnimatedContainer(
+              duration: CruMotion.of(context, CruMotion.fast),
+              curve: CruMotion.curve,
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isSel
+                    ? selFill
+                    : accent.withValues(alpha: isToday ? 0.28 : 0.1),
+              ),
+              child: Text(
+                '${day.day}',
+                style: MobileType.date.tabular
+                    .copyWith(
+                      fontSize: 16,
+                      fontWeight: isSel ? FontWeight.w700 : FontWeight.w400,
+                    )
+                    .tint(isSel ? selText : ink),
+              ),
+            ),
+            const SizedBox(height: CruSpace.s4),
+            SizedBox(
+              height: 4,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < count.clamp(0, 3); i++)
+                    Container(
+                      width: 4,
+                      height: 4,
+                      margin: EdgeInsets.only(left: i == 0 ? 0 : 3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accent.withValues(alpha: 0.7),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Seven days; swipe it for other weeks. A dot marks booked days.
+class _WeekStrip extends StatelessWidget {
+  const _WeekStrip({
+    required this.start,
+    required this.selected,
+    required this.today,
+    required this.onSelect,
+  });
+
+  final DateTime start;
+  final DateTime selected;
+  final DateTime today;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.zero,
+      child: Row(
+        children: [
+          for (var i = 0; i < 7; i++)
+            Expanded(
+              child: _DayCell(
+                day: start.add(Duration(days: i)),
+                selected: selected,
+                today: today,
+                onSelect: onSelect,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The grip under the calendar: pull the list down to open the month,
+/// or tap it. A small bar, so it reads as something to drag.
+class _PullTab extends StatelessWidget {
+  const _PullTab({
+    required this.open,
+    required this.onTap,
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+  });
+
+  final bool open;
+  final VoidCallback onTap;
+  final VoidCallback onDragStart;
+  final ValueChanged<double> onDragUpdate;
+  final ValueChanged<double> onDragEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = mobileInk(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onVerticalDragStart: (_) => onDragStart(),
+      onVerticalDragUpdate: (d) => onDragUpdate(d.delta.dy),
+      onVerticalDragEnd: (d) => onDragEnd(d.primaryVelocity ?? 0),
+      onVerticalDragCancel: () => onDragEnd(0),
+      child: Semantics(
+        button: true,
+        label: open ? 'Fold the month' : 'Show the month',
+        child: SizedBox(
+          height: 20,
+          child: Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: ShapeDecoration(
+                color: ink.withValues(alpha: 0.25),
+                shape: const StadiumBorder(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Month pages count from January 1900, so a page is always the same
+/// month whatever today is.
+const _monthEpoch = 1900;
+
+int _monthPage(DateTime month) =>
+    (month.year - _monthEpoch) * 12 + month.month - 1;
+
+DateTime _pageMonth(int page) =>
+    DateTime(_monthEpoch + page ~/ 12, page % 12 + 1);
+
+/// Today, the previous and next month: under the open month, on the blue
+/// card, so each button is a white disc or pill with blue ink.
+class _MonthStepper extends StatelessWidget {
+  const _MonthStepper({
+    required this.month,
+    required this.today,
+    required this.selected,
+    required this.onStep,
+    required this.onToday,
+  });
+
+  final DateTime month;
+  final DateTime today;
+  final DateTime selected;
+  final ValueChanged<int> onStep;
+  final VoidCallback onToday;
+
+  @override
+  Widget build(BuildContext context) {
+    final atToday =
+        month.year == today.year &&
+        month.month == today.month &&
+        ApptsBuilder.sameDay(selected, today);
+    return Padding(
+      padding: const EdgeInsets.only(top: CruSpace.s4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          if (!atToday) ...[
+            _OnBlueButton(
+              label: 'Today',
+              onTap: () {
+                MobileHaptics.select();
+                onToday();
+              },
+            ),
+            const SizedBox(width: CruSpace.s6),
+          ],
+          _OnBlueButton(
+            icon: CruIcons.chevronLeft,
+            label: 'Previous month',
+            onTap: () {
+              MobileHaptics.select();
+              onStep(-1);
+            },
+          ),
+          const SizedBox(width: CruSpace.s4),
+          _OnBlueButton(
+            icon: CruIcons.chevronRight,
+            label: 'Next month',
+            onTap: () {
+              MobileHaptics.select();
+              onStep(1);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A white disc (icon) or pill (text) with blue ink, for the blue calendar.
+class _OnBlueButton extends StatelessWidget {
+  const _OnBlueButton({this.icon, required this.label, required this.onTap});
+
+  final CruIconData? icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return CruPressable(
+      onTap: onTap,
+      semanticLabel: label,
+      builder: (context, hovered) => Container(
+        height: 30,
+        width: icon == null ? null : 30,
+        padding: icon == null
+            ? const EdgeInsets.symmetric(horizontal: CruSpace.s12)
+            : null,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: Colors.white.withValues(alpha: hovered ? 0.92 : 1),
+          shape: const StadiumBorder(),
+        ),
+        child: icon != null
+            ? CruIcon(icon!, size: 16, strokeWidth: 2.2, color: _calRoyal)
+            : Text(label, style: MobileType.button.tint(_calRoyal)),
+      ),
+    );
+  }
+}
+
+/// The month grid. [t] runs 0 → 1 as it opens: row [anchorRow] (the week
+/// strip) slides from the top down into its slot while the other weeks
+/// fade in around it and the grid grows to full height. At 1 it looks
+/// exactly like a [_MonthPager] page, which takes over once open.
+class _MonthGrid extends StatelessWidget {
+  const _MonthGrid({
+    required this.month,
+    required this.anchorRow,
+    required this.t,
+    required this.selected,
+    required this.today,
+    required this.onSelect,
+    required this.onMonthChange,
+    required this.onToday,
+  });
+
+  final DateTime month;
+  final int anchorRow;
+  final double t;
+  final DateTime selected;
+  final DateTime today;
+  final ValueChanged<DateTime> onSelect;
+  final ValueChanged<DateTime> onMonthChange;
+  final VoidCallback onToday;
+
+  @override
+  Widget build(BuildContext context) {
+    const rowH = _DayCell.rowHeight;
+    final days = ApptsBuilder.monthGrid(month);
+    final weeks = <List<DateTime>>[
+      for (var i = 0; i < days.length; i += 7) days.sublist(i, i + 7),
+    ];
+    final height = rowH + (weeks.length - 1) * rowH * t;
+
+    return Padding(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRect(
+            child: SizedBox(
+              height: height,
+              child: Stack(
+                children: [
+                  for (var i = 0; i < weeks.length; i++)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: (i - anchorRow * (1 - t)) * rowH,
+                      height: rowH,
+                      child: Opacity(
+                        opacity: i == anchorRow ? 1 : t,
+                        child: Row(
+                          children: [
+                            for (final d in weeks[i])
+                              Expanded(
+                                // Days of the neighbouring months fade out as
+                                // the grid opens: the open pager shows none,
+                                // so the hand-over has nothing to pop in.
+                                child: Opacity(
+                                  opacity: d.month == month.month ? 1 : 1 - t,
+                                  child: _DayCell(
+                                    day: d,
+                                    selected: selected,
+                                    today: today,
+                                    onSelect: onSelect,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          // Month stepper; the month's name is in the header above.
+          ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: t,
+              child: Opacity(
+                opacity: t,
+                child: _MonthStepper(
+                  month: month,
+                  today: today,
+                  selected: selected,
+                  onStep: (delta) =>
+                      onMonthChange(DateTime(month.year, month.month + delta)),
+                  onToday: onToday,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The open month, sliding with the finger like the week strip. Its
+/// height follows the slide between months of four, five and six weeks.
+class _MonthPager extends StatelessWidget {
+  const _MonthPager({
+    required this.controller,
+    required this.month,
+    required this.selected,
+    required this.today,
+    required this.onSelect,
+    required this.onPageChanged,
+    required this.onStep,
+    required this.onToday,
+  });
+
+  final PageController controller;
+
+  /// The month the pages settled on.
+  final DateTime month;
+  final DateTime selected;
+  final DateTime today;
+  final ValueChanged<DateTime> onSelect;
+  final ValueChanged<int> onPageChanged;
+  final ValueChanged<int> onStep;
+  final VoidCallback onToday;
+
+  static double _heightOf(int page) =>
+      ApptsBuilder.monthGrid(_pageMonth(page)).length / 7 * _DayCell.rowHeight;
+
+  double get _height {
+    final settled = _monthPage(month).toDouble();
+    final page = controller.hasClients && controller.position.haveDimensions
+        ? (controller.page ?? settled)
+        : settled;
+    final a = page.floor();
+    final ha = _heightOf(a);
+    return ha + (_heightOf(a + 1) - ha) * (page - a);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedBuilder(
+          animation: controller,
+          builder: (context, child) => SizedBox(height: _height, child: child),
+          child: PageView.builder(
+            controller: controller,
+            onPageChanged: onPageChanged,
+            itemBuilder: (context, page) => OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: 0,
+              maxHeight: double.infinity,
+              child: _MonthWeeks(
+                month: _pageMonth(page),
+                selected: selected,
+                today: today,
+                onSelect: onSelect,
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.zero,
+          child: _MonthStepper(
+            month: month,
+            today: today,
+            selected: selected,
+            onStep: onStep,
+            onToday: onToday,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One whole month on a page: every week, days outside the month dimmed.
+class _MonthWeeks extends StatelessWidget {
+  const _MonthWeeks({
+    required this.month,
+    required this.selected,
+    required this.today,
+    required this.onSelect,
+  });
+
+  final DateTime month;
+  final DateTime selected;
+  final DateTime today;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = ApptsBuilder.monthGrid(month);
+    return Padding(
+      padding: EdgeInsets.zero,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < days.length; i += 7)
+            Row(
+              children: [
+                for (final d in days.sublist(i, i + 7))
+                  Expanded(
+                    child: d.month != month.month
+                        ? const SizedBox.shrink()
+                        : _DayCell(
+                            day: d,
+                            selected: selected,
+                            today: today,
+                            onSelect: onSelect,
+                          ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}

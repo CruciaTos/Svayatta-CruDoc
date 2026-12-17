@@ -1,0 +1,489 @@
+part of 'mobile_schedule.dart';
+
+/// The timeline's left edge for one stop: the track line through the
+/// middle (the halves above and below drawn on their own, so the line
+/// starts at the first stop and ends at the last) and, when [dot] is set,
+/// the status dot from Today's schedule, ringed in the card's surface so
+/// the line stops short of it.
+class _Rail extends StatelessWidget {
+  const _Rail({
+    required this.top,
+    required this.bottom,
+    this.dot,
+    this.next = false,
+  });
+
+  final bool top;
+  final bool bottom;
+  final CruDotKind? dot;
+
+  /// The next visit in line: a bigger dot with a light sweeping across it.
+  final bool next;
+
+  static const double width = CruSpace.s24;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    Widget half(bool on) => Expanded(
+      child: on
+          ? Center(
+              child: SizedBox(
+                width: 1.5,
+                height: double.infinity,
+                child: CustomPaint(painter: _DashPainter(c.separator)),
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
+    return SizedBox(
+      width: width,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Column(children: [half(top), half(bottom)]),
+          if (dot != null && next)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: c.surface,
+              ),
+              child: const Padding(
+                padding: EdgeInsets.all(CruSpace.s2),
+                child: _NextDot(),
+              ),
+            )
+          else if (dot != null)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: c.surface,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(CruSpace.s4),
+                child: CruStatusDot(dot!, size: CruSpace.s12),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The dot of the next visit in line: bigger than the others, filled in the
+/// accent, with a soft light sweeping across it left to right.
+class _NextDot extends StatefulWidget {
+  const _NextDot();
+
+  @override
+  State<_NextDot> createState() => _NextDotState();
+}
+
+class _NextDotState extends State<_NextDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    const size = 18.0;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          final p = Curves.easeInOut.transform(_c.value);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                colors: [
+                  c.accent,
+                  Color.lerp(c.accent, Colors.white, 0.65)!,
+                  c.accent,
+                ],
+                stops: const [0.0, 0.5, 1.0],
+                transform: _SweepTransform(p),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Slides a gradient's light band from the left edge to the right edge.
+class _SweepTransform extends GradientTransform {
+  const _SweepTransform(this.p);
+
+  final double p;
+
+  @override
+  Matrix4? transform(Rect bounds, {ui.TextDirection? textDirection}) =>
+      Matrix4.translationValues(bounds.width * (p * 2 - 1), 0, 0);
+}
+
+/// The timeline's track: short round-capped dashes instead of a solid line.
+class _DashPainter extends CustomPainter {
+  const _DashPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    final x = size.width / 2;
+    for (var y = 1.0; y < size.height; y += 7) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(x, (y + 3).clamp(0, size.height)),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashPainter old) => old.color != color;
+}
+
+/// Left padding of every timeline row, before the rail.
+const double _rowLead = CruSpace.s8;
+
+/// The time column. Wider than the desktop's, because the phone sets the
+/// time larger and the meridiem rides beside it.
+const double _timeColumn = 72;
+
+/// Space between the time and the name.
+const double _timeGap = CruSpace.s8;
+
+/// Where a row's text starts; the hairlines between visits start here.
+const double _textInset = _rowLead + _Rail.width + _timeColumn + _timeGap;
+
+/// One stop on the timeline, as a flat row like the rest of the phone's
+/// cards: an optional "1 h free" line above, then the dot, the time, the
+/// name and reason, the status on the right and the more button. The
+/// visit with the doctor is washed in the accent, as on the dashboard.
+class _TimelineTile extends StatefulWidget {
+  const _TimelineTile({
+    required this.time,
+    required this.dot,
+    required this.title,
+    required this.detail,
+    required this.first,
+    required this.last,
+    required this.divider,
+    required this.onTap,
+    required this.onMore,
+    this.status,
+    this.badge,
+    this.next = false,
+    this.struck = false,
+    this.gapLabel,
+    this.swipe,
+    this.more,
+  });
+
+  /// Shown under the row when it is tapped open. Without it a tap runs
+  /// [onTap] as before.
+  final Widget? more;
+
+  final DateTime time;
+  final CruDotKind dot;
+  final String title;
+  final String? detail;
+
+  /// A tag on the second line, ahead of [detail] ("New patient").
+  final Widget? badge;
+
+  /// The status mark on the right.
+  final Widget? status;
+
+  /// Next in line: its dot is bigger and lit.
+  final bool next;
+  final bool struck;
+  final bool first;
+  final bool last;
+
+  /// A hairline above this row, from the text column to the edge.
+  final bool divider;
+  final VoidCallback onTap;
+  final VoidCallback onMore;
+  final String? gapLabel;
+  final MobileSwipeAction? swipe;
+
+  @override
+  State<_TimelineTile> createState() => _TimelineTileState();
+}
+
+class _TimelineTileState extends State<_TimelineTile> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget;
+    final time = w.time, dot = w.dot, title = w.title, detail = w.detail;
+    final badge = w.badge, status = w.status, struck = w.struck;
+    final first = w.first, last = w.last, divider = w.divider;
+    final gapLabel = w.gapLabel, swipe = w.swipe, onMore = w.onMore;
+    final c = context.cru;
+    final (hm, meridiem) = DashFormat.timeParts(time);
+    final now = dot == CruDotKind.now;
+    final quiet = dot == CruDotKind.done || dot == CruDotKind.inactive;
+
+    final row = Material(
+      color: now ? c.accentWash : c.surface,
+      child: InkWell(
+        onTap: w.more == null
+            ? w.onTap
+            : () {
+                MobileHaptics.select();
+                setState(() => _open = !_open);
+              },
+        onLongPress: () {
+          MobileHaptics.commit();
+          onMore();
+        },
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: c.hoverFill,
+        child: Stack(
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(width: _rowLead),
+                      _Rail(top: !first, bottom: !last, dot: dot, next: w.next),
+                      SizedBox(
+                        width: _timeColumn,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: hm,
+                                    style: MobileType.rowTime.tabular.tint(
+                                      now
+                                          ? c.accentText
+                                          : (quiet ? c.label2 : c.label),
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: ' $meridiem',
+                                    style: MobileType.micro.tint(c.label3),
+                                  ),
+                                ],
+                              ),
+                              maxLines: 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: _timeGap),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: CruSpace.s12,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: MobileType.row.copyWith(
+                                  color: struck
+                                      ? c.label3
+                                      : (quiet ? c.label2 : c.label),
+                                  decoration: struck
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                  decorationColor: c.label3,
+                                ),
+                              ),
+                              if (detail != null || badge != null) ...[
+                                const SizedBox(height: CruSpace.s2),
+                                Row(
+                                  children: [
+                                    if (badge != null) ...[
+                                      badge,
+                                      const SizedBox(width: CruSpace.s6),
+                                    ],
+                                    if (detail != null)
+                                      Flexible(
+                                        child: Text(
+                                          detail,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: MobileType.caption.tabular
+                                              .tint(c.label2),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (status != null) ...[
+                        const SizedBox(width: CruSpace.s8),
+                        Center(child: status),
+                      ],
+                      Center(
+                        child: CruIconButton(
+                          icon: CruIcons.chevronRight,
+                          semanticLabel: 'More for $title',
+                          size: CruSize.squareButton,
+                          iconSize: 18,
+                          onPressed: () {
+                            MobileHaptics.tap();
+                            onMore();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: CruSpace.s4),
+                    ],
+                  ),
+                ),
+                AnimatedSize(
+                  duration: CruMotion.of(context, CruMotion.standard),
+                  curve: CruMotion.curve,
+                  alignment: Alignment.topCenter,
+                  child: _open && w.more != null
+                      ? Padding(
+                          padding: const EdgeInsets.only(
+                            left: _textInset,
+                            right: CruSpace.s16,
+                            bottom: CruSpace.s12,
+                          ),
+                          child: w.more,
+                        )
+                      : const SizedBox(width: double.infinity),
+                ),
+              ],
+            ),
+            if (divider)
+              const Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: CruSeparator(indent: _textInset),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (gapLabel != null)
+          SizedBox(
+            height: CruSpace.s32,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(width: _rowLead),
+                const _Rail(top: true, bottom: true),
+                const SizedBox(width: _timeColumn + _timeGap),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    children: [
+                      CruIcon(
+                        CruIcons.clock,
+                        size: 12,
+                        strokeWidth: 2,
+                        color: c.label3,
+                      ),
+                      const SizedBox(width: CruSpace.s4),
+                      Text(
+                        gapLabel,
+                        style: MobileType.micro.tabular.tint(c.label3),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        MobileSwipeRow(action: swipe, child: row),
+      ],
+    );
+  }
+}
+
+/// Where now falls between today's visits: the "now" dot and the time,
+/// with a line across like the Day view's now line.
+class _NowMarker extends StatelessWidget {
+  const _NowMarker({required this.now, required this.first, this.last = false});
+
+  final DateTime now;
+  final bool first;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return SizedBox(
+      height: CruSpace.s32,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(width: _rowLead),
+          _Rail(top: !first, bottom: !last, dot: CruDotKind.now),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Now · ${DashFormat.time(now)}',
+              style: MobileType.micro.w600.tabular.tint(c.accentText),
+            ),
+          ),
+          const SizedBox(width: CruSpace.s8),
+          Expanded(
+            child: Center(
+              child: SizedBox(
+                height: 1,
+                width: double.infinity,
+                child: ColoredBox(color: c.accent),
+              ),
+            ),
+          ),
+          const SizedBox(width: CruSpace.s16),
+        ],
+      ),
+    );
+  }
+}

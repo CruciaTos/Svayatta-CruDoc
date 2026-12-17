@@ -1,0 +1,527 @@
+part of 'mobile_schedule.dart';
+
+/// A walk-in on today's queue (a token with no booked visit). Swipe
+/// right to call them in when they are next, or to finish with them.
+class _WalkInRow extends ConsumerWidget {
+  const _WalkInRow({
+    required this.item,
+    required this.first,
+    required this.last,
+    required this.divider,
+    this.gapLabel,
+  });
+
+  final ScheduleItem item;
+  final bool first;
+  final bool last;
+  final bool divider;
+  final String? gapLabel;
+
+  Future<void> _run(
+    BuildContext context,
+    Future<void> Function() action,
+    String done,
+  ) async {
+    try {
+      await action();
+      if (context.mounted) mobileSay(context, done);
+    } catch (e, st) {
+      debugPrint('schedule action failed: $e\n$st');
+      if (context.mounted) {
+        mobileSay(
+          context,
+          e is QueueException
+              ? e.message
+              : "Couldn't complete that. Try again.",
+        );
+      }
+    }
+  }
+
+  MobileSwipeAction? _swipe(BuildContext context, WidgetRef ref) {
+    final id = item.queueEntryId;
+    if (id == null) return null;
+    final first = item.firstName;
+    switch (item.status) {
+      case ScheduleStatus.waiting:
+        final up = ref.read(dashboardDataProvider).upNext;
+        if (up == null ||
+            up.entryId != id ||
+            !up.isNextInCallOrder ||
+            up.servingName != null) {
+          return null;
+        }
+        return MobileSwipeAction(
+          label: 'Call in',
+          icon: CruIcons.play,
+          tone: MobileTone.blue,
+          onCommit: () => _run(context, () async {
+            await ref.read(queueRepositoryProvider).callAndStart(entryId: id);
+          }, 'Started with $first.'),
+        );
+      case ScheduleStatus.inConsultation || ScheduleStatus.called:
+        return MobileSwipeAction(
+          label: 'Done',
+          icon: CruIcons.check,
+          tone: MobileTone.green,
+          onCommit: () => _run(
+            context,
+            () => ref.read(queueRepositoryProvider).complete(id),
+            '$first is done.',
+          ),
+        );
+      default:
+        return null;
+    }
+  }
+
+  void _sheet(BuildContext context, WidgetRef ref) {
+    final p = item.patient;
+    final id = item.queueEntryId;
+    showMobileActionSheet(
+      context,
+      title: item.name,
+      subtitle: [
+        'Walk-in',
+        if (item.tokenNumber != null) 'Token ${item.tokenNumber}',
+        ?item.reason,
+      ].join(' · '),
+      leading: MobileAvatar(name: item.name, size: 34, patientId: p?.id),
+      actions: [
+        if (p != null)
+          MobileSheetAction(
+            label: 'Open patient',
+            icon: CruIcons.user,
+            tone: MobileTone.sky,
+            onTap: () => openMobilePatient(context, p),
+          ),
+        if (p != null && p.phone.trim().isNotEmpty) ...[
+          MobileSheetAction(
+            label: 'Call',
+            icon: CruIcons.phone,
+            tone: MobileTone.green,
+            onTap: () => PatientActions.call(context, p),
+          ),
+          MobileSheetAction(
+            label: 'WhatsApp',
+            icon: CruIcons.whatsapp,
+            tone: MobileTone.teal,
+            onTap: () => PatientActions.whatsApp(context, p),
+          ),
+        ],
+        if (id != null && item.status.isOpen)
+          MobileSheetAction(
+            label: 'Cancel token',
+            icon: CruIcons.close,
+            destructive: true,
+            onTap: () => _run(
+              context,
+              () => ref.read(queueRepositoryProvider).cancel(id),
+              'Token cancelled for ${item.firstName}.',
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (dot, status) = switch (item.status) {
+      ScheduleStatus.inConsultation => (CruDotKind.now, _Status.withYou),
+      ScheduleStatus.called => (CruDotKind.now, _Status.called),
+      ScheduleStatus.waiting => (CruDotKind.waiting, _Status.waiting),
+      ScheduleStatus.booked => (CruDotKind.booked, _Status.booked),
+      ScheduleStatus.done => (CruDotKind.done, _Status.done),
+      ScheduleStatus.missed => (CruDotKind.inactive, _Status.missed),
+      ScheduleStatus.skipped => (CruDotKind.inactive, _Status.notHere),
+    };
+    return _TimelineTile(
+      time: item.time,
+      dot: dot,
+      title: item.name,
+      status: _StatusMark(status, waitMinutes: item.waitMinutes),
+      struck: item.status == ScheduleStatus.missed,
+      detail: [
+        'Walk-in',
+        if (item.tokenNumber != null) 'Token ${item.tokenNumber}',
+        ?item.reason,
+      ].join(' · '),
+      first: first,
+      last: last,
+      divider: divider,
+      gapLabel: gapLabel,
+      swipe: _swipe(context, ref),
+      onTap: item.patient == null
+          ? () => _sheet(context, ref)
+          : () => openMobilePatient(context, item.patient!),
+      onMore: () => _sheet(context, ref),
+    );
+  }
+}
+
+enum _Status {
+  withYou,
+  called,
+  waiting,
+  booked,
+  homeVisit,
+  done,
+  missed,
+  notHere,
+}
+
+/// A row's status on the right, as a round mark rather than a word: the
+/// same glyphs and the same status colours the desktop uses, so a row
+/// reads the same on both. Only waiting keeps its text, because the
+/// minutes are the point. A screen reader still hears the word.
+class _StatusMark extends StatelessWidget {
+  const _StatusMark(this.status, {this.waitMinutes});
+
+  final _Status status;
+  final int? waitMinutes;
+
+  static const double _size = 28;
+
+  @override
+  Widget build(BuildContext context) {
+    if (status == _Status.waiting) {
+      return MobilePill(
+        waitMinutes == null ? 'Waiting' : DashFormat.minutes(waitMinutes!),
+        tone: MobileTone.amber,
+        icon: CruIcons.clock,
+      );
+    }
+    final (label, icon, tone) = switch (status) {
+      _Status.withYou => ('With you', CruIcons.userCheck, MobileTone.blue),
+      _Status.called => ('Called', CruIcons.play, MobileTone.blue),
+      _Status.done => ('Done', CruIcons.check, MobileTone.green),
+      _Status.missed => ('Missed', CruIcons.warning, MobileTone.slate),
+      _Status.notHere => ('Not here', CruIcons.close, MobileTone.slate),
+      _Status.homeVisit => ('Home visit', CruIcons.home, MobileTone.green),
+      _ => ('Booked', CruIcons.calendar, MobileTone.blue),
+    };
+    final (bg, fg) = mobileTone(context.cru, tone);
+    return Semantics(
+      label: label,
+      child: Container(
+        width: _size,
+        height: _size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+        child: CruIcon(icon, size: 15, strokeWidth: 2.2, color: fg),
+      ),
+    );
+  }
+}
+
+/// One visit. Today's rows can be swiped right to take the next step.
+class _ApptRow extends ConsumerWidget {
+  const _ApptRow({
+    required this.item,
+    required this.today,
+    required this.first,
+    required this.last,
+    required this.divider,
+    this.gapLabel,
+    this.next = false,
+  });
+
+  final bool next;
+  final ApptItem item;
+  final bool today;
+  final bool first;
+  final bool last;
+  final bool divider;
+  final String? gapLabel;
+
+  QueueEntry? _entry(WidgetRef ref) {
+    for (final e in ref.read(todaysQueueProvider).value ?? const []) {
+      if (e.linkedVisitId == item.id) return e;
+    }
+    return null;
+  }
+
+  Future<void> _run(
+    BuildContext context,
+    Future<void> Function() action,
+    String done,
+  ) async {
+    try {
+      await action();
+      if (context.mounted) mobileSay(context, done);
+    } catch (e, st) {
+      debugPrint('schedule action failed: $e\n$st');
+      if (context.mounted) {
+        mobileSay(
+          context,
+          e is QueueException
+              ? e.message
+              : "Couldn't complete that. Try again.",
+        );
+      }
+    }
+  }
+
+  /// The next step for this row, if a swipe can take it.
+  MobileSwipeAction? _swipe(BuildContext context, WidgetRef ref) {
+    if (!today) return null;
+    final first = item.firstName;
+    switch (item.status) {
+      case ApptStatus.booked when item.tokenNumber == null:
+        return MobileSwipeAction(
+          label: 'Check in',
+          icon: CruIcons.userCheck,
+          tone: MobileTone.amber,
+          onCommit: () => _run(
+            context,
+            () => ref.read(queueRepositoryProvider).checkInVisit(item.visit),
+            '$first is checked in.',
+          ),
+        );
+      case ApptStatus.waiting:
+        final up = ref.read(dashboardDataProvider).upNext;
+        final entry = _entry(ref);
+        if (up == null ||
+            entry == null ||
+            up.entryId != entry.id ||
+            !up.isNextInCallOrder ||
+            up.servingName != null) {
+          return null;
+        }
+        return MobileSwipeAction(
+          label: 'Call in',
+          icon: CruIcons.play,
+          tone: MobileTone.blue,
+          onCommit: () => _run(context, () async {
+            await ref
+                .read(queueRepositoryProvider)
+                .callAndStart(entryId: entry.id);
+          }, 'Started with $first.'),
+        );
+      case ApptStatus.inConsultation:
+        final entry = _entry(ref);
+        if (entry == null) return null;
+        return MobileSwipeAction(
+          label: 'Done',
+          icon: CruIcons.check,
+          tone: MobileTone.green,
+          onCommit: () => _run(
+            context,
+            () => ref.read(queueRepositoryProvider).complete(entry.id),
+            '$first is done.',
+          ),
+        );
+      default:
+        return null;
+    }
+  }
+
+  void _sheet(BuildContext context, WidgetRef ref) {
+    final p = item.patient;
+    showMobileActionSheet(
+      context,
+      title: item.name,
+      subtitle:
+          '${DashFormat.time(item.start)} · ${DashFormat.minutes(item.durationMinutes)}'
+          '${item.detailLine == null ? '' : ' · ${item.detailLine}'}',
+      leading: MobileAvatar(name: item.name, size: 34, patientId: p?.id),
+      actions: [
+        MobileSheetAction(
+          label: 'Visit details',
+          icon: CruIcons.fileText,
+          tone: MobileTone.blue,
+          onTap: () => ApptActions.openVisit(context, item),
+        ),
+        if (p != null)
+          MobileSheetAction(
+            label: 'Open patient',
+            icon: CruIcons.user,
+            tone: MobileTone.sky,
+            onTap: () => openMobilePatient(context, p),
+          ),
+        if (p != null && p.phone.trim().isNotEmpty) ...[
+          MobileSheetAction(
+            label: 'Call',
+            icon: CruIcons.phone,
+            tone: MobileTone.green,
+            onTap: () => PatientActions.call(context, p),
+          ),
+          MobileSheetAction(
+            label: 'WhatsApp',
+            icon: CruIcons.whatsapp,
+            tone: MobileTone.teal,
+            onTap: () => PatientActions.whatsApp(context, p),
+          ),
+        ],
+        if (ApptActions.canReschedule(item))
+          MobileSheetAction(
+            label: 'Reschedule',
+            icon: CruIcons.clock,
+            tone: MobileTone.amber,
+            onTap: () => ApptActions.reschedule(context, ref, item),
+          ),
+        if (ApptActions.canCancel(item))
+          MobileSheetAction(
+            label: 'Cancel appointment',
+            icon: CruIcons.close,
+            destructive: true,
+            onTap: () => ApptActions.cancel(context, ref, item),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (dot, status) = switch (item.status) {
+      ApptStatus.inConsultation => (CruDotKind.now, _Status.withYou),
+      ApptStatus.waiting => (CruDotKind.waiting, _Status.waiting),
+      ApptStatus.done => (CruDotKind.done, _Status.done),
+      ApptStatus.missed => (CruDotKind.inactive, _Status.missed),
+      ApptStatus.booked => (CruDotKind.booked, _Status.booked),
+    };
+    return _TimelineTile(
+      time: item.start,
+      dot: dot,
+      next: next && item.status == ApptStatus.booked,
+      title: item.name,
+      status: item.isHomeVisit
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (item.status != ApptStatus.booked) ...[
+                  const _StatusMark(_Status.homeVisit),
+                  const SizedBox(width: CruSpace.s6),
+                ],
+                _StatusMark(
+                  item.status == ApptStatus.booked ? _Status.homeVisit : status,
+                  waitMinutes: item.waitMinutes,
+                ),
+              ],
+            )
+          : _StatusMark(status, waitMinutes: item.waitMinutes),
+      struck: item.status == ApptStatus.missed,
+      more: _ApptMore(
+        item: item,
+        onOpen: () => ApptActions.openVisit(context, item),
+      ),
+      // Only a first visit is tagged; everyone else carries nothing.
+      badge: item.isNewPatient ? const _NewPatientTag() : null,
+      detail: [
+        if (item.tokenNumber != null) 'Token ${item.tokenNumber}',
+        if (item.durationMinutes > 0) DashFormat.minutes(item.durationMinutes),
+        if (item.isHomeVisit) 'Home visit',
+        ?item.detailLine,
+      ].join(' · ').nullIfEmpty,
+      first: first,
+      last: last,
+      divider: divider,
+      gapLabel: gapLabel,
+      swipe: _swipe(context, ref),
+      onTap: () => ApptActions.openVisit(context, item),
+      onMore: () => _sheet(context, ref),
+    );
+  }
+}
+
+/// What opens under a visit row when tapped: the time, the reason, the
+/// phone, each on one line behind a small icon, and the way into the visit
+/// (with a call button beside it when there is a number).
+class _ApptMore extends StatelessWidget {
+  const _ApptMore({required this.item, required this.onOpen});
+
+  final ApptItem item;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final p = item.patient;
+    final phone = p?.phone.trim() ?? '';
+    final reason = item.reason ?? item.detailLine;
+    final lines = <(CruIconData, String)>[
+      (
+        CruIcons.clock,
+        '${DashFormat.time(item.start)} – ${DashFormat.time(item.end)}',
+      ),
+      if (reason != null && reason.isNotEmpty) (CruIcons.fileText, reason),
+      if (phone.isNotEmpty) (CruIcons.phone, phone),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: CruSpace.s4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: CruSpace.s8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: CruIcon(
+                      l.$1,
+                      size: 14,
+                      strokeWidth: 2,
+                      color: c.label3,
+                    ),
+                  ),
+                  const SizedBox(width: CruSpace.s8),
+                  Expanded(
+                    child: Text(
+                      l.$2,
+                      style: MobileType.caption.tabular.tint(c.label),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: CruSpace.s4),
+          Row(
+            children: [
+              Expanded(
+                child: CruCapsuleButton(
+                  label: 'Open visit',
+                  height: 34,
+                  kind: CruCapsuleKind.tinted,
+                  onPressed: onOpen,
+                ),
+              ),
+              if (p != null && phone.isNotEmpty) ...[
+                const SizedBox(width: CruSpace.s8),
+                CruCapsuleButton(
+                  label: 'Call',
+                  icon: CruIcons.phone,
+                  height: 34,
+                  onPressed: () => PatientActions.call(context, p),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The tag on a patient's first visit with this doctor.
+class _NewPatientTag extends StatelessWidget {
+  const _NewPatientTag();
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = mobileTone(context.cru, MobileTone.sky);
+    return Container(
+      height: 18,
+      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s6),
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
+      child: Text('New patient', style: MobileType.tag.tint(fg)),
+    );
+  }
+}
+
+extension on String {
+  String? get nullIfEmpty => isEmpty ? null : this;
+}

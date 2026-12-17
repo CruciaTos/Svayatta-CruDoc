@@ -221,17 +221,12 @@ class LocalDatabaseService extends ChangeNotifier {
     try {
       return await open();
     } on sqflite_common.DatabaseException catch (error) {
-      if (!_isRecoverableOpenError(error)) {
+      if (!isRecoverableOpenError(error)) {
         rethrow;
       }
-
-      try {
-        await sqlcipher.deleteDatabase(dbPath);
-      } catch (_) {
-        // Ignore cleanup failures and retry once; the next open attempt will
-        // surface the real issue if the database is still not recoverable.
-      }
-
+      // Set the unreadable file aside (never delete it); if that fails the
+      // error surfaces and nothing is lost.
+      await setAsideUnreadableDatabase(dbPath);
       return open();
     }
   }
@@ -275,17 +270,12 @@ class LocalDatabaseService extends ChangeNotifier {
     try {
       return await open();
     } on sqflite_common.DatabaseException catch (error) {
-      if (!_isRecoverableOpenError(error)) {
+      if (!isRecoverableOpenError(error)) {
         rethrow;
       }
-
-      try {
-        await sqflite_ffi.databaseFactoryFfi.deleteDatabase(dbPath);
-      } catch (_) {
-        // Ignore cleanup failures and retry once; the next open attempt will
-        // surface the real issue if the database is still not recoverable.
-      }
-
+      // Set the unreadable file aside (never delete it); if that fails the
+      // error surfaces and nothing is lost.
+      await setAsideUnreadableDatabase(dbPath);
       return open();
     }
   }
@@ -310,13 +300,72 @@ class LocalDatabaseService extends ChangeNotifier {
     return p.join(dbDir.path, fileName);
   }
 
-  bool _isRecoverableOpenError(sqflite_common.DatabaseException error) {
+  /// Whether [error] says the file itself can't be read with this key
+  /// (corrupt, or encrypted with a key this device no longer has), so a fresh
+  /// file is the only way forward. Anything else (`open_failed`: disk full,
+  /// file locked, no permission) says nothing about the data, so it is
+  /// rethrown for the user to see instead of the file being set aside.
+  @visibleForTesting
+  static bool isRecoverableOpenError(Object error) {
     final message = error.toString().toLowerCase();
     return message.contains('file is not a database') ||
         message.contains('not a database') ||
         message.contains('unable to determine format version') ||
-        message.contains('hmac') ||
-        message.contains('open_failed');
+        message.contains('hmac');
+  }
+
+  /// How many `.bak-<millis>` copies of one database file are kept.
+  static const int _backupsKept = 2;
+
+  static const List<String> _sqliteCompanions = ['-wal', '-shm', '-journal'];
+
+  /// Renames the unreadable database at [dbPath] (and its -wal/-shm/-journal
+  /// companions) to `<dbPath>.bak-<timestamp>` so a fresh file can be opened
+  /// in its place, then deletes all but the newest [_backupsKept] backups.
+  /// Throws if the rename fails: the caller must not go on to open a new
+  /// file over data it could not set aside.
+  @visibleForTesting
+  static Future<void> setAsideUnreadableDatabase(
+    String dbPath, {
+    DateTime? now,
+  }) async {
+    final stamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final main = File(dbPath);
+    if (await main.exists()) {
+      final backup = '$dbPath.bak-$stamp';
+      debugPrint(
+        'LocalDatabase: ${p.basename(dbPath)} cannot be read; set aside as '
+        '${p.basename(backup)} and starting a fresh file.',
+      );
+      await main.rename(backup);
+      for (final suffix in _sqliteCompanions) {
+        final companion = File('$dbPath$suffix');
+        if (await companion.exists()) {
+          await companion.rename('$backup$suffix');
+        }
+      }
+    }
+
+    // Keep only the newest backups of this file.
+    final name = p.basename(dbPath);
+    final pattern = RegExp('^${RegExp.escape(name)}\\.bak-(\\d+)\$');
+    final backups = <int, String>{};
+    await for (final entity in Directory(p.dirname(dbPath)).list()) {
+      final match = pattern.firstMatch(p.basename(entity.path));
+      if (match != null) backups[int.parse(match.group(1)!)] = entity.path;
+    }
+    final newestFirst = backups.keys.toList()..sort((a, b) => b - a);
+    for (final old in newestFirst.skip(_backupsKept)) {
+      final path = backups[old]!;
+      for (final suffix in ['', ..._sqliteCompanions]) {
+        try {
+          final file = File('$path$suffix');
+          if (await file.exists()) await file.delete();
+        } catch (_) {
+          // An old backup that won't delete is only wasted space.
+        }
+      }
+    }
   }
 
   /// Whether this device already holds a SQLCipher passphrase (or uses
@@ -352,11 +401,32 @@ class LocalDatabaseService extends ChangeNotifier {
     final existing = await _secureStorage.read(key: _dbPassphraseKey);
     if (existing != null && existing.isNotEmpty) return existing;
 
+    // No key, yet records files exist: the key was lost (Keystore reset,
+    // reinstall that kept the files). They can't be opened with a new key;
+    // the open then sets each aside as a .bak (never deletes it), so say so.
+    if (await _recordsFilesExist()) {
+      debugPrint(
+        'LocalDatabase: the database passphrase is missing but records '
+        'files exist. Creating a new passphrase; the old files will be '
+        'renamed to .bak-<time> copies, not deleted.',
+      );
+    }
+
     final random = Random.secure();
     final bytes = List<int>.generate(32, (_) => random.nextInt(256));
     final passphrase = base64UrlEncode(bytes);
     await _secureStorage.write(key: _dbPassphraseKey, value: passphrase);
     return passphrase;
+  }
+
+  Future<bool> _recordsFilesExist() async {
+    try {
+      final dir = Directory(await sqlcipher.getDatabasesPath());
+      if (!await dir.exists()) return false;
+      return await dir.list().any((e) => isRecordsFileName(p.basename(e.path)));
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> close() async {
@@ -564,11 +634,9 @@ class LocalDatabaseService extends ChangeNotifier {
   @visibleForTesting
   static Future<void> backfillDentalSync(LocalDatabaseExecutor db) async {
     for (final table in dentalSyncCollections) {
-      await db.update(
-        table,
-        {'syncStatus': 'pending'},
-        where: 'lastSyncedAt IS NULL',
-      );
+      await db.update(table, {
+        'syncStatus': 'pending',
+      }, where: 'lastSyncedAt IS NULL');
     }
     final codes = {
       for (final t in DentalCatalogSeed.defaultTemplates)
@@ -1231,6 +1299,11 @@ class LocalDatabaseService extends ChangeNotifier {
     // there, or deleted from here and pushed). The delete safety net in
     // FirestoreSyncService compares a count of the others with the server.
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    // The server `updatedAt` (millis) of the last version applied from the
+    // server, on every synced table. A synced row is compared with a new
+    // download by this, never by `updatedAt`, which holds this device's
+    // clock after a local edit (a skewed clock must not hide others' edits).
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   static const Map<String, String> _visitsColumns = {
@@ -1265,6 +1338,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   static const Map<String, String> _revenueEntriesColumns = {
@@ -1291,6 +1365,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   static const Map<String, String> _pendingPaymentsColumns = {
@@ -1313,6 +1388,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   static const Map<String, String> _medicinesColumns = {
@@ -1339,6 +1415,12 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
+    // currentStock as the server last held it (set on download and after an
+    // upload). NULL = unknown: the upload then sets the stock outright.
+    // Otherwise it sends only the change since, so two devices dispensing
+    // from the same stock add up instead of overwriting each other.
+    'syncedStock': 'syncedStock INTEGER',
   };
 
   static const Map<String, String> _stockTransactionsColumns = {
@@ -1366,6 +1448,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   static const Map<String, String> _syncStateColumns = {
@@ -1551,6 +1634,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   Future<void> _createHomeopathySessionNotesTable(
@@ -1764,6 +1848,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   Future<void> _createToothChartEntriesTable(LocalDatabaseExecutor db) async {
@@ -1814,6 +1899,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   Future<void> _createProcedureLogEntriesTable(LocalDatabaseExecutor db) async {
@@ -1862,6 +1948,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   /// Oral & Maxillofacial Radiology records (studies, reports, referrers,
@@ -1907,6 +1994,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   Future<void> _createRadiologyDocsTable(LocalDatabaseExecutor db) async {
@@ -1945,6 +2033,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   /// The Files screen: patient files and the folders people keep them in
@@ -2109,6 +2198,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   Future<void> _createTreatmentPlanLineItemsTable(
@@ -2155,6 +2245,7 @@ class LocalDatabaseService extends ChangeNotifier {
     'pendingDelete': 'pendingDelete INTEGER NOT NULL DEFAULT 0',
     'lastSyncedAt': 'lastSyncedAt INTEGER',
     'remoteGone': 'remoteGone INTEGER NOT NULL DEFAULT 0',
+    'remoteUpdatedAt': 'remoteUpdatedAt INTEGER NOT NULL DEFAULT 0',
   };
 
   static const Map<String, String> _pendingUploadsColumns = {

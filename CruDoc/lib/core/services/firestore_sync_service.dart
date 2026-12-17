@@ -744,14 +744,10 @@ class FirestoreSyncService {
     try {
       do {
         _syncAgain = false;
-        try {
-          await _uploadPendingRows(doctorId);
-          await _downloadChangedRows(doctorId);
-        } catch (e, st) {
-          // Leave pending rows untouched; the next startup/connectivity/write
-          // trigger retries the same simple sync pass.
-          debugPrint('Sync pass failed: $e\n$st');
-        }
+        await syncPass(
+          () => _uploadPendingRows(doctorId),
+          () => _downloadChangedRows(doctorId),
+        );
         try {
           // Collections that caught up in this session listen; the rest wait
           // for their next successful catch-up (reconnect retries it).
@@ -765,84 +761,163 @@ class FirestoreSyncService {
     }
   }
 
+  /// One sync pass: upload, then download. Separate tries, so an upload
+  /// that fails (a row the server refuses, a bad network moment) never stops
+  /// the download, or this device would stop hearing from the others.
+  /// Pending rows stay pending; the next startup/connectivity/write trigger
+  /// retries the same pass.
+  @visibleForTesting
+  static Future<void> syncPass(
+    Future<void> Function() upload,
+    Future<void> Function() download,
+  ) async {
+    try {
+      await upload();
+    } catch (e, st) {
+      debugPrint('Sync upload failed: $e\n$st');
+    }
+    try {
+      await download();
+    } catch (e, st) {
+      debugPrint('Sync download failed: $e\n$st');
+    }
+  }
+
+  /// Uploads every collection's pending rows. A collection that fails is
+  /// logged and the next one still goes; only a network failure ends the
+  /// pass, as every other collection would fail the same way.
   Future<void> _uploadPendingRows(String doctorId) async {
     final db = await _databaseService.localDatabase;
 
     // ── non-visit collections (SQLite table == Firestore collection) ────────
     for (final collection in _collections) {
-      final hold = collection == 'dental_procedure_catalog'
-          ? await _adoptServerDefaults(doctorId)
-          : const <String>{};
-      final rows = await db.query(
-        collection,
-        where: 'syncStatus = ?',
-        whereArgs: ['pending'],
-      );
-      if (rows.isEmpty) continue;
-
-      // Firestore limits batches to 500 operations; use a safe chunk size
-      // so very large pending queues still make progress instead of failing
-      // permanently.
-      const int maxBatchSize = 400;
-      final uploaded = <_UploadedRow>[];
-      final batchRows = <Map<String, Object?>>[];
-      var currentBatch = _firestore.batch();
-      var batchCount = 0;
-
-      Future<void> commitCurrentBatch() async {
-        if (batchCount == 0) return;
-        try {
-          await currentBatch.commit();
-          await _markRowsSynced(collection, uploaded.toList());
-        } on FirebaseException catch (e) {
-          if (e.code != 'permission-denied') rethrow;
-          // One row the rules refuse fails the whole batch, and with it every
-          // other row of the table on every pass. Send them one at a time.
-          await _uploadRowsOneByOne(collection, batchRows.toList(), doctorId);
-        }
-        uploaded.clear();
-        batchRows.clear();
-        currentBatch = _firestore.batch();
-        batchCount = 0;
+      try {
+        await _uploadCollection(db, collection, doctorId);
+      } catch (e, st) {
+        debugPrint('Sync: uploading $collection failed: $e\n$st');
+        if (_isNetworkFailure(e)) return;
       }
-
-      for (final row in rows) {
-        final id = row['id'] as String;
-        // Phase 18/19: skip rows that belong to a different doctor.
-        // The per-doctor DB file makes this an edge case, but guard
-        // defensively so a stale row can never be uploaded under the
-        // wrong account.
-        final rowDoctorId = row['doctorId'] as String?;
-        if (rowDoctorId != null && rowDoctorId != doctorId) continue;
-        if (_refusedThisRun.contains('$collection/$id')) continue;
-        if (hold.contains(id)) continue;
-
-        final ref = _firestore.collection(collection).doc(id);
-        final pendingDelete = row['pendingDelete'] == 1;
-
-        if (pendingDelete) {
-          currentBatch.delete(ref);
-        } else {
-          currentBatch.set(
-            ref,
-            _firestoreDataFor(collection, row, doctorId),
-            SetOptions(merge: true),
-          );
-        }
-        uploaded.add(_UploadedRow.of(row));
-        batchRows.add(row);
-        batchCount++;
-
-        if (batchCount >= maxBatchSize) {
-          await commitCurrentBatch();
-        }
-      }
-
-      await commitCurrentBatch();
     }
 
     // ── visits table → appointments / visitations Firestore collections ──────
-    await _uploadPendingVisits(db, doctorId);
+    try {
+      await _uploadPendingVisits(db, doctorId);
+    } catch (e, st) {
+      debugPrint('Sync: uploading visits failed: $e\n$st');
+    }
+  }
+
+  static bool _isNetworkFailure(Object e) =>
+      e is TimeoutException ||
+      (e is FirebaseException && e.code == 'unavailable');
+
+  /// How long a batch may take before the pass stops waiting for it, so a
+  /// hung network can't keep [_isSyncing] set for good.
+  static const Duration _commitTimeout = Duration(seconds: 60);
+
+  /// Commits [batch]. If it hasn't answered in [_commitTimeout] the pass
+  /// moves on, but the write may still land later: [rows] are then marked
+  /// synced when it does, and left out of this run's uploads meanwhile (a
+  /// second copy of a stock change would count twice).
+  Future<void> _commitBatch(
+    WriteBatch batch,
+    String table,
+    List<_UploadedRow> rows,
+  ) async {
+    final commit = batch.commit();
+    try {
+      await commit.timeout(_commitTimeout);
+    } on TimeoutException {
+      _refusedThisRun.addAll([for (final r in rows) '$table/${r.id}']);
+      unawaited(
+        commit
+            .then((_) => _markRowsSynced(table, rows))
+            .then(
+              (_) => _refusedThisRun.removeAll([
+                for (final r in rows) '$table/${r.id}',
+              ]),
+            )
+            .catchError((Object _) {}),
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> _uploadCollection(
+    LocalDatabaseExecutor db,
+    String collection,
+    String doctorId,
+  ) async {
+    final hold = collection == 'dental_procedure_catalog'
+        ? await _adoptServerDefaults(doctorId)
+        : const <String>{};
+    final rows = await db.query(
+      collection,
+      where: 'syncStatus = ?',
+      whereArgs: ['pending'],
+    );
+    if (rows.isEmpty) return;
+
+    // Firestore limits batches to 500 operations; use a safe chunk size
+    // so very large pending queues still make progress instead of failing
+    // permanently.
+    const int maxBatchSize = 400;
+    final uploaded = <_UploadedRow>[];
+    final batchRows = <Map<String, Object?>>[];
+    var currentBatch = _firestore.batch();
+    var batchCount = 0;
+
+    Future<void> commitCurrentBatch() async {
+      if (batchCount == 0) return;
+      try {
+        await _commitBatch(currentBatch, collection, uploaded.toList());
+        await _markRowsSynced(collection, uploaded.toList());
+      } on FirebaseException catch (e) {
+        if (!_rowRefusalCodes.contains(e.code)) rethrow;
+        // One row the server refuses fails the whole batch, and with it
+        // every other row of the table on every pass. Send them one at a
+        // time.
+        await _uploadRowsOneByOne(collection, batchRows.toList(), doctorId);
+      }
+      uploaded.clear();
+      batchRows.clear();
+      currentBatch = _firestore.batch();
+      batchCount = 0;
+    }
+
+    for (final row in rows) {
+      final id = row['id'] as String;
+      // Phase 18/19: skip rows that belong to a different doctor.
+      // The per-doctor DB file makes this an edge case, but guard
+      // defensively so a stale row can never be uploaded under the
+      // wrong account.
+      final rowDoctorId = row['doctorId'] as String?;
+      if (rowDoctorId != null && rowDoctorId != doctorId) continue;
+      if (_refusedThisRun.contains('$collection/$id')) continue;
+      if (hold.contains(id)) continue;
+
+      final ref = _firestore.collection(collection).doc(id);
+      final pendingDelete = row['pendingDelete'] == 1;
+
+      if (pendingDelete) {
+        currentBatch.delete(ref);
+      } else {
+        currentBatch.set(
+          ref,
+          _firestoreDataFor(collection, row, doctorId),
+          SetOptions(merge: true),
+        );
+      }
+      uploaded.add(_UploadedRow.of(row));
+      batchRows.add(row);
+      batchCount++;
+
+      if (batchCount >= maxBatchSize) {
+        await commitCurrentBatch();
+      }
+    }
+
+    await commitCurrentBatch();
   }
 
   /// An unedited default procedure that the server already has takes the
@@ -887,15 +962,64 @@ class FirestoreSyncService {
     return hold;
   }
 
-  /// Rows the rules refused on their own this run, as "collection/id".
-  /// They stay pending on this device (so nothing drops them) and are tried
-  /// again, one by one, the next time the app starts.
+  /// Errors that blame the data, not the network: one row the server won't
+  /// take (the rules refuse it, a field is invalid, a precondition fails).
+  static const Set<String> _rowRefusalCodes = {
+    'permission-denied',
+    'invalid-argument',
+    'failed-precondition',
+  };
+
+  /// Rows not to send again this run, as "collection/id": the ones the
+  /// server refused on their own, and those whose batch timed out (it may
+  /// still land). They stay pending on this device (so nothing drops them)
+  /// and are tried again, one by one, the next time the app starts.
   final Set<String> _refusedThisRun = {};
 
+  /// Writes (or deletes) one pending [row] of [collection], routing a
+  /// `visits` row to `appointments` or `visitations`, and a delete to both.
+  Future<void> _writeRowNow(
+    String collection,
+    Map<String, Object?> row,
+    String doctorId,
+  ) async {
+    final id = row['id'] as String;
+    if (collection == 'visits') {
+      if (row['pendingDelete'] == 1) {
+        await _firestore.collection('appointments').doc(id).delete();
+        await _firestore.collection('visitations').doc(id).delete();
+        return;
+      }
+      final target = _visitTargetCollection(row);
+      await _firestore
+          .collection(target)
+          .doc(id)
+          .set(
+            _firestoreDataFor(target, row, doctorId),
+            SetOptions(merge: true),
+          );
+      return;
+    }
+    final ref = _firestore.collection(collection).doc(id);
+    if (row['pendingDelete'] == 1) {
+      await ref.delete();
+    } else {
+      await ref.set(
+        _firestoreDataFor(collection, row, doctorId),
+        SetOptions(merge: true),
+      );
+    }
+  }
+
+  static String _visitTargetCollection(Map<String, Object?> row) =>
+      (row['visitType'] as String? ?? 'clinic') == 'home'
+      ? 'visitations'
+      : 'appointments';
+
   /// Uploads [rows] of [collection] one by one after their batch was
-  /// refused. A row the rules refuse on its own (a clinic-wide radiology
+  /// refused. A row the server refuses on its own (a clinic-wide radiology
   /// phrase a scoped doctor may not write, a record whose patient they
-  /// cannot reach) is skipped for the rest of this run.
+  /// cannot reach, an invalid field) is skipped for the rest of this run.
   Future<void> _uploadRowsOneByOne(
     String collection,
     List<Map<String, Object?>> rows,
@@ -904,27 +1028,20 @@ class FirestoreSyncService {
     var refused = 0;
     for (final row in rows) {
       final id = row['id'] as String;
-      final ref = _firestore.collection(collection).doc(id);
       try {
-        if (row['pendingDelete'] == 1) {
-          await ref.delete();
-        } else {
-          await ref.set(
-            _firestoreDataFor(collection, row, doctorId),
-            SetOptions(merge: true),
-          );
-        }
+        await _writeRowNow(collection, row, doctorId);
         await _markRowsSynced(collection, [_UploadedRow.of(row)]);
       } on FirebaseException catch (e) {
-        if (e.code != 'permission-denied') rethrow;
+        if (!_rowRefusalCodes.contains(e.code)) rethrow;
         refused++;
         _refusedThisRun.add('$collection/$id');
+        debugPrint('Sync: $collection/$id refused (${e.code}): ${e.message}');
       }
     }
     if (refused > 0) {
       debugPrint(
         'Sync: $refused of ${rows.length} $collection rows refused by the '
-        'rules; kept on this device, tried again next start.',
+        'server; kept on this device, tried again next start.',
       );
     }
   }
@@ -952,14 +1069,21 @@ class FirestoreSyncService {
     // limit is per operation, so keep chunk sizes conservative.
     const int maxBatchSize = 400;
     final uploaded = <_UploadedRow>[];
+    final batchRows = <Map<String, Object?>>[];
     var currentBatch = _firestore.batch();
     var batchCount = 0;
 
     Future<void> commitCurrentBatch() async {
       if (batchCount == 0) return;
-      await currentBatch.commit();
-      await _markRowsSynced('visits', uploaded.toList());
+      try {
+        await _commitBatch(currentBatch, 'visits', uploaded.toList());
+        await _markRowsSynced('visits', uploaded.toList());
+      } on FirebaseException catch (e) {
+        if (!_rowRefusalCodes.contains(e.code)) rethrow;
+        await _uploadRowsOneByOne('visits', batchRows.toList(), doctorId);
+      }
       uploaded.clear();
+      batchRows.clear();
       currentBatch = _firestore.batch();
       batchCount = 0;
     }
@@ -969,11 +1093,9 @@ class FirestoreSyncService {
       // Phase 18/19: skip rows belonging to a different doctor.
       final rowDoctorId = row['doctorId'] as String?;
       if (rowDoctorId != null && rowDoctorId != doctorId) continue;
+      if (_refusedThisRun.contains('visits/$id')) continue;
 
-      final visitType = row['visitType'] as String? ?? 'clinic';
-      final targetCollection = visitType == 'home'
-          ? 'visitations'
-          : 'appointments';
+      final targetCollection = _visitTargetCollection(row);
       final pendingDelete = row['pendingDelete'] == 1;
 
       if (pendingDelete) {
@@ -991,6 +1113,7 @@ class FirestoreSyncService {
         batchCount++;
       }
       uploaded.add(_UploadedRow.of(row));
+      batchRows.add(row);
 
       if (batchCount >= maxBatchSize) {
         await commitCurrentBatch();
@@ -1498,7 +1621,7 @@ class FirestoreSyncService {
           'name': row['name'] as String? ?? '',
           'category': row['category'] as String? ?? '',
           'unit': row['unit'] as String? ?? '',
-          'currentStock': (row['currentStock'] as num?)?.toInt() ?? 0,
+          'currentStock': _stockForUpload(row),
           'reorderThreshold': (row['reorderThreshold'] as num?)?.toInt() ?? 10,
           'goodStockLevel': (row['goodStockLevel'] as num?)?.toInt(),
           'unitPrice': (row['unitPrice'] as num?)?.toDouble(),
@@ -1650,7 +1773,19 @@ class FirestoreSyncService {
     if (ids.isEmpty) return 0;
 
     final mapped = await _mapRows(collection, doctorId, ids, data);
-    final rows = mapped.whereType<Map<String, Object?>>().toList();
+    // Remember which server version each row holds (see _remoteMayReplace),
+    // and for medicines the stock the server holds (see stockUploadDelta).
+    final serverMs = {
+      for (final d in docs) d.id: _millisOf(d.data()?['updatedAt']),
+    };
+    final rows = [
+      for (final r in mapped.whereType<Map<String, Object?>>())
+        {
+          ...r,
+          'remoteUpdatedAt': serverMs[r['id']] ?? 0,
+          if (table == 'medicines') 'syncedStock': r['currentStock'],
+        },
+    ];
     if (rows.isEmpty) return 0;
 
     // Foreign key safety: a visit's patient must exist before the visit.
@@ -1704,8 +1839,41 @@ class FirestoreSyncService {
     return rows.length - failed;
   }
 
+  /// The change to a medicine's stock since the server last held it, or
+  /// null when that is unknown (a medicine never uploaded, or from before the
+  /// column): then the stock is set outright. Sending the change (as an
+  /// increment) means two devices dispensing from the same stock add up
+  /// instead of the last upload overwriting the other.
+  @visibleForTesting
+  static int? stockUploadDelta(Map<String, Object?> row) {
+    final synced = (row['syncedStock'] as num?)?.toInt();
+    if (synced == null) return null;
+    return ((row['currentStock'] as num?)?.toInt() ?? 0) - synced;
+  }
+
+  static Object _stockForUpload(Map<String, Object?> row) {
+    final delta = stockUploadDelta(row);
+    return delta == null
+        ? (row['currentStock'] as num?)?.toInt() ?? 0
+        : FieldValue.increment(delta);
+  }
+
   /// Whether a downloaded version (its `updatedAt` [remoteUpdatedAtRaw])
   /// may overwrite the [local] row of [table] it matches by id.
+  ///
+  /// A synced row's own `updatedAt` is this device's clock whenever it was
+  /// last edited here, so it is never compared with the server's: a clock
+  /// running ahead would hide every later edit from other devices. What is
+  /// compared is the server `updatedAt` last applied (`remoteUpdatedAt`; 0
+  /// when unknown, then any version that isn't the one held replaces it).
+  @visibleForTesting
+  static bool remoteMayReplace(
+    String table,
+    Map<String, Object?> local,
+    Object? remoteUpdatedAtRaw, {
+    bool rewrite = false,
+  }) => _remoteMayReplace(table, local, remoteUpdatedAtRaw, rewrite: rewrite);
+
   static bool _remoteMayReplace(
     String table,
     Map<String, Object?> local,
@@ -1723,13 +1891,13 @@ class FirestoreSyncService {
             local['isArchived'] == 1 &&
             local['firstName'] == 'Patient');
     if (isStub || remoteUpdatedAt <= 0) return true;
-    // Local is newer — keep it.
-    if (localUpdatedAt > remoteUpdatedAt) return false;
+    final seen = (local['remoteUpdatedAt'] as num?)?.toInt() ?? 0;
+    // An older server version than the one applied: a stale answer.
+    if (seen > 0 && remoteUpdatedAt < seen) return false;
     // Already holds this very version.
+    final held = seen > 0 ? seen : localUpdatedAt;
     final remoteGone = (local['remoteGone'] as num?)?.toInt() ?? 0;
-    if (!rewrite && localUpdatedAt == remoteUpdatedAt && remoteGone == 0) {
-      return false;
-    }
+    if (remoteUpdatedAt == held) return rewrite || remoteGone != 0;
     return true;
   }
 
@@ -1750,6 +1918,7 @@ class FirestoreSyncService {
           'syncStatus',
           'updatedAt',
           'remoteGone',
+          'remoteUpdatedAt',
           if (table == 'patients') ...['isArchived', 'firstName'],
         ],
         where: 'id IN (${List.filled(chunk.length, '?').join(',')})',
@@ -1931,6 +2100,18 @@ class FirestoreSyncService {
         where: row.stamped ? 'id = ? AND updatedAt IS ?' : 'id = ?',
         whereArgs: [row.id, if (row.stamped) row.updatedAt],
       );
+      // The server now holds the uploaded stock, even if the row was edited
+      // again meanwhile: the next upload sends only the change after it.
+      if (collection == 'medicines' &&
+          row.stock != null &&
+          !row.pendingDelete) {
+        await db.update(
+          collection,
+          {'syncedStock': row.stock},
+          where: 'id = ?',
+          whereArgs: [row.id],
+        );
+      }
     }
   }
 
@@ -2234,9 +2415,11 @@ class _UploadedRow {
     : id = row['id'] as String,
       stamped = row.containsKey('updatedAt'),
       updatedAt = row['updatedAt'],
-      pendingDelete = row['pendingDelete'] == 1;
+      pendingDelete = row['pendingDelete'] == 1,
+      stock = (row['currentStock'] as num?)?.toInt();
 
   final String id;
+  final int? stock;
   final bool pendingDelete;
   final bool stamped;
   final Object? updatedAt;

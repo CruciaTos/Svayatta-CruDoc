@@ -13,7 +13,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 typedef BankCredit = ({int paise, String? ref});
 
 /// A [BankCredit] as it arrived. [key] is the same for the same message.
-typedef BankSms = ({int paise, String? ref, String key, DateTime sent});
+/// [trusted]: the sender looks like a bank's DLT header, so the credit may be
+/// recorded without asking; any other sender is always asked about.
+typedef BankSms = ({
+  int paise,
+  String? ref,
+  String key,
+  DateTime sent,
+  bool trusted,
+});
 
 // A DLT header such as VM-HDFCBK or AD-SBIUPI-S. A phone number never matches
 // (three letters are needed), nor does a promotional "-P" header.
@@ -21,6 +29,16 @@ final _header = RegExp(
   r'^(?:[A-Z]{2}-?)?(?=[A-Z0-9]*[A-Z]{3})[A-Z0-9]{3,11}(?:-[STG])?$',
   caseSensitive: false,
 );
+
+// A bank's DLT header: two letters, a dash, six letters or digits, and maybe
+// -S or -T, such as VM-HDFCBK or AD-SBIINB-S. "SHOP12" or "Mom" is not one.
+final _dltHeader = RegExp(
+  r'^[A-Z]{2}-(?=[A-Z0-9]*[A-Z]{3})[A-Z0-9]{6}(?:-[ST])?$',
+  caseSensitive: false,
+);
+
+/// Whether [sender] looks like a bank's header (see [BankSms.trusted]).
+bool isBankHeader(String sender) => _dltHeader.hasMatch(sender.trim());
 
 /// Anything that is not plainly money received. Missing a real credit only
 /// means tapping "Received"; accepting a wrong one records money not paid.
@@ -132,20 +150,25 @@ abstract final class PaymentSms {
 
   /// Bank credits arriving while listened to. One listener at a time.
   static Stream<BankSms> credits() =>
-      _events.receiveBroadcastStream().expand((event) => _credit(event));
+      _events.receiveBroadcastStream().expand((event) => credit(event));
 
-  static List<BankSms> _credit(Object? event) {
+  /// The credit one received message [event] reports, if any. Without a
+  /// reference the key holds the send time, so two alike messages differ.
+  @visibleForTesting
+  static List<BankSms> credit(Object? event) {
     if (event is! Map) return const [];
     final sender = event['sender'] as String? ?? '';
     final body = event['body'] as String? ?? '';
-    final credit = parseBankCredit(sender, body);
-    if (credit == null) return const [];
+    final time = event['time'] as int? ?? 0;
+    final parsed = parseBankCredit(sender, body);
+    if (parsed == null) return const [];
     return [
       (
-        paise: credit.paise,
-        ref: credit.ref,
-        key: credit.ref ?? '$sender ${body.hashCode}',
-        sent: DateTime.fromMillisecondsSinceEpoch(event['time'] as int? ?? 0),
+        paise: parsed.paise,
+        ref: parsed.ref,
+        key: parsed.ref ?? '$sender $time ${body.hashCode}',
+        sent: DateTime.fromMillisecondsSinceEpoch(time),
+        trusted: isBankHeader(sender),
       ),
     ];
   }
@@ -174,9 +197,7 @@ abstract final class PaymentSms {
       if (raw == null) return const [];
       await prefs.remove(_inboxKey);
       unawaited(_inbox.invokeMethod<void>('clearNotice'));
-      return [
-        for (final item in jsonDecode(raw) as List) ..._credit(item),
-      ];
+      return [for (final item in jsonDecode(raw) as List) ...credit(item)];
     } catch (e) {
       debugPrint('payment SMS inbox failed: $e');
       return const [];
@@ -193,5 +214,17 @@ abstract final class PaymentSms {
       key,
     ]);
     return true;
+  }
+
+  /// Gives a message back after [claim] when recording it failed.
+  static Future<void> unclaim(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final used = prefs.getStringList(_usedKey) ?? const <String>[];
+    if (used.contains(key)) {
+      await prefs.setStringList(_usedKey, [
+        for (final k in used)
+          if (k != key) k,
+      ]);
+    }
   }
 }

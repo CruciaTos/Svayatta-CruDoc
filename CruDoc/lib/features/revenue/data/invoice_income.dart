@@ -124,7 +124,9 @@ Future<void> recordGatewayFee(
   );
 }
 
-/// Settles whatever is left on [invoice], paid by [mode].
+/// Settles whatever is left on [invoice], paid by [mode]. The income goes in
+/// first, under an id fixed by what is being settled: if marking the bill paid
+/// then fails, the bill stays unpaid and trying again adds no second entry.
 Future<void> markInvoicePaid(
   InvoiceModel invoice,
   PaymentMode mode,
@@ -133,7 +135,13 @@ Future<void> markInvoicePaid(
   final bill = billOf(invoice);
   final total = InvoiceTotals.of(bill).grand;
   final due = total - receivedPaise(invoice);
-  final saved = await repo.updateBilledInvoice(
+  await recordInvoiceIncome(
+    invoice,
+    paise: due,
+    mode: mode,
+    id: 'inv_${invoice.id}_${total}_$due',
+  );
+  await repo.updateBilledInvoice(
     invoice,
     patientName: invoice.patientName,
     patientId: invoice.patientId,
@@ -144,5 +152,4 @@ Future<void> markInvoicePaid(
     attendingDoctorUid: invoice.attendingDoctorUid,
     invoiceNumber: invoice.invoiceNumber,
   );
-  await recordInvoiceIncome(saved, paise: due, mode: mode);
 }

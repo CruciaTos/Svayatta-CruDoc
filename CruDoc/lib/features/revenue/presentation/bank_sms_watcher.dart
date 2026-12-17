@@ -15,7 +15,8 @@ import 'package:doctor_management_app/features/revenue/presentation/collected_ti
 /// each credit matching a payment still waiting (PaymentSmsReceiver.kt).
 /// When CruDoc is opened, or at once if it is in front, each is recorded as
 /// it was asked for, with the bank-confirmed tick: straight away when it came
-/// within 5 minutes of the QR, otherwise after the doctor's yes.
+/// from a bank header within 5 minutes of the QR and only one payment fits,
+/// otherwise after the doctor says which patient it was.
 class BankSmsWatcher extends ConsumerStatefulWidget {
   const BankSmsWatcher({super.key, required this.child});
 
@@ -24,6 +25,26 @@ class BankSmsWatcher extends ConsumerStatefulWidget {
   @override
   ConsumerState<BankSmsWatcher> createState() => _BankSmsWatcherState();
 }
+
+/// The payments [sms] could confirm, newest asked first: same amount, asked
+/// for before it came and at most a day earlier.
+List<UnconfirmedPayment> matchingPayments(
+  List<UnconfirmedPayment> waiting,
+  BankSms sms,
+) => [
+  for (final p in waiting)
+    if (p.paise == sms.paise &&
+        sms.sent.difference(p.since) >= const Duration(minutes: -1) &&
+        sms.sent.difference(p.since) <= const Duration(days: 1))
+      p,
+]..sort((a, b) => b.since.compareTo(a.since));
+
+/// Whether [sms] may be recorded without asking: one payment fits, it came
+/// within [unconfirmedAfter] of the QR, and the sender is a bank header.
+bool canRecordUnasked(List<UnconfirmedPayment> candidates, BankSms sms) =>
+    candidates.length == 1 &&
+    sms.trusted &&
+    sms.sent.difference(candidates.first.since) <= unconfirmedAfter;
 
 class _BankSmsWatcherState extends ConsumerState<BankSmsWatcher>
     with WidgetsBindingObserver {
@@ -69,59 +90,66 @@ class _BankSmsWatcherState extends ConsumerState<BankSmsWatcher>
     }
   }
 
-  /// The payment [sms] confirms: same amount, asked for before it came and
-  /// at most a day earlier; the latest if several.
-  UnconfirmedPayment? _match(List<UnconfirmedPayment> waiting, BankSms sms) {
-    UnconfirmedPayment? best;
-    for (final p in waiting) {
-      final gap = sms.sent.difference(p.since);
-      if (p.paise != sms.paise ||
-          gap < const Duration(minutes: -1) ||
-          gap > const Duration(days: 1)) {
-        continue;
-      }
-      if (best == null || p.since.isAfter(best.since)) best = p;
-    }
-    return best;
+  String _who(UnconfirmedPayment p) =>
+      p.patientName.trim().isEmpty ? 'your patient' : p.patientName.trim();
+
+  Future<bool> _ask(
+    BankSms sms,
+    UnconfirmedPayment payment,
+    bool others,
+  ) async {
+    final amount = DashFormat.rupees(sms.paise / 100);
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: Text('$amount received'),
+            content: Text(
+              [
+                'Your bank SMS shows this amount.',
+                if (sms.ref case final ref?) 'Ref $ref',
+                if (others) 'Other patients are waiting for the same amount.',
+                'Is it from ${_who(payment)}?',
+              ].join('\n'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Not this one'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Confirm'),
+              ),
+            ],
+          ),
+        ) ==
+        true;
   }
 
   Future<void> _offer(BankSms sms) async {
     final payments = ref.read(unconfirmedPaymentsProvider.notifier);
     final waiting = await ref.read(unconfirmedPaymentsProvider.future);
-    final payment = _match(waiting, sms);
-    if (payment == null || !mounted) return;
+    final candidates = matchingPayments(waiting, sms);
+    if (candidates.isEmpty || !mounted) return;
     if (!await PaymentSms.claim(sms.key) || !mounted) return;
-    final amount = DashFormat.rupees(sms.paise / 100);
-    final who = payment.patientName.trim().isEmpty
-        ? 'your patient'
-        : payment.patientName.trim();
-    // Within 5 minutes of the QR going up it is recorded without a question.
-    final inTime = sms.sent.difference(payment.since) <= unconfirmedAfter;
-    final yes = inTime || await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text('$amount received'),
-        content: Text(
-          [
-            'Your bank SMS shows this amount.',
-            if (sms.ref case final ref?) 'Ref $ref',
-            'Is it from $who?',
-          ].join('\n'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Not this one'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirm'),
-          ),
-        ],
-      ),
-    ) == true;
-    if (!yes || !mounted) return;
+    // Recorded without a question only when one payment fits, in time, from
+    // a bank's header. Otherwise the doctor says which patient it was.
+    UnconfirmedPayment? payment;
+    if (canRecordUnasked(candidates, sms)) {
+      payment = candidates.first;
+    } else {
+      for (final p in candidates) {
+        final yes = await _ask(sms, p, candidates.length > 1);
+        if (!mounted) return;
+        if (yes) {
+          payment = p;
+          break;
+        }
+      }
+    }
+    if (payment == null) return;
+    final who = _who(payment);
     var recorded = 0.0;
     var sessions = 0;
     try {
@@ -147,6 +175,7 @@ class _BankSmsWatcherState extends ConsumerState<BankSmsWatcher>
       await payments.settled(payment.patientId);
     } catch (e) {
       debugPrint('bank SMS collect failed: $e');
+      await PaymentSms.unclaim(sms.key);
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showIsland(
           const SnackBar(
@@ -158,9 +187,9 @@ class _BankSmsWatcherState extends ConsumerState<BankSmsWatcher>
     }
     if (!mounted) return;
     if (recorded == 0) {
-      ScaffoldMessenger.maybeOf(context)?.showIsland(
-        const SnackBar(content: Text('Already marked as paid.')),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showIsland(const SnackBar(content: Text('Already marked as paid.')));
       return;
     }
     await showBankConfirmedTick(

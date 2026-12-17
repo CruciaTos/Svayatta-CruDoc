@@ -40,15 +40,26 @@ class PaymentSmsReceiver : BroadcastReceiver() {
             val body = sms.joinToString("") { it.messageBody.orEmpty() }
             val time = sms.first().timestampMillis
             val paise = BankCredit.paise(sender.orEmpty(), body) ?: return@forEach
-            val match = waiting.firstOrNull {
+            val matches = waiting.filter {
                 it.paise == paise && time >= it.since - MINUTE && time - it.since <= DAY
-            } ?: return@forEach
+            }
+            if (matches.isEmpty()) return@forEach
             keep(prefs, sender.orEmpty(), body, time)
             val channel = PaymentSms.inbox
             if (PaymentSms.inFront && channel != null) {
                 channel.invokeMethod("changed", null)
             } else {
-                notify(context, match, inTime = time - match.since <= FIVE_MINUTES)
+                // Several waiting for the same amount, or a sender that is not
+                // a bank header: never named or taken for granted here; the
+                // app asks which patient it was.
+                val only = matches.singleOrNull()
+                notify(
+                    context,
+                    paise,
+                    only,
+                    inTime = only != null && BankCredit.trusted(sender.orEmpty()) &&
+                        time - only.since <= FIVE_MINUTES,
+                )
             }
         }
     }
@@ -78,8 +89,11 @@ class PaymentSmsReceiver : BroadcastReceiver() {
         prefs.edit().putString(INBOX, kept.toString()).apply()
     }
 
-    /** [inTime]: within 5 minutes of the QR, so the app records it unasked. */
-    private fun notify(ctx: Context, match: Waiting, inTime: Boolean) {
+    /**
+     * [match]: the one payment it fits, or null when several do.
+     * [inTime]: within 5 minutes of the QR, so the app records it unasked.
+     */
+    private fun notify(ctx: Context, paise: Long, match: Waiting?, inTime: Boolean) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -94,9 +108,9 @@ class PaymentSmsReceiver : BroadcastReceiver() {
             )
         }
         val rupees = NumberFormat.getCurrencyInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = if (match.paise % 100 == 0L) 0 else 2
-        }.format(match.paise / 100.0)
-        val who = match.name.ifBlank { "your patient" }
+            maximumFractionDigits = if (paise % 100 == 0L) 0 else 2
+        }.format(paise / 100.0)
+        val who = match?.name?.ifBlank { "your patient" }
         val open = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let {
             PendingIntent.getActivity(
                 ctx, 2, it,
@@ -106,10 +120,19 @@ class PaymentSmsReceiver : BroadcastReceiver() {
         // Shown in full on the lock screen too: only clinic staff hold this phone.
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(if (inTime) "$rupees received · $who" else "$rupees received · $who?")
+            .setContentTitle(
+                when {
+                    who == null -> "$rupees received"
+                    inTime -> "$rupees received · $who"
+                    else -> "$rupees received · $who?"
+                },
+            )
             .setContentText(
-                if (inTime) "Confirmed by your bank SMS. Tap to record it."
-                else "Your bank SMS shows this amount. Tap to confirm.",
+                when {
+                    who == null -> "Open CruDoc to match it to a patient."
+                    inTime -> "Confirmed by your bank SMS. Tap to record it."
+                    else -> "Your bank SMS shows this amount. Tap to confirm."
+                },
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -174,6 +197,14 @@ object BankCredit {
         """\breceived[\s:\-]*(?:(?:a |an )?(?:payment|amount) of )?$AMOUNT""" +
             """(?:\s+from [\w@.\- ]{1,40}?)?\s+(?:in|into)\b""",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
+
+    // A bank's DLT header, such as VM-HDFCBK; only these are recorded unasked.
+    private val dltHeader = Regex(
+        """^[A-Z]{2}-(?=[A-Z0-9]*[A-Z]{3})[A-Z0-9]{6}(?:-[ST])?$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun trusted(sender: String): Boolean = dltHeader.matches(sender.trim())
 
     fun paise(sender: String, body: String): Long? {
         if (!header.matches(sender.trim())) return null

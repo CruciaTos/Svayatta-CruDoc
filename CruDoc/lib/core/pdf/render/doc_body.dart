@@ -232,7 +232,8 @@ class DocBody {
           final desc = item.note.isNotEmpty
               ? '${item.description}\n${item.note}'
               : item.description;
-          final taxAmount = (item.total * item.taxPercent / 100);
+          final taxAmount =
+              item.taxPaise ?? toPaise(item.total * item.taxPercent / 100);
           return [
             '${idx + 1}',
             pdfSafe(desc),
@@ -240,7 +241,7 @@ class DocBody {
             formatPaise(toPaise(item.unitPrice)),
             if (hasTax) item.taxPercent > 0 ? '${item.taxPercent}%' : '-',
             if (hasTax)
-              item.taxPercent > 0 ? formatPaise(toPaise(taxAmount)) : '-',
+              item.taxPercent > 0 ? formatPaise(taxAmount) : '-',
             formatPaise(toPaise(item.total)),
           ];
         }(),

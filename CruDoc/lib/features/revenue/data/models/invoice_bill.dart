@@ -18,7 +18,6 @@ class InvoiceBillItem {
   final String note;
 
   int get amountPaise => qty * ratePaise;
-  int get taxPaise => (amountPaise * taxPct / 100).round();
 
   InvoiceBillItem copyWith({
     String? name,
@@ -162,6 +161,7 @@ class InvoiceTotals {
     required this.grand,
     required this.paid,
     required this.balance,
+    required this.lineTax,
   });
 
   final int subtotal;
@@ -172,12 +172,29 @@ class InvoiceTotals {
   final int paid;
   final int balance;
 
+  /// Tax on each item, in the order of the bill. The discount is taken off
+  /// the price first (shared across items by value), then the tax is worked
+  /// out; [tax] is their sum.
+  final List<int> lineTax;
+
   static InvoiceTotals of(InvoiceBill b) {
     final subtotal = b.items.fold<int>(0, (s, i) => s + i.amountPaise);
-    final tax = b.items.fold<int>(0, (s, i) => s + i.taxPaise);
-    final gross = subtotal + tax;
-    final discount = b.discountPaise.clamp(0, gross).toInt();
-    final net = gross - discount;
+    final discount = b.discountPaise.clamp(0, subtotal).toInt();
+    final lineTax = <int>[];
+    var before = 0;
+    var taken = 0;
+    for (final i in b.items) {
+      before += i.amountPaise;
+      // Running rounding, so the shares add up to the discount exactly.
+      final upTo = subtotal == 0
+          ? 0
+          : (discount * before + subtotal ~/ 2) ~/ subtotal;
+      final share = upTo - taken;
+      taken = upTo;
+      lineTax.add(((i.amountPaise - share) * i.taxPct / 100).round());
+    }
+    final tax = lineTax.fold<int>(0, (s, t) => s + t);
+    final net = subtotal - discount + tax;
     final roundOff = b.roundOff ? (net / 100).round() * 100 - net : 0;
     final grand = net + roundOff;
     final paid = b.paidPaise.clamp(0, grand).toInt();
@@ -189,6 +206,7 @@ class InvoiceTotals {
       grand: grand,
       paid: paid,
       balance: grand - paid,
+      lineTax: lineTax,
     );
   }
 }

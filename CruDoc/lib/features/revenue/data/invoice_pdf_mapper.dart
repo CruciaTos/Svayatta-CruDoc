@@ -40,15 +40,17 @@ PdfInvoiceDocumentData invoicePdfData(
     ageGender: ageGender,
   );
 
-  final lineItems = bill.items.map((i) {
-    return PdfInvoiceLineItem(
-      description: i.name,
-      quantity: i.qty,
-      unitPrice: i.ratePaise / 100.0,
-      taxPercent: i.taxPct,
-      note: i.note,
-    );
-  }).toList();
+  final lineItems = [
+    for (final (n, i) in bill.items.indexed)
+      PdfInvoiceLineItem(
+        description: i.name,
+        quantity: i.qty,
+        unitPrice: i.ratePaise / 100.0,
+        taxPercent: i.taxPct,
+        note: i.note,
+        taxPaise: totals.lineTax[n],
+      ),
+  ];
 
   final moneyTotals = PdfMoneyTotals(
     subtotal: totals.subtotal / 100.0,

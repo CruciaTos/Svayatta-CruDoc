@@ -493,6 +493,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       if (_qrOpen) Navigator.of(context, rootNavigator: true).pop();
       final asked = _askedAt;
       final inTime =
+          sms.trusted &&
           asked != null &&
           sms.sent.difference(asked) <= unconfirmedAfter &&
           !sms.sent.isBefore(asked.subtract(const Duration(minutes: 1)));
@@ -521,11 +522,17 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         ),
       ) == true;
       if (!yes || !_amountMatches(sms.paise)) return;
-      await _collect(
-        viaBank ? PaymentMode.bankTransfer : PaymentMode.upi,
-        proof: ['Bank SMS', ?sms.ref].join(' '),
-        bankRef: sms.ref ?? '',
-      );
+      try {
+        await _collect(
+          viaBank ? PaymentMode.bankTransfer : PaymentMode.upi,
+          proof: ['Bank SMS', ?sms.ref].join(' '),
+          bankRef: sms.ref ?? '',
+        );
+      } catch (_) {
+        // Recording failed: let the same SMS be offered again.
+        await PaymentSms.unclaim(sms.key);
+        rethrow;
+      }
     } finally {
       _confirming = false;
     }

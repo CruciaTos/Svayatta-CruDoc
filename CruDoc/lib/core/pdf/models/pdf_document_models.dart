@@ -97,6 +97,7 @@ class PdfInvoiceLineItem {
     required this.unitPrice,
     this.taxPercent = 0,
     this.note = '',
+    this.taxPaise,
   });
 
   final String description;
@@ -104,6 +105,10 @@ class PdfInvoiceLineItem {
   final double unitPrice;
   final double taxPercent;
   final String note;
+
+  /// The tax on this line as the bill worked it out (after any discount).
+  /// When null, worked out here from [taxPercent] on [total].
+  final int? taxPaise;
 
   double get total => quantity * unitPrice;
 }

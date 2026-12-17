@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/core/errors/revenue_exceptions.dart';
@@ -363,7 +364,9 @@ class RevenueRepository {
   /// Marks a pending payment as collected: flips `PendingPayment.isPaid`
   /// and creates the matching [RevenueEntry] in one step, carrying over
   /// the pending payment's current — possibly edited — amount,
-  /// description, date, payer, patientId, and visitId. Tagged
+  /// description, payer, patientId, and visitId. The entry is dated now (when
+  /// the money came in); a due date on another day is added to its
+  /// description, e.g. "(due 5 Dec)". Tagged
   /// [RevenueType.visit] when it's linked to a visit (e.g. a completed
   /// visitation), or [RevenueType.miscellaneous] otherwise (e.g. a
   /// manually-added, standalone pending payment like a lab test). The
@@ -395,15 +398,27 @@ class RevenueRepository {
     });
 
     final extra = note?.trim() ?? '';
+    // Money taken now is income now; an old due date stays in the words.
+    final sameDay =
+        pending.date.year == now.year &&
+        pending.date.month == now.month &&
+        pending.date.day == now.day;
+    final due = sameDay ? '' : 'due ${DateFormat('d MMM').format(pending.date)}';
+    final description = [
+      if (pending.description.isNotEmpty) pending.description,
+      if (extra.isNotEmpty) extra,
+    ].join(' · ');
 
     try {
       return await createRevenueEntry(
         RevenueEntry(
           id: '',
-          date: pending.date,
-          description: extra.isEmpty
-              ? pending.description
-              : '${pending.description} · $extra',
+          date: now,
+          description: due.isEmpty
+              ? description
+              : description.isEmpty
+              ? due
+              : '$description ($due)',
           amount: pending.amount,
           type: pending.visitId != null
               ? RevenueType.visit

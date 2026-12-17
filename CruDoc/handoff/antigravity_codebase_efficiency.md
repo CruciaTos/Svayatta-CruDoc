@@ -5,16 +5,18 @@ Goal: the same app, doing less work: fewer rebuilds, fewer timers and listeners,
 lazy lists, no dead code, smaller files. **No visible change, no behaviour change.**
 
 ## ▶ DO NOW
-**Phase 3 only** (Phases 1 and 2 are done and reviewed). Do these files, in this order:
-`radiology/viewer/viewer_screen.dart`, `advisor/domain/advisor_engine.dart`,
-`homeopathy/presentation/homeopathy_case_taking_sheet.dart`, `scan/presentation/scan_review_page.dart`,
-`dental/presentation/desktop/tooth_detail_view.dart`, `mobile/mobile_schedule.dart`, `voice/voice_controller.dart`.
-**Do NOT touch yet:** `core/services/firestore_sync_service.dart` and `core/services/local_database_service.dart`
-(another worker is editing them), and any file under `revenue/`, `gemini_json_client.dart`, `ai_tools/`, `scribe/`
-(other workers are editing those). Uncommitted edits in the tree belong to those workers: never stash, reset,
-revert or commit them. Commit only your own new/changed files, by name (`git add <files>`).
-**Test sparingly:** no testing between files. Run `flutter analyze lib test` once at the end, then the tests of
-the folders you split, one file at a time, then one release build. Stop at **GATE 3** and report.
+**Phase 3b only** (Phases 1, 2 and the first 7 Phase-3 splits are done, reviewed and committed).
+Split these two files by job, moving code only, keeping every public name and behaviour. Use `part` / `part of`
+files in the same folder (the same way the `voice_controller_*.dart` parts were done) so private members stay private:
+- `lib/core/services/firestore_sync_service.dart` (about 2.8k lines): e.g. upload, download/apply, reconcile/listeners, clock/merge rules.
+- `lib/core/services/local_database_service.dart` (about 2.2k lines): e.g. open/recovery/passphrase, table + column definitions, migrations, query helpers.
+Aim for each file under 1,000 lines. These files were just fixed for data-loss bugs (commit 9216aec8): do NOT change
+any logic, constants, error handling or the new `remoteUpdatedAt`/`syncedStock`/`.bak` behaviour. Tests that reach
+private members through `@visibleForTesting` names must keep working.
+No other files. Commit only your own files, by name (`git add <files>`), one commit. Never push.
+**Test sparingly:** no testing between the two files. At the end: `flutter analyze lib test` once, then each test file
+in `test/core/services/` one at a time (C: has little free space; if a build hits errno 112, stop and report, do not
+delete anything outside the project). Do not run a release build (Claude does that). Stop at **GATE 3b** and report.
 
 ## How to work
 - Write all tasks of the current phases first; run the Checks once at the end of

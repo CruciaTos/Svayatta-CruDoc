@@ -1,6 +1,6 @@
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
-import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -170,9 +170,6 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: c.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(CruRadius.card),
-        ),
         title: Row(
           children: [
             Icon(PhosphorIconsRegular.trash, color: c.redText, size: 24),

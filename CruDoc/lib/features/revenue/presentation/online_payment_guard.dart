@@ -1,7 +1,7 @@
 /// Stops a payment taken online from being typed in a second time.
 library;
 
-import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';

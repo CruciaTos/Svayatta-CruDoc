@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Dialog;
+import 'package:flutter/material.dart' as material show Dialog;
 
 /// Drop-in replacement for Material's `showDialog`: every pop-up and form
 /// rises from the bottom edge of the screen instead of fading in.
@@ -54,7 +55,8 @@ Future<T?> showDialog<T>({
       },
       barrierDismissible: barrierDismissible,
       barrierColor: barrierColor ?? Colors.black54,
-      barrierLabel: barrierLabel ??
+      barrierLabel:
+          barrierLabel ??
           MaterialLocalizations.of(context).modalBarrierDismissLabel,
       transitionDuration: const Duration(milliseconds: 320),
       transitionBuilder: (ctx, anim, _, child) {
@@ -75,4 +77,54 @@ Future<T?> showDialog<T>({
       anchorPoint: anchorPoint,
     ),
   );
+}
+
+/// Drop-in for Material's `Dialog` that always sits on the bottom edge as a
+/// borderless sheet, whatever shape, border or inset the caller passes.
+class Dialog extends StatelessWidget {
+  const Dialog({
+    super.key,
+    this.backgroundColor,
+    this.surfaceTintColor,
+    this.shadowColor,
+    this.elevation,
+    this.insetPadding,
+    this.clipBehavior,
+    this.shape,
+    this.alignment,
+    this.child,
+  });
+
+  final Color? backgroundColor;
+  final Color? surfaceTintColor;
+  final Color? shadowColor;
+  final double? elevation;
+  final EdgeInsets? insetPadding;
+  final Clip? clipBehavior;
+  final ShapeBorder? shape;
+  final AlignmentGeometry? alignment;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 700;
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    return material.Dialog(
+      backgroundColor: backgroundColor,
+      surfaceTintColor: surfaceTintColor,
+      shadowColor: shadowColor,
+      elevation: 0,
+      insetPadding: wide ? const EdgeInsets.only(top: 40) : EdgeInsets.zero,
+      clipBehavior: clipBehavior ?? Clip.antiAlias,
+      alignment: Alignment.bottomCenter,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomSafe),
+        child: child,
+      ),
+    );
+  }
 }

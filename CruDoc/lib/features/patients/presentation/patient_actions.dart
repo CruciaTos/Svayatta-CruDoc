@@ -3,7 +3,7 @@ import 'dart:io' as io;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';

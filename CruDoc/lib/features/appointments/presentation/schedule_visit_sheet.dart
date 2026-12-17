@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -355,10 +355,6 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
         builder: (dialogContext) => AlertDialog(
           backgroundColor: c.surface,
           surfaceTintColor: c.surface.withValues(alpha: 0),
-          shape: cruShape(
-            CruRadius.card,
-            side: BorderSide(color: c.cardBorder),
-          ),
           title: Text('Overlapping visit', style: CruType.title2.tint(c.label)),
           content: Text(
             'This overlaps ${e.conflicts.length} existing visit(s) at this time. Save anyway?',

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:flutter/services.dart';

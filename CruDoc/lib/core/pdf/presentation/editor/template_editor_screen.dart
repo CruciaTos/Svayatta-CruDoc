@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -486,9 +486,6 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: ctx.cru.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(CruRadius.card),
-          ),
           title: Text('Template modified', style: CruType.headline),
           content: Text(
             'Someone changed this template since you opened it. Do you want to overwrite their changes, or reload the latest template?',

@@ -35,6 +35,10 @@ class SearchLift extends StatefulWidget {
   /// Back closes the search instead of leaving the page.
   final bool handleBack;
 
+  /// The lifted search right now, if any; hosts that own back handling
+  /// (the phone shell) listen to this and call [SearchLiftState.cancel].
+  static final ValueNotifier<SearchLiftState?> open = ValueNotifier(null);
+
   static SearchLiftState? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_LiftScope>()?.state;
 
@@ -68,6 +72,7 @@ class SearchLiftState extends State<SearchLift>
 
   @override
   void dispose() {
+    if (SearchLift.open.value == this) SearchLift.open.value = null;
     _c.dispose();
     super.dispose();
   }
@@ -95,6 +100,7 @@ class SearchLiftState extends State<SearchLift>
     final y = box.localToGlobal(Offset.zero, ancestor: page).dy;
     setState(() {
       _active = true;
+      SearchLift.open.value = this;
       _line = y;
       _lift = math.max(0, y - widget.top);
     });
@@ -104,6 +110,7 @@ class SearchLiftState extends State<SearchLift>
 
   void _close() {
     if (!_active) return;
+    if (SearchLift.open.value == this) SearchLift.open.value = null;
     setState(() => _active = false);
     _c.duration = CruMotion.of(context, _duration);
     _c.reverse();

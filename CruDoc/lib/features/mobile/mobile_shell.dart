@@ -178,17 +178,26 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                   systemNavigationBarContrastEnforced: false,
                 ),
         // Back on another tab returns Home before it leaves the app.
-        child: PopScope(
-          canPop: _index == MobileTab.home && !revenueOpen,
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
-            final revenue = ref.read(mobileRevenueOpenProvider.notifier);
-            if (_index == MobileTab.more && revenue.state) {
-              revenue.state = false;
-              return;
-            }
-            _goTo(MobileTab.home);
-          },
+        child: ValueListenableBuilder<SearchLiftState?>(
+          valueListenable: SearchLift.open,
+          builder: (context, search, shellChild) => PopScope(
+            canPop: _index == MobileTab.home && !revenueOpen && search == null,
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) return;
+              // An open search closes first; back never leaves the page then.
+              if (search != null) {
+                search.cancel();
+                return;
+              }
+              final revenue = ref.read(mobileRevenueOpenProvider.notifier);
+              if (_index == MobileTab.more && revenue.state) {
+                revenue.state = false;
+                return;
+              }
+              _goTo(MobileTab.home);
+            },
+            child: shellChild!,
+          ),
           child: InventoryAlertListener(
             child: Scaffold(
               backgroundColor: c.canvas,

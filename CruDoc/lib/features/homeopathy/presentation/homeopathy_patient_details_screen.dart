@@ -1,6 +1,6 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
-import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_overlay.dart';

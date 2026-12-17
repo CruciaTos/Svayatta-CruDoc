@@ -158,6 +158,43 @@ class _RadViewportState extends State<RadViewport>
       _seenReveal = widget.pane.revealGen;
       _reveal.value = 1;
     }
+    _syncPad();
+  }
+
+  /// Register mode keeps a touch circle on screen at all times; the crosshair
+  /// sits straight above it. Leaving the mode takes both away.
+  void _syncPad() {
+    if (!_registerMode) {
+      if (_touchPos != null) {
+        _touchPos = null;
+        pane.cursor = null;
+        pane.touch();
+      }
+      return;
+    }
+    final v = pane.viewport;
+    if (v.isEmpty || !pane.hasImage) return;
+    var t = _touchPos ?? Offset(v.width / 2, v.height * 0.6);
+    t = _clampPad(t);
+    _touchPos = t;
+    _setPadCursor();
+    setState(() {});
+  }
+
+  Offset _clampPad(Offset t) {
+    final v = pane.viewport;
+    return Offset(t.dx.clamp(0.0, v.width), t.dy.clamp(0.0, v.height));
+  }
+
+  /// Crosshair follows the circle; the draft's loose end follows it too.
+  void _setPadCursor() {
+    final c = _touchPos! + _touchCursorOffset;
+    pane.cursor = c;
+    final d = pane.draft;
+    if (d != null && d.kind == RadAnnoKind.length) {
+      pane.draft = d.copyWith(points: [d.points.first, _imagePoint(c)]);
+    }
+    pane.touch();
   }
 
   @override
@@ -278,22 +315,17 @@ class _RadViewportState extends State<RadViewport>
       return;
     }
     if (isTouch && _registerMode && pane.hasImage) {
+      // The circle stays where it is; dragging anywhere moves it.
       _drag = _Drag.aim;
-      _touchPos = e.localPosition;
-      pane.cursor = e.localPosition + _touchCursorOffset;
-      _downPos = _lastPos = pane.cursor!;
+      _downPos = _lastPos = e.localPosition;
       _moved = false;
-      final d = pane.draft;
-      if (d != null && d.kind == RadAnnoKind.length) {
-        pane.draft = d.copyWith(
-          points: [d.points.first, _imagePoint(pane.cursor!)],
-        );
-      }
-      pane.touch();
+      _syncPad();
       return;
     }
     final useOffset = isTouch && widget.host.prefs.cursorOffset;
-    final pos = useOffset ? e.localPosition + _touchCursorOffset : e.localPosition;
+    final pos = useOffset
+        ? e.localPosition + _touchCursorOffset
+        : e.localPosition;
     _touchPos = isTouch && useOffset ? e.localPosition : null;
     pane.cursor = pos;
     if (!pane.hasImage) return;
@@ -452,19 +484,17 @@ class _RadViewportState extends State<RadViewport>
       return;
     }
     if (_drag == _Drag.aim) {
-      _touchPos = e.localPosition;
-      pane.cursor = e.localPosition + _touchCursorOffset;
-      final d = pane.draft;
-      if (d != null && d.kind == RadAnnoKind.length) {
-        pane.draft = d.copyWith(
-          points: [d.points.first, _imagePoint(pane.cursor!)],
-        );
-      }
-      pane.touch();
+      final delta = e.localPosition - _lastPos;
+      _lastPos = e.localPosition;
+      _touchPos = _clampPad((_touchPos ?? e.localPosition) + delta);
+      _setPadCursor();
+      setState(() {});
       return;
     }
     final useOffset = isTouch && widget.host.prefs.cursorOffset;
-    final pos = useOffset ? e.localPosition + _touchCursorOffset : e.localPosition;
+    final pos = useOffset
+        ? e.localPosition + _touchCursorOffset
+        : e.localPosition;
     _touchPos = isTouch && useOffset ? e.localPosition : null;
     final delta = pos - _lastPos;
     _lastPos = pos;
@@ -533,12 +563,14 @@ class _RadViewportState extends State<RadViewport>
   }
 
   void _up(PointerUpEvent e) {
-    _touchPos = null;
+    if (!_registerMode) _touchPos = null;
     if (e.kind == PointerDeviceKind.touch && _touchUp(e.pointer)) return;
     final d = pane.draft;
     final isTouch = e.kind == PointerDeviceKind.touch;
     final useOffset = isTouch && widget.host.prefs.cursorOffset;
-    final pos = useOffset ? e.localPosition + _touchCursorOffset : e.localPosition;
+    final pos = useOffset
+        ? e.localPosition + _touchCursorOffset
+        : e.localPosition;
     switch (_drag) {
       case _Drag.slice:
         _sliceAccum = 0;
@@ -570,7 +602,7 @@ class _RadViewportState extends State<RadViewport>
         break;
     }
     if (_drag != _Drag.none) setState(() => _drag = _Drag.none);
-    if (e.kind == PointerDeviceKind.touch) {
+    if (e.kind == PointerDeviceKind.touch && !_registerMode) {
       // No finger, no loupe.
       pane.cursor = null;
       pane.touch();
@@ -603,8 +635,10 @@ class _RadViewportState extends State<RadViewport>
     _pinchFocal = (pts[0] + pts[1]) / 2;
     _pinchDist = (pts[0] - pts[1]).distance;
     _lastClick = null;
-    _touchPos = null;
-    pane.cursor = null;
+    if (!_registerMode) {
+      _touchPos = null;
+      pane.cursor = null;
+    }
     pane.touch();
     setState(() => _drag = _Drag.pinch);
   }
@@ -705,6 +739,11 @@ class _RadViewportState extends State<RadViewport>
       builder: (context, candidates, _) => LayoutBuilder(
         builder: (context, box) {
           pane.viewport = box.biggest;
+          if (_registerMode && _touchPos == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _syncPad();
+            });
+          }
           // The frame slider is a sibling of the pointer Listener, not inside it:
           // the Listener sees every pointer in its subtree and would pan / window
           // the image while the slider is dragged.
@@ -741,79 +780,80 @@ class _RadViewportState extends State<RadViewport>
   Widget _imageArea(List<RadImageDrag?> candidates) {
     final c = context.cru;
     return MouseRegion(
-            cursor: _cursor,
-            onExit: (_) {
-              pane.cursor = null;
-              pane.touch();
-            },
-            child: VoiceHoldOff(child: Listener(
-              onPointerDown: _down,
-              onPointerMove: _move,
-              onPointerUp: _up,
-              onPointerCancel: (e) {
-                _touches.remove(e.pointer);
-                _touchPos = null;
-                if (_touches.isEmpty) _ignoreUntilUp = false;
-                setState(() => _drag = _Drag.none);
-              },
-              onPointerHover: _hover,
-              onPointerSignal: _signal,
-              onPointerPanZoomStart: (_) => _panZoomScale = 1,
-              onPointerPanZoomUpdate: (e) {
-                if (!pane.hasImage) return;
-                pane.pan += e.panDelta;
-                pane.zoomAt(e.localPosition, e.scale / _panZoomScale);
-                _panZoomScale = e.scale;
-                widget.host.viewChanged(pane);
-              },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _ImagePainter(
-                        pane,
-                        loupe: widget.loupe,
-                        reveal: _reveal,
-                        sweep: _sweep,
-                      ),
-                    ),
+      cursor: _cursor,
+      onExit: (_) {
+        pane.cursor = null;
+        pane.touch();
+      },
+      child: VoiceHoldOff(
+        child: Listener(
+          onPointerDown: _down,
+          onPointerMove: _move,
+          onPointerUp: _up,
+          onPointerCancel: (e) {
+            _touches.remove(e.pointer);
+            _touchPos = null;
+            if (_touches.isEmpty) _ignoreUntilUp = false;
+            setState(() => _drag = _Drag.none);
+          },
+          onPointerHover: _hover,
+          onPointerSignal: _signal,
+          onPointerPanZoomStart: (_) => _panZoomScale = 1,
+          onPointerPanZoomUpdate: (e) {
+            if (!pane.hasImage) return;
+            pane.pan += e.panDelta;
+            pane.zoomAt(e.localPosition, e.scale / _panZoomScale);
+            _panZoomScale = e.scale;
+            widget.host.viewChanged(pane);
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: _ImagePainter(
+                    pane,
+                    loupe: widget.loupe,
+                    reveal: _reveal,
+                    sweep: _sweep,
                   ),
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _OverlayPainter(
-                        pane,
-                        annotations: widget.annotations,
-                        selectedId: widget.selectedId,
-                        mmPerPx: widget.mmPerPx,
-                        roi: widget.host.roi,
-                        calibrating: widget.tool == RadTool.calibrate,
-                        aiFindings: widget.aiFindings,
-                        showAiMarks: widget.showAiMarks,
-                        touchPos: _touchPos,
-                        cursorOffset: widget.host.prefs.cursorOffset,
-                      ),
-                    ),
-                  ),
-                  _Corners(pane: pane, title: widget.title, host: widget.host),
-                  if (candidates.isNotEmpty ||
-                      (widget.active && widget.showActive))
-                    IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: candidates.isNotEmpty
-                                ? RadInk.overlay
-                                : c.accent,
-                            width: candidates.isNotEmpty ? 2 : 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                ),
               ),
-            )),
-          );
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: _OverlayPainter(
+                    pane,
+                    annotations: widget.annotations,
+                    selectedId: widget.selectedId,
+                    mmPerPx: widget.mmPerPx,
+                    roi: widget.host.roi,
+                    calibrating: widget.tool == RadTool.calibrate,
+                    aiFindings: widget.aiFindings,
+                    showAiMarks: widget.showAiMarks,
+                    touchPos: _touchPos,
+                    cursorOffset: widget.host.prefs.cursorOffset,
+                  ),
+                ),
+              ),
+              _Corners(pane: pane, title: widget.title, host: widget.host),
+              if (candidates.isNotEmpty || (widget.active && widget.showActive))
+                IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: candidates.isNotEmpty
+                            ? RadInk.overlay
+                            : c.accent,
+                        width: candidates.isNotEmpty ? 2 : 1.5,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -1027,23 +1067,27 @@ class _OverlayPainter extends CustomPainter {
     final linePaint = Paint()
       ..color = RadInk.overlayQuiet
       ..strokeWidth = 1.0;
-    canvas.drawLine(touch + const Offset(0, -6), cur + const Offset(0, 6), linePaint);
+    canvas.drawLine(
+      touch + const Offset(0, -14),
+      cur + const Offset(0, 6),
+      linePaint,
+    );
 
-    // Touch ring
+    // Touch circle, always on screen in Register mode
     canvas.drawCircle(
       touch,
-      4.0,
+      14.0,
       Paint()
-        ..color = RadInk.overlayBorder
+        ..color = RadInk.overlayBorder.withValues(alpha: 0.35)
         ..style = PaintingStyle.fill,
     );
     canvas.drawCircle(
       touch,
-      4.0,
+      14.0,
       Paint()
         ..color = RadInk.overlayQuiet
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
+        ..strokeWidth = 1.5,
     );
 
     // Crosshair shadow + stroke at offset target
@@ -1059,10 +1103,26 @@ class _OverlayPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     for (final p in [shadowPaint, reticlePaint]) {
-      canvas.drawLine(Offset(cur.dx - 8, cur.dy), Offset(cur.dx - 3, cur.dy), p);
-      canvas.drawLine(Offset(cur.dx + 3, cur.dy), Offset(cur.dx + 8, cur.dy), p);
-      canvas.drawLine(Offset(cur.dx, cur.dy - 8), Offset(cur.dx, cur.dy - 3), p);
-      canvas.drawLine(Offset(cur.dx, cur.dy + 3), Offset(cur.dx, cur.dy + 8), p);
+      canvas.drawLine(
+        Offset(cur.dx - 8, cur.dy),
+        Offset(cur.dx - 3, cur.dy),
+        p,
+      );
+      canvas.drawLine(
+        Offset(cur.dx + 3, cur.dy),
+        Offset(cur.dx + 8, cur.dy),
+        p,
+      );
+      canvas.drawLine(
+        Offset(cur.dx, cur.dy - 8),
+        Offset(cur.dx, cur.dy - 3),
+        p,
+      );
+      canvas.drawLine(
+        Offset(cur.dx, cur.dy + 3),
+        Offset(cur.dx, cur.dy + 8),
+        p,
+      );
     }
     canvas.drawCircle(cur, 1.2, Paint()..color = RadInk.annotation);
   }

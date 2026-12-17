@@ -2,7 +2,7 @@
 /// linking a verified ABHA to a patient.
 library;
 
-import 'package:flutter/material.dart' hide showDialog;
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';

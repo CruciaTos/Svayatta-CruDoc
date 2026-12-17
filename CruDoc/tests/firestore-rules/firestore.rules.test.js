@@ -79,7 +79,7 @@ afterEach(async () => {
 });
 
 const as = (uid, claims) => env.authenticatedContext(uid, claims).firestore();
-const doctor = (uid) => as(uid, { role: 'doctor', email: `${uid}@clinic.test` });
+const doctor = (uid) => as(uid, { role: 'doctor', email: `${uid}@clinic.test`, email_verified: true });
 const admin = () => as(ADMIN, ADMIN_CLAIMS);
 const anonymous = () => env.unauthenticatedContext().firestore();
 

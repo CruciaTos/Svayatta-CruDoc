@@ -52,6 +52,7 @@ class ScribeSessionController extends ChangeNotifier {
     required ConsultationNoteRepository repository,
     this.specialty = SessionSpecialty.none,
     this.queueEntryId,
+    this.patientNames = const [],
     AudioRecorder? recorder,
   }) : _processingService = processingService,
        _repository = repository,
@@ -83,6 +84,9 @@ class ScribeSessionController extends ChangeNotifier {
 
   /// The queue token being seen, when the session was started from the queue.
   final String? queueEntryId;
+
+  /// The patient's name, kept out of what the AI is sent.
+  final List<String> patientNames;
 
   final ScribeProcessingService _processingService;
   final ConsultationNoteRepository _repository;
@@ -398,6 +402,7 @@ class ScribeSessionController extends ChangeNotifier {
       final written = await _processingService.writeSessionNote(
         session: _newNote(),
         transcript: transcript.value,
+        patientNames: patientNames,
       );
       // Kept even if the screen was closed meanwhile: the doctor was told
       // the draft would wait under the patient's session notes for review.

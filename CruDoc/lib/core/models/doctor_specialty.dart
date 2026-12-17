@@ -27,7 +27,6 @@ class DoctorSpecialty {
     required this.accentColor,
     required this.gradientColors,
     required this.demoEmail,
-    required this.demoPassword,
     required this.quickActions,
   });
 
@@ -52,7 +51,6 @@ class DoctorSpecialty {
 
   /// Demo account credentials for quick testing.
   final String demoEmail;
-  final String demoPassword;
 
   /// Specialty-specific quick action labels.
   final List<String> quickActions;
@@ -84,7 +82,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFF2563EB),
     gradientColors: [Color(0xFFDBEAFE), Color(0xFFBFDBFE), Color(0xFFE0F2FE)],
     demoEmail: 'doctor@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: [
       'Quick Vitals',
       'Prescription Pad',
@@ -102,7 +99,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFFDC2626),
     gradientColors: [Color(0xFFFEE2E2), Color(0xFFFECACA), Color(0xFFFDE8E8)],
     demoEmail: 'cardio@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: ['ECG Log', 'BP Trend', 'Echo Report', 'Lipid Panel'],
   );
 
@@ -115,7 +111,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFF8B5CF6),
     gradientColors: [Color(0xFFEDE9FE), Color(0xFFDDD6FE), Color(0xFFF3E8FF)],
     demoEmail: 'pedia@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: [
       'Growth Chart',
       'Immunization',
@@ -133,7 +128,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFF0D9488),
     gradientColors: [Color(0xFFCCFBF1), Color(0xFF99F6E4), Color(0xFFD1FAE5)],
     demoEmail: 'dental@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: [
       'Tooth Chart',
       'Procedure Log',
@@ -151,7 +145,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFFEA580C),
     gradientColors: [Color(0xFFFFF7ED), Color(0xFFFFEDD5), Color(0xFFFEF3C7)],
     demoEmail: 'derm@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: ['Lesion Photo', 'Biopsy Tracker', 'Skin Typing', 'Cosmetic'],
   );
 
@@ -164,7 +157,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFF0284C7),
     gradientColors: [Color(0xFFE0F2FE), Color(0xFFBAE6FD), Color(0xFFCFFAFE)],
     demoEmail: 'ortho@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: ['Joint Score', 'X-Ray / MRI', 'Physio Order', 'Rehab Log'],
   );
 
@@ -177,7 +169,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFFDB2777),
     gradientColors: [Color(0xFFFCE7F3), Color(0xFFFBCFE8), Color(0xFFFFF1F2)],
     demoEmail: 'gynec@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: ['EDD Calc', 'Trimester Log', 'ANC Visit', 'Ultrasound'],
   );
 
@@ -190,7 +181,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFF4F46E5),
     gradientColors: [Color(0xFFE0E7FF), Color(0xFFC7D2FE), Color(0xFFEDE9FE)],
     demoEmail: 'psych@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: ['PHQ-9 / GAD-7', 'Session Log', 'Mood Chart', 'Rx Monitor'],
   );
 
@@ -203,7 +193,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFF0D9488),
     gradientColors: [Color(0xFFCCFBF1), Color(0xFF99F6E4), Color(0xFFE6FFFA)],
     demoEmail: 'physio@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: [
       'Rehab Session',
       'ROM Evaluation',
@@ -221,7 +210,6 @@ class DoctorSpecialty {
     accentColor: Color(0xFF059669),
     gradientColors: [Color(0xFFD1FAE5), Color(0xFFA7F3D0), Color(0xFFECFDF5)],
     demoEmail: 'homeo@crudoc.com',
-    demoPassword: 'demo1234',
     quickActions: ['Case Sheet', 'Repertorize', 'Remedy Rx', 'SRP Symptoms'],
   );
 

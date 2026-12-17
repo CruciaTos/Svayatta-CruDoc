@@ -58,6 +58,7 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
       visit: visit,
       processingService: ref.read(scribeProcessingServiceProvider),
       repository: ref.read(consultationNoteRepositoryProvider),
+      patientNames: [?patient?.fullName],
     )..addListener(_onSessionChanged);
     setState(() {
       _visit = visit;

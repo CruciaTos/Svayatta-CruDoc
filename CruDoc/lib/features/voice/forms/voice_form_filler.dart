@@ -239,6 +239,8 @@ RULES:
       maxOutputTokens: 2048,
       timeout: _timeout,
       feature: 'voice_form',
+      // Spoken names, phones and e-mails are what these forms are filled with.
+      scrub: false,
     );
   }
 

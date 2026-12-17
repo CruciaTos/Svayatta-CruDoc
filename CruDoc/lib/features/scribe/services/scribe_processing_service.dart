@@ -107,10 +107,14 @@ RULES:
   /// returns the note with its title, notes and transcript filled in.
   /// Nothing is saved here.
   ///
+  /// [patientNames] (the patient's name) never reach the model: they are
+  /// replaced in the transcript before it is sent.
+  ///
   /// Throws [ScribeProcessingException] when no notes could be written.
   Future<ConsultationNote> writeSessionNote({
     required ConsultationNote session,
     required String transcript,
+    List<String> patientNames = const [],
   }) async {
     final text = cleanTranscript(transcript);
     if (wordCount(text) < minTranscriptWords) {
@@ -124,12 +128,12 @@ RULES:
 
     Map<String, dynamic> parsed;
     try {
-      parsed = await _call(text, session);
+      parsed = await _call(text, session, patientNames);
     } on FormatException catch (e) {
       // Malformed or truncated JSON — retry once with a stricter prompt.
       debugPrint('[ScribeProcessing] Malformed response, retrying: $e');
       try {
-        parsed = await _call(text, session, strict: true);
+        parsed = await _call(text, session, patientNames, strict: true);
       } catch (retryError) {
         throw _classify(retryError);
       }
@@ -152,7 +156,8 @@ RULES:
 
   Future<Map<String, dynamic>> _call(
     String transcript,
-    ConsultationNote session, {
+    ConsultationNote session,
+    List<String> patientNames, {
     bool strict = false,
   }) {
     final date = session.createdAt.toIso8601String().split('T').first;
@@ -179,6 +184,7 @@ RULES:
       maxOutputTokens: 16384,
       timeout: _requestTimeout,
       feature: 'scribe',
+      maskNames: patientNames,
     );
   }
 

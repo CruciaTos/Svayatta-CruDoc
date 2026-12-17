@@ -134,7 +134,7 @@ Map<String, Object?> _entryJson(ToothChartEntryModel e) => {
   if (e.treatment != null) 'treatment': e.treatment,
   if (DentalChart.surfaces(e.surface).isNotEmpty)
     'surfaces': [for (final s in DentalChart.surfaces(e.surface)) s.name],
-  if (e.notes.trim().isNotEmpty) 'note': _cut(e.notes.trim()),
+  if (e.notes.trim().isNotEmpty) 'notes': _cut(e.notes.trim()),
   'date': _dateStr(e.recordedAt),
 };
 

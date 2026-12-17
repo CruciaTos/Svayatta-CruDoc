@@ -151,7 +151,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       // app: one that was deleted in Super Admin must stay gone.
       user = (await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: spec.demoEmail,
-        password: spec.demoPassword,
+        password: DemoSessionService.demoPassword,
       )).user;
     } catch (e) {
       // Every screen reads the signed-in account, so without one the app

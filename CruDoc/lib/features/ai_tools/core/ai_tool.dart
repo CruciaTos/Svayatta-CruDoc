@@ -239,8 +239,8 @@ class AiToolContext {
 
   void refresh(ProviderOrFamily provider) => invalidate?.call(provider);
 
-  /// Signed-in member's clinic access. Null only in single-doctor mode
-  /// before the clinic session loads; then everything is allowed.
+  /// Signed-in member's clinic access. Null before the clinic session
+  /// loads: then only tools that need no permission run.
   final ClinicAccess? access;
 
   /// Moves the UI. `target` is a route path or a voice-navigation target id.
@@ -252,8 +252,8 @@ class AiToolContext {
   final String? openPatientId;
   final DateTime? selectedDate;
 
-  bool can(ClinicPermission? p) =>
-      p == null || access == null || access!.can(p);
+  /// No signed-in clinic access means no permission-gated tool.
+  bool can(ClinicPermission? p) => p == null || (access?.can(p) ?? false);
 }
 
 /// What a handler returns. [data] goes back to the model, so keep it small:
@@ -288,10 +288,21 @@ class AiToolResult {
   final Future<void> Function()? undo;
   final String? error;
 
-  Map<String, Object?> toModelJson() => {
-    'ok': ok,
-    if (error != null) 'error': error,
-    ...data,
+  /// What the model is sent. Doctor's and therapist's note text stays on
+  /// the phone: the keys in [_withheld] are dropped at any depth.
+  Map<String, Object?> toModelJson() =>
+      _withhold({'ok': ok, if (error != null) 'error': error, ...data})
+          as Map<String, Object?>;
+
+  static const _withheld = {'doctorsNote', 'notes', 'therapistNotes'};
+
+  static Object? _withhold(Object? v) => switch (v) {
+    Map() => <String, Object?>{
+      for (final e in v.entries)
+        if (!_withheld.contains(e.key)) '${e.key}': _withhold(e.value),
+    },
+    List() => [for (final e in v) _withhold(e)],
+    _ => v,
   };
 }
 

@@ -52,6 +52,9 @@ class VoiceFormAi {
 
   static const timeout = Duration(seconds: 6);
 
+  static const _nameKeys = ['firstName', 'lastName', 'patientName'];
+  static const _privateKeys = {..._nameKeys, 'phone', 'email', 'address'};
+
   Future<Map<String, dynamic>?> read(
     VoiceForm form,
     String text, {
@@ -64,6 +67,17 @@ class VoiceFormAi {
     if (said.isEmpty) return null;
     final off = _offUntil;
     if (off != null && DateTime.now().isBefore(off)) return null;
+    // Whose form it is stays on the phone: their name is masked in the
+    // sentence, and no contact or name field goes up as a "current value".
+    final names = [
+      for (final k in _nameKeys)
+        if (current[k] is String && (current[k] as String).trim().isNotEmpty)
+          current[k] as String,
+    ];
+    final shownCurrent = {
+      for (final e in current.entries)
+        if (!_privateKeys.contains(e.key)) e.key: e.value,
+    };
     final started = DateTime.now();
     for (var attempt = 1; ; attempt++) {
       final left = timeout - DateTime.now().difference(started);
@@ -71,12 +85,16 @@ class VoiceFormAi {
         final json = await _gemini
             .generateJson(
               systemPrompt: _system,
-              prompt: _prompt(form, said, now, current, choices),
+              prompt: _prompt(form, said, now, shownCurrent, choices),
               schema: _schemas[form]!,
               maxOutputTokens: 1024,
               timeout: left,
               quick: true,
               feature: 'voice_form_ai',
+              maskNames: names,
+              // Adding or editing a patient is reading a name, phone and
+              // e-mail out of speech: they are the answer.
+              scrub: form != VoiceForm.patient,
             )
             .timeout(left);
         _offUntil = null;

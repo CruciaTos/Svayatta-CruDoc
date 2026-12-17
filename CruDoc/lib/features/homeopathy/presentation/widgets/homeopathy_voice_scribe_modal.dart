@@ -15,20 +15,30 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 class HomeopathyVoiceScribeModal extends StatefulWidget {
   final HomeopathyCaseSheet existingSheet;
 
-  const HomeopathyVoiceScribeModal({super.key, required this.existingSheet});
+  /// The patient's name, kept out of what the AI is sent.
+  final List<String> patientNames;
+
+  const HomeopathyVoiceScribeModal({
+    super.key,
+    required this.existingSheet,
+    this.patientNames = const [],
+  });
 
   /// Displays the modal; returns the reviewed proposal, or null if the
   /// doctor closed it or discarded what was heard.
   static Future<CaseSheetScribeResult?> show(
     BuildContext context, {
     required HomeopathyCaseSheet existingSheet,
+    List<String> patientNames = const [],
   }) {
     return showModalBottomSheet<CaseSheetScribeResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) =>
-          HomeopathyVoiceScribeModal(existingSheet: existingSheet),
+      builder: (context) => HomeopathyVoiceScribeModal(
+        existingSheet: existingSheet,
+        patientNames: patientNames,
+      ),
     );
   }
 
@@ -193,6 +203,7 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
       final proposal = await _scribeService.extractFromTranscript(
         transcript,
         existingSheet: widget.existingSheet,
+        maskNames: widget.patientNames,
       );
 
       if (!mounted) return;

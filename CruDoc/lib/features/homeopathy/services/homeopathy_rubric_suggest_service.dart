@@ -2,6 +2,7 @@ import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/utils/pii_scrub.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/features/homeopathy/data/repertory/repertory_registry.dart';
 
@@ -216,31 +217,10 @@ RULES:
     }
     add('Doctor', extra);
 
-    var text = scrub(lines.join('\n'), names);
+    var text = scrubPii(lines.join('\n'), names: names);
     if (text.length > _maxCaseChars) {
       text = text.substring(0, _maxCaseChars);
     }
     return text;
-  }
-
-  /// Removes each word of [names] (case-insensitive, whole words), e-mail
-  /// addresses and runs of 7 or more digits.
-  @visibleForTesting
-  static String scrub(String text, List<String> names) {
-    var out = text;
-    final words = <String>{
-      for (final n in names)
-        for (final w in n.split(RegExp(r'\s+')))
-          if (w.trim().length >= 2) w.trim(),
-    };
-    for (final w in words) {
-      out = out.replaceAll(
-        RegExp('\\b${RegExp.escape(w)}\\b', caseSensitive: false),
-        '[patient]',
-      );
-    }
-    out = out.replaceAll(RegExp(r'[\w.+-]+@[\w-]+(\.[\w-]+)+'), '[email]');
-    out = out.replaceAll(RegExp(r'\+?\d[\d\s-]{5,}\d'), '[number]');
-    return out;
   }
 }

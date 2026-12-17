@@ -9,6 +9,7 @@ import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/core/utils/json_isolate.dart';
+import 'package:doctor_management_app/core/utils/pii_scrub.dart';
 
 /// Service that leverages Gemini 2.0 Flash to extract structured homeopathic case
 /// data (Chief complaint, Modalities, Generals, Physicals, Mind, Totality, Remedy)
@@ -266,11 +267,14 @@ JSON SCHEMA STRUCTURE:
   Future<CaseSheetScribeResult> extractFromTranscript(
     String transcript, {
     required HomeopathyCaseSheet existingSheet,
+    List<String> maskNames = const [],
   }) async {
     if (transcript.trim().isEmpty) {
       throw const CaseScribeException('Nothing was heard in the recording.');
     }
 
+    // Names, phone numbers and e-mails never go up with the transcript.
+    transcript = scrubPii(transcript, names: maskNames);
     final prompt = 'TRANSCRIPT TO PARSE:\n"""\n$transcript\n"""';
 
     String rawJsonResponse = '';

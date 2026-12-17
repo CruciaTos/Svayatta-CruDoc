@@ -32,6 +32,7 @@ class _FakeGemini extends GeminiJsonClient {
     String feature = 'other',
     bool quick = false,
     List<String>? maskNames,
+    bool scrub = true,
   }) async {
     lastPrompt = prompt;
     if (fail) throw const SocketException('offline');

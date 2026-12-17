@@ -762,6 +762,8 @@ sort and label what the text says. You do not interpret it.
         maxOutputTokens: 16384,
         timeout: _timeout,
         feature: feature,
+        // Reading a scan is reading names and numbers; they are the output.
+        scrub: false,
       );
     } on FormatException {
       // A truncated or chatty reply: once more, firmly.
@@ -774,6 +776,7 @@ sort and label what the text says. You do not interpret it.
           maxOutputTokens: 16384,
           timeout: _timeout,
           feature: feature,
+          scrub: false,
         );
       } catch (e) {
         throw _explain(e);

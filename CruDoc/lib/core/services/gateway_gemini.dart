@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_ai/firebase_ai.dart';
 
 import 'package:doctor_management_app/core/services/gateway_client.dart';
+import 'package:doctor_management_app/core/utils/pii_scrub.dart';
 
 /// Helper for calling Gemini through the CruDoc API gateway.
 ///
@@ -20,6 +21,7 @@ abstract final class GatewayGemini {
     List<Map<String, dynamic>>? tools,
     Map<String, dynamic>? toolConfig,
     List<String>? maskNames,
+    bool scrub = true,
     String? clinicId,
     Duration? timeout,
     GatewayClient? client,
@@ -32,6 +34,7 @@ abstract final class GatewayGemini {
       tools: tools,
       toolConfig: toolConfig,
       maskNames: maskNames,
+      scrub: scrub,
     );
     return (client ?? GatewayClient.instance).postJson(
       '/v1/gemini/generate',
@@ -51,6 +54,7 @@ abstract final class GatewayGemini {
     List<Map<String, dynamic>>? tools,
     Map<String, dynamic>? toolConfig,
     List<String>? maskNames,
+    bool scrub = true,
     String? clinicId,
     Duration? timeout,
     GatewayClient? client,
@@ -63,6 +67,7 @@ abstract final class GatewayGemini {
       tools: tools,
       toolConfig: toolConfig,
       maskNames: maskNames,
+      scrub: scrub,
     );
     return (client ?? GatewayClient.instance).postSse(
       '/v1/gemini/stream',
@@ -80,6 +85,7 @@ abstract final class GatewayGemini {
     List<Map<String, dynamic>>? tools,
     Map<String, dynamic>? toolConfig,
     List<String>? maskNames,
+    bool scrub = true,
   }) {
     final cleanNames = maskNames
         ?.map((n) => n.trim())
@@ -87,7 +93,9 @@ abstract final class GatewayGemini {
         .toList();
     return {
       'model': model,
-      'contents': contents,
+      'contents': scrub
+          ? _scrubbed(contents, cleanNames ?? const []) as List
+          : contents,
       if (systemInstruction != null && systemInstruction.isNotEmpty)
         'systemInstruction': {
           'parts': [
@@ -102,6 +110,23 @@ abstract final class GatewayGemini {
         'mask': {'names': cleanNames},
     };
   }
+
+  /// A copy of [v] with every string run through [scrubPii] (system prompts
+  /// are developer text and are left alone). Inline audio and image data and thought
+  /// signatures are skipped.
+  static Object? _scrubbed(Object? v, List<String> names) => switch (v) {
+    String() => scrubPii(v, names: names),
+    List() => [for (final e in v) _scrubbed(e, names)],
+    Map() => {
+      for (final e in v.entries)
+        e.key: e.key == 'inlineData' ||
+                e.key == 'inline_data' ||
+                e.key == 'thoughtSignature'
+            ? e.value
+            : _scrubbed(e.value, names),
+    },
+    _ => v,
+  };
 
   /// Converts [Content] instances to REST JSON using `Content.toJson()`.
   static List<Map<String, dynamic>> contentsFrom(Iterable<Content> contents) => [

@@ -29,18 +29,18 @@ class SarvamNoCreditsException extends SarvamScanException {
 }
 
 /// Separate opt-in, because pages go to a second company and cost money.
-/// Stored per device; off until the doctor says yes.
+/// Stored per signed-in user on this device; off until the doctor says yes.
 abstract final class SarvamConsent {
-  static const _key = 'ai.sarvam.consent.v1';
+  static const _base = 'ai.sarvam.consent.v1';
 
   static Future<bool> get granted async {
     final p = await SharedPreferences.getInstance();
-    return p.getBool(_key) ?? false;
+    return p.getBool(consentKeyFor(_base)) ?? false;
   }
 
   static Future<void> set(bool value) async {
     final p = await SharedPreferences.getInstance();
-    await p.setBool(_key, value);
+    await p.setBool(consentKeyFor(_base), value);
   }
 }
 

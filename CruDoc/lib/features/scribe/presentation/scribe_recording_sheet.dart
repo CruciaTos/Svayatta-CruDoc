@@ -98,6 +98,7 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
       repository: ref.read(consultationNoteRepositoryProvider),
       specialty: widget.specialty,
       queueEntryId: widget.queueEntryId,
+      patientNames: [?widget.patient?.fullName],
     )..addListener(_onSessionChanged);
   }
 

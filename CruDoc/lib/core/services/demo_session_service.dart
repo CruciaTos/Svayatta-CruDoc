@@ -10,11 +10,15 @@ class DemoSessionService {
 
   /// Demo logins (any `@crudoc.com` email opening a shared sample account)
   /// are off: the app works with real accounts and data only. Build with
-  /// `--dart-define=CRUDOC_DEMO_LOGIN=true` to bring them back for testing.
-  static const bool loginEnabled = bool.fromEnvironment(
-    'CRUDOC_DEMO_LOGIN',
-    defaultValue: false,
-  );
+  /// `--dart-define=CRUDOC_DEMO_LOGIN=true --dart-define=DEMO_PASSWORD=...`
+  /// to bring them back for testing. With no password the demo accounts
+  /// stay unavailable.
+  static const bool loginEnabled =
+      bool.fromEnvironment('CRUDOC_DEMO_LOGIN', defaultValue: false) &&
+      demoPassword != '';
+
+  /// The shared demo accounts' password; never in the source.
+  static const demoPassword = String.fromEnvironment('DEMO_PASSWORD');
 
   static bool _isDemoMode = false;
   static bool get isDemoMode => _isDemoMode;

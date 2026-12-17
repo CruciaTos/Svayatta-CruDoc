@@ -129,7 +129,8 @@ List<AiTool> patientTools() => [
   AiTool(
     name: 'get_patient_summary',
     description:
-        'Short overview of one patient: age, contact, conditions, last visit, '
+        'Short overview of one patient: age, last 4 digits of the phone, '
+        'conditions, last visit, '
         'next visit and money still owed. Needs a patientId from find_patient.',
     group: AiToolGroup.patients,
     risk: AiToolRisk.read,
@@ -170,8 +171,6 @@ List<AiTool> patientTools() => [
       return AiToolResult.ok({
         ...patientBrief(p),
         'gender': p.gender,
-        'phone': p.phone,
-        if (p.email.isNotEmpty) 'email': p.email,
         'conditions': p.diagnosis,
         'visitCount': live
             .where((v) => v.status == VisitStatus.completed)
@@ -202,10 +201,6 @@ List<AiTool> patientTools() => [
         'name': p.fullName.trim(),
         'conditions': p.diagnosis,
         'hasDoctorsNote': note.isNotEmpty,
-        if (note.isNotEmpty)
-          'doctorsNote': note.length > 300
-              ? '${note.substring(0, 300)}...'
-              : note,
         'note':
             "CruDoc has no separate allergy field; allergies appear in "
             "conditions or the doctor's note only if someone wrote them.",

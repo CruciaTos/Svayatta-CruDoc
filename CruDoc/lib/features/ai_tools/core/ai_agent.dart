@@ -6,6 +6,8 @@ import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/utils/pii_scrub.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 
 import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
 import 'package:doctor_management_app/features/ai_tools/core/ai_tool_executor.dart';
@@ -33,6 +35,96 @@ class AiAgentReply {
   ];
 }
 
+/// Keeps patient names on the phone. Each word of a known name (3 or more
+/// letters) is swapped for a stable token ("P1", "P2"...) before text or a
+/// tool result goes to the model, and swapped back in what the model says
+/// and in the arguments it sends to tools, so "open P1" still finds the
+/// patient. Names are learned from the patient list and from tool results.
+class AiNameMask {
+  final _tokenOf = <String, String>{};
+  final _wordOf = <String, String>{};
+
+  static final _word = RegExp(r'[\p{L}\p{M}]{3,}', unicode: true);
+  static final _token = RegExp(
+    r'(?<![\p{L}\p{N}])P(\d+)(?![\p{L}\p{N}])',
+    unicode: true,
+  );
+  static const _nameKeys = {
+    'patientName',
+    'recipientName',
+    'firstName',
+    'lastName',
+  };
+
+  void learn(String name) {
+    for (final m in _word.allMatches(name)) {
+      final w = m[0]!;
+      _tokenOf.putIfAbsent(w.toLowerCase(), () {
+        final t = 'P${_tokenOf.length + 1}';
+        _wordOf[t] = w;
+        return t;
+      });
+    }
+  }
+
+  void clear() {
+    _tokenOf.clear();
+    _wordOf.clear();
+  }
+
+  /// Text for the model: known name words become tokens.
+  String out(String text) => text.replaceAllMapped(
+    _word,
+    (m) => _tokenOf[m[0]!.toLowerCase()] ?? m[0]!,
+  );
+
+  /// A tool result for the model: names learned, then masked; phone numbers,
+  /// e-mails and ID numbers inside text removed. Id fields are left alone.
+  Object? outJson(Object? v) {
+    _learnFrom(v);
+    return _walk(v, (s) => out(scrubPii(s)));
+  }
+
+  /// Text from the model with the tokens turned back into names.
+  String back(String text) =>
+      text.replaceAllMapped(_token, (m) => _wordOf[m[0]!] ?? m[0]!);
+
+  /// Tool arguments from the model with the tokens turned back into names.
+  Map<String, Object?> backArgs(Map<String, Object?> args) =>
+      _walk(args, back) as Map<String, Object?>;
+
+  void _learnFrom(Object? v) {
+    if (v is Map) {
+      final isPatient =
+          v.containsKey('patientId') || v.containsKey('phoneLast4');
+      for (final e in v.entries) {
+        final val = e.value;
+        if (val is String &&
+            (_nameKeys.contains(e.key) || (isPatient && e.key == 'name'))) {
+          learn(val);
+        } else {
+          _learnFrom(val);
+        }
+      }
+    } else if (v is List) {
+      v.forEach(_learnFrom);
+    }
+  }
+
+  static Object? _walk(Object? v, String Function(String) f) => switch (v) {
+    String() => f(v),
+    List() => [for (final e in v) _walk(e, f)],
+    Map() => <String, Object?>{
+      for (final e in v.entries)
+        '${e.key}':
+            (e.key == 'id' || '${e.key}'.endsWith('Id')) && e.value is String
+            ? e.value
+            : _walk(e.value, f),
+    },
+    _ => v,
+  };
+}
+
 /// Runs a request through Gemini with function calling: send tools, run the
 /// calls the model asks for, feed results back, until it answers in text or
 /// [maxSteps] tool rounds pass. Keeps chat history between [send] calls.
@@ -51,10 +143,27 @@ class AiAgent {
 
   final List<Content> _history = [];
   final List<Map<String, dynamic>> _gatewayHistory = [];
+  final _mask = AiNameMask();
 
   void reset() {
     _history.clear();
     _gatewayHistory.clear();
+    _mask.clear();
+  }
+
+  /// Teaches the mask every patient name on the phone, so the user's own
+  /// words are masked before the first tool result is back.
+  Future<void> _learnPatients(AiToolContext ctx) async {
+    try {
+      final all = await ctx
+          .read(patientsStreamProvider.future)
+          .timeout(const Duration(seconds: 3));
+      for (final p in all) {
+        _mask.learn(p.fullName);
+      }
+    } catch (e) {
+      debugPrint('[AiAgent] patient names not loaded: $e');
+    }
   }
 
   static String systemPrompt(AiToolContext ctx) {
@@ -83,6 +192,7 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
     Set<AiToolGroup>? groups,
   }) async {
     if (!await AiConsent.granted) throw const AiConsentRequired();
+    await _learnPatients(ctx);
 
     final tools = registry.forRequest(
       ctx,
@@ -100,7 +210,7 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
       ],
     );
 
-    _history.add(Content.text(userText));
+    _history.add(Content.text(_mask.out(userText)));
     final steps = <AiAgentStep>[];
 
     for (var round = 0; round <= maxSteps; round++) {
@@ -125,16 +235,24 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
 
       final calls = response.functionCalls.toList();
       if (calls.isEmpty) {
-        return AiAgentReply(text: response.text?.trim() ?? '', steps: steps);
+        return AiAgentReply(
+          text: _mask.back(response.text?.trim() ?? ''),
+          steps: steps,
+        );
       }
       if (round == maxSteps) break;
 
       final responses = <FunctionResponse>[];
       for (final call in calls) {
-        final result = await executor.execute(ctx, call.name, call.args);
-        steps.add(AiAgentStep(call.name, call.args, result));
+        final args = _mask.backArgs(call.args);
+        final result = await executor.execute(ctx, call.name, args);
+        steps.add(AiAgentStep(call.name, args, result));
         responses.add(
-          FunctionResponse(call.name, result.toModelJson(), id: call.id),
+          FunctionResponse(
+            call.name,
+            _mask.outJson(result.toModelJson())! as Map<String, Object?>,
+            id: call.id,
+          ),
         );
       }
       _history.add(Content.functionResponses(responses));
@@ -167,7 +285,9 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
             ]),
           ];
 
-    _gatewayHistory.add(Map<String, dynamic>.from(Content.text(userText).toJson()));
+    _gatewayHistory.add(
+      Map<String, dynamic>.from(Content.text(_mask.out(userText)).toJson()),
+    );
     final steps = <AiAgentStep>[];
 
     for (var round = 0; round <= maxSteps; round++) {
@@ -179,6 +299,9 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
           contents: _gatewayHistory,
           generationConfig: genConfig,
           tools: restTools,
+          // The agent masks names itself; a phone number the user dictates
+          // for a new patient must reach the create tool.
+          scrub: false,
         );
       } catch (e) {
         ApiUsage.record(ApiService.gemini, feature: 'ai_agent', error: true);
@@ -199,7 +322,7 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
       final calls = GatewayGemini.functionCallsOf(resp);
       if (calls.isEmpty) {
         return AiAgentReply(
-          text: GatewayGemini.textOf(resp).trim(),
+          text: _mask.back(GatewayGemini.textOf(resp).trim()),
           steps: steps,
         );
       }
@@ -209,15 +332,17 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
       for (final call in calls) {
         final name = call['name'] as String? ?? '';
         final rawArgs = call['args'];
-        final args = rawArgs is Map
-            ? rawArgs.cast<String, Object?>()
-            : <String, Object?>{};
+        final args = _mask.backArgs(
+          rawArgs is Map
+              ? rawArgs.cast<String, Object?>()
+              : <String, Object?>{},
+        );
         final result = await executor.execute(ctx, name, args);
         steps.add(AiAgentStep(name, args, result));
         responses.add(
           FunctionResponse(
             name,
-            result.toModelJson(),
+            _mask.outJson(result.toModelJson())! as Map<String, Object?>,
             id: call['id'] as String?,
           ),
         );

@@ -66,7 +66,7 @@ List<AiTool> homeopathyTools() => [
               'qty': d.qty,
               'unit': d.unit,
               'date': _day(d.date),
-              if (d.note.isNotEmpty) 'note': d.note,
+              if (d.note.isNotEmpty) 'notes': d.note,
             },
         ],
       });

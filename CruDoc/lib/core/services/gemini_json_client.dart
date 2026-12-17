@@ -12,6 +12,7 @@ import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/utils/json_isolate.dart';
+import 'package:doctor_management_app/core/utils/pii_scrub.dart';
 
 /// Sends a prompt (with optional audio) to Gemini and returns the model's
 /// JSON reply, constrained by a response [Schema]. Shared by the AI Scribe
@@ -141,6 +142,11 @@ class GeminiJsonClient {
   /// that allow it, for short replies someone is waiting on. [feature]
   /// names the caller in the usage Super Admin sees (`scribe`,
   /// `voice_form`...).
+  ///
+  /// Before any transport the [prompt] is scrubbed of phone numbers,
+  /// e-mails, Aadhaar/ABHA/PAN numbers and every name in [maskNames]. Only
+  /// the callers that exist to read those from speech or a scan (patient
+  /// intake) pass [scrub] false. Audio and images are not scrubbed.
   Future<Map<String, dynamic>> generateJson({
     required String systemPrompt,
     required String prompt,
@@ -153,8 +159,10 @@ class GeminiJsonClient {
     bool quick = false,
     String feature = 'other',
     List<String>? maskNames,
+    bool scrub = true,
   }) async {
     if (!await AiConsent.granted) throw const AiConsentRequired();
+    if (scrub) prompt = scrubPii(prompt, names: maskNames ?? const []);
     final model = await modelName();
     final _GeminiReply reply;
     try {
@@ -261,6 +269,7 @@ class GeminiJsonClient {
         ),
       ),
       maskNames: maskNames,
+      scrub: false, // generateJson already scrubbed the prompt.
       timeout: timeout,
     );
     final usage = GatewayGemini.usageOf(resp);

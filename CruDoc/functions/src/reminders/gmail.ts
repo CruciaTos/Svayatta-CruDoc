@@ -1,5 +1,5 @@
 import {defineSecret} from "firebase-functions/params";
-import {gatewayEnabled, vendorFetch} from "../gateway";
+import {gatewayEnabled, idempotencyHeader, vendorFetch} from "../gateway";
 
 /**
  * Plain-fetch Gmail client: code exchange, refresh, send, revoke.
@@ -226,6 +226,7 @@ export async function sendGmail(params: {
     headers: {
       "Authorization": `Bearer ${params.accessToken}`,
       "Content-Type": "application/json",
+      ...idempotencyHeader(params.idempotencyKey),
     },
     body: JSON.stringify({raw}),
   });

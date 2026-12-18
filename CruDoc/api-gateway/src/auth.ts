@@ -43,6 +43,8 @@ export interface AuthDeps {
   userClinicId(uid: string): Promise<string | null>;
   allowedServiceAccounts: string[];
   appCheckMode: AppCheckMode;
+  /** True when Super Admin has switched enforcement on (gatewayConfig/global); only ever tightens appCheckMode. */
+  forceAppCheck?: () => boolean;
 }
 
 export interface Credentials {
@@ -140,7 +142,7 @@ export class Authenticator {
   }
 
   private async checkAppCheck(token: string | undefined): Promise<AppCheckResult> {
-    const mode = this.deps.appCheckMode;
+    const mode: AppCheckMode = this.deps.forceAppCheck?.() ? "enforce" : this.deps.appCheckMode;
     if (mode === "off") return "skipped";
     let result: AppCheckResult;
     if (!token) {

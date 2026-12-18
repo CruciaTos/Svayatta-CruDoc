@@ -205,18 +205,25 @@ function rzpPath(params: Record<string, unknown>, allowed: RegExp[]): string {
 }
 
 /** Fields that would point a vendor at an address of the caller's choosing. */
+const NO_EXEMPT: ReadonlySet<string> = new Set();
 const URL_FIELD = /(^|_)(url|uri|callback|webhook|redirect)/i;
 
-function noUrlFields(value: unknown, depth = 0): void {
+/**
+ * The one address field a receptionist line legitimately carries: the
+ * clinic's booking system, set from Super Admin (service callers only).
+ */
+const VOICE_URL_FIELDS: ReadonlySet<string> = new Set(["appointment_provider_config.base_url"]);
+
+function noUrlFields(value: unknown, depth = 0, allow: ReadonlySet<string> = NO_EXEMPT, parent = ""): void {
   if (depth > 6 || !value || typeof value !== "object") return;
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (URL_FIELD.test(k)) throw badRequest(`Field "${k}" is not allowed: callers can't name addresses.`);
-    if (k !== "notes") noUrlFields(v, depth + 1);
+    if (URL_FIELD.test(k) && !allow.has(`${parent}.${k}`)) throw badRequest(`Field "${k}" is not allowed: callers can't name addresses.`);
+    if (k !== "notes") noUrlFields(v, depth + 1, allow, k);
   }
 }
 
 /** A JSON object body with no address fields (an empty body is fine). */
-function jsonObject(body: Buffer): Buffer | undefined {
+function jsonObject(body: Buffer, allow: ReadonlySet<string> = NO_EXEMPT): Buffer | undefined {
   if (!body.length) return undefined;
   let json: unknown;
   try {
@@ -225,7 +232,7 @@ function jsonObject(body: Buffer): Buffer | undefined {
     throw badRequest("The body isn't JSON.");
   }
   if (!json || typeof json !== "object" || Array.isArray(json)) throw badRequest("The body must be a JSON object.");
-  noUrlFields(json);
+  noUrlFields(json, 0, allow);
   return body;
 }
 
@@ -602,7 +609,7 @@ export const CONNECTORS: Connector[] = [
           "content-type": "application/json",
         },
         // Only the PUTs carry a body; whatever came with a GET or DELETE is dropped.
-        body: (spec.method === "PUT" ? jsonObject(i.body) : undefined) ?? Buffer.alloc(0),
+        body: (spec.method === "PUT" ? jsonObject(i.body, VOICE_URL_FIELDS) : undefined) ?? Buffer.alloc(0),
       };
     },
   },

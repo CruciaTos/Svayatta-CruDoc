@@ -210,7 +210,7 @@ export const razorpayCreateRequest = onCall(OPTIONS, async (request) => {
     name: "Clinic payment",
     description: DESCRIPTION,
     notes,
-  });
+  }, `${ref.id}-qr`);
   // UPI QR has to be switched on for the account; payment links always work.
   if (res.status >= 400 && res.status < 500) {
     kind = "link";
@@ -221,7 +221,7 @@ export const razorpayCreateRequest = onCall(OPTIONS, async (request) => {
       reference_id: ref.id,
       expire_by: expiry,
       notes,
-    });
+    }, `${ref.id}-link`);
   }
   if (!res.ok) throw razorpayError(res);
   const rzpId = text(res.body.id);

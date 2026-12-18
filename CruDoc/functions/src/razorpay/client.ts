@@ -1,5 +1,5 @@
 import {HttpsError} from "firebase-functions/v2/https";
-import {vendorFetch} from "../gateway";
+import {idempotencyHeader, vendorFetch} from "../gateway";
 
 /** The few Razorpay REST calls, made with the clinic's own API keys. */
 
@@ -22,6 +22,7 @@ export async function razorpay(
   method: "GET" | "POST",
   path: string,
   payload?: Record<string, unknown>,
+  idempotencyKey?: string,
 ): Promise<RazorpayResponse> {
   const basic = Buffer.from(`${creds.keyId}:${creds.keySecret}`)
     .toString("base64");
@@ -32,6 +33,7 @@ export async function razorpay(
       headers: {
         "Authorization": `Basic ${basic}`,
         ...(payload ? {"Content-Type": "application/json"} : {}),
+        ...idempotencyHeader(idempotencyKey),
       },
       body: payload ? JSON.stringify(payload) : undefined,
       signal: AbortSignal.timeout(TIMEOUT_MS),

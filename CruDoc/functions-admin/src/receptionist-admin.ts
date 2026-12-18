@@ -2,6 +2,7 @@ import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {defineSecret, defineString} from "firebase-functions/params";
 import * as admin from "firebase-admin";
 import {logAlert, requireSuperAdmin} from "./admin-guard";
+import {gatewayEnabled, setVoiceServiceUrl, vendorFetch} from "./gateway";
 
 /**
  * Super Admin control plane for the premium AI phone receptionist.
@@ -58,16 +59,18 @@ async function callVoiceService(
   body?: Json,
 ): Promise<Json> {
   const url = baseUrl();
-  const key = adminKey();
-  if (!url || !key) {
+  // Through the gateway the admin key is the gateway's, not ours.
+  const key = gatewayEnabled() ? "" : adminKey();
+  if (!url || (!key && !gatewayEnabled())) {
     throw new HttpsError(
       "failed-precondition",
       "Voice service is not configured (VOICE_SERVICE_URL / VOICE_SERVICE_ADMIN_KEY).",
     );
   }
-  const response = await fetch(`${url}${path}`, {
+  setVoiceServiceUrl(url);
+  const response = await vendorFetch(`${url}${path}`, {
     method,
-    headers: {"x-api-key": key, "content-type": "application/json"},
+    headers: {...(key ? {"x-api-key": key} : {}), "content-type": "application/json"},
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await response.text();

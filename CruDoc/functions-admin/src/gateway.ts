@@ -70,8 +70,53 @@ function abdmBases(): {gateway: string[]; abha: string[]} {
   };
 }
 
+let voiceBase = "";
+
+/**
+ * The voice service address (Super Admin functions), for routing. Set by the
+ * caller because it may come from a deploy parameter rather than the environment.
+ */
+export function setVoiceServiceUrl(url: string): void {
+  voiceBase = url.trim().replace(/\/+$/, "");
+}
+
+function voiceServiceUrl(): string {
+  return voiceBase || (process.env.VOICE_SERVICE_URL || "").trim().replace(/\/+$/, "");
+}
+
+const RAZORPAY_MONEY_PATH = /^\/v1\/(payments\/[A-Za-z0-9_-]{1,128}\/(capture|refund)|refunds)$/;
+const DIGILOCKER_PATH = /^\/public\/oauth2\/1\/(token|revoke|user)$/;
+
+/** The voice service's admin calls, as the gateway's voicebot.admin actions. */
+function voiceRoute(pathname: string, q: Record<string, string>, method: string): Route | null {
+  const route = (action: string, extra: Record<string, string | boolean> = {}): Route =>
+    ({connector: "voicebot.admin", params: {action, ...extra}});
+  const pick = (...keys: string[]) =>
+    Object.fromEntries(keys.filter((k) => q[k] !== undefined).map((k) => [k, q[k]]));
+  let m: RegExpExecArray | null;
+  if (method === "GET") {
+    if (pathname === "/api/admin/status") return route("status", q.deep === "true" ? {deep: true} : {});
+    if (pathname === "/api/admin/config") return route("config");
+    if (pathname === "/api/admin/calls") {
+      return route("listCalls", pick("clinic_external_id", "twilio_number", "days", "limit"));
+    }
+    if (pathname === "/api/admin/appointments") {
+      return route("listAppointments", pick("clinic_external_id", "days", "limit"));
+    }
+    if (pathname === "/api/admin/receptionist-lines") return route("listLines", pick("clinic_external_id"));
+  }
+  if ((m = /^\/api\/admin\/receptionist-lines\/([^/]+)$/.exec(pathname))) {
+    if (method === "PUT") return route("upsertLine", {twilioNumber: decodeURIComponent(m[1])});
+    if (method === "DELETE") return route("deactivateLine", {twilioNumber: decodeURIComponent(m[1])});
+  }
+  if (method === "PUT" && (m = /^\/api\/admin\/clinics\/([^/]+)\/entitlement$/.exec(pathname))) {
+    return route("setEntitlement", {clinicId: decodeURIComponent(m[1])});
+  }
+  return null;
+}
+
 /** The gateway connector for a vendor URL, or null if it isn't one we route. */
-export function routeFor(rawUrl: string, hadAuthorization: boolean): Route | null {
+export function routeFor(rawUrl: string, hadAuthorization: boolean, method = "GET"): Route | null {
   let u: URL;
   try {
     u = new URL(rawUrl);
@@ -134,6 +179,36 @@ export function routeFor(rawUrl: string, hadAuthorization: boolean): Route | nul
     }
   }
 
+  // Razorpay: the clinic's own keys (Basic) travel as X-Vendor-Authorization.
+  if (u.host === "api.razorpay.com") {
+    if (method === "GET") {
+      const {count, skip, from, to} = q;
+      return {connector: "razorpay.read", vendorAuth: true, params: {
+        path: u.pathname,
+        ...(count ? {count} : {}), ...(skip ? {skip} : {}), ...(from ? {from} : {}), ...(to ? {to} : {}),
+      }};
+    }
+    if (method === "POST") {
+      return {
+        connector: RAZORPAY_MONEY_PATH.test(u.pathname) ? "razorpay.payment-action" : "razorpay.write",
+        vendorAuth: true, params: {path: u.pathname},
+      };
+    }
+    return null;
+  }
+
+  // DigiLocker (Meri Pehchaan): token and revoke use our client; user takes the patient's token.
+  if (u.host === "digilocker.meripehchaan.gov.in" && (m = DIGILOCKER_PATH.exec(u.pathname))) {
+    if (m[1] === "token" && method === "POST") return {connector: "digilocker.token", params: {}};
+    if (m[1] === "revoke" && method === "POST") return {connector: "digilocker.revoke", params: {}};
+    if (m[1] === "user" && method === "GET") return {connector: "digilocker.user", params: {}, vendorAuth: true};
+    return null;
+  }
+
+  // The voice receptionist service (Super Admin).
+  const voice = voiceServiceUrl();
+  if (voice && full.startsWith(`${voice}/api/admin/`)) return voiceRoute(u.pathname, q, method);
+
   // YouPI (our payment gateway)
   const youpi = (process.env.YOUPI_BASE_URL || "").trim().replace(/\/+$/, "");
   if (youpi && full.startsWith(`${youpi}/`)) {
@@ -177,6 +252,17 @@ function withoutClientSecret(body: RequestInit["body"], contentType: string): Re
 }
 
 /**
+ * An Idempotency-Key header for a send, so a retry through the gateway is made
+ * once. Empty while the gateway is off (direct calls stay exactly as they were)
+ * or when there is no key. Characters the gateway doesn't accept become "_".
+ */
+export function idempotencyHeader(key?: string): Record<string, string> {
+  if (!key || !gatewayEnabled()) return {};
+  const safe = key.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 128);
+  return safe ? {"Idempotency-Key": safe} : {};
+}
+
+/**
  * `fetch` for vendor calls: direct while GATEWAY_URL is unset, through the
  * gateway once it is.
  */
@@ -190,7 +276,8 @@ export async function vendorFetch(
   if (!base) return fetchImpl(input, init);
 
   const headers = headerRecord(init);
-  const route = routeFor(url, Boolean(headers.authorization));
+  const method = (init?.method ?? "GET").toUpperCase();
+  const route = routeFor(url, Boolean(headers.authorization), method);
   if (!route) {
     console.warn(`[gateway] no connector for ${new URL(url).host}; calling it directly`);
     return fetchImpl(input, init);
@@ -205,9 +292,8 @@ export async function vendorFetch(
   if (route.vendorAuth && auth) out["x-vendor-authorization"] = auth;
   out.authorization = `Bearer ${await gatewayIdToken(fetchImpl)}`;
 
-  const method = (init?.method ?? "GET").toUpperCase();
   let body = init?.body;
-  if (route.connector === "whatsapp.oauth-token" || route.connector === "google.oauth-token") {
+  if (["whatsapp.oauth-token", "google.oauth-token", "digilocker.token"].includes(route.connector)) {
     body = withoutClientSecret(body, headers["content-type"] ?? "");
   }
 

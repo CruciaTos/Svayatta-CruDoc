@@ -108,3 +108,19 @@ test("voicebot: the admin key never shows in an answer or the audit record", asy
   assert.ok(!(res.body + JSON.stringify(res.headers) + JSON.stringify(audit.records)).includes("voice-admin-key"));
   assert.equal(audit.records[0].outcome, "vendor_404");
 });
+
+test("voicebot: a line may carry its booking system's base_url, and nothing else that looks like an address", async () => {
+  const {app, calls} = await makeApp({fetch: ok()});
+  const withBase = JSON.stringify({clinic: {config: {appointment_provider_config: {base_url: "https://book.example/api"}}}});
+  let res = await app.inject(relay(BACKEND, "PUT", {action: "upsertLine", twilioNumber: "+918064261740"}, withBase));
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.length, 1);
+
+  const other = JSON.stringify({clinic: {config: {webhook_url: "https://evil.example"}}});
+  res = await app.inject(relay(BACKEND, "PUT", {action: "upsertLine", twilioNumber: "+918064261740"}, other));
+  assert.equal(res.statusCode, 400);
+  const elsewhere = JSON.stringify({clinic: {config: {other_config: {base_url: "https://evil.example"}}}});
+  res = await app.inject(relay(BACKEND, "PUT", {action: "upsertLine", twilioNumber: "+918064261740"}, elsewhere));
+  assert.equal(res.statusCode, 400);
+  assert.equal(calls.length, 1);
+});

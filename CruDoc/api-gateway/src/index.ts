@@ -65,6 +65,7 @@ async function main(): Promise<void> {
   const google = new OAuth2Client();
   const mode = (process.env.APP_CHECK_MODE ?? "monitor").trim() as AppCheckMode;
 
+  const switches = new Switches();
   const auth = new Authenticator({
     verifyFirebaseToken: async (token) => {
       const decoded = await getAuth().verifyIdToken(token);
@@ -97,20 +98,22 @@ async function main(): Promise<void> {
     },
     allowedServiceAccounts: list(process.env.GATEWAY_SERVICE_ACCOUNTS),
     appCheckMode: ["off", "monitor", "enforce"].includes(mode) ? mode : "monitor",
+    forceAppCheck: () => switches.appCheckEnforced(),
   });
 
   // Kill switches: live from Firestore; the last state seen stays in force
   // if the listener breaks.
-  const switches = new Switches();
   db.doc("gateway_config/switches").onSnapshot(
     (snap) => switches.set(snap.data()),
     (err) => console.error(JSON.stringify({severity: "ERROR", message: `switch listener: ${err}`})),
   );
 
-  // Masking's global switch, as Super Admin's protections page writes it.
-  db.doc("gatewayConfig/global").onSnapshot(
-    (snap) => switches.setGlobal(snap.data()),
-    (err) => console.error(JSON.stringify({severity: "ERROR", message: `masking listener: ${err}`})),
+  // Super Admin's own settings, the whole gatewayConfig collection:
+  // global {maskingEnabled, enforceAppCheck} and one document per vendor
+  // {enabled, disabledOps}. Same fail-safe: the last state stays if it breaks.
+  db.collection("gatewayConfig").onSnapshot(
+    (snap) => switches.setAdminConfig(snap.docs.map((d) => [d.id, d.data()] as [string, Record<string, unknown>])),
+    (err) => console.error(JSON.stringify({severity: "ERROR", message: `gatewayConfig listener: ${err}`})),
   );
 
   // A clinic's own WhatsApp number: whatsapp_tenants/{uid} and its token in

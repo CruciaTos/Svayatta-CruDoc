@@ -142,11 +142,29 @@ patient data); Gemini's status name (e.g. `INVALID_ARGUMENT`) is.
 
 ## Controls
 
-* **Kill switches**: `gateway_config/switches` in Firestore, set from Super
-  Admin → API Gateway. `{vendors: {sarvam: {enabled: false}}}` turns a vendor
-  off; `{vendors: {sarvam: {ops: {"stt-stream": false}}}}` one operation.
-  Every instance listens to the document, so a switch takes effect in
-  seconds.
+* **Kill switches and protections**: two Firestore sources, both live
+  (listeners; a change takes effect in seconds on every instance, and if a
+  listener breaks the last state it saw stays in force). **Off wins**: an
+  operation is off if either source says off, and neither can switch the
+  other back on.
+  * `gatewayConfig/*` is what Super Admin → API Gateway writes (the
+    `updateGatewayConfig` callable). It is the one to use.
+    * `gatewayConfig/<vendor>` (gemini, sarvam, whatsapp, gmail, google,
+      places, abdm, voicebot, razorpay, digilocker, github):
+      `enabled: false` turns the whole vendor off; `disabledOps: ["stt",
+      "hook"]` turns those operations off (names as in the error `disabled`
+      and the audit log, e.g. `payment-action`, `hook`).
+    * `gatewayConfig/global`: `maskingEnabled: false` stops patient-identifier
+      masking; `enforceAppCheck: true` enforces App Check even if
+      `APP_CHECK_MODE` is `off` or `monitor` (it never loosens an
+      `enforce` set at deploy).
+    * Not read, on purpose: `rateLimits`, `timeoutMs`, `maxBodyBytes` (limits
+      live in `src/policy.ts`), and `secretsUpdatedAt` (info only).
+  * `gateway_config/switches` is the older hand-written shape, still honoured
+    and the only way to switch off `youpi` (Super Admin has no document for
+    it): `{vendors: {sarvam: {enabled: false}}}` turns a vendor off;
+    `{vendors: {sarvam: {ops: {"stt-stream": false}}}}` one operation;
+    `{maskingEnabled: false}` turns masking off.
 * **Limits** (`src/policy.ts`): who may call each operation, body size,
   timeout, and requests per minute per user, per clinic and overall.
 * **Audit log**: `gateway_audit` in Firestore plus one JSON line in Cloud

@@ -1,4 +1,4 @@
-import {vendorFetch} from "../gateway";
+import {idempotencyHeader, vendorFetch} from "../gateway";
 import {getConfig, WhatsAppConfig} from "./config";
 import {
   APPOINTMENT_REMINDER, buildMessageComponents, TemplateSpec,
@@ -135,6 +135,7 @@ export async function sendTemplateMessage(params: {
         headers: {
           "Authorization": `Bearer ${config.token}`,
           "Content-Type": "application/json",
+          ...idempotencyHeader(params.idempotencyKey),
         },
         body: JSON.stringify(body),
       });
@@ -217,6 +218,7 @@ export async function sendSessionText(params: {
     headers: {
       "Authorization": `Bearer ${config.token}`,
       "Content-Type": "application/json",
+      ...idempotencyHeader(params.idempotencyKey),
     },
     body: JSON.stringify(payload),
   });
@@ -328,6 +330,7 @@ export async function sendSessionInteractiveList(params: {
     headers: {
       "Authorization": `Bearer ${config.token}`,
       "Content-Type": "application/json",
+      ...idempotencyHeader(params.idempotencyKey),
     },
     body: JSON.stringify(payload),
   });

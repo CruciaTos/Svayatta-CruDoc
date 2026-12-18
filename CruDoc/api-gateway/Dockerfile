@@ -4,7 +4,6 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 RUN npm ci
 COPY src ./src
-COPY test ./test
 RUN npx tsc
 
 # Run: production packages and the compiled source only

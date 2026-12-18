@@ -28,13 +28,22 @@ const DEAD_TOKEN_CODES = [
  * channel the app creates (push_notifications.dart).
  */
 export async function pushTo(uid: string, title: string, body: string,
-  data: Record<string, string>, channelId = "referrals"): Promise<void> {
+  data: Record<string, string>, channelId = "referrals",
+  dataOnly = false): Promise<void> {
   try {
     const col = admin.firestore().collection("users").doc(uid).collection("device_tokens");
     const snap = await col.get();
     const docs = snap.docs.filter((d) => typeof d.data()?.token === "string");
     if (docs.length === 0) return;
-    const res = await admin.messaging().sendEachForMulticast({
+    // Data-only: Android hands the message to the app instead of drawing
+    // it, which is the only way the app can put buttons on it. The title
+    // and body travel as data so the app has them to draw with.
+    const res = await admin.messaging().sendEachForMulticast(dataOnly ? {
+      tokens: docs.map((d) => d.data().token as string),
+      data: {...data, title, body, channelId},
+      android: {priority: "high"},
+      apns: {payload: {aps: {"content-available": 1}}},
+    } : {
       tokens: docs.map((d) => d.data().token as string),
       notification: {title, body},
       data,

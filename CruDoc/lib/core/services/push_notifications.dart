@@ -16,6 +16,64 @@ import 'package:doctor_management_app/firebase_options.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+/// Draws a message the server sent as data only, with its buttons.
+///
+/// Shared by the background handler and the foreground listener so a
+/// notification looks the same whichever one caught it. A message with no
+/// `actions` is left alone: that is an ordinary push Android drew itself.
+Future<void> showDataOnlyMessage(Map<String, dynamic> data) async {
+  final wanted = (data['actions'] ?? '').toString();
+  if (wanted.isEmpty) return;
+  final title = (data['title'] ?? '').toString();
+  if (title.isEmpty) return;
+
+  final actions = <AndroidNotificationAction>[
+    for (final id in wanted.split(','))
+      if (id.trim() == 'create_task')
+        const AndroidNotificationAction(
+          createTaskActionId,
+          'Create task',
+          // Answer it from the shade; opening the app is what the
+          // button is there to save.
+          showsUserInterface: false,
+          cancelNotification: true,
+        ),
+  ];
+  if (actions.isEmpty) return;
+
+  await PushNotifications.instance.show(
+    // Stable per notification, so a redelivery replaces rather than
+    // stacks.
+    id: (data['taskKey'] ?? title).toString().hashCode & 0x7fffffff,
+    title: title,
+    body: (data['body'] ?? '').toString(),
+    data: {
+      for (final e in data.entries)
+        if (e.value != null) e.key: e.value.toString(),
+    },
+    actions: actions,
+  );
+}
+
+/// Receives a data-only push while the app is in the background or shut.
+///
+/// Registered with FirebaseMessaging.onBackgroundMessage, which runs it
+/// in an isolate of its own: hence the entry point marker and the
+/// Firebase set-up it does for itself.
+@pragma('vm:entry-point')
+Future<void> notificationMessageInBackground(RemoteMessage message) async {
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
+    await showDataOnlyMessage(message.data);
+  } catch (e) {
+    debugPrint('[PushNotifications] background message failed: $e');
+  }
+}
+
 /// Answers a notification button pressed while the app is not running.
 ///
 /// Android starts this in an isolate of its own, with no app, no
@@ -29,7 +87,7 @@ import 'package:timezone/timezone.dart' as tz;
 @pragma('vm:entry-point')
 Future<void> notificationActionInBackground(NotificationResponse r) async {
   final action = TodoAction.byId(r.actionId);
-  if (action == null) return;
+  if (action == null && r.actionId != createTaskActionId) return;
   try {
     WidgetsFlutterBinding.ensureInitialized();
     if (Firebase.apps.isEmpty) {
@@ -41,17 +99,39 @@ Future<void> notificationActionInBackground(NotificationResponse r) async {
     // refused anyway, and there is no one to attribute it to.
     if (FirebaseAuth.instance.currentUser == null) return;
     final data = PushNotifications.payloadData(r.payload);
-    final clinicId = data['clinicId'];
-    final todoId = data['id'];
-    if (clinicId is! String || todoId is! String) return;
-    await applyTodoAction(
-      clinicId: clinicId,
-      todoId: todoId,
-      action: action,
-    );
+    await handleNotificationAction(r.actionId, data);
   } catch (e) {
     debugPrint('[PushNotifications] background action failed: $e');
   }
+}
+
+/// Carries out the button that was pressed, wherever it was pressed.
+///
+/// One place for it, so the answer is the same whether the app was open,
+/// in the background, or not running at all.
+Future<void> handleNotificationAction(
+  String? actionId,
+  Map<String, dynamic> data,
+) async {
+  final clinicId = data['clinicId'];
+  if (clinicId is! String || clinicId.isEmpty) return;
+
+  if (actionId == createTaskActionId) {
+    final taskKey = data['taskKey'];
+    final taskTitle = data['taskTitle'];
+    if (taskKey is! String || taskTitle is! String) return;
+    await createTaskFromNotification(
+      clinicId: clinicId,
+      taskKey: taskKey,
+      title: taskTitle,
+    );
+    return;
+  }
+
+  final action = TodoAction.byId(actionId);
+  final todoId = data['id'];
+  if (action == null || todoId is! String) return;
+  await applyTodoAction(clinicId: clinicId, todoId: todoId, action: action);
 }
 
 /// Opens what a tapped notification is about. Gets the message data; its
@@ -152,17 +232,14 @@ class PushNotifications {
   /// doctor into the app. Only a tap on the body opens anything.
   void _onResponse(NotificationResponse r) {
     final data = payloadData(r.payload);
-    final action = TodoAction.byId(r.actionId);
-    if (action == null) {
+    final isAction = r.actionId != null &&
+        (TodoAction.byId(r.actionId) != null ||
+            r.actionId == createTaskActionId);
+    if (!isAction) {
       _open(data);
       return;
     }
-    final clinicId = data['clinicId'];
-    final todoId = data['id'];
-    if (clinicId is! String || todoId is! String) return;
-    unawaited(
-      applyTodoAction(clinicId: clinicId, todoId: todoId, action: action),
-    );
+    unawaited(handleNotificationAction(r.actionId, data));
   }
 
   /// A local notification's payload (its data as JSON) back as data.
@@ -217,7 +294,15 @@ class PushNotifications {
       await android?.createNotificationChannel(supportChannel);
       await android?.createNotificationChannel(tasksChannel);
       tz_data.initializeTimeZones();
-      await android?.requestNotificationsPermission();
+      // Asking for the permission needs an Activity. A background isolate
+      // has none and the plugin throws on the null context, but it can
+      // still draw notifications there, so a failure to ask must not fail
+      // init. The app asks for real on its first foreground run.
+      try {
+        await android?.requestNotificationsPermission();
+      } catch (e) {
+        debugPrint('[PushNotifications] permission ask skipped: $e');
+      }
       return true;
     } catch (e) {
       debugPrint('[PushNotifications] init failed: $e');
@@ -233,6 +318,7 @@ class PushNotifications {
     required String title,
     required String body,
     Map<String, String> data = const {},
+    List<AndroidNotificationAction> actions = const [],
   }) async {
     if (!await _init()) return;
     final channel = switch (data['type']) {
@@ -254,6 +340,7 @@ class PushNotifications {
             channelDescription: channel.description,
             importance: Importance.high,
             priority: Priority.high,
+            actions: actions,
           ),
           iOS: const DarwinNotificationDetails(),
           macOS: const DarwinNotificationDetails(),
@@ -336,6 +423,18 @@ class PushNotifications {
       if (_openSubs.isEmpty) {
         _openSubs.add(
           FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data)),
+        );
+        // A message the server sent as data only reaches the shade
+        // through us or not at all, in the background...
+        FirebaseMessaging.onBackgroundMessage(
+          notificationMessageInBackground,
+        );
+        // ...and while the app is open, where Android would not have
+        // drawn it either.
+        _openSubs.add(
+          FirebaseMessaging.onMessage.listen(
+            (m) => unawaited(showDataOnlyMessage(m.data)),
+          ),
         );
         // Opened from a push while the app was closed.
         final initial = await fm.getInitialMessage();

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:doctor_management_app/features/todos/data/todo.dart';
@@ -49,6 +50,66 @@ DocumentReference<Map<String, dynamic>> _todoRef(
     .doc(clinicId)
     .collection('todos')
     .doc(todoId);
+
+/// The identifier for "turn this notification into a task".
+const createTaskActionId = 'notification_create_task';
+
+/// The to-do id a notification's task always gets.
+///
+/// Derived from the notification rather than generated, so pressing the
+/// button twice, or the same notification arriving again tomorrow
+/// morning after a night in the queue, lands on the one document instead
+/// of making a second task. The source is readable in the id, which is
+/// also how the task can be traced back without adding a field the
+/// security rules would refuse.
+String taskIdForNotification(String taskKey) =>
+    'n_${taskKey.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}';
+
+/// Makes the task a notification is offering, unless it already exists.
+///
+/// Returns the task's id when one was created, and null when there was
+/// already a task for this notification or the write was refused. The
+/// transaction is what makes a second press harmless: both presses read
+/// the same document, and only the first finds it missing.
+Future<String?> createTaskFromNotification({
+  required String clinicId,
+  required String taskKey,
+  required String title,
+  DateTime? dueAt,
+}) async {
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+  if (uid == null || title.trim().isEmpty) return null;
+  final id = taskIdForNotification(taskKey);
+  try {
+    return await FirebaseFirestore.instance.runTransaction((tx) async {
+      final ref = _todoRef(clinicId, id);
+      final snap = await tx.get(ref);
+      // Already made from this notification: leave the doctor's own
+      // edits alone rather than resetting the task he has worked on.
+      if (snap.exists) return null;
+      tx.set(ref, {
+        'title': title.trim(),
+        'note': '',
+        'createdBy': uid,
+        'createdByName': '',
+        'assignedTo': uid,
+        'assignedToName': '',
+        'dueAt': dueAt == null ? null : Timestamp.fromDate(dueAt),
+        'remind': TodoRemind.atTime.name,
+        'repeat': TodoRepeat.none.name,
+        'done': false,
+        'doneAt': null,
+        'pinnedBy': <String>[],
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return id;
+    });
+  } catch (e) {
+    debugPrint('[TodoAction] create from $taskKey failed: $e');
+    return null;
+  }
+}
 
 /// Applies [action] to one to-do. Returns false when nothing was done:
 /// the to-do is gone, already finished, or the write was refused.

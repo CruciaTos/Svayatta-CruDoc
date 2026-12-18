@@ -119,8 +119,23 @@ export async function sweepFailedReminders(
       type: "reminders_failed",
       title: message.title,
       body: message.body,
-      data: {type: "reminders_failed", dayKey},
+      data: {
+        type: "reminders_failed",
+        dayKey,
+        // What the app offers on the notification, and what the task it
+        // makes should say. The count travels, never a patient's name:
+        // this is read off a lock screen.
+        actions: "create_task",
+        taskTitle: `Fix contact details for ${failures} ` +
+          `${failures === 1 ? "patient" : "patients"}`,
+        // One task per clinic per day of failures, however many times the
+        // button is pressed or the notification is redelivered.
+        taskKey: `reminders_failed_${dayKey}`,
+      },
       channelId: "tasks",
+      // Sent as data so the app can draw it with a Create task button.
+      // Nothing can be acted on from the shade otherwise.
+      dataOnly: true,
       // The evening run lands after many clinics have shut, and this is
       // worth saying first thing rather than not at all.
       queueIfHeld: true,

@@ -79,6 +79,14 @@ export interface NotifyRequest {
   data?: Record<string, string>;
   /** An Android channel the app already creates. */
   channelId?: string;
+  /**
+   * True to send the message as data only, so the app draws it and can
+   * give it buttons. Opt-in per type: a data-only message is more easily
+   * delayed or dropped by a phone's battery manager than one Android
+   * draws itself, and that is a poor trade for a notification nobody can
+   * act on from the shade anyway.
+   */
+  dataOnly?: boolean;
   /** False for the morning summary, which is not an interruption. */
   countsTowardCap?: boolean;
   /** True for the morning summary, which lands before the doors open. */
@@ -195,6 +203,7 @@ async function run(req: NotifyRequest, now: Date): Promise<NotifyResult> {
     req.body,
     {type: req.type, ...(req.data ?? {})},
     req.channelId ?? "referrals",
+    req.dataOnly === true,
   );
   await logRef.set({outcome: "sent"}, {merge: true});
   await clearQueued(user, req.key);
@@ -259,6 +268,7 @@ async function hold(
       channelId: req.channelId ?? "referrals",
       countsTowardCap: req.countsTowardCap !== false,
       ignoreHours: req.ignoreHours === true,
+      dataOnly: req.dataOnly === true,
       queuedAt: admin.firestore.Timestamp.fromDate(now),
     }, {merge: true});
   } else if (!retryable) {

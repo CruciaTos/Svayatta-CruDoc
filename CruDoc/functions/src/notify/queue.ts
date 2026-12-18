@@ -78,6 +78,7 @@ export async function retryQueued(
       channelId: String(data.channelId ?? "referrals"),
       countsTowardCap: data.countsTowardCap !== false,
       ignoreHours: data.ignoreHours === true,
+      dataOnly: data.dataOnly === true,
       // Already queued: the gate must not queue it a second time.
       queueIfHeld: false,
     }, now);

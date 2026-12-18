@@ -16,7 +16,7 @@ class FishCheer {
   static const zoomFor = 2.8, gladFor = 3.8;
 
   /// How hard it swims at the height of the zoom, in route steps a second.
-  static const _push = 6.0;
+  static const _push = 4.5;
 
   static double? _start;
 

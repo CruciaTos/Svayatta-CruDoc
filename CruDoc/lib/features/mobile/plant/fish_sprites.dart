@@ -6,7 +6,11 @@ import 'package:flutter/painting.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 
 /// Which run of pictures a frame comes from.
-enum FishReel { cruise, turn, sprint, joy, blink }
+enum FishReel { cruise, turn, turnJoy, sprint, joy, glee, blink }
+
+/// One picture to put down, and how much of the final look it makes up; the
+/// weights of all the layers of a frame add up to one.
+typedef SpriteLayer = ({ui.Image image, bool flip, double weight});
 
 /// A fish drawn once, as small pictures of each moment of its swim, so that
 /// moving it costs a picture put down, not a fish drawn again.
@@ -33,7 +37,9 @@ class FishSprites {
     FishReel.turn,
     FishReel.sprint,
     FishReel.joy,
+    FishReel.glee,
     FishReel.blink,
+    FishReel.turnJoy,
   ];
 
   static FishSprites? _current;
@@ -66,7 +72,10 @@ class FishSprites {
 
   final Map<FishReel, List<ui.Image?>> _reels = {
     for (final r in FishReel.values)
-      r: List.filled(r == FishReel.turn ? turnFrames : beatFrames, null),
+      r: List.filled(
+        r == FishReel.turn || r == FishReel.turnJoy ? turnFrames : beatFrames,
+        null,
+      ),
   };
   var _reel = 0, _frame = 0;
   static final _paint = Paint()..filterQuality = FilterQuality.medium;
@@ -102,11 +111,13 @@ class FishSprites {
       case FishReel.sprint:
         effort = 1.5;
       case FishReel.joy:
+        joy = 1;
+      case FishReel.glee:
         effort = 1.5;
         joy = 1;
-      case FishReel.turn:
-        // Two beats of the tail go by while it turns.
-        beat = cycle * 2;
+      case FishReel.turn || FishReel.turnJoy:
+        // One beat of the tail goes by while it turns, as when cruising.
+        joy = reel == FishReel.turnJoy ? 1 : 0;
         final tau = turnFrom + (turnTo - turnFrom) * i / (of - 1);
         faces = [for (final lead in _leads) _turnFace(tau + lead)];
     }
@@ -124,7 +135,7 @@ class FishSprites {
       faces: faces,
       joy: joy,
       droop: sleepy ? 0.9 : 0,
-      cycle: reel == FishReel.turn ? beat % (2 * math.pi) : cycle,
+      cycle: cycle,
       blink: blink,
     );
     final picture = recorder.endRecording();
@@ -152,9 +163,10 @@ class FishSprites {
     return images[i];
   }
 
-  /// The picture [progress] (0 to 1) of the way through a turn.
-  ui.Image? turn(double progress) {
-    final images = _reels[FishReel.turn]!;
+  /// The picture [progress] (0 to 1) of the way through a turn, from the
+  /// [reel] of turns that is wanted.
+  ui.Image? turn(FishReel reel, double progress) {
+    final images = _reels[reel]!;
     final i = (progress * (images.length - 1)).round().clamp(
       0,
       images.length - 1,
@@ -172,6 +184,36 @@ class FishSprites {
       box,
       _paint,
     );
+    canvas.restore();
+  }
+
+  /// Puts down several pictures at once, each as much as its weight, so one
+  /// look melts into the next instead of jumping.
+  void drawMix(Canvas canvas, List<SpriteLayer> layers) {
+    if (layers.length == 1) {
+      draw(canvas, layers.first.image, flip: layers.first.flip);
+      return;
+    }
+    canvas.saveLayer(const Rect.fromLTRB(-19, -17, 19, 17), Paint());
+    for (final l in layers) {
+      canvas.save();
+      if (l.flip) canvas.scale(-1, 1);
+      canvas.drawImageRect(
+        l.image,
+        Rect.fromLTWH(
+          0,
+          0,
+          l.image.width.toDouble(),
+          l.image.height.toDouble(),
+        ),
+        box,
+        Paint()
+          ..filterQuality = FilterQuality.medium
+          ..blendMode = BlendMode.plus
+          ..color = Color.fromRGBO(255, 255, 255, l.weight.clamp(0.0, 1.0)),
+      );
+      canvas.restore();
+    }
     canvas.restore();
   }
 

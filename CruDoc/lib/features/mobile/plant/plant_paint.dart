@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -472,7 +471,7 @@ void paintFish(
     canvas.scale(s.size);
     if (shot != null) {
       // Moved, not drawn again.
-      sprites!.draw(canvas, shot.image, flip: shot.flip);
+      sprites!.drawMix(canvas, shot);
     } else {
       paintFishShape(
         canvas,
@@ -494,31 +493,71 @@ void paintFish(
   canvas.restore();
 }
 
-/// Which baked picture of the fish matches [t], and whether it is mirrored;
-/// null if that one is not baked yet.
-({ui.Image image, bool flip})? _shot(FishSprites sprites, double t, _Swim s) {
+/// The baked pictures that make up the fish at [t], each with its weight;
+/// null if a turn it needs is not baked yet.
+///
+/// Nothing switches: sprinting, gladness, blinking and turning each fade in
+/// and out, so every look starts where the one before it ended.
+List<SpriteLayer>? _shot(FishSprites sprites, double t, _Swim s) {
   final turn = _turnAt(t);
-  if (turn != null) {
-    final image = sprites.turn(
-      (turn.tau - FishSprites.turnFrom) /
-          (FishSprites.turnTo - FishSprites.turnFrom),
-    );
-    // The baked turn goes from right to left.
-    return image == null ? null : (image: image, flip: turn.toward > 0);
-  }
   final phase = s.beat % (2 * math.pi);
-  final blinking =
-      t % 4.6 / 0.17 < 1 && math.sin(math.pi * (t % 4.6 / 0.17)) > 0.5;
-  final reel = FishCheer.joyAt(t) > 0.5
-      ? FishReel.joy
-      : s.effort > 0.95
-      ? FishReel.sprint
-      : blinking
-      ? FishReel.blink
-      : FishReel.cruise;
-  final image =
-      sprites.beat(reel, phase) ?? sprites.beat(FishReel.cruise, phase);
-  return image == null ? null : (image: image, flip: s.faces.first < 0);
+  final sprint = (s.effort - 0.5).clamp(0.0, 1.0).toDouble();
+  final glad = _ease(FishCheer.joyAt(t));
+  final b = t % 4.6 / 0.17;
+  // A fish does not blink while it dashes or beams.
+  final blink =
+      (b < 1 ? math.sin(math.pi * b) : 0.0) * (1 - sprint) * (1 - glad);
+  final fish = <(FishReel, double)>[
+    (FishReel.cruise, (1 - blink) * (1 - sprint) * (1 - glad)),
+    (FishReel.sprint, (1 - blink) * sprint * (1 - glad)),
+    (FishReel.joy, (1 - blink) * (1 - sprint) * glad),
+    (FishReel.glee, (1 - blink) * sprint * glad),
+    (FishReel.blink, blink),
+  ];
+  var turning = 0.0;
+  if (turn != null) {
+    // It eases into a turn and out of it over a fifth of a second.
+    turning =
+        _ease((turn.tau - FishSprites.turnFrom) / 0.2) *
+        _ease((FishSprites.turnTo - turn.tau) / 0.2);
+  }
+  final layers = <SpriteLayer>[];
+  for (final (reel, w) in fish) {
+    final weight = w * (1 - turning);
+    if (weight < 0.003) continue;
+    final image =
+        sprites.beat(reel, phase) ?? sprites.beat(FishReel.cruise, phase);
+    if (image == null) return null;
+    layers.add((image: image, flip: s.faces.first < 0, weight: weight));
+  }
+  if (turn != null && turning > 0.003) {
+    final progress =
+        (turn.tau - FishSprites.turnFrom) /
+        (FishSprites.turnTo - FishSprites.turnFrom);
+    // The baked turn goes from right to left.
+    for (final (reel, w) in [
+      (FishReel.turn, 1 - glad),
+      (FishReel.turnJoy, glad),
+    ]) {
+      final weight = w * turning;
+      if (weight < 0.003) continue;
+      final image = sprites.turn(reel, progress);
+      if (image == null) return null;
+      layers.add((image: image, flip: turn.toward > 0, weight: weight));
+    }
+  }
+  if (layers.isEmpty) return null;
+  final total = layers.fold<double>(0, (sum, l) => sum + l.weight);
+  return [
+    for (final l in layers)
+      (image: l.image, flip: l.flip, weight: l.weight / total),
+  ];
+}
+
+/// 0 to 1 over [x] going from 0 to 1, easing at both ends.
+double _ease(double x) {
+  final c = x.clamp(0.0, 1.0).toDouble();
+  return c * c * (3 - 2 * c);
 }
 
 /// The turn the fish is in at [t]: how many seconds after the route reversed

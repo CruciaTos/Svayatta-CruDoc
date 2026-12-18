@@ -140,10 +140,9 @@ The service account's email must be on `GATEWAY_SERVICE_ACCOUNTS`.
 `timeout` 504. A vendor's own error body is never passed on (it can echo
 patient data); Gemini's status name (e.g. `INVALID_ARGUMENT`) is.
 
-### Masking personal data (Gemini and Sarvam translate)
+### Masking personal data (Gemini only; Sarvam is never masked)
 
-On by default (global switch in Super Admin). Before text goes to Gemini or
-Sarvam translate the gateway replaces personal data with placeholders
+On by default (global switch in Super Admin). Before text goes to Gemini the gateway replaces personal data with placeholders
 (`⟦P1⟧`, `⟦PHONE1⟧` ...) and puts the real values back in the reply (streams
 and function-call arguments included). The vault lives for one request, in
 memory only. It works **without a name list**, because the native Gemini

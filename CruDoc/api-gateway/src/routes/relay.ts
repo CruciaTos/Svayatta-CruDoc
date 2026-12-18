@@ -9,9 +9,6 @@ import {FastifyInstance, FastifyRequest} from "fastify";
 import {GatewayDeps, admit, header} from "../app";
 import {CONNECTOR_BY_NAME, MAX_RESPONSE_BYTES} from "../connectors";
 import {GatewayError, badRequest, timedOut, tooLarge, vendorError} from "../errors";
-import {
-  MaskVault, assertNoResidual, findResidualInTranslateBody, maskOptionOf, maskTranslateBody, shouldMask, unmaskTranslateReply,
-} from "../mask";
 import {IDEMPOTENCY_KEY, IdempotencyStore, StoredAnswer} from "../idempotency";
 
 const MAX_REQUEST = 25_000_000;
@@ -63,23 +60,7 @@ export function registerRelay(app: FastifyInstance, deps: GatewayDeps): void {
       const method = (header(req, "x-relay-method") ?? "POST").toUpperCase();
       if (!c.methods.includes(method)) throw badRequest(`${c.name} doesn't take ${method}.`);
       const params = parseParams(header(req, "x-relay-params"));
-      let body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      // Translate text may carry patient identifiers: mask them on the way
-      // out and restore them in the reply. Done after admit(), so who is
-      // calling was already decided from the headers alone.
-      let vault: MaskVault | null = null;
-      if (c.name === "sarvam.translate") {
-        const cfg = shouldMask(deps.switches.maskingOn(), req.gw?.caller?.kind, maskOptionOf(body));
-        if (cfg.enabled) {
-          const v = new MaskVault(cfg.names);
-          const masked = maskTranslateBody(body, v);
-          if (masked) {
-            assertNoResidual(findResidualInTranslateBody(masked));
-            body = masked;
-            vault = v;
-          }
-        }
-      }
+      const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       if (c.policy.maxBytes && body.length > c.policy.maxBytes) throw tooLarge(c.policy.maxBytes);
       const contentType = header(req, "content-type") ?? "";
 
@@ -129,7 +110,7 @@ export function registerRelay(app: FastifyInstance, deps: GatewayDeps): void {
         return {
           status: res.status,
           type: res.headers.get("content-type"),
-          body: vault && res.ok ? unmaskTranslateReply(answer, vault) : answer,
+          body: answer,
         };
       };
 

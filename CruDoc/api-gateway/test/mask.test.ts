@@ -200,29 +200,20 @@ test("gemini stream: markers split across events are restored, nothing real reac
   assert.equal(audit.records[0].bytesOut, Buffer.byteLength(res.body));
 });
 
-test("sarvam translate: identifiers never reach Sarvam and come back in the answer", async () => {
+test("sarvam translate: not masked (Sarvam hears and speaks the real words)", async () => {
   const seen: string[] = [];
   const {app} = await makeApp({
     fetch: async (_url, init) => {
-      const body = Buffer.from(init?.body as Uint8Array).toString("utf8");
-      seen.push(body);
-      const input = JSON.parse(body).input as string;
-      return new Response(JSON.stringify({translated_text: `T: ${input}`}), {status: 200});
+      seen.push(Buffer.from(init?.body as Uint8Array).toString("utf8"));
+      return new Response(JSON.stringify({translated_text: "ok"}), {status: 200});
     },
   });
-  const send = (token: string, mask?: unknown) => app.inject({
+  const res = await app.inject({
     method: "POST",
     url: "/v1/relay/sarvam.translate",
-    headers: {authorization: `Bearer ${token}`, "content-type": "application/json"},
-    payload: JSON.stringify({input: "Ramesh Kumar, +91 98765 43210, pain on tooth 36", mask}),
+    headers: {authorization: `Bearer ${BACKEND}`, "content-type": "application/json"},
+    payload: JSON.stringify({input: "Ramesh Kumar, +91 98765 43210, pain on tooth 36"}),
   });
-
-  const res = await send(BACKEND, {names: ["Ramesh Kumar"]});
   assert.equal(res.statusCode, 200);
-  assert.ok(!seen[0].includes("Ramesh") && !seen[0].includes("98765"), "Sarvam must not see identifiers");
-  assert.ok(seen[0].includes("tooth 36"), "clinical text stays");
-  assert.ok(!seen[0].includes('"mask"'), "the mask option isn't forwarded");
-  assert.match(res.body, /Ramesh Kumar/);
-  assert.match(res.body, /98765 43210/);
-
+  assert.ok(seen[0].includes("Ramesh Kumar") && seen[0].includes("98765"));
 });

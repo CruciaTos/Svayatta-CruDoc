@@ -230,23 +230,6 @@ test("residual check: a part the masker can't read is refused with 422 on every 
   assert.ok(!JSON.stringify(audit.records).includes("9876543210"));
 });
 
-test("residual check: sarvam translate that can't be masked clean is refused too (text is clean here, so it passes)", async () => {
-  const seen: string[] = [];
-  const {app} = await makeApp({
-    fetch: async (_u, init) => {
-      seen.push(Buffer.from(init?.body as Uint8Array).toString("utf8"));
-      return new Response(JSON.stringify({translated_text: "ok"}), {status: 200});
-    },
-  });
-  const res = await app.inject({
-    method: "POST", url: "/v1/relay/sarvam.translate",
-    headers: {authorization: `Bearer ${BACKEND}`, "content-type": "application/json"},
-    payload: JSON.stringify({input: "Patient name: Sunita Deshmukh, फोन ९८७६५४३२१०, दात 36"}),
-  });
-  assert.equal(res.statusCode, 200);
-  assert.ok(!seen[0].includes("Sunita") && !seen[0].includes("९८७६५४३२१०") && seen[0].includes("36"));
-});
-
 test("audit: a user's request with a picture is recorded as masked partial, with no values", async () => {
   const g = geminiEcho();
   const {app, audit} = await makeApp({fetch: g.fetch});

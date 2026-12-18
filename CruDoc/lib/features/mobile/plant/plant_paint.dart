@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
+import 'package:doctor_management_app/features/mobile/plant/fish_sprites.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_varieties.dart';
@@ -458,28 +460,84 @@ void paintFish(
     );
   } else {
     final s = _swim(seconds);
+    final droop = ((night - 0.5) / 0.4).clamp(0.0, 1.0);
+    final sprites = FishSprites.of(look, sleepy: droop > 0.7);
+    // A few pictures more each frame until the fish is all baked.
+    sprites?.bake(const Duration(milliseconds: 4));
+    final shot = sprites == null ? null : _shot(sprites, seconds, s);
     canvas.save();
     canvas.translate(s.at.dx, s.at.dy);
     // Nose up when climbing, down when diving.
     canvas.rotate(s.pitch);
     canvas.scale(s.size);
-    paintFishShape(
-      canvas,
-      look,
-      seconds: seconds,
-      unwell: false,
-      effort: s.effort,
-      beat: s.beat,
-      gaze: s.gaze,
-      faces: s.faces,
-      joy: FishCheer.joyAt(seconds),
-      droop: ((night - 0.5) / 0.4).clamp(0.0, 1.0),
-      wide: s.near,
-    );
+    if (shot != null) {
+      // Moved, not drawn again.
+      sprites!.draw(canvas, shot.image, flip: shot.flip);
+    } else {
+      paintFishShape(
+        canvas,
+        look,
+        seconds: seconds,
+        unwell: false,
+        effort: s.effort,
+        beat: s.beat,
+        gaze: s.gaze,
+        faces: s.faces,
+        joy: FishCheer.joyAt(seconds),
+        droop: droop,
+        wide: s.near,
+      );
+    }
     canvas.restore();
     _bubbles(canvas, seconds);
   }
   canvas.restore();
+}
+
+/// Which baked picture of the fish matches [t], and whether it is mirrored;
+/// null if that one is not baked yet.
+({ui.Image image, bool flip})? _shot(FishSprites sprites, double t, _Swim s) {
+  final turn = _turnAt(t);
+  if (turn != null) {
+    final image = sprites.turn(
+      (turn.tau - FishSprites.turnFrom) /
+          (FishSprites.turnTo - FishSprites.turnFrom),
+    );
+    // The baked turn goes from right to left.
+    return image == null ? null : (image: image, flip: turn.toward > 0);
+  }
+  final phase = s.beat % (2 * math.pi);
+  final blinking =
+      t % 4.6 / 0.17 < 1 && math.sin(math.pi * (t % 4.6 / 0.17)) > 0.5;
+  final reel = FishCheer.joyAt(t) > 0.5
+      ? FishReel.joy
+      : s.effort > 0.95
+      ? FishReel.sprint
+      : blinking
+      ? FishReel.blink
+      : FishReel.cruise;
+  final image =
+      sprites.beat(reel, phase) ?? sprites.beat(FishReel.cruise, phase);
+  return image == null ? null : (image: image, flip: s.faces.first < 0);
+}
+
+/// The turn the fish is in at [t]: how many seconds after the route reversed
+/// it is, and which way it is turning to (1 right, -1 left); null if it is
+/// not turning.
+({double tau, double toward})? _turnAt(double t) {
+  final from = ((t - 0.8) * 10).ceil(), to = ((t + 0.8) * 10).floor();
+  var before = _headingAt(from);
+  for (var i = from + 1; i <= to; i++) {
+    final now = _headingAt(i);
+    if (now != before) {
+      final tau = t - (i - 0.5) / 10;
+      if (tau > FishSprites.turnFrom && tau < FishSprites.turnTo) {
+        return (tau: tau, toward: now);
+      }
+    }
+    before = now;
+  }
+  return null;
 }
 
 /// Where the fish is and how it carries itself.
@@ -537,21 +595,34 @@ double _heading(double t) {
   return _route(u + 0.05).dx >= _route(u - 0.05).dx ? 1.0 : -1.0;
 }
 
+final _grid = <int, double>{};
+int _gridFor = -1;
+
+/// [_heading] at every tenth of a second, remembered: the four parts of the
+/// fish ask for the same moments over and over.
+double _headingAt(int tenth) {
+  if (_gridFor != FishCheer.version || _grid.length > 600) {
+    _grid.clear();
+    _gridFor = FishCheer.version;
+  }
+  return _grid[tenth] ??= _heading(tenth / 10);
+}
+
 /// Which way a part of the fish faces, -1 left to 1 right. It keeps its way
 /// and, round each turn, goes through the side-on squash over a second, a
 /// half second either side of the moment the route reverses.
 double _face(double t) {
-  final was = _heading(t - 0.5);
-  var before = was;
-  for (var k = 1; k <= 10; k++) {
-    final at = t - 0.5 + k * 0.1;
-    final now = _heading(at);
+  final from = ((t - 0.6) * 10).ceil(), to = ((t + 0.6) * 10).floor();
+  var before = _headingAt(from);
+  for (var i = from + 1; i <= to; i++) {
+    final now = _headingAt(i);
     if (now != before) {
-      return now * math.sin(math.pi * (t - (at - 0.05)));
+      final x = t - (i - 0.5) / 10;
+      if (x > -0.5 && x < 0.5) return now * math.sin(math.pi * x);
     }
     before = now;
   }
-  return was;
+  return _headingAt((t * 10).round());
 }
 
 /// How far ahead (and behind) of the middle each part turns: the head
@@ -607,7 +678,7 @@ void _bubbles(Canvas canvas, double t) {
   for (final (born, j) in births) {
     {
       final age = t - born;
-      if (age < 0) continue;
+      if (age < 0 || age > 3.5) continue;
       final from = _swim(born);
       final nose =
           from.at +

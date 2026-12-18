@@ -111,6 +111,8 @@ void paintFishShape(
   double joy = 0,
   double droop = 0,
   double wide = 0,
+  double? cycle,
+  double? blink,
 }) {
   Color skin(Color c) => unwell
       ? Color.lerp(c, const Color(0xFFD9CDC2), 0.58)!.withValues(alpha: c.a)
@@ -126,6 +128,8 @@ void paintFishShape(
     joy: joy,
     droop: droop,
     wide: wide,
+    cycle: cycle,
+    blink: blink,
   );
   void draw(_Fish fish) {
     switch (look.kind) {
@@ -641,6 +645,8 @@ class _Fish {
     this.joy = 0,
     this.droop = 0,
     this.wide = 0,
+    this.cycle,
+    this.blink,
   }) : beat = beat ?? seconds * (unwell ? 2 : 4.5);
 
   final Canvas canvas;
@@ -651,6 +657,19 @@ class _Fish {
   final double gaze;
   final double joy, droop, wide;
 
+  /// Set when the fish is baked into a loop: where it is in one beat of its
+  /// tail, 0 to 2π. Everything that wobbles then goes a whole number of
+  /// times round in a beat, so the loop has no seam.
+  final double? cycle;
+
+  /// Holds the lids at this closure (0 open, 1 shut) instead of blinking.
+  final double? blink;
+
+  /// Where a wobble at [rate] radians a second is: in step with [cycle] when
+  /// baked, going round [times] times a beat.
+  double _osc(double rate, int times) =>
+      cycle == null ? seconds * rate : cycle! * times;
+
   /// Where the tail is in its stroke, in radians.
   final double beat;
 
@@ -660,6 +679,8 @@ class _Fish {
 
   /// 0 to 1: a quick blink every few seconds.
   double get _blink {
+    final held = blink;
+    if (held != null) return held;
     if (unwell) return 0;
     final b = seconds % 4.6 / 0.17;
     return b < 1 ? math.sin(math.pi * b) : 0;
@@ -686,7 +707,7 @@ class _Fish {
     // Fanning wide when gliding, tucked in when it is swimming hard.
     final fan = 0.18 + 0.28 * (1 - math.min(1.0, effort));
     canvas.rotate(
-      math.sin(seconds * (unwell ? 1.6 : 5.2) + 0.8) * (unwell ? 0.08 : fan),
+      math.sin(_osc(unwell ? 1.6 : 5.2, 3) + 0.8) * (unwell ? 0.08 : fan),
     );
     canvas.translate(-base.dx, -base.dy);
     draw();
@@ -775,7 +796,7 @@ class _Fish {
               out.distance *
               amount *
               ends *
-              math.sin(seconds * 3.4 + j * 0.45 + seed);
+              math.sin(_osc(3.4, 2) + j * 0.45 + seed);
         }
       }
       // The far parts of the fin trail behind each stroke.
@@ -1325,7 +1346,7 @@ class _Fish {
   /// behind it, flames running out from the body into a deeper edge, the
   /// edges trailing in uneven strands.
   void betta(_Betta b) {
-    final w = unwell ? 0.0 : math.sin(seconds * 2.2) * 1.0;
+    final w = unwell ? 0.0 : math.sin(_osc(2.2, 1)) * 1.0;
     final d = unwell ? 3.5 : 0.0;
 
     // Darker rays, flames reaching out from the body, and the body's colour

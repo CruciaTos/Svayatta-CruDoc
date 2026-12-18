@@ -7,7 +7,7 @@ import 'package:doctor_management_app/features/mobile/plant/ambient_clock.dart';
 /// Something good happened, so the fish is glad: its eyes squeeze into
 /// happy arcs and it zooms round the bowl, blowing bubbles.
 ///
-/// The fish reads this from the [AmbientClock]; call [cheer] when a visit is
+/// The fish reads this from the [SmoothClock]; call [cheer] when a visit is
 /// finished, money is collected, or anything else worth a flourish is done.
 class FishCheer {
   FishCheer._();
@@ -20,6 +20,9 @@ class FishCheer {
 
   static double? _start;
 
+  /// Changes with every cheer, for anything that remembers the route.
+  static int version = 0;
+
   /// The route the earlier cheers already covered.
   static double _base = 0;
 
@@ -27,7 +30,8 @@ class FishCheer {
   static double? get start => _start;
 
   static void cheer() {
-    final now = AmbientClock.instance.value;
+    final now = SmoothClock.instance.value;
+    version++;
     final was = _start;
     if (was != null) _base += _advance(now - was);
     _start = now;

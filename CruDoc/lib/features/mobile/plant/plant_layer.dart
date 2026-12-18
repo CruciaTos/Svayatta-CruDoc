@@ -170,7 +170,7 @@ class _MoneyPlantArtState extends State<MoneyPlantArt>
                 child: CustomPaint(
                   painter: _FishPainter(
                     scene,
-                    AmbientClock.instance,
+                    SmoothClock.instance,
                     unwell: plant.overgrownAt(widget.now),
                     moving: _moving,
                   ),

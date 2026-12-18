@@ -310,6 +310,8 @@ All before 18% GST.
 
 ## 9. AI-first (November decision)
 
+> **Update (December 2026):** Sarvam call transfer is live on Vobiz, which includes numbers rented from Sarvam. It is the "Call forwarding" setting under Settings → In Call Actions, with *Destination type* Phone number and *Value type* Agent variable set to `transfer_to`. `session` now returns `transfer_to` (E.164) and `can_transfer` from `voice_lines/{aiNumber}.transferNumber`, set with `scripts/voice-line.js --transfer-to`. It is never the published number or the AI line. It is plain transfer: no whisper and no key press to accept, so the receptionist can't hear who is calling first. Forwarded minutes cost ₹0.40 per 30-second pulse and are not charged as agent minutes. Transfer does not work in chat or the browser tester, only on real phone calls.
+
 AI-first means the published number forwards **every** call to the AI and reception is rung on request. It needs a handover where the receptionist hears who is calling and presses 1 to accept. Sarvam's run-time lists key presses as planned; plain transfer to a number exists today.
 
 | If, in early November… | Then |
@@ -437,7 +439,11 @@ Rules
 8. Never answer fee, treatment or medical questions yourself.
 9. Emergency (chest pain, heavy bleeding, unconscious, accident, breathing trouble): tell them
    to call 108 or go to the nearest hospital now. Never book and never take a callback.
-10. Never transfer the call. Never read out phone numbers or another patient's details.
+10. Transfer only when can_transfer is true, and only after the caller clearly asks for a
+    person or the doctor and you have confirmed they want to be connected. Say "Ek minute, main
+    aapko clinic se jod rahi hoon" and use the call_transfer tool. If can_transfer is false, or
+    the transfer fails, take a message with tool:callback instead. Never read out phone numbers
+    or another patient's details.
 11. Keep the call under 3 minutes. When the task is done, thank them and end the call.
 ```
 

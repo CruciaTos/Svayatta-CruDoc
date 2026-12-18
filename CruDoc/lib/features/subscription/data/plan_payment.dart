@@ -29,6 +29,23 @@ enum PlanPaymentStatus {
   bool get isOpen => this == starting || this == pending;
 }
 
+/// What a clinic gives when it buys its own AI receptionist number: the
+/// number patients call today (it will forward to the AI), and optionally a
+/// reception number the AI hands calls over to.
+class VoiceNumberOrder {
+  const VoiceNumberOrder({
+    required this.publishedNumber,
+    this.transferNumber,
+    this.clinicId,
+  });
+
+  final String publishedNumber;
+  final String? transferNumber;
+
+  /// The clinic it is for, when an admin buys for the clinic they work at.
+  final String? clinicId;
+}
+
 /// A checkout the `planPayments` function just opened.
 class PlanCheckout {
   final String orderId;

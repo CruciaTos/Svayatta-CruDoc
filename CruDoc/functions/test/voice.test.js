@@ -303,6 +303,11 @@ test('unknown line: polite refusal, not an error', async () => {
   assert.strictEqual(r.body.ok, false);
   assert.strictEqual(r.body.code, 'unknown_line');
   assert.ok(r.body.say);
+  // The agent's mode gate reads `mode`; without it the call carries on.
+  assert.strictEqual(r.body.mode, 'unknown_line');
+  // Sarvam's tester sends an empty Agent phone number: same polite refusal.
+  const empty = await call('session', {line_id: '', caller: RAMESH});
+  assert.strictEqual(empty.body.mode, 'unknown_line');
 });
 
 test("doctor's test call verifies the line", async () => {
@@ -484,6 +489,44 @@ test("call-ended flags an agent whose line_id isn't the number dialled", async (
   assert.strictEqual(db.peek('voice_calls/int_X').lineMismatch, undefined);
 });
 
+test('transfer: the line\'s receptionist number comes back as E.164 for Sarvam call forwarding', async () => {
+  seed();
+  db.write(`voice_lines/${LINE}`, {status: 'active', transferNumber: '+91 98220 22222'}, true);
+  const r = await call('session', {caller: RAMESH});
+  assert.strictEqual(r.body.mode, 'patient');
+  assert.strictEqual(r.body.transfer_to, '+919822022222');
+  assert.strictEqual(r.body.can_transfer, true);
+});
+
+test('transfer: no receptionist number means no transfer, so the AI takes a message', async () => {
+  seed();
+  db.write(`voice_lines/${LINE}`, {status: 'active'}, true);
+  const r = await call('session', {caller: RAMESH});
+  assert.strictEqual(r.body.transfer_to, '');
+  assert.strictEqual(r.body.can_transfer, false);
+});
+
+test('transfer: never to the doctor\'s published number or the AI line (it would loop)', async () => {
+  seed();
+  db.write(`voice_lines/${LINE}`, {status: 'active', transferNumber: DOCTOR_PHONE}, true);
+  let r = await call('session', {caller: RAMESH});
+  assert.strictEqual(r.body.transfer_to, '');
+  assert.strictEqual(r.body.can_transfer, false);
+  db.write(`voice_lines/${LINE}`, {transferNumber: LINE}, true);
+  r = await call('session', {caller: RAMESH});
+  assert.strictEqual(r.body.transfer_to, '');
+  assert.strictEqual(r.body.can_transfer, false);
+  // A malformed number is ignored rather than passed to the carrier.
+  db.write(`voice_lines/${LINE}`, {transferNumber: '12345'}, true);
+  r = await call('session', {caller: RAMESH});
+  assert.strictEqual(r.body.transfer_to, '');
+  // Nor to another doctor's number that forwards to this line.
+  db.write(`voice_lines/${LINE}`, {forwardingNumbers: ['+919822033333'], transferNumber: '+919822033333'}, true);
+  r = await call('session', {caller: RAMESH});
+  assert.strictEqual(r.body.transfer_to, '');
+  assert.strictEqual(r.body.can_transfer, false);
+});
+
 test('module off or line paused: paused mode', async () => {
   seed();
   db.write(`users/${CLINIC}`, {enabledModules: []}, true);
@@ -658,6 +701,14 @@ test('callback: saved encrypted, a repeat caller adds to the same card', async (
   db.write(`voice_lines/${LINE}`, {status: 'active'}, true);
   const s = await call('session', {caller: RAMESH, interaction_id: 'int/010'});
   assert.strictEqual(s.body.has_open_message, true);
+});
+
+test('callback: the text also arrives as `message` (older Sarvam agents)', async () => {
+  seed();
+  const r = await call('callback', {caller: RAMESH, message: 'Ramesh, asking about the X-ray report'});
+  assert.strictEqual(r.body.ok, true);
+  const cards = db.all('voice_callbacks');
+  assert.strictEqual(decryptField(cards[0].note, DEK), 'Ramesh, asking about the X-ray report');
 });
 
 test('call-ended: needs the token, counts once, derives the outcome', async () => {

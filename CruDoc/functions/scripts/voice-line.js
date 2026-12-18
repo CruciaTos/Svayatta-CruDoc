@@ -34,6 +34,9 @@
  * --forwarding  the clinic's other doctors' own numbers that also forward to it, comma separated
  *               (replaces the list; pass "" to clear)
  * --doctors     who the line books for; defaults to the clinic owner
+ * --transfer-to where the AI hands a caller to a person (the receptionist's number). Must differ
+ *               from --published, --forwarding and --ai-number, or the transfer would loop back to the AI.
+ *               --clear-transfer removes it; the AI then takes a message instead.
  *
  * A new or reassigned line starts as pending_test; a test call from any of
  * its doctors' numbers makes it active (or pass --status active).
@@ -172,6 +175,18 @@ async function main() {
     if (n === lineId) fail(`+${n} is the AI number itself, not a doctor's phone.`);
   }
 
+  // ---- transfer ----
+  let transfer = existing.transferNumber || null;
+  if (has('clear-transfer')) transfer = null;
+  if (arg('transfer-to')) {
+    transfer = digits(arg('transfer-to'));
+    if (!transfer) fail('--transfer-to must be an Indian number.');
+  }
+  if (transfer && (transfer === lineId || transfer === published || forwarding.includes(transfer))) {
+    fail(`--transfer-to +${transfer} is ${transfer === lineId ? 'the AI number' : "a doctor's number that forwards to the AI"}, ` +
+      "so the call would loop. Use the receptionist's own number.");
+  }
+
   // ---- status ----
   const status = arg('status') || (moving ? 'pending_test' : existing.status) || 'pending_test';
   if (!['pending_test', 'active', 'paused'].includes(status)) {
@@ -183,6 +198,7 @@ async function main() {
     doctorIds,
     publishedNumber: published || null,
     forwardingNumbers: forwarding,
+    transferNumber: transfer,
     status,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   };

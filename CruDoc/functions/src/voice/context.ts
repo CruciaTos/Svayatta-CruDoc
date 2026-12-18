@@ -97,9 +97,30 @@ export interface Line {
    * patient the network hid; it is never a patient's number.
    */
   forwardingNumbers: string[];
+  /** Where the AI hands a caller to a person (the receptionist's number), digits with country code. */
+  transferNumber: string | null;
   status: "pending_test" | "active" | "paused";
   includedCalls: number | null;
   raw: admin.firestore.DocumentData;
+}
+
+/**
+ * The number the AI may transfer a call to, as E.164 ("+919822022222"), or
+ * null when the line has none or it would be unsafe.
+ *
+ * Never the AI line itself or any doctor's number that forwards to it (the
+ * published number and the other `forwardingNumbers`): those ring the AI
+ * again, so the call would loop (docs/ai_receptionist_final_plan.md, "Never transfer a
+ * caller back to the doctor's number"). This is checked here as well as in
+ * `scripts/voice-line.js` because a line can be edited by hand in Firestore.
+ */
+export function transferTarget(
+  line: Pick<Line, "id" | "publishedNumber" | "transferNumber"> & Partial<Pick<Line, "forwardingNumbers">>,
+): string | null {
+  const n = line.transferNumber;
+  if (!n || n === line.id || n === line.publishedNumber) return null;
+  if (line.forwardingNumbers?.includes(n)) return null;
+  return `+${n}`;
 }
 
 export interface Doctor {
@@ -168,6 +189,7 @@ export async function loadLine(lineId: string): Promise<Line | null> {
     doctorIds,
     publishedNumber,
     forwardingNumbers,
+    transferNumber: indianNumberDigits(d.transferNumber),
     status: d.status === "active" || d.status === "paused" ? d.status : "pending_test",
     includedCalls: typeof d.includedCalls === "number" ? d.includedCalls : null,
     raw: d,
@@ -185,6 +207,9 @@ export async function loadContext(body: Record<string, unknown>): Promise<CallCo
     throw new VoiceError(
       "unknown_line",
       "Sorry, this number is not set up yet. Please call your doctor's own number.",
+      // The agent's instructions end the call on mode=unknown_line; without
+      // it the agent greets with this line and then carries on taking a booking.
+      {mode: "unknown_line"},
     );
   }
 

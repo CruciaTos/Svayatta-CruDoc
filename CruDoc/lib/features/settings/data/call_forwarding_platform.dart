@@ -74,6 +74,66 @@ final clinicVoiceLineProvider = StreamProvider<VoiceLine?>((ref) {
       });
 });
 
+/// The clinic's request for its own AI number (`voice_requests/{orderId}`),
+/// written by the server once the one-time fee is paid.
+class VoiceNumberRequest {
+  const VoiceNumberRequest({
+    required this.id,
+    required this.status,
+    this.aiNumber,
+    this.createdAt,
+  });
+
+  final String id;
+
+  /// paid, provisioning, waiting_number, provisioned or failed.
+  final String status;
+
+  /// The number it got, once provisioned.
+  final String? aiNumber;
+  final DateTime? createdAt;
+
+  /// Paid; the number is being put on the AI right now.
+  bool get settingUp => status == 'paid' || status == 'provisioning';
+
+  /// Paid while CruDoc had no free number; it gets the next one.
+  bool get waitingForNumber => status == 'waiting_number';
+
+  /// Paid, but setting it up failed; CruDoc retries it.
+  bool get failed => status == 'failed';
+
+  static VoiceNumberRequest fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data() ?? const {};
+    return VoiceNumberRequest(
+      id: doc.id,
+      status: d['status'] as String? ?? 'paid',
+      aiNumber: indianNumberDigits(d['aiNumber'] as String?),
+      createdAt: (d['createdAt'] as Timestamp?)?.toDate(),
+    );
+  }
+}
+
+/// The clinic's latest AI number request, or null when it never bought one.
+final clinicVoiceRequestProvider = StreamProvider<VoiceNumberRequest?>((ref) {
+  final uid = ref.watch(authStateProvider).value?.uid;
+  final clinicId = ref.watch(clinicAccessProvider).value?.clinicId ?? uid;
+  if (uid == null || clinicId == null) return Stream.value(null);
+  // Narrowed to one clinic, as firestore.rules requires for a list.
+  return FirebaseFirestore.instance
+      .collection('voice_requests')
+      .where('clinicId', isEqualTo: clinicId)
+      .snapshots()
+      .map((snap) {
+        final all = [for (final doc in snap.docs) VoiceNumberRequest.fromDoc(doc)]
+          ..sort(
+            (a, b) => (b.createdAt ?? DateTime(2100)).compareTo(
+              a.createdAt ?? DateTime(2100),
+            ),
+          );
+        return all.isEmpty ? null : all.first;
+      });
+});
+
 ForwardPlatform get currentForwardPlatform {
   if (kIsWeb) return ForwardPlatform.other;
   return switch (defaultTargetPlatform) {

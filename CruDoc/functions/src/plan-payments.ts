@@ -9,6 +9,7 @@ import {rejectSuperAdmin} from "./clinic-app-guard";
 import {loadCaller} from "./clinic";
 import {decryptProfileField} from "./crypto/profileCipher";
 import {creditPurchase, priceScanPages, readPurchase} from "./scan-credits";
+import {prepareVoiceNumberOrder, settleVoiceNumber, voiceRequestRef} from "./voice-number";
 
 /**
  * Paying for a CruDoc plan by UPI, through CruDoc's own YouPI PG gateway
@@ -276,6 +277,34 @@ async function startPages(request: CallableRequest) {
   });
 }
 
+/**
+ * The one-time fee for a clinic's own AI receptionist number. Once paid,
+ * voice_requests/{orderId} is written and the admin functions put a pool
+ * number on the Sarvam agent for the clinic (see voice-number.ts). The
+ * clinic's owner, or one of its admins, may buy it.
+ */
+async function startVoiceNumber(request: CallableRequest) {
+  const uid = requireUid(request);
+  const asked = request.data?.clinicId;
+  let clinicId = uid;
+  if (typeof asked === "string" && asked && asked !== uid) {
+    if (asked.includes("/")) throw new HttpsError("invalid-argument", "clinicId is invalid.");
+    const caller = await loadCaller(request, asked);
+    if (!caller.isAdmin) {
+      throw new HttpsError("permission-denied", "Only a clinic admin can get the clinic its AI number.");
+    }
+    clinicId = asked;
+  }
+  const {amountPaise, fields} = await prepareVoiceNumberOrder(admin.firestore(), clinicId, request.data);
+  return openOrder(request, uid, {
+    fields,
+    amountPaise,
+    description: "CruDoc AI receptionist phone number",
+    tag: "crudoc_voice_number",
+    reply: {kind: "voice_number", modules: []},
+  });
+}
+
 async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec) {
   const {amountPaise} = spec;
   if (mockPaymentsEnabled()) return startMock(uid, spec);
@@ -414,6 +443,7 @@ async function mockPay(request: CallableRequest) {
     }
     const pages = order.kind === "scan_pages" ?
       await readPurchase(tx, String(order.clinicId || order.doctorId), orderId) : null;
+    const voiceReq = order.kind === "voice_number" ? await tx.get(voiceRequestRef(orderId)) : null;
     if (order.status === "paid") {
       return {orderId, status: "paid", transactionId: order.transactionId};
     }
@@ -422,6 +452,15 @@ async function mockPay(request: CallableRequest) {
     }
 
     const utr = `MOCK${Date.now()}`;
+    if (voiceReq) {
+      const transactionId = settleVoiceNumber(tx, ref.id, order, userSnap.data() || {}, voiceReq, utr,
+        {gateway: "mock", orderId, utr, mock: true});
+      tx.update(ref, {
+        status: "paid", utr, ...(transactionId ? {transactionId} : {}),
+        paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+      });
+      return {orderId, status: "paid", transactionId};
+    }
     if (pages) {
       const transactionId = settlePages(tx, ref.id, order, userSnap.data() || {}, pages, utr,
         {gateway: "mock", orderId, utr, mock: true});
@@ -493,6 +532,8 @@ async function cancel(request: CallableRequest) {
  *   start   {modules}   -> {orderId, checkoutUrl, amountPaise, modules, queuePosition}
  *   startPages {pages, clinicId?}
  *           -> {orderId, checkoutUrl, amountPaise, modules: [], kind: "scan_pages", pages, queuePosition}
+ *   startVoiceNumber {publishedNumber, transferNumber?, clinicId?}
+ *           -> {orderId, checkoutUrl, amountPaise, modules: [], kind: "voice_number", queuePosition}
  *   cancel  {orderId}   -> {orderId, status}
  *   mockPay {orderId}   -> {orderId, status, transactionId}   (test payments only)
  * The outcome arrives on plan_payments/{orderId}, which the app watches.
@@ -503,6 +544,7 @@ export const planPayments = onCall({region: REGION, maxInstances: 10}, async (re
   switch (String(request.data?.action ?? "")) {
   case "start": return start(request);
   case "startPages": return startPages(request);
+  case "startVoiceNumber": return startVoiceNumber(request);
   case "cancel": return cancel(request);
   case "mockPay": return mockPay(request);
   default: throw new HttpsError("invalid-argument", "Unknown action.");
@@ -632,10 +674,11 @@ async function settle(
   const db = admin.firestore();
   const utrRef = db.collection(PLAN_PAYMENT_UTRS).doc(utr);
   return db.runTransaction(async (tx) => {
-    const [orderSnap, utrSnap, userSnap, pages] = await Promise.all([
+    const [orderSnap, utrSnap, userSnap, pages, voiceReq] = await Promise.all([
       tx.get(ref), tx.get(utrRef), tx.get(db.collection("users").doc(order.doctorId)),
       order.kind === "scan_pages" ?
         readPurchase(tx, String(order.clinicId || order.doctorId), ref.id) : Promise.resolve(null),
+      order.kind === "voice_number" ? tx.get(voiceRequestRef(ref.id)) : Promise.resolve(null),
     ]);
     const now = orderSnap.data() || {};
     if (now.status === "paid") return "already_paid";
@@ -651,6 +694,23 @@ async function settle(
 
     const verificationLevel =
       typeof confirmed.verificationLevel === "number" ? confirmed.verificationLevel : null;
+    if (voiceReq) {
+      // An AI number: the request is recorded for the admin functions to
+      // provision. The doctor's plan and expiry are not touched.
+      const transactionId = settleVoiceNumber(tx, ref.id, order, userSnap.data() || {}, voiceReq, utr,
+        {gateway: "youpi", gatewayPaymentId: paymentId, orderId: ref.id, utr, verificationLevel});
+      tx.set(utrRef, {orderId: ref.id, doctorId: order.doctorId, at: FieldValue.serverTimestamp()});
+      tx.update(ref, {
+        status: "paid",
+        paymentId,
+        utr,
+        verificationLevel,
+        ...(transactionId ? {transactionId} : {}),
+        paidAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return "paid";
+    }
     if (pages) {
       // Page credits: the pages go to the clinic's balance and a receipt is
       // written. The doctor's plan and expiry are not touched.

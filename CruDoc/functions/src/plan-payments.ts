@@ -10,6 +10,7 @@ import {loadCaller} from "./clinic";
 import {decryptProfileField} from "./crypto/profileCipher";
 import {creditPurchase, priceScanPages, readPurchase} from "./scan-credits";
 import {prepareVoiceNumberOrder, settleVoiceNumber, voiceRequestRef} from "./voice-number";
+import {vendorFetch} from "./gateway";
 
 /**
  * Paying for a CruDoc plan by UPI, through CruDoc's own YouPI PG gateway
@@ -334,7 +335,7 @@ async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec)
   const token = (request.auth?.token ?? {}) as Record<string, unknown>;
   let res: Response;
   try {
-    res = await fetch(`${cfg.baseUrl}/api/v1/payments`, {
+    res = await vendorFetch(`${cfg.baseUrl}/api/v1/payments`, {
       method: "POST",
       headers: headers(cfg, {"Idempotency-Key": orderId}),
       body: JSON.stringify({
@@ -509,7 +510,7 @@ async function cancel(request: CallableRequest) {
   if (typeof order.paymentId === "string" && order.paymentId) {
     try {
       const cfg = gatewayConfig();
-      await fetch(`${cfg.baseUrl}/api/v1/checkout/${encodeURIComponent(order.paymentId)}/cancel`, {
+      await vendorFetch(`${cfg.baseUrl}/api/v1/checkout/${encodeURIComponent(order.paymentId)}/cancel`, {
         method: "POST",
         headers: headers(cfg),
         signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
@@ -565,7 +566,7 @@ async function confirmWithGateway(paymentId: string): Promise<Record<string, unk
   }
   let res: Response;
   try {
-    res = await fetch(`${cfg.baseUrl}/api/v1/payments/${encodeURIComponent(paymentId)}`, {
+    res = await vendorFetch(`${cfg.baseUrl}/api/v1/payments/${encodeURIComponent(paymentId)}`, {
       headers: headers(cfg),
       signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
     });

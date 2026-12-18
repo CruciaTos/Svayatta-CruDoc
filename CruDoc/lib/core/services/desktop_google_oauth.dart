@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Tokens from one Google sign-in in the browser.
 class DesktopGoogleTokens {
@@ -64,7 +65,9 @@ abstract final class DesktopGoogleOAuth {
       !kIsWeb && (Platform.isWindows || Platform.isLinux);
 
   /// The build carries the desktop client.
-  static bool get configured => clientId.isNotEmpty && clientSecret.isNotEmpty;
+  /// Through the API gateway the secret is the gateway's.
+  static bool get configured =>
+      clientId.isNotEmpty && (clientSecret.isNotEmpty || ApiGateway.enabled);
 
   /// Signs in through the browser and returns Google's tokens.
   ///
@@ -226,7 +229,7 @@ abstract final class DesktopGoogleOAuth {
     http.Client? client,
     Map<String, String> fields,
   ) async {
-    final c = client ?? http.Client();
+    final c = client ?? ApiGateway.client();
     try {
       final response = await c.post(
         Uri.parse(_tokenEndpoint),

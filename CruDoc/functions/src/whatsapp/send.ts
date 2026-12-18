@@ -2,6 +2,7 @@ import {getConfig, WhatsAppConfig} from "./config";
 import {
   APPOINTMENT_REMINDER, buildMessageComponents, TemplateSpec,
 } from "./templates";
+import {vendorFetch} from "../gateway";
 
 /**
  * The Meta Cloud API client.
@@ -128,7 +129,7 @@ export async function sendTemplateMessage(params: {
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      const response = await fetch(url, {
+      const response = await vendorFetch(url, {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${config.token}`,
@@ -201,7 +202,7 @@ export async function sendSessionText(params: {
     `https://graph.facebook.com/${config.graphVersion}` +
     `/${config.phoneNumberId}/messages`;
 
-  const response = await fetch(url, {
+  const response = await vendorFetch(url, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${config.token}`,
@@ -295,7 +296,7 @@ export async function sendSessionInteractiveList(params: {
     `https://graph.facebook.com/${config.graphVersion}` +
     `/${config.phoneNumberId}/messages`;
 
-  const response = await fetch(url, {
+  const response = await vendorFetch(url, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${config.token}`,

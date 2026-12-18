@@ -9,6 +9,7 @@
  * dashboard purchase after KYC), so numbers are bought on Sarvam and then
  * added to CruDoc's pool.
  */
+import {vendorFetch} from "./gateway";
 
 export const SARVAM_BASE = "https://apps.sarvam.ai/api/app-authoring/v1";
 
@@ -74,7 +75,8 @@ export class SarvamClient {
   constructor(
     private readonly apiKey: string,
     private readonly settings: Pick<SarvamSettings, "orgId" | "workspaceId">,
-    private readonly fetchFn: FetchFn = fetch,
+    // Direct, or through the API gateway once GATEWAY_URL is set.
+    private readonly fetchFn: FetchFn = (url, init) => vendorFetch(url, init),
   ) {}
 
   private get root(): string {

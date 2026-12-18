@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 // Regulatory note: AI findings shown to clinicians may fall under India's
 // CDSCO Software-as-a-Medical-Device rules. Keep them clearly labelled as
@@ -178,13 +179,13 @@ String resolveGeminiApiKey() {
 class GeminiRadAiProvider implements RadAiProvider {
   GeminiRadAiProvider({String? apiKey, http.Client? client})
     : _apiKey = apiKey ?? resolveGeminiApiKey(),
-      _http = client ?? http.Client();
+      _http = client ?? ApiGateway.client();
 
   final String _apiKey;
   final http.Client _http;
 
   @override
-  bool get connected => _apiKey.isNotEmpty;
+  bool get connected => _apiKey.isNotEmpty || ApiGateway.enabled;
 
   @override
   Future<List<RadAiFinding>> secondRead(

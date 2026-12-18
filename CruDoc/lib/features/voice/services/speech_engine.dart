@@ -13,6 +13,7 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 
 /// One transcript update. [isFinal] is true once the doctor lets go of the
@@ -311,6 +312,14 @@ class SpeechEngine {
   /// Reuses a running server, otherwise launches it from
   /// tool/voice_server/.venv and waits for the model to load.
   Future<void> _startServer() async {
+    // Through the API gateway: Sarvam with the gateway's key and no local
+    // server; utterances stream to the gateway.
+    if (ApiGateway.enabled) {
+      _cloud = true;
+      _streamPort = -1;
+      _serverUp = true;
+      return;
+    }
     if (!await _ping()) {
       final dir = _serverDir();
       if (dir == null) {
@@ -551,9 +560,17 @@ class SpeechEngine {
     _streamFinal = done;
     final WebSocket ws;
     try {
-      ws = await WebSocket.connect(
-        'ws://127.0.0.1:$_streamPort',
-      ).timeout(const Duration(seconds: 2));
+      ws = ApiGateway.enabled
+          ? await WebSocket.connect(
+              '${ApiGateway.url.replaceFirst(RegExp('^http'), 'ws')}'
+              '/v1/sarvam/stt-stream',
+              headers: {
+                'Authorization': 'Bearer ${await ApiGateway.idToken()}',
+              },
+            ).timeout(const Duration(seconds: 6))
+          : await WebSocket.connect(
+              'ws://127.0.0.1:$_streamPort',
+            ).timeout(const Duration(seconds: 2));
     } catch (e) {
       debugPrint('[SpeechEngine] stream unavailable: $e');
       return null;
@@ -742,9 +759,16 @@ class SpeechEngine {
     bool dictation,
   ) async {
     try {
+      final viaGateway = ApiGateway.enabled;
       final r = await _http.post(
-        Uri.parse('$_server/transcribe'),
+        viaGateway
+            ? Uri.parse('${ApiGateway.url}/v1/sarvam/stt')
+            : Uri.parse('$_server/transcribe'),
         headers: {
+          if (viaGateway) ...{
+            'Authorization': 'Bearer ${await ApiGateway.idToken()}',
+            'Content-Type': 'application/octet-stream',
+          },
           'X-Hints': Uri.encodeComponent(hints.join(', ')),
           'X-Model': pass,
           if (dictation) 'X-Mode': 'dictation',
@@ -770,7 +794,8 @@ class SpeechEngine {
     String text,
     List<({String id, List<String> phrases})> options,
   ) async {
-    if (model != 'server' || !_serverUp) return null;
+    // The sentence matcher runs only on the local GPU server.
+    if (model != 'server' || !_serverUp || ApiGateway.enabled) return null;
     try {
       final r = await _http
           .post(

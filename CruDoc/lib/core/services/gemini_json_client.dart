@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Sends a prompt (with optional audio) to Gemini and returns the model's
 /// JSON reply, constrained by a response [Schema]. Shared by the AI Scribe
@@ -27,7 +28,7 @@ class GeminiJsonClient {
     : _apiKey = apiKey ?? _resolveApiKey(),
       _modelOverride =
           model ?? (_resolveModel().isEmpty ? null : _resolveModel()),
-      _http = httpClient ?? http.Client();
+      _http = httpClient ?? ApiGateway.client();
 
   static const _envApiKey = String.fromEnvironment('GEMINI_API_KEY');
   static const _envModel = String.fromEnvironment('GEMINI_MODEL');
@@ -112,6 +113,9 @@ class GeminiJsonClient {
   /// True when calls go straight to the Gemini API with a developer key.
   bool get usesApiKey => _apiKey.isNotEmpty;
 
+  /// Google's REST API: with a developer key, or through the API gateway.
+  bool get _usesRest => usesApiKey || ApiGateway.enabled;
+
   Future<String> modelName() async {
     if (_modelOverride != null) return _modelOverride;
     try {
@@ -154,7 +158,7 @@ class GeminiJsonClient {
     final model = await modelName();
     final _GeminiReply reply;
     try {
-      reply = usesApiKey
+      reply = _usesRest
           ? await _viaRest(
               model,
               systemPrompt,

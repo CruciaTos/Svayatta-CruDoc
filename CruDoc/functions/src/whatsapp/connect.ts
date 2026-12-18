@@ -20,6 +20,7 @@ import {
   secretNameFor,
   writeTenantToken,
 } from "./tenants";
+import {vendorFetch} from "../gateway";
 
 /**
  * Per-clinic WhatsApp Business App (coexistence) onboarding & disconnect.
@@ -122,7 +123,7 @@ async function exchangeCodeForToken(
   appSecret: string,
 ): Promise<string> {
   const url = `https://graph.facebook.com/${graphVersion()}/oauth/access_token`;
-  const response = await fetch(url, {
+  const response = await vendorFetch(url, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({
@@ -177,7 +178,7 @@ async function fetchPhoneDetails(
     `https://graph.facebook.com/${graphVersion()}` +
     `/${encodeURIComponent(phoneNumberId)}?fields=${fields}`;
 
-  const response = await fetch(url, {
+  const response = await vendorFetch(url, {
     method: "GET",
     headers: {Authorization: `Bearer ${token}`},
   });
@@ -223,7 +224,7 @@ async function subscribeWabaApps(
     `https://graph.facebook.com/${graphVersion()}` +
     `/${encodeURIComponent(wabaId)}/subscribed_apps`;
 
-  const response = await fetch(url, {
+  const response = await vendorFetch(url, {
     method: "POST",
     headers: {Authorization: `Bearer ${token}`},
   });

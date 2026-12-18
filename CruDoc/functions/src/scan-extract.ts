@@ -5,6 +5,7 @@ import {loadCaller, requirePerm} from "./clinic";
 import {recordApiUsage} from "./api-usage";
 import {CreditCharge, digestImages, refundScanCredit, reserveScanCredit} from "./scan-credits";
 import {NudgeDeps, nudgeLowCredits} from "./scan-credits-nudge";
+import {gatewayEnabled, vendorFetch} from "./gateway";
 
 /**
  * `scanExtract`: an opt-in, paid reading of ONE scanned page with Sarvam
@@ -275,11 +276,13 @@ function sarvamApiKey(): string {
   } catch (_) {
     // Falls back to process.env in local/emulator environments
   }
-  return (process.env.SARVAM_API_KEY || "").trim();
+  const key = (process.env.SARVAM_API_KEY || "").trim();
+  // Through the gateway the key is the gateway's; this only marks Sarvam as set up.
+  return key || (gatewayEnabled() ? "via-gateway" : "");
 }
 
 const liveDeps: ScanExtractDeps = {
-  fetch: (url, init) => fetch(url, init),
+  fetch: (url, init) => vendorFetch(url, init),
   apiKey: sarvamApiKey,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),

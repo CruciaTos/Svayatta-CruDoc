@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:doctor_management_app/core/errors/gmail_exceptions.dart';
 import 'package:doctor_management_app/features/messaging/data/models/generated_document.dart';
 import 'package:doctor_management_app/features/messaging/data/services/gmail_auth_service.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Result of a successful Gmail API send call.
 class GmailSendResult {
@@ -86,7 +87,7 @@ class GmailSendService {
     final authHeaders = await _authService.getAuthHeaders();
 
     // 5. Send POST request to Gmail API
-    final client = _httpClient ?? http.Client();
+    final client = _httpClient ?? ApiGateway.client();
     try {
       final response = await client
           .post(

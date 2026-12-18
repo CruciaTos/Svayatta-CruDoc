@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
-import 'package:http/http.dart' as http;
 
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 import 'package:doctor_management_app/core/services/places_service_stub.dart'
     if (dart.library.js) 'places_service_web.dart'
@@ -95,12 +95,12 @@ class GooglePlacesService {
     final trimmed = input.trim();
     if (trimmed.isEmpty) return const [];
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty) return const [];
+    if (apiKey.isEmpty && !ApiGateway.enabled) return const [];
 
     if (kIsWeb) return web_impl.getWebAutocomplete(trimmed);
 
     try {
-      final response = await http.post(
+      final response = await ApiGateway.post(
         Uri.parse('https://places.googleapis.com/v1/places:autocomplete'),
         headers: {'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey},
         body: jsonEncode({
@@ -193,10 +193,10 @@ class GooglePlacesService {
     if (key.isEmpty) return null;
     if (_geocoded.containsKey(key)) return _geocoded[key];
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty) return null;
+    if (apiKey.isEmpty && !ApiGateway.enabled) return null;
     ({double latitude, double longitude})? result;
     try {
-      final response = await http.get(
+      final response = await ApiGateway.get(
         Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
           'address': address.trim(),
           'region': 'in',
@@ -239,7 +239,7 @@ class GooglePlacesService {
     }
 
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty) return null;
+    if (apiKey.isEmpty && !ApiGateway.enabled) return null;
 
     if (kIsWeb) {
       return web_impl.getWebPlaceDetails(placeId);
@@ -248,7 +248,7 @@ class GooglePlacesService {
     final uri = Uri.parse('https://places.googleapis.com/v1/places/$placeId');
 
     try {
-      final response = await http.get(
+      final response = await ApiGateway.get(
         uri,
         headers: {
           'X-Goog-Api-Key': apiKey,

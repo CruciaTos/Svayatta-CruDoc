@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import {SecretManagerServiceClient} from "@google-cloud/secret-manager";
 import {getDb} from "./db";
+import {gatewayEnabled} from "../gateway";
 
 /**
  * Per-clinic WhatsApp credentials.
@@ -173,6 +174,14 @@ export async function getTenantCreds(doctorId: string): Promise<TenantCreds> {
   }
   if (!config.wabaId || !config.phoneNumberId || !config.tokenSecretName) {
     throw new TenantNotConnectedError(doctorId);
+  }
+
+  // Through the API gateway, the gateway reads the clinic's token itself
+  // (found by its phone number id); the functions never hold it.
+  if (gatewayEnabled()) {
+    const viaGateway: TenantCreds = {...config, token: ""};
+    credCache.set(doctorId, {creds: viaGateway, expiresAt: Date.now() + CRED_CACHE_TTL_MS});
+    return viaGateway;
   }
 
   let token: string;

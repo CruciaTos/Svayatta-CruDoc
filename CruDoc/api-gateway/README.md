@@ -1,0 +1,213 @@
+# api-gateway
+
+The Svayatta API gateway. CruDoc's apps and backends never call an outside
+vendor directly: every request goes **app/backend → gateway → vendor**. The
+gateway holds the vendor keys, checks who is calling, applies limits, honours
+the Super Admin kill switches, and writes one audit record per call (never
+the request or response body).
+
+Phase 1 (this code): Sarvam speech-to-text (REST and live stream) and
+Gemini. WhatsApp, Gmail/OAuth, Places and the inbound webhooks are phase 2.
+
+| Route | What it does |
+|---|---|
+| `GET /healthz` | `{"ok": true}` |
+| `POST /v1/sarvam/stt` | One clip → transcript. Same contract as the PC voice server's `POST /transcribe` |
+| `wss /v1/sarvam/stt-stream` | One utterance, live. Same protocol as the PC voice server's port 8766 |
+| `POST /v1/gemini/generate` | Gemini `generateContent` |
+| `POST /v1/gemini/stream` | Gemini `streamGenerateContent`, server-sent events passed through unbuffered |
+
+Anything else is a 404: callers can't name a vendor URL.
+
+## Calling it
+
+**From the app** (Firebase-signed-in users):
+
+```
+Authorization: Bearer <Firebase ID token>
+X-Firebase-AppCheck: <App Check token>
+X-Clinic-Id: <clinic id>        optional; defaults to the user's clinic
+```
+
+The caller must own the clinic or be an active member of it
+(`clinics/{clinicId}/members/{uid}`, as in `firestore.rules`). Super Admins
+need the `superAdmin` role and two-factor sign-in.
+
+Speech, REST (drop-in for the PC voice server):
+
+```
+POST /v1/sarvam/stt
+Content-Type: application/octet-stream
+X-Hints: <URL-encoded patient names, comma separated>
+X-Mode: dictation            (for a consultation)
+<16 kHz mono PCM16 little-endian, at most 30 s / 1 MB>
+→ {"text": "...", "ms": 123}
+```
+
+Speech, live stream: open `wss://<gateway>/v1/sarvam/stt-stream` with the
+headers above, then exactly the PC relay protocol:
+
+```
+→ {"hints": "...", "mode": "dictation"|"", "context": "..."}
+→ binary PCM16 chunks
+→ {"event": "end"}
+← {"type": "partial", "text": "..."}
+← {"type": "final", "text": "...", "ms": 123}, then close
+← {"type": "error", "message": "..."}, then close
+```
+
+A browser can't set WebSocket headers, so the first message may carry
+`"auth"`, `"appCheck"` and `"clinicId"` instead. Never put tokens in the URL.
+
+**From our backends** (functions, the Curo server): a Google-signed ID token
+for the calling service account, with the gateway's URL as the audience. No
+shared keys.
+
+```ts
+import {GoogleAuth} from "google-auth-library";
+const client = await new GoogleAuth().getIdTokenClient(GATEWAY_URL);
+const res = await client.request({url: `${GATEWAY_URL}/v1/gemini/generate`, method: "POST", data: body,
+  headers: {"X-Clinic-Id": clinicId}});
+```
+
+The service account's email must be on `GATEWAY_SERVICE_ACCOUNTS`.
+
+**Errors** always look like:
+
+```json
+{"error": "rate_limited", "message": "Too many requests for this user; try again in a minute.", "retryable": true}
+```
+
+`unauthenticated` 401 · `forbidden` 403 · `too_large` 413 · `rate_limited` 429 ·
+`disabled` 503 (kill switch) · `not_configured` 503 · `vendor_error` 502 ·
+`timeout` 504. A vendor's own error body is never passed on (it can echo
+patient data); Gemini's status name (e.g. `INVALID_ARGUMENT`) is.
+
+## Controls
+
+* **Kill switches**: `gateway_config/switches` in Firestore, set from Super
+  Admin → API Gateway. `{vendors: {sarvam: {enabled: false}}}` turns a vendor
+  off; `{vendors: {sarvam: {ops: {"stt-stream": false}}}}` one operation.
+  Every instance listens to the document, so a switch takes effect in
+  seconds.
+* **Limits** (`src/policy.ts`): who may call each operation, body size,
+  timeout, and requests per minute per user, per clinic and overall.
+* **Audit log**: `gateway_audit` in Firestore plus one JSON line in Cloud
+  Logging per call: time, caller, clinic, vendor, operation, status, outcome,
+  latency, bytes, App Check result, Gemini model. Kept 180 days (TTL on
+  `expireAt`, set up below).
+
+## Deploy (Cloud Run, asia-south1)
+
+Run from `CruDoc/api-gateway` as a project owner. The Firebase CLI account
+can't grant IAM roles, so steps 1–2 need the GCP project owner.
+
+1. **Service account** for the gateway, with read access to every vendor
+   secret it holds (and nothing else):
+
+   ```
+   gcloud iam service-accounts create api-gateway --project svayatta-crudoc-dev
+   SA=api-gateway@svayatta-crudoc-dev.iam.gserviceaccount.com
+   gcloud projects add-iam-policy-binding svayatta-crudoc-dev --member serviceAccount:$SA --role roles/datastore.user
+   for s in SARVAM_API_KEY SARVAM_AGENTS_API_KEY GEMINI_API_KEY WHATSAPP_ACCESS_TOKEN WHATSAPP_APP_SECRET \
+            WHATSAPP_WEBHOOK_VERIFY_TOKEN GMAIL_OAUTH_CLIENT_SECRET GOOGLE_DESKTOP_OAUTH_CLIENT_SECRET \
+            GOOGLE_MAPS_API_KEY ABDM_CLIENT_SECRET ABDM_CALLBACK_KEY SARVAM_WEBHOOK_SECRET YOUPI_WEBHOOK_SECRET; do
+     gcloud secrets add-iam-policy-binding $s --member serviceAccount:$SA \
+       --role roles/secretmanager.secretAccessor --project svayatta-crudoc-dev
+   done
+   ```
+
+   Each clinic's own WhatsApp token lives in Secret Manager as
+   `wa_token_{uid}`; the gateway reads those by name, so it also needs
+   `roles/secretmanager.secretAccessor` on the project (or a condition on
+   names starting `wa_token_`).
+
+   Create any secret above that doesn't exist yet with
+   `gcloud secrets create NAME --data-file file.txt` (never paste keys on the
+   command line). `SARVAM_AGENTS_API_KEY` is the Voice Agents workspace key
+   (`sk_samvaad_...`, Sarvam → Settings → API Key), not the platform key.
+
+2. **Settings**: copy `deploy/env.example.yaml` to `deploy/env.yaml` and fill
+   it in (the first deploy prints the `run.app` URL; put it in
+   `GATEWAY_AUDIENCE` and deploy again).
+
+3. **Deploy**:
+
+   ```
+   gcloud run deploy api-gateway --source . --region asia-south1 --project svayatta-crudoc-dev \
+     --service-account $SA --allow-unauthenticated \
+     --min-instances 1 --timeout 300 --cpu 1 --memory 512Mi --concurrency 80 \
+     --set-secrets "$(paste -sd, deploy/secrets.txt)" \
+     --env-vars-file deploy/env.yaml
+   ```
+
+   `deploy/secrets.txt` lists every `NAME=NAME:latest` mapping, one per line.
+   `--allow-unauthenticated` is deliberate: app users carry Firebase tokens,
+   which Cloud Run's IAM can't check, so the gateway does all the checking
+   itself. `--min-instances 1` keeps the first voice request quick.
+   `--timeout 300` is the longest a live stream may stay open.
+
+4. **Retention** (once): audit records after 180 days, webhook replay
+   markers after 2 days.
+
+   ```
+   gcloud firestore fields ttls update expireAt --collection-group gateway_audit --enable-ttl --project svayatta-crudoc-dev
+   gcloud firestore fields ttls update expireAt --collection-group gateway_hook_seen --enable-ttl --project svayatta-crudoc-dev
+   ```
+
+5. **Firestore rules**: deploy the `gateway_config` and `gateway_audit`
+   rules (`firebase deploy --only firestore:rules`). `gateway_hook_seen` is
+   gateway-only, so rules deny it to every client.
+
+6. **Check**: `curl https://<run.app URL>/healthz` returns `{"ok":true}`.
+
+7. **Webhooks** move only when the gateway is checked: point each vendor at
+   the gateway instead of the functions (the gateway checks the signature,
+   drops replays and passes the request on byte for byte, so the functions'
+   own checks still run):
+
+   | Vendor | New webhook URL |
+   | --- | --- |
+   | WhatsApp (Meta app) | `https://<gateway>/hooks/whatsapp` (same verify token) |
+   | Sarvam call-ended | `https://<gateway>/hooks/sarvam/call-ended?token=<SARVAM_WEBHOOK_SECRET>` |
+   | YouPI | `https://<gateway>/hooks/youpi` (same secret) |
+   | ABDM | `https://<gateway>/hooks/abdm/<ABDM_CALLBACK_KEY>` as the bridge URL |
+
+8. **Callers** switch over one at a time, and each can switch back by
+   unsetting the address:
+   * functions and functions-admin: `GATEWAY_URL=https://<gateway>` in
+     `functions/.env.<project>` and `functions-admin/.env.<project>`, then
+     deploy. Their service account must be in `GATEWAY_SERVICE_ACCOUNTS`.
+   * the app: build with `--dart-define=API_GATEWAY_URL=https://<gateway>`.
+   * Curo (voice-receptionist): `API_GATEWAY_URL=https://<gateway>`.
+
+   Removing the vendor keys from the callers is phase 4:
+   see [docs/phase4-runbook.md](docs/phase4-runbook.md).
+
+### api.svayatta.in
+
+Cloud Run can't map a custom domain directly in asia-south1. Two options:
+
+* **Start with the `run.app` URL.** The app reads the gateway address from
+  `--dart-define=API_GATEWAY_URL`, so nothing else changes.
+* **Load balancer** (for `api.svayatta.in`): a global external Application
+  Load Balancer with a serverless NEG pointing at `api-gateway`, a
+  Google-managed certificate for `api.svayatta.in`, and an A record at the
+  load balancer's IP. WebSockets work through it. The service itself stays in
+  asia-south1. (Firebase Hosting rewrites are not an option: no WebSockets,
+  60 s limit.)
+
+## Develop
+
+```
+npm install
+npm test        # builds and runs the tests (no network, no Firebase)
+```
+
+## Still to do
+
+* Usage and cost per clinic, alerts, and the key-rotation screen.
+* App Check in every app, then `APP_CHECK_MODE=enforce`.
+* Phase 4 (removing vendor keys from the callers and rotating them) is a
+  checklist run by hand once the gateway is verified live:
+  [docs/phase4-runbook.md](docs/phase4-runbook.md).

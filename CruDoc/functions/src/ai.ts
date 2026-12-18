@@ -1,6 +1,7 @@
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {defineSecret} from "firebase-functions/params";
 import {requirePlanModule} from "./clinic-app-guard";
+import {vendorFetch} from "./gateway";
 
 export const geminiApiKeySecret = defineSecret("GEMINI_API_KEY");
 
@@ -60,7 +61,7 @@ export const transcribeVoiceAudio = onCall(
     const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
 
     try {
-      const response = await fetch(url, {
+      const response = await vendorFetch(url, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
@@ -140,7 +141,7 @@ CRITICAL: Return ONLY valid raw JSON with NO markdown formatting, NO backticks, 
     const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
 
     try {
-      const response = await fetch(url, {
+      const response = await vendorFetch(url, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({

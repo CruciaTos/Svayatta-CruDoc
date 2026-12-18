@@ -54,16 +54,61 @@ GENERATE_TIMEOUT_MS = 15_000
 CLASSIFY_MODEL = "gemini-3.5-flash-lite"
 
 
+def _google_id_token(audience: str) -> str:
+    """This service's Google-signed ID token for the gateway (metadata server
+    on Cloud Run, or the local gcloud credentials)."""
+    import google.auth.transport.requests
+    import google.oauth2.id_token
+
+    return google.oauth2.id_token.fetch_id_token(google.auth.transport.requests.Request(), audience)
+
+
+# ID tokens last an hour; refresh well before.
+GATEWAY_TOKEN_SECONDS = 50 * 60
+
+
 class GeminiModel:
-    def __init__(self, api_key: str, model: str, fallbacks: tuple[str, ...] = FALLBACK_MODELS):
-        self._client = genai.Client(
-            api_key=api_key,
-            # One try per model: falling back to the next model is faster than
-            # the SDK retrying a busy one.
-            http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
-        )
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        fallbacks: tuple[str, ...] = FALLBACK_MODELS,
+        *,
+        gateway_url: str = "",
+        gateway_audience: str = "",
+        token_source: Callable[[str], str] | None = None,
+    ):
+        # One try per model: falling back to the next model is faster than the
+        # SDK retrying a busy one.
+        retry = types.HttpRetryOptions(attempts=1)
+        self._gateway = gateway_url.rstrip("/")
+        if self._gateway:
+            # Through the Svayatta API gateway: Google's own REST shape on its
+            # native route. The gateway holds the Gemini key; the SDK's key
+            # header is ignored there, so this placeholder never reaches Google.
+            self._client = genai.Client(
+                api_key="via-gateway",
+                http_options=types.HttpOptions(
+                    base_url=f"{self._gateway}/v1/gemini/native/", retry_options=retry
+                ),
+            )
+        else:
+            self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(retry_options=retry))
+        self._audience = gateway_audience or self._gateway
+        self._token_source = token_source or _google_id_token
+        self._token: tuple[str, float] | None = None
         self._models = [model, *(m for m in fallbacks if m != model)]
         self._cooling: dict[str, float] = {}
+
+    async def _gateway_headers(self) -> dict[str, str] | None:
+        """Authorization for the gateway (cached ID token), or None when direct."""
+        if not self._gateway:
+            return None
+        now = time.monotonic()
+        if self._token is None or self._token[1] <= now:
+            token = await asyncio.to_thread(self._token_source, self._audience)
+            self._token = (token, now + GATEWAY_TOKEN_SECONDS)
+        return {"Authorization": f"Bearer {self._token[0]}"}
 
     def _order(self, prefer: str | None = None) -> list[str]:
         """Models not cooling down first, in preference order; cooling ones
@@ -90,6 +135,8 @@ class GeminiModel:
     async def generate(
         self, *, system: str, contents: list[types.Content], tools: list[types.Tool]
     ) -> types.Content:
+        headers = await self._gateway_headers()
+
         async def once(model: str) -> types.Content:
             response = await self._client.aio.models.generate_content(
                 model=model,
@@ -99,7 +146,7 @@ class GeminiModel:
                     tools=tools,
                     temperature=0.2,
                     max_output_tokens=2048,
-                    http_options=types.HttpOptions(timeout=GENERATE_TIMEOUT_MS),
+                    http_options=types.HttpOptions(timeout=GENERATE_TIMEOUT_MS, headers=headers),
                     # Curo runs every tool itself, through its own checks.
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
@@ -112,6 +159,8 @@ class GeminiModel:
         return await self._first_available(once)
 
     async def classify(self, *, system: str, prompt: str, schema: types.Schema) -> dict[str, Any]:
+        headers = await self._gateway_headers()
+
         async def once(model: str) -> dict[str, Any]:
             response = await self._client.aio.models.generate_content(
                 model=model,
@@ -120,7 +169,7 @@ class GeminiModel:
                     system_instruction=system,
                     temperature=0,
                     max_output_tokens=64,
-                    http_options=types.HttpOptions(timeout=CLASSIFY_TIMEOUT_MS),
+                    http_options=types.HttpOptions(timeout=CLASSIFY_TIMEOUT_MS, headers=headers),
                     response_mime_type="application/json",
                     response_schema=schema,
                 ),

@@ -33,7 +33,12 @@ def get_service() -> CuroService:
             from app.curo.demo import DemoData
         _service = CuroService(
             data=DemoData() if demo else CuroData(s.curo_functions_url),
-            model=GeminiModel(s.google_api_key, s.curo_model or s.gemini_model),
+            model=GeminiModel(
+                s.google_api_key,
+                s.curo_model or s.gemini_model,
+                gateway_url=s.api_gateway_url,
+                gateway_audience=s.api_gateway_audience,
+            ),
             messages_per_minute=s.curo_messages_per_minute,
         )
     return _service

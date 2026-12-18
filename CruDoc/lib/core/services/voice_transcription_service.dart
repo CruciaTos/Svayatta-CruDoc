@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
@@ -12,6 +11,7 @@ import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Exception thrown when audio recording or transcription fails.
 class VoiceTranscriptionException implements Exception {
@@ -227,12 +227,12 @@ class VoiceTranscriptionService {
 
     // 3. Optional Direct REST Fallback (only if explicit developer key provided via --dart-define)
     final apiKey = _apiKey;
-    if (apiKey.isNotEmpty) {
+    if (apiKey.isNotEmpty || ApiGateway.enabled) {
       try {
         final url = Uri.parse('$_baseUrl/$_model:generateContent?key=$apiKey');
         final base64Audio = base64Encode(audioBytes);
 
-        final response = await http
+        final response = await ApiGateway
             .post(
               url,
               headers: {'Content-Type': 'application/json'},

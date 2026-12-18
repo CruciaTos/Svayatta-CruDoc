@@ -1,4 +1,5 @@
 import {defineSecret} from "firebase-functions/params";
+import {gatewayEnabled, vendorFetch} from "../gateway";
 
 /**
  * Plain-fetch Gmail client: code exchange, refresh, send, revoke.
@@ -43,6 +44,8 @@ function oauthClient(): {id: string; secret: string} {
   }
   id = id || (process.env.GMAIL_OAUTH_CLIENT_ID || "").trim();
   secret = secret || (process.env.GMAIL_OAUTH_CLIENT_SECRET || "").trim();
+  // Through the gateway, the client id and secret are the gateway's to add.
+  if ((!id || !secret) && gatewayEnabled()) return {id, secret};
   if (!id || !secret) {
     throw new GmailError(
       "Gmail OAuth client is not configured.", "oauth_client_unset", false, true,
@@ -63,7 +66,7 @@ async function postForm(
   url: string,
   form: Record<string, string>,
 ): Promise<{status: number; json: Record<string, unknown>}> {
-  const response = await fetch(url, {
+  const response = await vendorFetch(url, {
     method: "POST",
     headers: {"Content-Type": "application/x-www-form-urlencoded"},
     body: new URLSearchParams(form).toString(),
@@ -214,7 +217,7 @@ export async function sendGmail(params: {
     throw new GmailError("Invalid recipient address.", "bad_recipient", false, true);
   }
   const raw = Buffer.from(buildMime(params), "utf8").toString("base64url");
-  const response = await fetch(SEND_URL, {
+  const response = await vendorFetch(SEND_URL, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${params.accessToken}`,

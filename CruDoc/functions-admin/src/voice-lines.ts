@@ -1,5 +1,6 @@
 import type {DocumentReference, Firestore} from "firebase-admin/firestore";
 import {SarvamClient, SarvamError, SarvamSettings, DeploymentSummary} from "./sarvam-client";
+import {gatewayEnabled} from "./gateway";
 
 /**
  * The Sarvam AI receptionist control plane behind Super Admin's
@@ -151,7 +152,8 @@ export class VoiceLines {
 
   private async client(requireComplete = true): Promise<{sarvam: SarvamClient; settings: SarvamSettings}> {
     const settings = await this.settings();
-    if (!this.deps.sarvamApiKey) {
+    // Through the API gateway the key is the gateway's.
+    if (!this.deps.sarvamApiKey && !gatewayEnabled()) {
       throw new VoiceLineError("failed-precondition",
         "The SARVAM_AGENTS_API_KEY secret (a Sarvam Voice Agents workspace key) is not set for the admin functions.");
     }
@@ -279,7 +281,7 @@ export class VoiceLines {
     return {
       settings,
       missingSettings: missingSettings(settings),
-      apiKeyConfigured: !!this.deps.sarvamApiKey,
+      apiKeyConfigured: !!this.deps.sarvamApiKey || gatewayEnabled(),
       webhookConfigured: !!this.deps.webhookUrl,
       numbers: pool.docs.map((doc) => ({number: doc.id, ...serialize(doc.data())})),
       lines: lines.docs.map((doc) => ({aiNumber: doc.id, ...serialize(doc.data())})),

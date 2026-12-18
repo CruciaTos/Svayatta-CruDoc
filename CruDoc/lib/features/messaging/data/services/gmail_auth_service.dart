@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/errors/gmail_exceptions.dart';
 import 'package:doctor_management_app/core/services/desktop_google_oauth.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Service managing OAuth 2.0 user consent and credentials for the Gmail API.
 ///
@@ -154,7 +155,7 @@ class GmailAuthService {
   /// Disconnects the Gmail account, revokes OAuth tokens, and clears local credentials.
   Future<void> signOut() async {
     final doctorId = _currentDoctorId;
-    final client = _httpClient ?? http.Client();
+    final client = _httpClient ?? ApiGateway.client();
 
     try {
       if (_isDesktop) {
@@ -384,7 +385,7 @@ class GmailAuthService {
     required String redirectUri,
     required String doctorId,
   }) async {
-    final client = _httpClient ?? http.Client();
+    final client = _httpClient ?? ApiGateway.client();
     try {
       final response = await client.post(
         Uri.parse(_tokenEndpoint),
@@ -483,7 +484,7 @@ class GmailAuthService {
   }
 
   Future<String> _refreshDesktopAccessToken(String refreshToken) async {
-    final client = _httpClient ?? http.Client();
+    final client = _httpClient ?? ApiGateway.client();
     try {
       final response = await client.post(
         Uri.parse(_tokenEndpoint),

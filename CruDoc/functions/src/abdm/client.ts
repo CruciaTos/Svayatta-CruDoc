@@ -1,6 +1,7 @@
 import * as crypto from "crypto";
 import {getAbdmConfig} from "./config";
 import {encryptForAbdm} from "./crypto";
+import {gatewayEnabled, vendorFetch} from "../gateway";
 
 export class AbdmError extends Error {
   readonly status: number;
@@ -105,7 +106,7 @@ const TOKEN_MARGIN_MS = 60 * 1000;
 const REQUEST_TIMEOUT_MS = 15000;
 
 export function createAbdmClient(opts: AbdmClientOptions): AbdmClient {
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const fetchImpl = opts.fetchImpl ?? ((url, init) => vendorFetch(url, init));
   const config = getAbdmConfig(opts.env);
 
   let cachedToken: {token: string; expiresAtMs: number} | null = null;
@@ -130,6 +131,8 @@ export function createAbdmClient(opts: AbdmClientOptions): AbdmClient {
   }
 
   async function getGatewayToken(): Promise<string> {
+    // Through the API gateway, the gateway logs in to ABDM and adds the token.
+    if (gatewayEnabled() && !opts.fetchImpl) return "";
     const now = Date.now();
     if (cachedToken && now < cachedToken.expiresAtMs - TOKEN_MARGIN_MS) {
       return cachedToken.token;

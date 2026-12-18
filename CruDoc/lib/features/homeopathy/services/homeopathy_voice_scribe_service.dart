@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Service that leverages Gemini 2.0 Flash to extract structured homeopathic case
 /// data (Chief complaint, Modalities, Generals, Physicals, Mind, Totality, Remedy)
@@ -313,11 +313,11 @@ JSON SCHEMA STRUCTURE:
     if (rawJsonResponse.isEmpty) {
       try {
         final apiKey = _apiKey;
-        if (apiKey.isNotEmpty) {
+        if (apiKey.isNotEmpty || ApiGateway.enabled) {
           final url = Uri.parse(
             '$_baseUrl/$_model:generateContent?key=$apiKey',
           );
-          final response = await http
+          final response = await ApiGateway
               .post(
                 url,
                 headers: {'Content-Type': 'application/json'},

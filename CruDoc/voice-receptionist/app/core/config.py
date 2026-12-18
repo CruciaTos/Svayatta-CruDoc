@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     curo_functions_url: str = ""
     # Defaults to gemini_model when empty.
     curo_model: str = ""
+    # The Svayatta API gateway (CruDoc/api-gateway). When set, Gemini is
+    # called through it with this service's Google ID token, and
+    # google_api_key isn't needed. The audience defaults to the URL.
+    api_gateway_url: str = ""
+    api_gateway_audience: str = ""
     # Comma-separated origins allowed to call /api/curo from a browser (web app).
     curo_allowed_origins: str = ""
     curo_messages_per_minute: int = 20

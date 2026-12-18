@@ -51,8 +51,7 @@ export async function exchangeCode(
   code: string,
   verifier: string,
 ): Promise<Tokens> {
-  let body: Record<string, unknown>;
-  body = await call("token", DIGILOCKER.tokenUrl, {
+  const body: Record<string, unknown> = await call("token", DIGILOCKER.tokenUrl, {
     method: "POST",
     headers: {"Content-Type": "application/x-www-form-urlencoded"},
     body: new URLSearchParams({

@@ -158,7 +158,6 @@ export async function sendTemplateMessage(params: {
       );
 
       if (permanent) throw lastError;
-
     } catch (err) {
       if (err instanceof MetaSendError) {
         if (err.permanent) throw err;

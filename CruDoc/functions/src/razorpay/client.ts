@@ -23,7 +23,6 @@ export async function razorpay(
   path: string,
   payload?: Record<string, unknown>,
 ): Promise<RazorpayResponse> {
-
   const basic = Buffer.from(`${creds.keyId}:${creds.keySecret}`)
     .toString("base64");
   let res;

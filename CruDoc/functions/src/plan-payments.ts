@@ -346,7 +346,6 @@ async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec)
     metadata: {doctorId: uid, kind: spec.tag},
   };
 
-  let body: Record<string, unknown>;
   let res: Response;
   try {
     res = await vendorFetch(`${cfg.baseUrl}/api/v1/payments`, {
@@ -361,7 +360,7 @@ async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec)
       new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
   }
 
-  body = await res.json().catch(() => ({})) as Record<string, unknown>;
+  const body: Record<string, unknown> = await res.json().catch(() => ({})) as Record<string, unknown>;
   if (res.status === 409) {
     return fail("duplicate_session", new HttpsError("failed-precondition",
       "A payment is already open for you on another device. Finish or cancel it there first."));
@@ -524,7 +523,6 @@ async function cancel(request: CallableRequest) {
         headers: headers(cfg),
         signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
       });
-
     } catch (err) {
       console.warn(`[planPayments] cancel of ${orderId} not sent:`, (err as Error).message);
     }
@@ -568,7 +566,6 @@ export const planPayments = onCall({region: REGION, maxInstances: 10}, async (re
 
 /** What YouPI says about a payment when asked directly. */
 async function confirmWithGateway(paymentId: string): Promise<Record<string, unknown>> {
-
   let cfg: GatewayConfig;
   try {
     cfg = gatewayConfig();

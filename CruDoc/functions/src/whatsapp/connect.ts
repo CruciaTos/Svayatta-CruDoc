@@ -122,7 +122,6 @@ async function exchangeCodeForToken(
   code: string,
   appSecret: string,
 ): Promise<string> {
-
   const url = `https://graph.facebook.com/${graphVersion()}/oauth/access_token`;
   const response = await vendorFetch(url, {
     method: "POST",
@@ -176,7 +175,6 @@ async function fetchPhoneDetails(
     "platform_type",
   ].join(",");
 
-  let payload: Record<string, unknown>;
   const url =
     `https://graph.facebook.com/${graphVersion()}` +
     `/${encodeURIComponent(phoneNumberId)}?fields=${fields}`;
@@ -186,7 +184,7 @@ async function fetchPhoneDetails(
     headers: {Authorization: `Bearer ${token}`},
   });
 
-  payload = await parseJsonSafe(response);
+  const payload: Record<string, unknown> = await parseJsonSafe(response);
   if (!response.ok) {
     const detail = extractMetaError(
       payload,
@@ -223,7 +221,6 @@ async function subscribeWabaApps(
   wabaId: string,
   token: string,
 ): Promise<void> {
-
   const url =
     `https://graph.facebook.com/${graphVersion()}` +
     `/${encodeURIComponent(wabaId)}/subscribed_apps`;

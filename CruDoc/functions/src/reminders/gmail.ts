@@ -100,7 +100,6 @@ export async function exchangeAuthCode(
   authCode: string,
   redirectUri: string,
 ): Promise<GmailTokens> {
-  let json: Record<string, unknown>;
   const {id, secret} = oauthClient();
   const form: Record<string, string> = {
     code: authCode,
@@ -119,7 +118,7 @@ export async function exchangeAuthCode(
       `Google rejected the sign-in (${code}).`, code, false, true,
     );
   }
-  json = res.json;
+  const json: Record<string, unknown> = res.json;
 
   const refreshToken = typeof json.refresh_token === "string" ?
     json.refresh_token : "";
@@ -145,7 +144,6 @@ export async function exchangeAuthCode(
 
 /** A short-lived access token for one run. */
 export async function refreshAccessToken(refreshToken: string): Promise<string> {
-
   const {id, secret} = oauthClient();
   const {status, json} = await postForm(TOKEN_URL, {
     refresh_token: refreshToken,

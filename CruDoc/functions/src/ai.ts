@@ -88,7 +88,6 @@ export const transcribeVoiceAudio = onCall(
       maxOutputTokens: 256,
     };
     try {
-      let data: any;
       const apiKey = getGeminiApiKey();
       if (!apiKey) {
         console.error("[transcribeVoiceAudio] GEMINI_API_KEY not configured");
@@ -112,7 +111,7 @@ export const transcribeVoiceAudio = onCall(
         throw new HttpsError("internal", "Failed to transcribe audio.");
       }
 
-      data = await response.json();
+      const data: any = await response.json();
 
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
       return {text: text.trim().replace(/^["']|["']$/g, "")};
@@ -166,7 +165,6 @@ CRITICAL: Return ONLY valid raw JSON with NO markdown formatting, NO backticks, 
     const maskName = typeof patientName === "string" ? patientName.trim() : "";
 
     try {
-      let data: any;
       const apiKey = getGeminiApiKey();
       if (!apiKey) {
         console.error("[extractHomeopathyCaseSheet] GEMINI_API_KEY not configured");
@@ -194,7 +192,7 @@ CRITICAL: Return ONLY valid raw JSON with NO markdown formatting, NO backticks, 
         throw new HttpsError("internal", "Failed to extract case sheet.");
       }
 
-      data = await response.json();
+      const data: any = await response.json();
 
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
       const cleaned = rawText.replace(/```json/g, "").replace(/```/g, "").trim();

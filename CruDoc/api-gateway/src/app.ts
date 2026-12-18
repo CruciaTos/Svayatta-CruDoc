@@ -63,6 +63,8 @@ export interface CallContext {
   bytesOut: number;
   outcome: string;
   model?: string;
+  /** Set when the body's identifiers were masked on the way out. */
+  masked?: boolean;
 }
 
 declare module "fastify" {
@@ -128,6 +130,7 @@ export function auditCall(deps: GatewayDeps, req: FastifyRequest, status: number
     bytesOut: gw.bytesOut,
     appCheck: gw.caller?.appCheck ?? null,
     ...(gw.model ? {model: gw.model} : {}),
+    ...(gw.masked ? {masked: true} : {}),
   });
 }
 

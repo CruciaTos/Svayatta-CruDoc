@@ -1,3 +1,6 @@
 node_modules/
 lib/
 deploy/env.yaml
+!package.json
+!package-lock.json
+!tsconfig.json

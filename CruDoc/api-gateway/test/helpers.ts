@@ -104,6 +104,8 @@ export function fakeVendors(): VendorEnv {
       sessionToken: async () => "abdm-session",
     },
     youpi: {baseUrl: "https://youpi.test", merchantId: "m-1"},
+    digilocker: {clientId: "dl-client", clientSecret: "dl-secret"},
+    voicebot: {baseUrl: "https://voice.test", adminKey: "voice-admin-key"},
     github: {repos: ["svayatta/crudoc-releases"], token: ""},
   };
 }
@@ -115,6 +117,7 @@ export const HOOKS: HookConfig = {
   sarvamWebhookSecret: "sarvam-hook-secret",
   youpiWebhookSecret: "youpi-hook-secret",
   abdmCallbackKey: "abdm-key",
+  razorpayWebhookSecret: "",
 };
 
 export async function makeApp(opts: {
@@ -153,7 +156,7 @@ export async function makeApp(opts: {
       models: ["gemini-3.5-flash"],
     },
     vendors: fakeVendors(),
-    hooks: HOOKS,
+    hooks: {...HOOKS},
     hookDedupe: new MemoryHookDedupe(),
     fetch: recordingFetch,
     corsOrigins: ["https://superadmin.svayatta.in"],

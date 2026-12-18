@@ -9,11 +9,20 @@
  *
  * Only models on GEMINI_MODELS are allowed, and only the fields above are
  * forwarded. The key goes in a header, never the URL.
+ *
+ * Masking: personal identifiers (see ../mask.ts) in the text parts of
+ * contents/systemInstruction are replaced before the call and restored in the
+ * reply, streaming included. On by default; the body's optional
+ * `mask: {names: string[], off?: boolean}` adds names to hide, and `off` is
+ * honoured for service callers only. The native routes can't carry `mask`, so
+ * they hide identifiers by pattern alone. It runs after admit(), so who the
+ * caller is never depends on the body.
  */
 import {FastifyInstance, FastifyReply, FastifyRequest} from "fastify";
 
 import {GatewayDeps, admit, auditCall, header} from "../app";
 import {GatewayError, badRequest, notConfigured, timedOut, vendorError} from "../errors";
+import {MaskVault, StreamUnmasker, maskGeminiBody, shouldMask, unmaskGeminiReply} from "../mask";
 import {policyFor} from "../policy";
 
 const FORWARDED = [
@@ -23,8 +32,10 @@ const FORWARDED = [
 interface Prepared {
   model: string;
   body: Record<string, unknown>;
+  vault: MaskVault | null;
 }
 
+/** `native` routes take Google's shape, which has no room for a `mask` field. */
 function prepare(deps: GatewayDeps, req: FastifyRequest, modelFromPath?: string): Prepared {
   if (!deps.gemini.apiKey) throw notConfigured("Gemini");
   const input = req.body as Record<string, unknown> | undefined;
@@ -37,10 +48,18 @@ function prepare(deps: GatewayDeps, req: FastifyRequest, modelFromPath?: string)
   if (!Array.isArray(input.contents) || input.contents.length === 0) {
     throw badRequest("contents is required.");
   }
-  const body: Record<string, unknown> = {};
+  // `mask` is read first and never forwarded (FORWARDED doesn't list it).
+  const maskOption = modelFromPath === undefined ? input.mask : undefined;
+  const maskCfg = shouldMask(deps.switches.maskingOn(), req.gw?.caller?.kind, maskOption);
+  const vault = maskCfg.enabled ? new MaskVault(maskCfg.names) : null;
+  let body: Record<string, unknown> = {};
   for (const k of FORWARDED) if (input[k] !== undefined) body[k] = input[k];
+  if (vault) {
+    body = maskGeminiBody(body, vault);
+    if (req.gw) req.gw.masked = vault.size > 0;
+  }
   if (req.gw) req.gw.model = model;
-  return {model, body};
+  return {model, body, vault};
 }
 
 /** Gemini's error status name (e.g. INVALID_ARGUMENT) is safe to pass on; its message isn't. */
@@ -88,10 +107,10 @@ export function registerGemini(app: FastifyInstance, deps: GatewayDeps): void {
       await admit(deps, req, "gemini.generate");
     },
   }, async (req, reply) => {
-    const {model, body} = prepare(deps, req);
+    const {model, body, vault} = prepare(deps, req);
     const res = await callGemini(deps, `${deps.gemini.baseUrl}/${model}:generateContent`, body, gen.timeoutMs);
     if (!res.ok) throw await geminiError(res);
-    const text = await res.text();
+    const text = restore(await res.text(), vault);
     if (req.gw) req.gw.bytesOut = Buffer.byteLength(text);
     return reply.type("application/json").send(text);
   });
@@ -129,10 +148,80 @@ export function registerGemini(app: FastifyInstance, deps: GatewayDeps): void {
     const res = await callGemini(deps, `${deps.gemini.baseUrl}/${prepared.model}:generateContent`,
       prepared.body, gen.timeoutMs);
     if (!res.ok) throw await geminiError(res);
-    const text = await res.text();
+    const text = restore(await res.text(), prepared.vault);
     if (req.gw) req.gw.bytesOut = Buffer.byteLength(text);
     return reply.type("application/json").send(text);
   });
+}
+
+/** Puts masked identifiers back in a generateContent reply. */
+function restore(text: string, vault: MaskVault | null): string {
+  if (!vault || vault.size === 0) return text;
+  try {
+    return JSON.stringify(unmaskGeminiReply(JSON.parse(text), vault));
+  } catch {
+    return vault.unmask(text);
+  }
+}
+
+/**
+ * Passes Gemini's server-sent events on, restoring identifiers in each
+ * event's text. A marker split across two events is held until it completes.
+ */
+class SseUnmasker {
+  private buf = "";
+  private readonly decoder = new TextDecoder();
+  private readonly parts = new Map<string, StreamUnmasker>();
+
+  constructor(private readonly vault: MaskVault) {}
+
+  push(chunk: Uint8Array): string {
+    this.buf += this.decoder.decode(chunk, {stream: true});
+    let out = "";
+    let nl = this.buf.indexOf("\n");
+    while (nl !== -1) {
+      out += this.line(this.buf.slice(0, nl)) + "\n";
+      this.buf = this.buf.slice(nl + 1);
+      nl = this.buf.indexOf("\n");
+    }
+    return out;
+  }
+
+  /** The unsent rest, plus any text still held back waiting for a marker to close. */
+  end(): string {
+    this.buf += this.decoder.decode();
+    let out = this.buf ? this.line(this.buf) + "\n" : "";
+    this.buf = "";
+    for (const u of this.parts.values()) {
+      const tail = u.flush();
+      if (tail) out += `data: ${JSON.stringify({candidates: [{content: {role: "model", parts: [{text: tail}]}}]})}\n\n`;
+    }
+    return out;
+  }
+
+  private line(raw: string): string {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (!line.startsWith("data:")) return line;
+    const json = line.slice(5).trim();
+    if (!json || json === "[DONE]") return line;
+    let event: {candidates?: {content?: {parts?: {text?: unknown}[]}}[]};
+    try {
+      event = JSON.parse(json);
+    } catch {
+      return this.vault.unmask(line);
+    }
+    event.candidates?.forEach((cand, ci) => {
+      cand?.content?.parts?.forEach((part, pi) => {
+        if (part && typeof part.text === "string") {
+          const key = `${ci}:${pi}`;
+          let u = this.parts.get(key);
+          if (!u) this.parts.set(key, u = new StreamUnmasker(this.vault));
+          part.text = u.push(part.text);
+        }
+      });
+    });
+    return `data: ${JSON.stringify(event)}`;
+  }
 }
 
 async function streamGemini(
@@ -142,7 +231,7 @@ async function streamGemini(
   timeoutMs: number,
   modelFromPath?: string,
 ): Promise<void> {
-  const {model, body} = prepare(deps, req, modelFromPath);
+  const {model, body, vault} = prepare(deps, req, modelFromPath);
   const abort = new AbortController();
   req.raw.on("close", () => abort.abort());
   const res = await callGemini(
@@ -165,10 +254,22 @@ async function streamGemini(
     ...(origin ? {"access-control-allow-origin": String(origin), vary: "Origin"} : {}),
   });
   let bytes = 0;
+  const sse = vault && vault.size > 0 ? new SseUnmasker(vault) : null;
   try {
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-      bytes += chunk.length;
-      reply.raw.write(chunk);
+      if (sse) {
+        const text = sse.push(chunk);
+        bytes += Buffer.byteLength(text);
+        if (text) reply.raw.write(text);
+      } else {
+        bytes += chunk.length;
+        reply.raw.write(chunk);
+      }
+    }
+    if (sse) {
+      const rest = sse.end();
+      bytes += Buffer.byteLength(rest);
+      if (rest) reply.raw.write(rest);
     }
     if (req.gw) req.gw.outcome = "ok";
   } catch {

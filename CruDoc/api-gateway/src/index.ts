@@ -7,11 +7,15 @@
  *     WHATSAPP_WEBHOOK_VERIFY_TOKEN, GMAIL_OAUTH_CLIENT_ID, GMAIL_OAUTH_CLIENT_SECRET,
  *     GOOGLE_DESKTOP_OAUTH_CLIENT_SECRET, GOOGLE_MAPS_API_KEY, ABDM_CLIENT_ID,
  *     ABDM_CLIENT_SECRET, ABDM_CALLBACK_KEY, SARVAM_WEBHOOK_SECRET, YOUPI_WEBHOOK_SECRET,
+ *     DIGILOCKER_CLIENT_SECRET, VOICE_SERVICE_ADMIN_KEY,
+ *     RAZORPAY_WEBHOOK_SECRET (optional: only for one shared account-level webhook, see hooks.ts),
  *     GITHUB_TOKEN (optional)
  *   WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_GRAPH_VERSION   the shared number (default v23.0)
  *   GOOGLE_DESKTOP_OAUTH_CLIENT_ID   the Windows app's OAuth client id
  *   ABDM_ENV                         sandbox (default) | production
  *   YOUPI_BASE_URL, YOUPI_MERCHANT_ID
+ *   DIGILOCKER_CLIENT_ID             our DigiLocker (Meri Pehchaan) requester id
+ *   VOICE_SERVICE_URL                the voice receptionist (Curo) server, https
  *   GITHUB_REPOS                     repos the update check may read, owner/name, comma-separated
  *   FUNCTIONS_BASE_URL               where webhooks are passed on, e.g.
  *                                    https://asia-south1-svayatta-crudoc-dev.cloudfunctions.net
@@ -103,6 +107,12 @@ async function main(): Promise<void> {
     (err) => console.error(JSON.stringify({severity: "ERROR", message: `switch listener: ${err}`})),
   );
 
+  // Masking's global switch, as Super Admin's protections page writes it.
+  db.doc("gatewayConfig/global").onSnapshot(
+    (snap) => switches.setGlobal(snap.data()),
+    (err) => console.error(JSON.stringify({severity: "ERROR", message: `masking listener: ${err}`})),
+  );
+
   // A clinic's own WhatsApp number: whatsapp_tenants/{uid} and its token in
   // Secret Manager (wa_token_{uid}), as functions/src/whatsapp/tenants.ts.
   const secrets = new SecretManagerServiceClient();
@@ -170,6 +180,8 @@ async function main(): Promise<void> {
       },
       abdm: {...abdm, sessionToken: () => abdmSession.token()},
       youpi: {baseUrl: env("YOUPI_BASE_URL").replace(/\/+$/, ""), merchantId: env("YOUPI_MERCHANT_ID")},
+      digilocker: {clientId: env("DIGILOCKER_CLIENT_ID"), clientSecret: env("DIGILOCKER_CLIENT_SECRET")},
+      voicebot: {baseUrl: env("VOICE_SERVICE_URL").replace(/\/+$/, ""), adminKey: env("VOICE_SERVICE_ADMIN_KEY")},
       github: {repos: list(process.env.GITHUB_REPOS), token: env("GITHUB_TOKEN")},
     },
     hooks: {
@@ -179,6 +191,7 @@ async function main(): Promise<void> {
       sarvamWebhookSecret: env("SARVAM_WEBHOOK_SECRET"),
       youpiWebhookSecret: env("YOUPI_WEBHOOK_SECRET"),
       abdmCallbackKey: env("ABDM_CALLBACK_KEY"),
+      razorpayWebhookSecret: env("RAZORPAY_WEBHOOK_SECRET"),
     },
     hookDedupe: new FirestoreHookDedupe(db),
     fetch: globalThis.fetch,

@@ -27,6 +27,8 @@ export interface AuditRecord {
   appCheck: AppCheckResult | null;
   /** Gemini model, if any. Never prompts or transcripts. */
   model?: string;
+  /** True when patient identifiers were masked before the vendor saw the text. Never the values. */
+  masked?: boolean;
 }
 
 export interface AuditSink {
@@ -46,6 +48,7 @@ export class FirestoreAuditSink implements AuditSink {
     const expireAt = new Date(record.at.getTime() + AUDIT_RETENTION_DAYS * 86_400_000);
     const doc: Record<string, unknown> = {...record, expireAt};
     if (doc.model === undefined) delete doc.model;
+    if (doc.masked === undefined) delete doc.masked;
     this.log(JSON.stringify({
       severity: record.status >= 500 ? "ERROR" : record.status >= 400 ? "WARNING" : "INFO",
       message: `gateway ${record.vendor}.${record.op} ${record.status} ${record.outcome}`,

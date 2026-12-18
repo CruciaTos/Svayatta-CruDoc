@@ -8,6 +8,7 @@
  *   POST /hooks/sarvam/call-ended?token=…        the shared webhook token
  *   POST /hooks/youpi                            X-Gateway-Signature (HMAC)
  *   POST /hooks/abdm/{key}/api/v3/hip/patient/share   the callback key + ABDM's bearer
+ *   POST /hooks/razorpay?clinic={id}             X-Razorpay-Signature (HMAC-SHA256, hex)
  *
  * A replay (the same vendor and body again) is answered 200 without being
  * passed on, once the first copy was handled.
@@ -27,6 +28,15 @@ export interface HookConfig {
   sarvamWebhookSecret: string;
   youpiWebhookSecret: string;
   abdmCallbackKey: string;
+  /**
+   * Razorpay signs each clinic's webhook with that clinic's own secret, which
+   * is sealed in Firestore and opened only by the functions. If one shared
+   * secret is set here (an account-level webhook), the gateway verifies the
+   * signature itself; if it is empty, the gateway checks only that a
+   * well-formed signature is present and the functions verify it against the
+   * clinic's secret.
+   */
+  razorpayWebhookSecret: string;
 }
 
 export interface HookDedupe {
@@ -76,9 +86,12 @@ export function registerHooks(app: FastifyInstance, deps: GatewayDeps): void {
     raw: Buffer,
     target: string,
     pass: string[],
+    /** Mixed into the replay id, so one clinic's webhook never hides another's. */
+    scopeId = "",
   ) => {
     if (!cfg.functionsBase) throw notConfigured("Webhook forwarding");
-    const id = crypto.createHash("sha256").update(vendor).update("\0").update(raw).digest("hex");
+    const id = crypto.createHash("sha256").update(vendor).update("\0").update(scopeId).update("\0")
+      .update(raw).digest("hex");
     if (await deps.hookDedupe.seen(id)) {
       if (req.gw) req.gw.outcome = "duplicate";
       return reply.code(200).send({status: "duplicate"});
@@ -153,6 +166,21 @@ export function registerHooks(app: FastifyInstance, deps: GatewayDeps): void {
         throw unauthenticated("Bad signature.");
       }
       return forward(req, reply, "youpi", raw, "/youpiWebhook", ["x-gateway-signature"]);
+    });
+
+    // Razorpay: one URL per clinic, ?clinic=<the clinic's id>, as the functions expect.
+    scope.post("/hooks/razorpay", async (req, reply) => {
+      const raw = begin(req, "razorpay");
+      const clinic = (req.query as Record<string, string | undefined>).clinic ?? "";
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(clinic)) throw unauthenticated("Bad webhook address.");
+      const given = header(req, "x-razorpay-signature");
+      if (!given || !/^[0-9a-f]{64}$/i.test(given)) throw unauthenticated("Bad signature.");
+      if (cfg.razorpayWebhookSecret) {
+        const expected = crypto.createHmac("sha256", cfg.razorpayWebhookSecret).update(raw).digest("hex");
+        if (!same(given.toLowerCase(), expected)) throw unauthenticated("Bad signature.");
+      }
+      return forward(req, reply, "razorpay", raw, `/razorpayWebhook?clinic=${encodeURIComponent(clinic)}`,
+        ["x-razorpay-signature", "x-razorpay-event-id"], clinic);
     });
 
     scope.post("/hooks/abdm/:key/api/v3/hip/patient/share", async (req, reply) => {

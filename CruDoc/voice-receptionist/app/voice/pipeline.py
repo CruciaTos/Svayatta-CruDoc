@@ -37,6 +37,7 @@ from app.core.logging import get_logger
 from app.db.postgres import db_session
 from app.services import call_service, transfer_service
 from app.voice.call_session import CallSession, CallStatus
+from app.voice.known_people import load_known_people
 from app.voice.privacy_processors import build_privacy_processors
 from app.voice.prompts import build_system_prompt
 from app.voice.tools import TOOL_DECLARATIONS, ToolExecutor
@@ -124,7 +125,9 @@ def build_voice_services(session: CallSession):
     llm = GoogleLLMService(
         api_key=settings.google_api_key,
         model=settings.gemini_model,
-        system_instruction=build_system_prompt(session.clinic, caller_marker=session.caller_marker),
+        system_instruction=build_system_prompt(
+            session.clinic, caller_marker=session.caller_marker, caller_patients=session.caller_patients
+        ),
     )
     return stt, tts, llm
 
@@ -180,6 +183,10 @@ async def run_call_pipeline(websocket: WebSocket, session: CallSession, stream_s
             serializer=serializer,
         ),
     )
+
+    # Before the prompt is built: it names the caller's earlier patients.
+    async with db_session() as db:
+        await load_known_people(db, session)
 
     stt, tts, llm = build_voice_services(session)
 

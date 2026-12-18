@@ -2,9 +2,10 @@
 Voice privacy layer (app/voice/privacy.py): what the LLM may see, what the
 caller hears, and the streaming restore. Pure logic: no Pipecat needed.
 
-Known blind spot, asserted below so it stays visible: a name the STT heard
-that has no cue ("my name is", "this is", "son of", ...) and is not the
-answer to a "what is your name" question reaches the LLM unmasked.
+Names are caught by cue, by capital letter (any capitalised word that is not
+clinic vocabulary), by being spelled out, and by the clinic's known-people
+list. Blind spots, asserted below so they stay visible: a name the STT wrote
+without a capital letter, and a sentence-opening name with nothing around it.
 """
 import pytest
 
@@ -86,8 +87,8 @@ class TestNamesByCue:
         privacy.mask_user_turn("my name is Amit Sharma")
         assert privacy.mask_user_turn("I want Dr. Sharma") == "I want Dr. Sharma"
 
-    def test_blind_spot_bare_name_without_cue_or_question_reaches_the_llm(self, privacy):
-        assert privacy.mask_user_turn("Vikram Rathore") == "Vikram Rathore"
+    def test_blind_spot_lowercase_name_without_cue_reaches_the_llm(self, privacy):
+        assert privacy.mask_user_turn("vikram rathore") == "vikram rathore"
 
 
 class TestBareAnswerToANameQuestion:
@@ -110,7 +111,7 @@ class TestBareAnswerToANameQuestion:
     def test_a_non_name_answer_is_not_masked_and_clears_the_expectation(self, privacy):
         privacy.note_assistant_text("What is your name?")
         assert privacy.mask_user_turn("yes tomorrow") == "yes tomorrow"
-        assert privacy.mask_user_turn("Vikram Rathore") == "Vikram Rathore"  # no longer expected
+        assert privacy.mask_user_turn("vikram rathore") == "vikram rathore"  # no longer expected
 
     def test_no_question_no_assumption(self, privacy):
         privacy.note_assistant_text("Which doctor would you like to see?")
@@ -261,3 +262,169 @@ class TestContextScrub:
         flat = str(messages)
         assert "Rahul" not in flat and "98765" not in flat
         assert messages[3]["content"] == '{"appointment_id": "1234-5678-9012-3456"}'  # tool ids are exact
+
+
+class TestCapitalisedWords:
+    """Sarvam STT is properly cased: a capitalised word that is not clinic
+    vocabulary is a name or a place, cue or no cue."""
+
+    @pytest.mark.parametrize(
+        "said, secret",
+        [
+            ("Yes the patient is coming with Vikram Rathore", "Rathore"),
+            ("Thank you. Vikram Rathore.", "Vikram"),
+            ("Vikram Rathore", "Rathore"),
+            ("Vikram.", "Vikram"),
+            ("Rahul is coming at ten", "Rahul"),
+            ("Please call Suresh back", "Suresh"),
+            ("Namaste Meena ji, I need a slot", "Meena"),
+            ("Dr. Rathod referred me", "Rathod"),  # not this clinic's doctor
+        ],
+    )
+    def test_unknown_capitalised_names_are_masked_without_a_cue(self, privacy, said, secret):
+        out = privacy.mask_user_turn(said)
+        assert secret not in out and "[[person:" in out, out
+
+    @pytest.mark.parametrize(
+        "said, secret",
+        [
+            ("I am coming from Kothrud tomorrow", "Kothrud"),
+            ("I work near Shivaji Nagar", "Shivaji"),
+            ("We are in Pune", "Pune"),
+        ],
+    )
+    def test_places_are_masked_as_places(self, privacy, said, secret):
+        out = privacy.mask_user_turn(said)
+        assert secret not in out and "[[place:" in out, out
+
+    def test_places_and_names_round_trip_to_what_was_said(self, privacy):
+        said = "Namaste, I am coming from Kothrud with Vikram Rathore"
+        assert privacy.restore(privacy.mask_user_turn(said)) == said
+
+    def test_the_rest_of_the_sentence_is_kept(self, privacy):
+        out = privacy.mask_user_turn("Yes it is Suresh Kamat on Monday at 10 30")
+        assert out.startswith("Yes it is [[person:") and out.endswith("on Monday at 10 30")
+
+    def test_later_lowercase_mention_of_the_same_name_is_masked(self, privacy):
+        privacy.mask_user_turn("It is for Vikram Rathore")
+        assert "vikram" not in privacy.mask_user_turn("vikram will come at four")
+
+    @pytest.mark.parametrize(
+        "said",
+        [
+            "I would like an Appointment on Monday",
+            "Can I see the Doctor on Tuesday or Wednesday",
+            "I need Scaling and Polishing in March",
+            "I have Toothache and Swelling since Friday",
+            "Hindi is fine, or English",
+            "Tomorrow morning, OK",
+            "I want a Root Canal with Dr. Sharma",
+            "Is Dr. Anjali available on Saturday?",
+            "I need an RCT and an OPG at 4 PM",
+            "Thank you, Goodbye",
+            "Yes. Tomorrow. Evening.",
+            "Namaste, I want to book an Appointment",
+            "Pay by UPI or Cash",
+            "Sunday is fine, 5th October",
+            "Whitening and Braces please",
+            "Haan, kal Subah chalega",
+        ],
+    )
+    def test_ordinary_capitalised_words_stay_readable(self, privacy, said):
+        assert privacy.mask_user_turn(said) == said
+
+    def test_clinic_and_speciality_words_are_allowed_per_call(self):
+        p = CallPrivacy()
+        p.allow_words(["Smile Clinic", "Orthodontist", "Pune Branch"])
+        said = "Is the Smile Clinic Orthodontist free in the Pune Branch"
+        assert p.mask_user_turn(said) == said
+
+    def test_staff_surname_stays_visible_even_after_the_caller_shares_it(self, privacy):
+        privacy.mask_user_turn("my name is Amit Sharma")
+        assert privacy.mask_user_turn("Can I see Dr. Sharma") == "Can I see Dr. Sharma"
+
+    def test_assistant_text_is_never_capital_masked(self, privacy):
+        assert privacy.mask("Sure, Kothrud it is", full=False) == "Sure, Kothrud it is"
+        assert privacy.mask_service_text("Slot Taken at Kothrud") == "Slot Taken at Kothrud"
+
+
+class TestSpelledOutNames:
+    @pytest.mark.parametrize(
+        "said",
+        ["R A M E S H", "r-a-m-e-s-h", "it is R. A. M. E. S. H.", "my name is R A M E S H", "r, a, m, e, s, h"],
+    )
+    def test_letter_by_letter_names_are_masked_as_one_name(self, privacy, said):
+        out = privacy.mask_user_turn(said)
+        assert "R A" not in out and "r-a" not in out and "r, a" not in out
+        assert len(_markers(out)) == 1 and _markers(out)[0].startswith("[[person:")
+        assert "Ramesh" in privacy.restore(out)
+
+    def test_later_mentions_of_the_joined_word_are_masked(self, privacy):
+        privacy.mask_user_turn("spelling R A M E S H")
+        assert "[[person:" in privacy.mask_user_turn("ok ramesh will come")
+
+    def test_two_letters_or_ordinary_text_are_left_alone(self, privacy):
+        for said in ("at 4 p m tomorrow", "it is an X ray", "I need a b"):
+            assert privacy.mask_user_turn(said) == said
+
+
+ROWS = [
+    ("Ramesh Patil", "+919812345678"),
+    ("Sunita Patil", "+919812345678"),
+    ("Meena Joshi", "+919000000001"),
+    ("Dr. Anjali Sharma", "+919000000002"),  # booked under staff: ignored
+]
+
+
+class TestKnownPeople:
+    def test_known_names_are_masked_with_no_cue_and_no_capital(self):
+        p = CallPrivacy()
+        p.know_patients(ROWS)
+        out = p.mask_user_turn("ramesh patil said meena will come, tell joshi")
+        for secret in ("ramesh", "patil", "meena", "joshi"):
+            assert secret not in out.lower()
+        assert p.restore(p.mask_user_turn("it is ramesh patil")).lower().endswith("ramesh patil")
+
+    def test_caller_is_found_by_phone_in_any_format(self):
+        for phone in ("+919812345678", "09812345678", "98123 45678", "919812345678"):
+            p = CallPrivacy()
+            markers = p.know_patients(ROWS, phone)
+            assert [p.restore(m) for m in markers] == ["Ramesh Patil", "Sunita Patil"]
+
+    def test_unknown_or_missing_caller_phone_matches_nobody(self):
+        for phone in ("local-browser", "unknown", None, "+919999999999"):
+            assert CallPrivacy().know_patients(ROWS, phone) == []
+
+    def test_family_sharing_the_callers_surname_is_masked_from_the_first_word(self):
+        p = CallPrivacy()
+        p.know_patients(ROWS, "+919812345678")
+        out = p.mask_user_turn("my brother is Suresh patil, he also needs a visit")
+        assert "patil" not in out.lower()
+
+    def test_markers_are_patient_markers_the_model_may_use(self):
+        p = CallPrivacy()
+        (marker,) = p.know_patients([("Meena Joshi", "+919000000001")], "+919000000001")
+        assert marker.startswith("[[patient:k")
+        assert p.resolve({"patient_name": marker}) == {"patient_name": "Meena Joshi"}
+        assert p.mask_user_turn("Meena Joshi") == marker
+
+    def test_staff_names_stay_visible_and_are_not_patients(self, privacy):
+        privacy.know_patients(ROWS)
+        assert privacy.mask_user_turn("I want Dr. Anjali Sharma") == "I want Dr. Anjali Sharma"
+
+    def test_a_patient_sharing_a_surname_with_staff_does_not_mask_the_doctor(self, privacy):
+        privacy.know_patients([("Amit Sharma", "+911111111111")])
+        assert privacy.mask_user_turn("Amit Sharma wants Dr. Sharma") == (
+            privacy.mask_user_turn("Amit Sharma wants") + " Dr. Sharma"
+        )
+        assert "Dr. Sharma" in privacy.mask_user_turn("Amit Sharma wants Dr. Sharma")
+
+    def test_bad_rows_are_skipped(self):
+        p = CallPrivacy()
+        assert p.know_patients([(None, "x"), ("", "y"), ("A", "z"), ("[[person:1]]", "w")]) == []
+        assert not p.directory.people
+
+    def test_titles_are_not_part_of_the_name(self):
+        p = CallPrivacy()
+        p.know_patients([("Mr. Vikram Rathore", "+911")])
+        assert "[[patient:" in p.mask_user_turn("vikram")

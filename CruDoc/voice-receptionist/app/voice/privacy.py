@@ -7,7 +7,10 @@ chat layer (app/curo/privacy.py, whose Directory / Vault / Redactor are
 reused here):
 
     [[patient:<uid>]]  [[doctor:<uid>]]   people from a clinic directory
-    [[person:N]]       a name the caller said (found by cue, see below)
+    [[person:N]]       a name the caller said (found by cue, by a capital
+                       letter, by being spelled out, or by the call's
+                       known-people list, see below)
+    [[place:N]]        a capitalised place word (city, area, locality)
     [[phone:N]] [[email:N]] [[id:N]]      contact details and ID numbers
     [[dob:N]] [[address:N]]               date of birth, address / PIN
 
@@ -22,11 +25,18 @@ The vault (marker -> real value) lives only in this object, i.e. in the
 call's memory. It is never logged or stored; `counts()` is what may be
 logged. Nothing in this module imports Pipecat, so it is unit-testable.
 
-What is NOT covered (see tests/test_voice_privacy.py): a name the STT heard
-that is neither introduced by a cue nor the answer to a "what is your name"
-question reaches the LLM unmasked. STT and TTS vendors necessarily hear and
-speak the words themselves; this layer only keeps the record away from the
-LLM vendor.
+Names are found four ways, strictest first: the clinic's known people (see
+`know_patients`: past bookings and the caller's own number), cues ("my name
+is ..."), spelling out ("R A M E S H"), and capital letters (Sarvam's STT is
+properly cased, so any capitalised word that is not ordinary vocabulary is
+masked; over-masking only costs the model a word, a leaked name costs more).
+
+What is NOT covered (see tests/test_voice_privacy.py): a name with no capital
+letter (Devanagari script, or an STT that lowercases), a sentence-opening name
+with nothing around it to give it away, and a patient CruDoc knows but who has
+never booked through the receptionist. STT and TTS vendors necessarily hear
+and speak the words themselves; this layer only keeps the record away from
+the LLM vendor.
 """
 from __future__ import annotations
 
@@ -34,11 +44,11 @@ import re
 from collections import Counter
 from typing import Any
 
-from app.curo.privacy import Directory, Redactor as _DirectoryRedactor, Vault
+from app.curo.privacy import Directory, Person, Redactor as _DirectoryRedactor, Vault
 
 # ------------------------------------------------------------------ markers
 
-KINDS = ("patient", "doctor", "person", "phone", "email", "id", "dob", "address")
+KINDS = ("patient", "doctor", "person", "place", "phone", "email", "id", "dob", "address")
 
 # Tolerant of the stray spaces a model sometimes adds: [[ person : 3 ]].
 MARKER = re.compile(
@@ -55,6 +65,7 @@ GENERIC = {
     "patient": "the patient",
     "doctor": "the doctor",
     "person": "the patient",
+    "place": "that place",
     "phone": "the number",
     "email": "the email",
     "id": "the ID",
@@ -243,6 +254,70 @@ _PIN = re.compile(
     re.IGNORECASE,
 )
 
+
+# ------------------------------------------------ capitalised-word masking
+
+# Capitalised words that are ordinary vocabulary and must stay readable.
+# Everything else that starts with a capital letter (and is not the first word
+# of a sentence) is treated as a name or place. Staff and clinic words are
+# added per call (`protect_words`, `allow_words`).
+_ALLOW = _words(
+    """
+    i i'm i'll i've i'd i'm im ok okay mr mrs ms miss mister master dr sir madam ma'am ji
+    shri shree smt kumari rs inr am pm
+    hello hi hey namaste namaskar thanks thank thankyou bye goodbye welcome please sorry pardon yes yeah
+    no nope sure fine good great right correct exactly perfect alright
+    english hindi marathi gujarati tamil telugu kannada malayalam bengali punjabi urdu hinglish
+    india indian god
+    whatsapp google gmail yahoo facebook instagram paytm phonepe gpay upi emi sms otp aadhaar abha pan
+    appointment appointments booking book slot slots visit visits consultation consult checkup check
+    cancel reschedule confirm confirmation reminder receptionist reception clinic hospital doctor doctors
+    dentist dental orthodontist orthodontics endodontist periodontist physician physio physiotherapist
+    physiotherapy homeopath homeopathy homeopathic ayurveda ayurvedic pediatric paediatric specialist
+    surgeon surgery general emergency urgent opd
+    cleaning scaling polishing filling fillings extraction extractions crown crowns bridge bridges implant
+    implants denture dentures veneer veneers whitening bleaching braces brace aligner aligners retainer
+    root canal rct xray x-ray scan scans opg cbct sealant sealants fluoride cavity cavities toothache
+    tooth teeth gum gums pain ache bleeding swelling sensitivity infection wisdom molar molars
+    pregnancy treatment therapy session sessions follow followup follow-up medicine medicines tablet
+    tablets prescription report reports payment fee fees cash card
+    monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu thur thurs fri sat sun
+    january february march april may june july august september october november december
+    jan feb mar apr jun jul aug sep sept oct nov dec
+    today tomorrow tonight yesterday morning evening afternoon night noon midnight weekend week weekday
+    next last this coming first second third early late
+    and or but so because if then also actually just only not now later soon again
+    the a an of for to in on at by with from about as is are was were be been it its that those these
+    he she they we you your my our his her their there here what when where why who which how can could
+    would should will shall do does did have has had may might must
+    one two three four five six seven eight nine ten
+    naam naav name number nambar pata address time timing timings hours open closed fee price cost charges
+    upper lower left right front back top bottom orthodontic dentistry wife husband son daughter mother
+    father mom dad brother sister friend uncle aunt child kid baby colleague neighbour neighbor
+    mummy papa beta beti bhai behen
+    subah shaam dopahar raat parso kal aaj chalega chalegi milega milegi karna karni dena dijiye bataiye
+    haan han nahi nahin nahi theek thik accha achha acha kal aaj abhi mera meri mere main mai aap aapka
+    aapki hum ye woh kya kaun kab kahan kyun kaise kitna kitne bahut thoda zyada
+    """
+)
+
+# A capitalised word just before a name run that makes it a place.
+_PLACE_CUES = _words("in at from near around towards to nearby side area of by opposite behind")
+# Titles that end in a full stop without ending the sentence.
+_ABBREV = _words("dr mr mrs ms st no vs sr jr prof shri smt")
+# After these, a capitalised sentence opener is the subject, so very likely a name.
+_SUBJECT_VERBS = _words(
+    "is was will has had wants needs would can could should ko ka ki ke ne chi cha che la "
+    "को का की के ने ला चा ची चे है आहे"
+)
+_SENT_END = ".?!।\n"
+_STEM_S = re.compile(r"['’]s$", re.IGNORECASE)
+
+# 3 or more single letters, spaced or dashed: "R A M E S H", "r-a-m-e-s-h".
+_SPELLED = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z](?:[ \t,.\-]+[A-Za-z]){2,}(?![A-Za-z0-9])"
+)
+
 # A name the caller gives as the bare answer to "what is your name?".
 _ASKS_NAME = re.compile(
     r"(?:\bname\b|नाम|नाव|\bnaam\b|\bnaav\b)", re.IGNORECASE
@@ -265,6 +340,15 @@ _NOT_A_NAME = _words(
 ) | _STOP
 
 
+_TITLES = _words("mr mrs ms miss mister master dr shri shree smt kumari baby")
+
+
+def phone_key(number: str | None) -> str | None:
+    """The last ten digits of a phone number, to compare +91..., 0... and bare forms."""
+    digits = re.sub(r"\D", "", number or "")
+    return digits[-10:] if len(digits) >= 10 else None
+
+
 # ----------------------------------------------------------------- the call
 
 class CallPrivacy:
@@ -279,6 +363,49 @@ class CallPrivacy:
         # Words of staff names: a caller's "Sharma" must not turn the doctor's
         # name into a marker later in the call.
         self._staff_words: set[str] = set()
+        # Clinic vocabulary (clinic name, specialisations): never read as a name.
+        self._allowed: set[str] = set()
+        self._known_count = 0
+
+    def allow_words(self, texts: list[str]) -> None:
+        """Clinic words that are not names: the clinic's name, its specialities."""
+        for text in texts:
+            self._allowed.update(w.lower() for w in re.split(r"[^{nc}'’]+".replace("{nc}", _NC), text or "") if w)
+
+    def know_patients(self, rows, caller_phone: str | None = None) -> list[str]:
+        """Add people the clinic already knows to the directory, so every form
+        of their name is masked from the first word, with no cue needed.
+
+        `rows` are (name, phone) pairs, e.g. past bookings. Returns the markers
+        of the people whose phone matches `caller_phone`: the caller's own
+        patients. The surname of each is a form too, so a relative who shares
+        it is masked as well. Staff names are never added."""
+        key = phone_key(caller_phone)
+        by_name: dict[str, tuple[str, str]] = {}
+        callers: list[str] = []
+        for name, phone in rows or []:
+            clean = " ".join(
+                t for t in re.split(r"\s+", (name or "").strip()) if t.lower().strip(".") not in _TITLES
+            )
+            if len(clean) < 2 or MARKER.search(clean):
+                continue
+            low = clean.lower()
+            if all(t in self._staff_words for t in re.split(r"[\s.]+", low) if t):
+                continue  # booked under a doctor's own name: not a patient
+            if low not in by_name:
+                self._known_count += 1
+                uid = f"k{self._known_count}"
+                by_name[low] = (uid, clean)
+                forms = [clean]
+                for tok in clean.split():
+                    if len(tok) >= 3 and tok.lower() not in _STOP and tok.lower() not in self._staff_words:
+                        forms.append(tok)
+                self.directory._add(Person(uid, "patient", clean), forms)
+            if key and phone_key(phone) == key:
+                marker = f"[[patient:{by_name[low][0]}]]"
+                if marker not in callers:
+                    callers.append(marker)
+        return callers
 
     def protect_words(self, names: list[str]) -> None:
         """Clinic staff names the model is allowed to see and use as they are."""
@@ -347,13 +474,13 @@ class CallPrivacy:
             return text
         out, pos = [], 0
         for m in MARKER.finditer(text):
-            out.append(self._mask_plain(text[pos:m.start()], full, cues))
+            out.append(self._mask_plain(text[pos:m.start()], full, cues, at_start=pos == 0))
             out.append(m.group(0))
             pos = m.end()
-        out.append(self._mask_plain(text[pos:], full, cues))
+        out.append(self._mask_plain(text[pos:], full, cues, at_start=pos == 0))
         return "".join(out)
 
-    def _mask_plain(self, text: str, full: bool, cues: bool = True) -> str:
+    def _mask_plain(self, text: str, full: bool, cues: bool = True, at_start: bool = True) -> str:
         if not text:
             return text
         if full:
@@ -365,10 +492,13 @@ class CallPrivacy:
                 for r in (_PLAIN_EMAIL, _SPOKEN_EMAIL, _ABHA_ADDRESS) for m in r.finditer(text)
             ]))
             if cues:
+                text = self._mask_spelled(text)
                 text = self._mask_names(text)
                 text = self._mask_dob(text)
                 text = self._mask_address(text)
             text = self._mask_ids(text)
+            if cues:
+                text = self._split_apply(text, lambda seg, first=[at_start]: self._mask_capitalised(seg, first))
         text = self._mask_known(text)
         if full or self.directory.people:
             # curo: clinic directory names, plain emails / phones / ID numbers.
@@ -416,6 +546,99 @@ class CallPrivacy:
         return self._replace(
             text, [(s, e, self._person_marker(name)) for s, e, name in self._no_overlap(spans)]
         )
+
+    # --- names spelled out letter by letter
+
+    def _mask_spelled(self, text: str) -> str:
+        spans = []
+        for m in _SPELLED.finditer(text):
+            letters = re.sub(r"[^A-Za-z]", "", m.group(0))
+            spans.append((m.start(), m.end(), self._person_marker(letters.capitalize())))
+        return self._replace(text, spans)
+
+    # --- any capitalised word that is not ordinary vocabulary
+
+    def _mask_capitalised(self, text: str, first: list[bool]) -> str:
+        """Names and places the STT wrote with a capital letter. `first` holds
+        whether this text opens the caller's sentence; it is cleared here."""
+        at_start, first[0] = first[0], False
+        if not text:
+            return text
+        toks = list(_TOKEN.finditer(text))
+        n = len(toks)
+        allowed = _ALLOW | self._staff_words | self._allowed
+
+        def stem(t: re.Match) -> str:
+            return _STEM_S.sub("", t.group(0))
+
+        def cap(k: int) -> bool:
+            """A capitalised word that is not vocabulary."""
+            w = stem(toks[k])
+            if not ("A" <= w[0] <= "Z") or len(w) < 2 or w.lower() in allowed:
+                return False
+            return not (w.isupper() and len(w) <= 3)  # RCT, OPD, MRI, OK
+
+        def opens(k: int) -> bool:
+            before = text[:toks[k].start()].rstrip()
+            if not before:
+                return at_start
+            if before[-1] not in _SENT_END:
+                return False
+            if before[-1] == ".":  # "Dr. Rathod": a title, not a full stop
+                prev = re.search(rf"([{_NC}]+)\.$", before)
+                if prev and prev.group(1).lower() in _ABBREV:
+                    return False
+            return True
+
+        def gap(k: int) -> str:  # what separates token k from token k+1
+            return text[toks[k].end():toks[k + 1].start()]
+
+        hit = [False] * n
+        for k in range(n):
+            if cap(k) and not opens(k):
+                hit[k] = True
+        # A sentence opener is a name when it leads a name run, is the subject
+        # of the sentence ("Rahul is ..."), or is the whole reply ("Vikram Rathore.").
+        for k in range(n):
+            if hit[k] or not cap(k) or not opens(k):
+                continue
+            nxt_close = k + 1 < n and gap(k).strip(" \t") == ""
+            if nxt_close and (hit[k + 1] or toks[k + 1].group(0).lower() in _SUBJECT_VERBS):
+                hit[k] = True
+        k = 0
+        while k < n:
+            if not opens(k):
+                k += 1
+                continue
+            j = k
+            while j + 1 < n and not opens(j + 1) and gap(j).strip(" \t") == "":
+                j += 1
+            tail = text[toks[j].end():].lstrip(" \t,")
+            if j - k < 4 and all(cap(i) for i in range(k, j + 1)) and (not tail or tail[0] in _SENT_END):
+                lead = text[:toks[k].start()]
+                lead_tail = re.split(rf"[{re.escape(_SENT_END)}]", lead)[-1]
+                if not lead_tail.strip(" \t"):
+                    for i in range(k, j + 1):
+                        hit[i] = True
+            k = j + 1
+
+        spans: list[tuple[int, int, str]] = []
+        k = 0
+        while k < n:
+            if not hit[k]:
+                k += 1
+                continue
+            j = k
+            while j + 1 < n and hit[j + 1] and gap(j).strip(" \t") == "":
+                j += 1
+            start = toks[k].start()
+            end = toks[j].start() + len(stem(toks[j]))
+            before = text[:start].split()
+            kind = "place" if before and before[-1].lower().strip(",.") in _PLACE_CUES else "person"
+            name = text[start:end]
+            spans.append((start, end, self._person_marker(name) if kind == "person" else self._marker("place", name)))
+            k = j + 1
+        return self._replace(text, spans)
 
     # --- DOB, address, PIN
 
@@ -627,8 +850,10 @@ class StreamRestorer:
 # The sentence added to the system prompt. Kept here so the wording and the
 # marker syntax cannot drift apart.
 MARKER_PROMPT = """Privacy markers: to protect the caller, names, phone numbers and similar details in
-what you receive are replaced by markers such as [[person:1]], [[phone:2]], [[id:3]],
-[[dob:4]] or [[address:5]]. They stand for real values you must not know. Rules:
+what you receive are replaced by markers such as [[person:1]], [[patient:k2]], [[place:3]],
+[[phone:4]], [[id:5]], [[dob:6]] or [[address:7]]. They stand for real values you must not
+know. A capitalised word may be masked even if it was not a name, so treat any marker as
+opaque and do not guess what it hides. Rules:
 - When you want to say a name or number back to the caller, write the marker exactly as
   you received it, character for character. It is replaced by the real words before the
   caller hears you. Never spell it out, guess it, or make up a marker.

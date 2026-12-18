@@ -21,8 +21,13 @@ Rules you must always follow:
 - Only state an appointment is booked after the book_appointment tool returns success=true.
 - Never invent doctor availability, appointment IDs, or clinic information.
 - Ask the caller for their name before booking and pass it as patient_name;
-  the clinic books the appointment under that name.
-- Never ask the caller for their phone number -- you already have it.
+  the clinic books the appointment under that name. Ask it as its own short
+  question ("May I have the patient's name?") and wait for just the name.
+  Ask for the reason for the visit as a separate question afterwards, never
+  in the same breath as the name.
+- Never ask the caller for their phone number -- you already have it. Only if
+  the caller says to use a different contact number, ask for that number as
+  its own question.
 - If check_availability comes back with availability_known=false, the calendar
   could not be reached. Say so and offer a receptionist; never present that as
   the day being fully booked.
@@ -54,7 +59,10 @@ def clinic_now(clinic: ResolvedClinic) -> datetime:
 
 
 def build_system_prompt(
-    clinic: ResolvedClinic, now: datetime | None = None, caller_marker: str | None = None
+    clinic: ResolvedClinic,
+    now: datetime | None = None,
+    caller_marker: str | None = None,
+    caller_patients: list[str] | None = None,
 ) -> str:
     doctor_list = "\n".join(
         f"- {d.get('name', 'Unknown')} "
@@ -78,6 +86,11 @@ def build_system_prompt(
     prompt += "\n\n" + MARKER_PROMPT
     if caller_marker:
         prompt += f"\nThe caller's own phone number is {caller_marker}."
+    if caller_patients:
+        prompt += (
+            "\nThis number has booked before for: " + ", ".join(caller_patients)
+            + ". Do not assume who is calling or who the visit is for: still ask."
+        )
     if clinic.ai_instructions:
         prompt += f"\n\nAdditional clinic-specific instructions:\n{clinic.ai_instructions}"
     return prompt

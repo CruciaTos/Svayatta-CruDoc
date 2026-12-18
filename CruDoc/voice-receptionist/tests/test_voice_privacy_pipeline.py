@@ -394,3 +394,63 @@ class TestToolResultsAreMinimal:
         )
         assert result == {"error": "This action could not be completed right now."}
         assert logged and "Rahul" not in json.dumps(logged, default=str)
+
+
+# ------------------------------------------------------------- known people
+
+
+class _FakeResult:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
+class _FakeDb:
+    def __init__(self, rows=None, fail=False):
+        self._rows, self._fail, self.statements = rows or [], fail, []
+
+    async def execute(self, stmt):
+        if self._fail:
+            raise RuntimeError("db down")
+        self.statements.append(str(stmt))
+        return _FakeResult(self._rows)
+
+
+class TestKnownPeople:
+    @pytest.mark.asyncio
+    async def test_loader_masks_known_names_and_finds_the_caller_by_phone(self):
+        from app.voice.known_people import load_known_people
+
+        session = _session()
+        db = _FakeDb([("Ramesh Patil", "+919812345678"), ("Meena Joshi", "+919000000001")])
+        await load_known_people(db, session)
+        assert "clinic_id" in db.statements[0] and "LIMIT" in db.statements[0].upper()
+        assert [session.privacy.restore(m) for m in session.caller_patients] == ["Ramesh Patil"]
+        assert "Joshi" not in session.privacy.mask_user_turn("it is for joshi")
+
+    @pytest.mark.asyncio
+    async def test_a_failing_database_does_not_fail_the_call(self):
+        from app.voice.known_people import load_known_people
+
+        session = _session()
+        await load_known_people(_FakeDb(fail=True), session)
+        assert session.caller_patients == []
+
+    def test_prompt_names_the_callers_earlier_patients_by_marker_only(self):
+        session = _session()
+        session.know_people([("Ramesh Patil", "+919812345678")])
+        prompt = build_system_prompt(
+            session.clinic, caller_marker=session.caller_marker, caller_patients=session.caller_patients
+        )
+        assert "[[patient:k1]]" in prompt and "Ramesh" not in prompt and "Patil" not in prompt
+
+    def test_clinic_name_and_speciality_words_are_not_read_as_names(self):
+        session = _session()
+        said = "Is the Smile Clinic Dentist free on Saturday"
+        assert session.privacy.mask_user_turn(said) == said
+
+    def test_prompt_asks_for_name_and_reason_as_separate_questions(self):
+        prompt = build_system_prompt(_session().clinic)
+        assert "its own short" in prompt and "separate question" in prompt

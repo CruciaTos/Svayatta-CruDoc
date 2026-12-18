@@ -34,6 +34,7 @@ from app.voice.pipeline import (
     build_voice_services,
     queue_greeting,
 )
+from app.voice.known_people import load_known_people
 from app.voice.privacy_processors import build_privacy_processors
 from app.voice.tools import ToolExecutor
 
@@ -88,6 +89,9 @@ async def run_local_pipeline(websocket: WebSocket, session: CallSession) -> None
             serializer=serializer,
         ),
     )
+
+    async with db_session() as db:
+        await load_known_people(db, session)
 
     stt, tts, llm = build_voice_services(session)
 

@@ -57,12 +57,24 @@ class CallSession:
     privacy: CallPrivacy = field(default_factory=CallPrivacy, repr=False)
 
     caller_marker: str | None = field(default=None, init=False, repr=False)
+    # Markers of patients previously booked from this caller number.
+    caller_patients: list[str] = field(default_factory=list, init=False, repr=False)
 
     def __post_init__(self) -> None:
         # Doctors are clinic staff: their names stay visible to the model.
         self.privacy.protect_words([d.get("name", "") for d in self.clinic.doctors])
+        # Clinic vocabulary is not a name: "Smile Clinic", "Dentist".
+        self.privacy.allow_words(
+            [self.clinic.name or "", self.clinic.line_label or ""]
+            + [d.get("specialization") or "" for d in self.clinic.doctors]
+        )
         # The caller's own number, so the model can say it back by marker.
         self.caller_marker = self.privacy.know_phone(self.caller_phone)
+
+    def know_people(self, rows) -> None:
+        """People the clinic already knows, as (name, phone) pairs: masked from
+        the first word, and the ones booked from this caller's number noted."""
+        self.caller_patients = self.privacy.know_patients(rows, self.caller_phone)
 
     def register_stt_result(self, transcript: str | None) -> None:
         if transcript and transcript.strip():

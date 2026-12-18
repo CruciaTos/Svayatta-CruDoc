@@ -13,8 +13,8 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/errors/gmail_exceptions.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/services/desktop_google_oauth.dart';
-import 'package:doctor_management_app/core/services/gateway_client.dart';
 
 /// Service managing OAuth 2.0 user consent and credentials for the Gmail API.
 ///
@@ -155,7 +155,7 @@ class GmailAuthService {
   /// Disconnects the Gmail account, revokes OAuth tokens, and clears local credentials.
   Future<void> signOut() async {
     final doctorId = _currentDoctorId;
-    final client = _httpClient ?? http.Client();
+    final client = _httpClient ?? ApiGateway.client();
 
     try {
       if (_isDesktop) {
@@ -385,48 +385,30 @@ class GmailAuthService {
     required String redirectUri,
     required String doctorId,
   }) async {
-    final client = _httpClient ?? http.Client();
+    final client = _httpClient ?? ApiGateway.client();
     try {
       final Map<String, dynamic> body;
-      if (GatewayClient.instance.enabled) {
-        try {
-          body = await GatewayClient.instance.postJson(
-            '/v1/google/oauth-token',
-            {
-              'client': 'gmail',
-              'code': code,
-              'code_verifier': codeVerifier,
-              'redirect_uri': redirectUri,
-              'grant_type': 'authorization_code',
-            },
-          );
-        } catch (_) {
-          throw const GmailAuthRevokedException(
-            'Failed to exchange authorization code for tokens.',
-          );
-        }
-      } else {
-        final response = await client.post(
-          Uri.parse(_tokenEndpoint),
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: {
-            'client_id': _desktopClientId,
-            'client_secret': DesktopGoogleOAuth.clientSecret,
-            'code': code,
-            'code_verifier': codeVerifier,
-            'redirect_uri': redirectUri,
-            'grant_type': 'authorization_code',
-          },
+      final response = await client.post(
+        Uri.parse(_tokenEndpoint),
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: {
+          'client_id': _desktopClientId,
+          'client_secret': DesktopGoogleOAuth.clientSecret,
+          'code': code,
+          'code_verifier': codeVerifier,
+          'redirect_uri': redirectUri,
+          'grant_type': 'authorization_code',
+        },
+      );
+
+      if (response.statusCode != 200) {
+        throw const GmailAuthRevokedException(
+          'Failed to exchange authorization code for tokens.',
         );
-
-        if (response.statusCode != 200) {
-          throw const GmailAuthRevokedException(
-            'Failed to exchange authorization code for tokens.',
-          );
-        }
-
-        body = jsonDecode(response.body) as Map<String, dynamic>;
       }
+
+      body = jsonDecode(response.body) as Map<String, dynamic>;
+      
       final accessToken = body['access_token'] as String?;
       final refreshToken = body['refresh_token'] as String?;
       final expiresIn = body['expires_in'] as int? ?? 3600;
@@ -505,48 +487,32 @@ class GmailAuthService {
 
   Future<String> _refreshDesktopAccessToken(String refreshToken) async {
     final Map<String, dynamic> body;
-    if (GatewayClient.instance.enabled) {
-      try {
-        body = await GatewayClient.instance.postJson(
-          '/v1/google/oauth-token',
-          {
-            'client': 'gmail',
-            'refresh_token': refreshToken,
-            'grant_type': 'refresh_token',
-          },
-        );
-      } catch (_) {
+    final client = _httpClient ?? ApiGateway.client();
+    try {
+      final response = await client.post(
+        Uri.parse(_tokenEndpoint),
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: {
+          'client_id': _desktopClientId,
+          'client_secret': DesktopGoogleOAuth.clientSecret,
+          'refresh_token': refreshToken,
+          'grant_type': 'refresh_token',
+        },
+      );
+
+      if (response.statusCode != 200) {
         throw const GmailAuthRevokedException(
           'Google refresh token has expired or was revoked.',
         );
       }
-    } else {
-      final client = _httpClient ?? http.Client();
-      try {
-        final response = await client.post(
-          Uri.parse(_tokenEndpoint),
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: {
-            'client_id': _desktopClientId,
-            'client_secret': DesktopGoogleOAuth.clientSecret,
-            'refresh_token': refreshToken,
-            'grant_type': 'refresh_token',
-          },
-        );
 
-        if (response.statusCode != 200) {
-          throw const GmailAuthRevokedException(
-            'Google refresh token has expired or was revoked.',
-          );
-        }
-
-        body = jsonDecode(response.body) as Map<String, dynamic>;
-      } finally {
-        if (_httpClient == null) {
-          client.close();
-        }
+      body = jsonDecode(response.body) as Map<String, dynamic>;
+    } finally {
+      if (_httpClient == null) {
+        client.close();
       }
     }
+    
     final accessToken = body['access_token'] as String?;
     final expiresIn = body['expires_in'] as int? ?? 3600;
 

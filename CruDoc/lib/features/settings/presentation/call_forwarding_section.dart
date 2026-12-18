@@ -1,4 +1,9 @@
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/core/utils/store_policy.dart';
+import 'package:doctor_management_app/features/subscription/presentation/payment_checkout_sheet.dart';
+import 'package:doctor_management_app/features/subscription/data/plan_payment.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,18 +54,8 @@ class _CallForwardingSectionState extends ConsumerState<CallForwardingSection> {
           style: CruType.text.tint(c.label2),
         ),
       ),
-      // Each clinic gets its own AI number, assigned by CruDoc.
-      data: (line) => line == null
-          ? _Card(
-              title: 'No AI number yet',
-              child: Text(
-                'CruDoc assigns your clinic its own AI receptionist number. '
-                'Once it does, it shows here with the steps to forward your '
-                'calls to it.',
-                style: CruType.text.tint(c.label2),
-              ),
-            )
-          : _body(line),
+      // Each clinic gets its own AI number: bought here, set up by CruDoc.
+      data: (line) => line == null ? const _GetNumber() : _body(line),
     );
   }
 
@@ -578,6 +573,177 @@ class _Steps extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// No AI number yet: buy one (a one-time fee), or follow the one on its way.
+/// Once paid, CruDoc puts a number on the AI by itself and this section
+/// turns into the forwarding steps as soon as the line exists.
+class _GetNumber extends ConsumerStatefulWidget {
+  const _GetNumber();
+
+  @override
+  ConsumerState<_GetNumber> createState() => _GetNumberState();
+}
+
+class _GetNumberState extends ConsumerState<_GetNumber> {
+  final _published = TextEditingController();
+  final _transfer = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _published.dispose();
+    _transfer.dispose();
+    super.dispose();
+  }
+
+  Future<void> _buy() async {
+    final published = indianNumberDigits(_published.text);
+    final transferText = _transfer.text.trim();
+    final transfer = transferText.isEmpty ? null : indianNumberDigits(transferText);
+    setState(() {
+      _error = published == null
+          ? "Enter your clinic's 10-digit phone number."
+          : transferText.isNotEmpty && transfer == null
+          ? "The reception number isn't a 10-digit phone number."
+          : transfer != null && transfer == published
+          ? 'Use a different number for reception: calls to your clinic '
+                'number will go to the AI.'
+          : null;
+    });
+    if (_error != null) return;
+    final uid = ref.read(authStateProvider).value?.uid;
+    final clinicId = ref.read(clinicAccessProvider).value?.clinicId;
+    setState(() => _busy = true);
+    try {
+      await PaymentCheckoutSheet.show(
+        context,
+        selectedModules: const [],
+        totalAmount: 60,
+        voiceNumber: VoiceNumberOrder(
+          publishedNumber: published!,
+          transferNumber: transfer,
+          clinicId: clinicId != null && clinicId != uid ? clinicId : null,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final request = ref.watch(clinicVoiceRequestProvider).value;
+    if (request != null && (request.settingUp || request.status == 'provisioned')) {
+      return _Card(
+        title: 'Setting up your AI number',
+        child: Row(
+          children: [
+            const SizedBox.square(
+              dimension: CruSpace.s20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: CruSpace.s12),
+            Expanded(
+              child: Text(
+                'Payment received. CruDoc is putting your number on the AI; '
+                'this takes about a minute and updates here by itself.',
+                style: CruType.text.tint(c.label2),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (request != null && request.waitingForNumber) {
+      return _Card(
+        title: 'Your number is on its way',
+        child: Text(
+          'Payment received. CruDoc is getting a new number for your clinic; '
+          "it's usually ready within a working day and shows here with the "
+          'steps to forward your calls.',
+          style: CruType.text.tint(c.label2),
+        ),
+      );
+    }
+    if (request != null && request.failed) {
+      return _Card(
+        title: 'Your number needs a hand',
+        child: Text(
+          "Payment received, but setting up your number didn't finish. "
+          "CruDoc has been told and will finish it; you won't be charged "
+          'again. Reference: ${request.id}',
+          style: CruType.text.tint(c.label2),
+        ),
+      );
+    }
+
+    if (!storePurchasesAllowed) {
+      return _Card(
+        title: 'No AI number yet',
+        child: Text(
+          'Get your clinic its AI receptionist number from CruDoc on Android, '
+          'Windows or the web. It shows here once it is set up.',
+          style: CruType.text.tint(c.label2),
+        ),
+      );
+    }
+
+    return _Card(
+      title: 'Get your AI receptionist number',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Your clinic gets its own number that the AI answers. You keep '
+            'your clinic number: calls to it forward to the AI. One-time '
+            'fee, paid by UPI; it is ready about a minute after you pay.',
+            style: CruType.text.tint(c.label2),
+          ),
+          const SizedBox(height: CruSpace.s20),
+          CruTextField(
+            label: 'Clinic phone number',
+            controller: _published,
+            hint: '98220 11111',
+            help: 'The number patients call today. It will forward to the AI.',
+            keyboardType: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')),
+            ],
+          ),
+          const SizedBox(height: CruSpace.s16),
+          CruTextField(
+            label: 'Reception number',
+            controller: _transfer,
+            optional: true,
+            hint: '98220 22222',
+            help: 'When a caller asks for a person, the AI transfers them '
+                'here. Not your clinic number.',
+            keyboardType: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')),
+            ],
+          ),
+          if (_error case final error?) ...[
+            const SizedBox(height: CruSpace.s12),
+            Text(error, style: CruType.caption.tint(c.redText)),
+          ],
+          const SizedBox(height: CruSpace.s20),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: CruButton(
+              label: _busy ? 'Opening payment…' : 'Get my AI number',
+              icon: CruIcons.phone,
+              large: true,
+              onPressed: _busy ? null : _buy,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

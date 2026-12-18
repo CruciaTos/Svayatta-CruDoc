@@ -13,6 +13,7 @@ import 'package:record/record.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import 'package:doctor_management_app/features/voice/services/voice_timing.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
@@ -322,6 +323,14 @@ class SpeechEngine {
   /// Reuses a running server, otherwise launches it from
   /// tool/voice_server/.venv and waits for the model to load.
   Future<void> _startServer() async {
+    // Through the API gateway: Sarvam with the gateway's key and no local
+    // server; utterances stream to the gateway.
+    if (ApiGateway.enabled) {
+      _cloud = true;
+      _streamPort = -1;
+      _serverUp = true;
+      return;
+    }
     if (!await _ping()) {
       final dir = _serverDir();
       if (dir == null) {
@@ -567,12 +576,22 @@ class SpeechEngine {
     _streamFinal = done;
     // Phones reach Sarvam through the relay in the cloud, signed in with the
     // doctor's own token (asked for while connecting).
-    final token = onPhone ? _idToken() : null;
+    // Through the API gateway the gateway signs the stream in instead.
+    final viaGateway = ApiGateway.enabled;
+    final token = onPhone && !viaGateway ? _idToken() : null;
     final WebSocket ws;
     try {
-      ws = await WebSocket.connect(
-        onPhone ? _relayUrl : 'ws://127.0.0.1:$_streamPort',
-      ).timeout(Duration(seconds: onPhone ? 5 : 2));
+      ws = viaGateway
+          ? await WebSocket.connect(
+              '${ApiGateway.url.replaceFirst(RegExp('^http'), 'ws')}'
+              '/v1/sarvam/stt-stream',
+              headers: {
+                'Authorization': 'Bearer ${await ApiGateway.idToken()}',
+              },
+            ).timeout(const Duration(seconds: 6))
+          : await WebSocket.connect(
+              onPhone ? _relayUrl : 'ws://127.0.0.1:$_streamPort',
+            ).timeout(Duration(seconds: onPhone ? 5 : 2));
       if (token != null) {
         final t = await token;
         if (t == null) {
@@ -780,9 +799,16 @@ class SpeechEngine {
     bool dictation,
   ) async {
     try {
+      final viaGateway = ApiGateway.enabled;
       final r = await _http.post(
-        Uri.parse('$_server/transcribe'),
+        viaGateway
+            ? Uri.parse('${ApiGateway.url}/v1/sarvam/stt')
+            : Uri.parse('$_server/transcribe'),
         headers: {
+          if (viaGateway) ...{
+            'Authorization': 'Bearer ${await ApiGateway.idToken()}',
+            'Content-Type': 'application/octet-stream',
+          },
           'X-Hints': Uri.encodeComponent(hints.join(', ')),
           'X-Model': pass,
           if (dictation) 'X-Mode': 'dictation',
@@ -808,7 +834,8 @@ class SpeechEngine {
     String text,
     List<({String id, List<String> phrases})> options,
   ) async {
-    if (model != 'server' || !_serverUp) return null;
+    // The sentence matcher runs only on the local GPU server.
+    if (model != 'server' || !_serverUp || ApiGateway.enabled) return null;
     try {
       final r = await _http
           .post(

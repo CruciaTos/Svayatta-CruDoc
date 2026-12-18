@@ -1,5 +1,4 @@
-import * as crypto from "crypto";
-import {callGateway, GatewayError, gatewayEnabled} from "../gateway";
+import {vendorFetch} from "../gateway";
 import {getConfig, WhatsAppConfig} from "./config";
 import {
   APPOINTMENT_REMINDER, buildMessageComponents, TemplateSpec,
@@ -128,69 +127,42 @@ export async function sendTemplateMessage(params: {
   };
 
   let lastError: MetaSendError | null = null;
-  const useGateway = gatewayEnabled();
-  const idempotencyKey = params.idempotencyKey || crypto.randomUUID();
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      if (useGateway) {
-        const data = await callGateway<MetaResponse>("/v1/whatsapp/send", {
-          phoneNumberId: config.phoneNumberId,
-          payload: body,
-          idempotencyKey,
-        });
-        if (data.messages?.length) {
-          return {messageId: data.messages[0].id};
-        }
-        const code = data.error?.code ?? 502;
-        const message =
-          data.error?.message || "Invalid response from WhatsApp gateway";
-        const permanent = isPermanent(code, 502);
-        lastError = new MetaSendError(
-          message,
-          code,
-          permanent,
-          data.error?.error_data?.details,
-        );
-        if (permanent) throw lastError;
-      } else {
-        const response = await fetch(url, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${config.token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(body),
-        });
+      const response = await vendorFetch(url, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${config.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
 
-        const data = (await response.json()) as MetaResponse;
+      const data = (await response.json()) as MetaResponse;
 
-        if (response.ok && data.messages?.length) {
-          return {messageId: data.messages[0].id};
-        }
-
-        const code = data.error?.code ?? response.status;
-        const message =
-          data.error?.message || `HTTP ${response.status} from the WhatsApp API`;
-        const permanent = isPermanent(code, response.status);
-
-        lastError = new MetaSendError(
-          message,
-          code,
-          permanent,
-          data.error?.error_data?.details,
-        );
-
-        if (permanent) throw lastError;
+      if (response.ok && data.messages?.length) {
+        return {messageId: data.messages[0].id};
       }
+
+      const code = data.error?.code ?? response.status;
+      const message =
+        data.error?.message || `HTTP ${response.status} from the WhatsApp API`;
+      const permanent = isPermanent(code, response.status);
+
+      lastError = new MetaSendError(
+        message,
+        code,
+        permanent,
+        data.error?.error_data?.details,
+      );
+
+      if (permanent) throw lastError;
+
     } catch (err) {
       if (err instanceof MetaSendError) {
         if (err.permanent) throw err;
         lastError = err;
-      } else if (err instanceof GatewayError) {
-        const permanent = !err.retryable && err.status >= 400 && err.status < 500 && err.status !== 429;
-        lastError = new MetaSendError(err.message, err.status, permanent);
-        if (permanent) throw lastError;
       } else {
         lastError = new MetaSendError(
           (err as Error)?.message || "Could not reach the WhatsApp API",
@@ -237,41 +209,11 @@ export async function sendSessionText(params: {
     text: {preview_url: false, body: params.text},
   };
 
-  if (gatewayEnabled()) {
-    let data: MetaResponse;
-    try {
-      data = await callGateway<MetaResponse>("/v1/whatsapp/send", {
-        phoneNumberId: config.phoneNumberId,
-        payload,
-        idempotencyKey: params.idempotencyKey || crypto.randomUUID(),
-      });
-    } catch (err) {
-      if (err instanceof GatewayError) {
-        const permanent = !err.retryable && err.status >= 400 && err.status < 500 && err.status !== 429;
-        throw new MetaSendError(err.message, err.status, permanent);
-      }
-      throw new MetaSendError(
-        (err as Error)?.message || "Could not reach the WhatsApp gateway",
-        0,
-        false,
-      );
-    }
-    if (data.messages?.length) {
-      return {messageId: data.messages[0].id};
-    }
-    const code = data.error?.code ?? 502;
-    throw new MetaSendError(
-      data.error?.message || "Invalid response from the WhatsApp gateway",
-      code,
-      isPermanent(code, 502),
-    );
-  }
-
   const url =
     `https://graph.facebook.com/${config.graphVersion}` +
     `/${config.phoneNumberId}/messages`;
 
-  const response = await fetch(url, {
+  const response = await vendorFetch(url, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${config.token}`,
@@ -378,41 +320,11 @@ export async function sendSessionInteractiveList(params: {
     },
   };
 
-  if (gatewayEnabled()) {
-    let data: MetaResponse;
-    try {
-      data = await callGateway<MetaResponse>("/v1/whatsapp/send", {
-        phoneNumberId: config.phoneNumberId,
-        payload,
-        idempotencyKey: params.idempotencyKey || crypto.randomUUID(),
-      });
-    } catch (err) {
-      if (err instanceof GatewayError) {
-        const permanent = !err.retryable && err.status >= 400 && err.status < 500 && err.status !== 429;
-        throw new MetaSendError(err.message, err.status, permanent);
-      }
-      throw new MetaSendError(
-        (err as Error)?.message || "Could not reach the WhatsApp gateway",
-        0,
-        false,
-      );
-    }
-    if (data.messages?.length) {
-      return {messageId: data.messages[0].id};
-    }
-    const code = data.error?.code ?? 502;
-    throw new MetaSendError(
-      data.error?.message || "Invalid response from the WhatsApp gateway",
-      code,
-      isPermanent(code, 502),
-    );
-  }
-
   const url =
     `https://graph.facebook.com/${config.graphVersion}` +
     `/${config.phoneNumberId}/messages`;
 
-  const response = await fetch(url, {
+  const response = await vendorFetch(url, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${config.token}`,

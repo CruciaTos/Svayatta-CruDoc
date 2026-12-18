@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
-import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 
 /// The forms voice can fill, each with the fields Gemini may return.
@@ -104,8 +103,7 @@ class VoiceFormAi {
         // "High demand" passes in a moment: ask once more while there's
         // time, and keep asking on the next utterance.
         final busy =
-            (e is GeminiHttpException && e.statusCode >= 500) ||
-            (e is GatewayException && e.retryable);
+            (e is GeminiHttpException && e.statusCode >= 500);
         if (busy &&
             attempt == 1 &&
             DateTime.now().difference(started) < timeout ~/ 2) {

@@ -8,8 +8,9 @@ import {writePaidPlan} from "./subscription";
 import {rejectSuperAdmin} from "./clinic-app-guard";
 import {loadCaller} from "./clinic";
 import {decryptProfileField} from "./crypto/profileCipher";
-import {callGateway, GatewayError, gatewayEnabled, isFromGateway} from "./gateway";
+import {vendorFetch} from "./gateway";
 import {creditPurchase, priceScanPages, readPurchase} from "./scan-credits";
+import {prepareVoiceNumberOrder, settleVoiceNumber, voiceRequestRef} from "./voice-number";
 
 /**
  * Paying for a CruDoc plan by UPI, through CruDoc's own YouPI PG gateway
@@ -277,13 +278,38 @@ async function startPages(request: CallableRequest) {
   });
 }
 
+/**
+ * The one-time fee for a clinic's own AI receptionist number. Once paid,
+ * voice_requests/{orderId} is written and the admin functions put a pool
+ * number on the Sarvam agent for the clinic (see voice-number.ts). The
+ * clinic's owner, or one of its admins, may buy it.
+ */
+async function startVoiceNumber(request: CallableRequest) {
+  const uid = requireUid(request);
+  const asked = request.data?.clinicId;
+  let clinicId = uid;
+  if (typeof asked === "string" && asked && asked !== uid) {
+    if (asked.includes("/")) throw new HttpsError("invalid-argument", "clinicId is invalid.");
+    const caller = await loadCaller(request, asked);
+    if (!caller.isAdmin) {
+      throw new HttpsError("permission-denied", "Only a clinic admin can get the clinic its AI number.");
+    }
+    clinicId = asked;
+  }
+  const {amountPaise, fields} = await prepareVoiceNumberOrder(admin.firestore(), clinicId, request.data);
+  return openOrder(request, uid, {
+    fields,
+    amountPaise,
+    description: "CruDoc AI receptionist phone number",
+    tag: "crudoc_voice_number",
+    reply: {kind: "voice_number", modules: []},
+  });
+}
+
 async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec) {
   const {amountPaise} = spec;
   if (mockPaymentsEnabled()) return startMock(uid, spec);
-  const useGateway = gatewayEnabled();
-  const cfg = useGateway ?
-    {baseUrl: env("YOUPI_BASE_URL").replace(/\/+$/, ""), merchantId: env("YOUPI_MERCHANT_ID")} :
-    gatewayConfig();
+  const cfg = gatewayConfig();
   await spend(uid, "planPaymentStarts", 1, STARTS_PER_HOUR, 3600_000,
     "That's a lot of payment attempts. Try again in an hour, or contact CruDoc support.");
 
@@ -321,68 +347,33 @@ async function openOrder(request: CallableRequest, uid: string, spec: OrderSpec)
   };
 
   let body: Record<string, unknown>;
-  if (useGateway) {
-    try {
-      body = await callGateway<Record<string, unknown>>("/v1/youpi/call", {
-        operation: "createPayment",
-        body: {
-          idempotencyKey: orderId,
-          merchantId: cfg.merchantId,
-          payload: paymentPayload,
-        },
-      }, {signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS)});
-    } catch (err) {
-      if (err instanceof GatewayError) {
-        if (err.status === 409) {
-          return fail("duplicate_session", new HttpsError("failed-precondition",
-            "A payment is already open for you on another device. Finish or cancel it there first."));
-        }
-        if (err.status === 403) {
-          return fail("gateway_refused", new HttpsError("permission-denied",
-            "The payment service declined this payment. Contact CruDoc support."));
-        }
-        if (err.error === "timeout" || err.error === "disabled" || err.retryable) {
-          console.error("[planPayments] gateway unreachable:", err.message);
-          return fail("gateway_unreachable",
-            new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
-        }
-        console.error(`[planPayments] create failed: HTTP ${err.status}`, err.error);
-        return fail(`gateway_http_${err.status}`,
-          new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
-      }
-      console.error("[planPayments] gateway unreachable:", (err as Error).message);
-      return fail("gateway_unreachable",
-        new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
-    }
-  } else {
-    let res: Response;
-    try {
-      res = await fetch(`${cfg.baseUrl}/api/v1/payments`, {
-        method: "POST",
-        headers: headers(cfg, {"Idempotency-Key": orderId}),
-        body: JSON.stringify(paymentPayload),
-        signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
-      });
-    } catch (err) {
-      console.error("[planPayments] gateway unreachable:", (err as Error).message);
-      return fail("gateway_unreachable",
-        new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
-    }
+  let res: Response;
+  try {
+    res = await vendorFetch(`${cfg.baseUrl}/api/v1/payments`, {
+      method: "POST",
+      headers: headers(cfg, {"Idempotency-Key": orderId}),
+      body: JSON.stringify(paymentPayload),
+      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+    });
+  } catch (err) {
+    console.error("[planPayments] gateway unreachable:", (err as Error).message);
+    return fail("gateway_unreachable",
+      new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
+  }
 
-    body = await res.json().catch(() => ({})) as Record<string, unknown>;
-    if (res.status === 409) {
-      return fail("duplicate_session", new HttpsError("failed-precondition",
-        "A payment is already open for you on another device. Finish or cancel it there first."));
-    }
-    if (res.status === 403) {
-      return fail("gateway_refused", new HttpsError("permission-denied",
-        "The payment service declined this payment. Contact CruDoc support."));
-    }
-    if (!res.ok) {
-      console.error(`[planPayments] create failed: HTTP ${res.status}`, body.error ?? "");
-      return fail(`gateway_http_${res.status}`,
-        new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
-    }
+  body = await res.json().catch(() => ({})) as Record<string, unknown>;
+  if (res.status === 409) {
+    return fail("duplicate_session", new HttpsError("failed-precondition",
+      "A payment is already open for you on another device. Finish or cancel it there first."));
+  }
+  if (res.status === 403) {
+    return fail("gateway_refused", new HttpsError("permission-denied",
+      "The payment service declined this payment. Contact CruDoc support."));
+  }
+  if (!res.ok) {
+    console.error(`[planPayments] create failed: HTTP ${res.status}`, body.error ?? "");
+    return fail(`gateway_http_${res.status}`,
+      new HttpsError("unavailable", "We couldn't open the payment page. Try again in a minute."));
   }
 
   const checkoutUrl = checkoutUrlFrom(body.checkoutUrl, cfg.baseUrl);
@@ -462,6 +453,7 @@ async function mockPay(request: CallableRequest) {
     }
     const pages = order.kind === "scan_pages" ?
       await readPurchase(tx, String(order.clinicId || order.doctorId), orderId) : null;
+    const voiceReq = order.kind === "voice_number" ? await tx.get(voiceRequestRef(orderId)) : null;
     if (order.status === "paid") {
       return {orderId, status: "paid", transactionId: order.transactionId};
     }
@@ -470,6 +462,15 @@ async function mockPay(request: CallableRequest) {
     }
 
     const utr = `MOCK${Date.now()}`;
+    if (voiceReq) {
+      const transactionId = settleVoiceNumber(tx, ref.id, order, userSnap.data() || {}, voiceReq, utr,
+        {gateway: "mock", orderId, utr, mock: true});
+      tx.update(ref, {
+        status: "paid", utr, ...(transactionId ? {transactionId} : {}),
+        paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+      });
+      return {orderId, status: "paid", transactionId};
+    }
     if (pages) {
       const transactionId = settlePages(tx, ref.id, order, userSnap.data() || {}, pages, utr,
         {gateway: "mock", orderId, utr, mock: true});
@@ -517,19 +518,13 @@ async function cancel(request: CallableRequest) {
   // honours it (see settle), so cancelling never loses a real payment.
   if (typeof order.paymentId === "string" && order.paymentId) {
     try {
-      if (gatewayEnabled()) {
-        await callGateway("/v1/youpi/call", {
-          operation: "cancelCheckout",
-          body: {paymentId: order.paymentId, merchantId: env("YOUPI_MERCHANT_ID")},
-        }, {signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS)});
-      } else {
-        const cfg = gatewayConfig();
-        await fetch(`${cfg.baseUrl}/api/v1/checkout/${encodeURIComponent(order.paymentId)}/cancel`, {
-          method: "POST",
-          headers: headers(cfg),
-          signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
-        });
-      }
+      const cfg = gatewayConfig();
+      await vendorFetch(`${cfg.baseUrl}/api/v1/checkout/${encodeURIComponent(order.paymentId)}/cancel`, {
+        method: "POST",
+        headers: headers(cfg),
+        signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+      });
+
     } catch (err) {
       console.warn(`[planPayments] cancel of ${orderId} not sent:`, (err as Error).message);
     }
@@ -548,6 +543,8 @@ async function cancel(request: CallableRequest) {
  *   start   {modules}   -> {orderId, checkoutUrl, amountPaise, modules, queuePosition}
  *   startPages {pages, clinicId?}
  *           -> {orderId, checkoutUrl, amountPaise, modules: [], kind: "scan_pages", pages, queuePosition}
+ *   startVoiceNumber {publishedNumber, transferNumber?, clinicId?}
+ *           -> {orderId, checkoutUrl, amountPaise, modules: [], kind: "voice_number", queuePosition}
  *   cancel  {orderId}   -> {orderId, status}
  *   mockPay {orderId}   -> {orderId, status, transactionId}   (test payments only)
  * The outcome arrives on plan_payments/{orderId}, which the app watches.
@@ -558,6 +555,7 @@ export const planPayments = onCall({region: REGION, maxInstances: 10}, async (re
   switch (String(request.data?.action ?? "")) {
   case "start": return start(request);
   case "startPages": return startPages(request);
+  case "startVoiceNumber": return startVoiceNumber(request);
   case "cancel": return cancel(request);
   case "mockPay": return mockPay(request);
   default: throw new HttpsError("invalid-argument", "Unknown action.");
@@ -570,20 +568,6 @@ export const planPayments = onCall({region: REGION, maxInstances: 10}, async (re
 
 /** What YouPI says about a payment when asked directly. */
 async function confirmWithGateway(paymentId: string): Promise<Record<string, unknown>> {
-  if (gatewayEnabled()) {
-    try {
-      return await callGateway<Record<string, unknown>>("/v1/youpi/call", {
-        operation: "getPayment",
-        body: {paymentId, merchantId: env("YOUPI_MERCHANT_ID")},
-      }, {signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS)});
-    } catch (err) {
-      if (err instanceof GatewayError) {
-        if (err.status === 404) return {};
-        throw new GatewayUnavailable(`HTTP ${err.status}`);
-      }
-      throw new GatewayUnavailable((err as Error).message);
-    }
-  }
 
   let cfg: GatewayConfig;
   try {
@@ -593,7 +577,7 @@ async function confirmWithGateway(paymentId: string): Promise<Record<string, unk
   }
   let res: Response;
   try {
-    res = await fetch(`${cfg.baseUrl}/api/v1/payments/${encodeURIComponent(paymentId)}`, {
+    res = await vendorFetch(`${cfg.baseUrl}/api/v1/payments/${encodeURIComponent(paymentId)}`, {
       headers: headers(cfg),
       signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
     });
@@ -702,10 +686,11 @@ async function settle(
   const db = admin.firestore();
   const utrRef = db.collection(PLAN_PAYMENT_UTRS).doc(utr);
   return db.runTransaction(async (tx) => {
-    const [orderSnap, utrSnap, userSnap, pages] = await Promise.all([
+    const [orderSnap, utrSnap, userSnap, pages, voiceReq] = await Promise.all([
       tx.get(ref), tx.get(utrRef), tx.get(db.collection("users").doc(order.doctorId)),
       order.kind === "scan_pages" ?
         readPurchase(tx, String(order.clinicId || order.doctorId), ref.id) : Promise.resolve(null),
+      order.kind === "voice_number" ? tx.get(voiceRequestRef(ref.id)) : Promise.resolve(null),
     ]);
     const now = orderSnap.data() || {};
     if (now.status === "paid") return "already_paid";
@@ -721,6 +706,23 @@ async function settle(
 
     const verificationLevel =
       typeof confirmed.verificationLevel === "number" ? confirmed.verificationLevel : null;
+    if (voiceReq) {
+      // An AI number: the request is recorded for the admin functions to
+      // provision. The doctor's plan and expiry are not touched.
+      const transactionId = settleVoiceNumber(tx, ref.id, order, userSnap.data() || {}, voiceReq, utr,
+        {gateway: "youpi", gatewayPaymentId: paymentId, orderId: ref.id, utr, verificationLevel});
+      tx.set(utrRef, {orderId: ref.id, doctorId: order.doctorId, at: FieldValue.serverTimestamp()});
+      tx.update(ref, {
+        status: "paid",
+        paymentId,
+        utr,
+        verificationLevel,
+        ...(transactionId ? {transactionId} : {}),
+        paidAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return "paid";
+    }
     if (pages) {
       // Page credits: the pages go to the clinic's balance and a receipt is
       // written. The doctor's plan and expiry are not touched.
@@ -802,17 +804,14 @@ export const youpiWebhook = onRequest(
       res.status(405).send("Method not allowed");
       return;
     }
-    const fromGateway = await isFromGateway(req);
-    if (!fromGateway) {
-      const check = verifyGatewaySignature(
-        (req as unknown as {rawBody?: Buffer}).rawBody,
-        req.get("x-gateway-signature") ?? undefined,
-      );
-      if (!check.ok) {
-        console.error(`[youpiWebhook] rejected: ${check.reason}`);
-        res.status(check.reason === "secret_unset" ? 500 : 401).send("Unauthorized");
-        return;
-      }
+    const check = verifyGatewaySignature(
+      (req as unknown as {rawBody?: Buffer}).rawBody,
+      req.get("x-gateway-signature") ?? undefined,
+    );
+    if (!check.ok) {
+      console.error(`[youpiWebhook] rejected: ${check.reason}`);
+      res.status(check.reason === "secret_unset" ? 500 : 401).send("Unauthorized");
+      return;
     }
 
     const delivery = req.get("x-gateway-delivery-id") ?? "";

@@ -17,7 +17,6 @@ import aiohttp
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.gateway import GatewayError, call_gateway, gateway_enabled
 from app.providers.factory import KNOWN_PROVIDERS, missing_config_keys
 from app.voice.voices import DEFAULT_SARVAM_SPEAKER, resolve_speaker
 
@@ -47,8 +46,7 @@ def _sarvam_tts_failure(status: int, message: str, model: str) -> dict:
 async def check_sarvam_tts(session: aiohttp.ClientSession, speaker: str | None = None) -> dict:
     """Synthesize one word to prove key, model and speaker all work together."""
     settings = get_settings()
-    use_gateway = gateway_enabled()
-    if not use_gateway and not settings.sarvam_api_key:
+    if not settings.sarvam_api_key:
         return _result(False, "SARVAM_API_KEY is not set", "Add SARVAM_API_KEY to .env")
 
     speaker = speaker or DEFAULT_SARVAM_SPEAKER
@@ -59,16 +57,6 @@ async def check_sarvam_tts(session: aiohttp.ClientSession, speaker: str | None =
         "model": settings.sarvam_tts_model,
     }
     try:
-        if use_gateway:
-            data = await call_gateway("/v1/sarvam/tts", payload)
-            if data.get("audios") or []:
-                return _result(
-                    True, f"synthesized with model={settings.sarvam_tts_model} speaker={speaker}"
-                )
-            return _sarvam_tts_failure(
-                200, json.dumps(data)[:300], settings.sarvam_tts_model
-            )
-
         async with session.post(
             SARVAM_TTS_URL,
             json=payload,
@@ -82,8 +70,6 @@ async def check_sarvam_tts(session: aiohttp.ClientSession, speaker: str | None =
             return _sarvam_tts_failure(
                 response.status, body[:300], settings.sarvam_tts_model
             )
-    except GatewayError as exc:
-        return _sarvam_tts_failure(exc.status, exc.message[:300], settings.sarvam_tts_model)
     except asyncio.TimeoutError:
         return _result(False, "timed out contacting Sarvam", "Check network access to api.sarvam.ai")
     except Exception as exc:  # noqa: BLE001 -- a diagnostic must never raise

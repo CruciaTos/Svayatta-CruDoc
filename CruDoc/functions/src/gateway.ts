@@ -1,235 +1,225 @@
-import {GoogleAuth, IdTokenClient, OAuth2Client} from "google-auth-library";
+/**
+ * Outside vendors through the Svayatta API gateway (CruDoc/api-gateway).
+ *
+ * `vendorFetch` is a drop-in for `fetch` in code that calls a vendor. While
+ * GATEWAY_URL is unset it IS `fetch`: nothing changes. Once it's set, each
+ * vendor URL is sent to the gateway's matching connector instead, signed with
+ * this function's service-account ID token; the gateway adds the vendor key
+ * and returns the vendor's own response, so callers parse it as before. Our
+ * own keys are stripped from the request on the way: the gateway holds them.
+ *
+ *   GATEWAY_URL        e.g. https://api.svayatta.in (or the run.app URL)
+ *   GATEWAY_AUDIENCE   the audience the gateway expects; defaults to GATEWAY_URL
+ */
 
-const DEFAULT_AUDIENCE = "https://api.svayatta.in";
-
-/** Error returned by the Svayatta API gateway (`{error, message, retryable}`). */
-export class GatewayError extends Error {
-  readonly error: string;
-  readonly retryable: boolean;
-  readonly status: number;
-
-  constructor(error: string, message: string, retryable: boolean, status: number) {
-    super(message);
-    this.name = "GatewayError";
-    this.error = error;
-    this.retryable = retryable;
-    this.status = status;
-  }
+export function gatewayUrl(): string {
+  return (process.env.GATEWAY_URL || "").trim().replace(/\/+$/, "");
 }
 
-export interface CallGatewayOptions {
-  stream?: boolean;
-  multipart?: FormData;
-  method?: "GET" | "POST";
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}
-
-let authInstance: GoogleAuth | null = null;
-const idTokenClients = new Map<string, Promise<IdTokenClient>>();
-let verifierClient: OAuth2Client | null = null;
-
-function gatewayBaseUrl(): string {
-  return (process.env.API_GATEWAY_URL || "").trim().replace(/\/+$/, "");
-}
-
-function gatewayAudience(): string {
-  return (process.env.API_GATEWAY_AUDIENCE || "").trim() || DEFAULT_AUDIENCE;
-}
-
-function getIdTokenClient(audience: string): Promise<IdTokenClient> {
-  let pending = idTokenClients.get(audience);
-  if (!pending) {
-    authInstance ??= new GoogleAuth();
-    pending = authInstance.getIdTokenClient(audience).catch((err) => {
-      idTokenClients.delete(audience);
-      throw err;
-    });
-    idTokenClients.set(audience, pending);
-  }
-  return pending;
-}
-
-/** True when `API_GATEWAY_URL` is configured; false keeps direct vendor calls. */
+/** Whether vendor calls go through the gateway (and our vendor keys may be absent). */
 export function gatewayEnabled(): boolean {
-  return Boolean(gatewayBaseUrl());
+  return gatewayUrl() !== "";
 }
+
+// ── Our identity, for the gateway ────────────────────────────────────────
+
+let cachedToken: {token: string; until: number} | null = null;
 
 /**
- * Calls the Svayatta API gateway with a Google service-account ID token for
- * `API_GATEWAY_AUDIENCE` (default `https://api.svayatta.in`).
+ * A Google-signed ID token for this function's service account, from the
+ * metadata server, with the gateway as its audience. Cached ~50 minutes.
+ * GATEWAY_ID_TOKEN overrides it (emulator, tests).
  */
-export async function callGateway<T = unknown>(
-  route: string,
-  body: unknown,
-  opts?: CallGatewayOptions,
-): Promise<T> {
-  const baseUrl = gatewayBaseUrl();
-  if (!baseUrl) {
-    throw new Error("API_GATEWAY_URL is not configured.");
+export async function gatewayIdToken(fetchImpl: typeof fetch = fetch): Promise<string> {
+  const fixed = (process.env.GATEWAY_ID_TOKEN || "").trim();
+  if (fixed) return fixed;
+  if (cachedToken && cachedToken.until > Date.now()) return cachedToken.token;
+  const audience = (process.env.GATEWAY_AUDIENCE || "").trim() || gatewayUrl();
+  const res = await fetchImpl(
+    "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity" +
+      `?audience=${encodeURIComponent(audience)}&format=full`,
+    {headers: {"Metadata-Flavor": "Google"}},
+  );
+  if (!res.ok) throw new Error(`metadata identity token: HTTP ${res.status}`);
+  const token = (await res.text()).trim();
+  cachedToken = {token, until: Date.now() + 50 * 60_000};
+  return token;
+}
+
+/** For tests. */
+export function resetGatewayToken(): void {
+  cachedToken = null;
+}
+
+// ── Which connector a vendor URL belongs to ──────────────────────────────
+
+export interface Route {
+  /** A relay connector, or "gemini" for the Gemini-compatible route. */
+  connector: string;
+  params: Record<string, string | boolean>;
+  /** Gemini only: the gateway path to post to instead of /v1/relay. */
+  geminiPath?: string;
+  /** The Authorization header is the user's own vendor token: pass it as X-Vendor-Authorization. */
+  vendorAuth?: boolean;
+}
+
+function abdmBases(): {gateway: string[]; abha: string[]} {
+  return {
+    gateway: ["https://apis.abdm.gov.in/api/hiecm", "https://dev.abdm.gov.in/api/hiecm"],
+    abha: ["https://abha.abdm.gov.in/api/abha/v3", "https://abhasbx.abdm.gov.in/abha/api/v3"],
+  };
+}
+
+/** The gateway connector for a vendor URL, or null if it isn't one we route. */
+export function routeFor(rawUrl: string, hadAuthorization: boolean): Route | null {
+  let u: URL;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    return null;
   }
+  const full = `${u.origin}${u.pathname}`;
+  const q = Object.fromEntries(u.searchParams.entries());
+  let m: RegExpExecArray | null;
 
-  const normalizedRoute = route.startsWith("/") ? route : `/${route}`;
-  const url = `${baseUrl}${normalizedRoute}`;
-  const audience = gatewayAudience();
-
-  const client = await getIdTokenClient(audience);
-  const authHeaders = new Headers(await client.getRequestHeaders(url));
-
-  const headers = new Headers(opts?.headers);
-  const authValue = authHeaders.get("authorization");
-  if (authValue) {
-    headers.set("authorization", authValue);
-  }
-
-  const method = opts?.method ?? "POST";
-  let requestBody: BodyInit | undefined;
-  if (opts?.multipart) {
-    // Let fetch set the multipart/form-data Content-Type with boundary.
-    headers.delete("content-type");
-    requestBody = opts.multipart;
-  } else if (method !== "GET") {
-    if (!headers.has("content-type")) {
-      headers.set("content-type", "application/json");
+  // WhatsApp Cloud API
+  if (u.host === "graph.facebook.com") {
+    if ((m = /^\/v[\d.]+\/(\d{5,25})\/messages$/.exec(u.pathname))) {
+      return {connector: "whatsapp.messages", params: {phoneNumberId: m[1]}};
     }
-    requestBody = JSON.stringify(body ?? {});
+    if (/^\/v[\d.]+\/oauth\/access_token$/.test(u.pathname)) {
+      return {connector: "whatsapp.oauth-token", params: {}};
+    }
+    if ((m = /^\/v[\d.]+(\/\d{5,25}(?:\/subscribed_apps)?)$/.exec(u.pathname))) {
+      return {connector: "whatsapp.graph", params: {path: m[1], ...(q.fields ? {fields: q.fields} : {})},
+        vendorAuth: true};
+    }
   }
 
-  const response = await fetch(url, {
-    method,
-    headers,
-    body: requestBody,
-    signal: opts?.signal,
-  });
+  // Google sign-in and Gmail (the reminder function's web client)
+  if (full === "https://oauth2.googleapis.com/token") return {connector: "google.oauth-token", params: {client: "server"}};
+  if (full === "https://oauth2.googleapis.com/revoke") return {connector: "google.oauth-revoke", params: {}};
+  if (full === "https://gmail.googleapis.com/gmail/v1/users/me/messages/send") {
+    return {connector: "gmail.send", params: {}, vendorAuth: true};
+  }
 
-  if (!response.ok) {
-    const rawText = await response.text().catch(() => "");
-    let parsed: Record<string, unknown> = {};
-    if (rawText) {
-      try {
-        const json = JSON.parse(rawText);
-        if (json && typeof json === "object") {
-          parsed = json as Record<string, unknown>;
-        }
-      } catch {
-        // Non-JSON error body; fall back to HTTP status.
+  // Gemini: Google's own REST shape, unchanged, on the gateway's native route.
+  if (u.host === "generativelanguage.googleapis.com" &&
+    (m = /^\/(v1beta|v1)\/models\/([A-Za-z0-9._-]+:(?:generateContent|streamGenerateContent))$/.exec(u.pathname))) {
+    const alt = q.alt === "sse" ? "?alt=sse" : "";
+    return {connector: "gemini", params: {}, geminiPath: `/v1/gemini/native/${m[1]}/models/${m[2]}${alt}`};
+  }
+
+  // Sarvam
+  if (u.host === "api.sarvam.ai") {
+    if ((m = /^\/doc-ai\/v1(\/job\/.+)$/.exec(u.pathname))) return {connector: "sarvam.docai", params: {path: m[1]}};
+    if (u.pathname === "/translate") return {connector: "sarvam.translate", params: {}};
+  }
+  if (u.host === "apps.sarvam.ai" &&
+    (m = /^\/api\/app-authoring\/v1\/orgs\/([^/]+)\/workspaces\/([^/]+)\/deployments(\/.*)?$/.exec(u.pathname))) {
+    return {connector: "sarvam.deployments", params: {
+      orgId: m[1], workspaceId: m[2], ...(m[3] ? {suffix: m[3]} : {}),
+      ...(q.limit ? {limit: q.limit} : {}), ...(q.offset ? {offset: q.offset} : {}),
+    }};
+  }
+
+  // ABDM
+  const abdm = abdmBases();
+  for (const base of abdm.gateway) {
+    if (full.startsWith(`${base}/`)) return {connector: "abdm.gateway", params: {path: full.slice(base.length)}};
+  }
+  for (const base of abdm.abha) {
+    if (full.startsWith(`${base}/`)) {
+      return {connector: "abdm.abha", params: {path: full.slice(base.length), auth: hadAuthorization, ...q}};
+    }
+  }
+
+  // YouPI (our payment gateway)
+  const youpi = (process.env.YOUPI_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (youpi && full.startsWith(`${youpi}/`)) {
+    return {connector: "youpi.api", params: {path: full.slice(youpi.length)}};
+  }
+  return null;
+}
+
+/** Headers that carry our own vendor keys: never sent to the gateway. */
+const OUR_KEYS = new Set(["api-subscription-key", "x-api-key", "x-goog-api-key", "x-cm-id"]);
+
+function headerRecord(init?: RequestInit): Record<string, string> {
+  const out: Record<string, string> = {};
+  new Headers(init?.headers ?? {}).forEach((v, k) => {
+    out[k.toLowerCase()] = v;
+  });
+  return out;
+}
+
+/** Removes our client secret from a JSON or form body (the gateway adds its own). */
+function withoutClientSecret(body: RequestInit["body"], contentType: string): RequestInit["body"] {
+  if (typeof body !== "string") return body;
+  try {
+    if (contentType.includes("application/x-www-form-urlencoded")) {
+      const form = new URLSearchParams(body);
+      form.delete("client_secret");
+      form.delete("client_id");
+      return form.toString();
+    }
+    if (contentType.includes("application/json")) {
+      const json = JSON.parse(body);
+      if (json && typeof json === "object") {
+        delete json.client_secret;
+        return JSON.stringify(json);
       }
     }
-    const error = typeof parsed.error === "string" && parsed.error ?
-      parsed.error :
-      `http_${response.status}`;
-    const message = typeof parsed.message === "string" && parsed.message ?
-      parsed.message :
-      (rawText.slice(0, 300) || `Gateway request failed with HTTP ${response.status}`);
-    const retryable = typeof parsed.retryable === "boolean" ?
-      parsed.retryable :
-      (response.status === 429 || response.status >= 500);
-    throw new GatewayError(error, message, retryable, response.status);
-  }
-
-  if (opts?.stream) {
-    return response as unknown as T;
-  }
-
-  const contentType = (response.headers.get("content-type") || "").toLowerCase();
-  if (contentType.includes("application/json") || contentType.includes("+json")) {
-    return (await response.json()) as T;
-  }
-  if (contentType.startsWith("text/")) {
-    return (await response.text()) as unknown as T;
-  }
-
-  const buf = Buffer.from(await response.arrayBuffer());
-  if (buf.length === 0) {
-    return {} as T;
-  }
-  try {
-    return JSON.parse(buf.toString("utf8")) as T;
   } catch {
-    return buf as unknown as T;
+    // not ours to change
   }
-}
-
-function headerValue(
-  headers: Record<string, string | string[] | undefined>,
-  name: string,
-): string {
-  for (const [k, v] of Object.entries(headers)) {
-    if (k.toLowerCase() === name) {
-      return Array.isArray(v) ? String(v[0] ?? "") : String(v ?? "");
-    }
-  }
-  return "";
+  return body;
 }
 
 /**
- * Audiences a gateway forward to this request may be minted for: this
- * function's own URL (with and without the path), plus any listed in
- * `GATEWAY_FORWARD_AUDIENCES`.
+ * `fetch` for vendor calls: direct while GATEWAY_URL is unset, through the
+ * gateway once it is.
  */
-function forwardAudiences(req: {
-  headers?: Record<string, string | string[] | undefined>;
-  originalUrl?: string;
-}): string[] {
-  const out = new Set<string>();
-  for (const a of (process.env.GATEWAY_FORWARD_AUDIENCES || "").split(",")) {
-    const t = a.trim().replace(/\/+$/, "");
-    if (t) out.add(t);
-  }
-  const host = headerValue(req.headers ?? {}, "host").trim();
-  if (host && /^[a-z0-9.-]+(:\d+)?$/i.test(host)) {
-    out.add(`https://${host}`);
-    const path = (req.originalUrl || "").split("?")[0].replace(/\/+$/, "");
-    if (path) out.add(`https://${host}${path}`);
-  }
-  return [...out];
-}
+export async function vendorFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  const base = gatewayUrl();
+  const url = input instanceof Request ? input.url : String(input);
+  if (!base) return fetchImpl(input, init);
 
-/**
- * True when the inbound webhook request carries a valid Google ID token,
- * addressed to this function, whose verified email is listed in
- * `GATEWAY_SERVICE_ACCOUNT`.
- */
-export async function isFromGateway(req: {
-  headers?: Record<string, string | string[] | undefined>;
-  originalUrl?: string;
-}): Promise<boolean> {
-  const allowedRaw = (process.env.GATEWAY_SERVICE_ACCOUNT || "").trim();
-  if (!allowedRaw) return false;
-  const allowed = new Set(
-    allowedRaw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
-  );
-  if (allowed.size === 0) return false;
+  const headers = headerRecord(init);
+  const route = routeFor(url, Boolean(headers.authorization));
+  if (!route) {
+    console.warn(`[gateway] no connector for ${new URL(url).host}; calling it directly`);
+    return fetchImpl(input, init);
+  }
 
-  const headers = req.headers ?? {};
-  let authHeader = "";
+  const out: Record<string, string> = {};
+  const auth = headers.authorization;
   for (const [k, v] of Object.entries(headers)) {
-    if (k.toLowerCase() === "authorization") {
-      authHeader = Array.isArray(v) ? String(v[0] ?? "") : String(v ?? "");
-      break;
-    }
+    if (k === "authorization" || OUR_KEYS.has(k)) continue;
+    out[k] = v;
   }
-  const match = authHeader.match(/^Bearer\s+(\S+)$/i);
-  if (!match) return false;
+  if (route.vendorAuth && auth) out["x-vendor-authorization"] = auth;
+  out.authorization = `Bearer ${await gatewayIdToken(fetchImpl)}`;
 
-  // The gateway mints the token for the target function's URL. Only accept a
-  // token addressed to this function, so a token meant for another service
-  // can't be replayed here.
-  const audiences = forwardAudiences(req);
-  if (audiences.length === 0) return false;
-
-  try {
-    verifierClient ??= new OAuth2Client();
-    const ticket = await verifierClient.verifyIdToken({
-      idToken: match[1],
-      audience: audiences,
-    });
-    const payload = ticket.getPayload();
-    if (!payload || payload.email_verified !== true || !payload.email) {
-      return false;
-    }
-    return allowed.has(payload.email.toLowerCase());
-  } catch {
-    return false;
+  const method = (init?.method ?? "GET").toUpperCase();
+  let body = init?.body;
+  if (route.connector === "whatsapp.oauth-token" || route.connector === "google.oauth-token") {
+    body = withoutClientSecret(body, headers["content-type"] ?? "");
   }
+
+  if (route.geminiPath) {
+    return fetchImpl(`${base}${route.geminiPath}`, {...init, method: "POST", headers: out, body});
+  }
+  out["x-relay-method"] = method;
+  out["x-relay-params"] = JSON.stringify(route.params);
+  return fetchImpl(`${base}/v1/relay/${route.connector}`, {
+    ...init,
+    method: "POST",
+    headers: out,
+    body: method === "GET" ? undefined : body,
+  });
 }

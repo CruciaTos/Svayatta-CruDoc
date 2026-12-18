@@ -622,6 +622,93 @@ test('test payments buy pages too, once', async () => {
   });
 });
 
+section('AI receptionist number');
+
+/** startVoiceNumber for a doctor on the AI calling plan, plus the gateway's paymentId. */
+async function startedNumber(data = {}, modules = ['ai_agentic_calling']) {
+  db.seed(`users/${DR}`, {name: 'Dr Pay', email: 'pay@clinic.test', status: 'active', enabledModules: modules});
+  const r = await call({action: 'startVoiceNumber', publishedNumber: '98220 11111', ...data});
+  return {...r, paymentId: order(r.orderId).paymentId};
+}
+
+test('the number costs ₹60 unless Super Admin sets another fee, priced on the server', async () => {
+  const r = await startedNumber({amountPaise: 1});
+  assert.strictEqual(r.amountPaise, 6000);
+  assert.strictEqual(r.kind, 'voice_number');
+  const o = order(r.orderId);
+  assert.strictEqual(o.kind, 'voice_number');
+  assert.strictEqual(o.clinicId, DR);
+  assert.strictEqual(o.publishedNumber, '919822011111');
+  assert.strictEqual(o.transferNumber, null);
+  const sent = gateway.calls.find((c) => c.method === 'POST' && c.url.endsWith('/payments')).body;
+  assert.strictEqual(sent.amount, '60.00');
+  assert.strictEqual(sent.metadata.kind, 'crudoc_voice_number');
+
+  db.store.clear();
+  db.seed('platform_settings/voice_receptionist', {numberFeeInr: 99});
+  assert.strictEqual((await startedNumber()).amountPaise, 9900);
+});
+
+test('no number without the AI calling plan, a real phone number, or a sensible reception number', async () => {
+  db.seed(`users/${DR}`, {name: 'Dr Pay', enabledModules: ['revenue']});
+  await rejects('failed-precondition', call({action: 'startVoiceNumber', publishedNumber: '9822011111'}));
+  db.seed(`users/${DR}`, {name: 'Dr Pay', enabledModules: ['ai_agentic_calling']});
+  await rejects('invalid-argument', call({action: 'startVoiceNumber', publishedNumber: '12345'}));
+  await rejects('invalid-argument', call({action: 'startVoiceNumber', publishedNumber: '9822011111', transferNumber: 'x'}));
+  await rejects('invalid-argument',
+    call({action: 'startVoiceNumber', publishedNumber: '9822011111', transferNumber: '+91 98220 11111'}));
+  assert.strictEqual(db.all(PLAN_PAYMENTS).length, 0);
+});
+
+test('one number per clinic: refused while one is live or on its way', async () => {
+  db.seed('voice_lines/918064261740', {doctorId: DR, released: false});
+  await rejects('already-exists', startedNumber());
+  db.store.clear();
+  db.seed('voice_requests/old', {clinicId: DR, status: 'waiting_number'});
+  await rejects('already-exists', startedNumber());
+  db.store.clear();
+  db.seed('voice_lines/918064261741', {doctorId: 'someone-else', publishedNumber: '919822011111', released: false});
+  await rejects('already-exists', startedNumber());
+});
+
+test('paid: the request for a number is recorded once, with a receipt, and the plan is untouched', async () => {
+  const r = await startedNumber({transferNumber: '9822022222'});
+  const before = {...user()};
+  paid(r);
+  assert.strictEqual((await deliver(success(r))).body.outcome, 'paid');
+  assert.strictEqual((await deliver(success(r))).body.outcome, 'already_paid');
+
+  const req = db.peek(`voice_requests/${r.orderId}`);
+  assert.strictEqual(req.status, 'paid');
+  assert.strictEqual(req.clinicId, DR);
+  assert.strictEqual(req.publishedNumber, '919822011111');
+  assert.strictEqual(req.transferNumber, '919822022222');
+  assert.strictEqual(req.amountInr, 60);
+  assert.strictEqual(req.aiNumber, null);
+  const o = order(r.orderId);
+  assert.strictEqual(o.status, 'paid');
+  assert.strictEqual(req.transactionId, o.transactionId);
+  const receipt = db.peek(`payment_transactions/${o.transactionId}`);
+  assert.strictEqual(receipt.kind, 'voice_number');
+  assert.strictEqual(receipt.amount, 60);
+  assert.strictEqual(db.all('payment_transactions').length, 1);
+  assert.deepStrictEqual(user().enabledModules, before.enabledModules);
+  assert.strictEqual(user().status, before.status);
+});
+
+test('a test payment records the number request too, once', async () => {
+  await withMock(async () => {
+    db.seed(`users/${DR}`, {name: 'Dr Pay', enabledModules: ['ai_agentic_calling']});
+    const r = await call({action: 'startVoiceNumber', publishedNumber: '9822011111'});
+    assert.strictEqual(r.mock, true);
+    await call({action: 'mockPay', orderId: r.orderId});
+    await call({action: 'mockPay', orderId: r.orderId});
+    assert.strictEqual(db.peek(`voice_requests/${r.orderId}`).status, 'paid');
+    assert.strictEqual(db.all('voice_requests').length, 1);
+    assert.strictEqual(db.all('payment_transactions').length, 1);
+  });
+});
+
 (async () => {
   for (const t of queue) await t();
   console.log(`\n${passed} passed`);

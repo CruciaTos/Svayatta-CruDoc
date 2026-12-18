@@ -20,10 +20,10 @@ import 'package:doctor_management_app/features/revenue/data/models/revenue_entry
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/features/revenue/repo/revenue_repo.dart';
 import 'package:doctor_management_app/features/messaging/data/repo/messaging_repository.dart';
-import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Standard fee recorded when an appointment ([VisitType.clinic]) is
 /// marked [VisitStatus.completed] — see [VisitRepository.updateStatus].
@@ -1291,63 +1291,38 @@ class VisitRepository {
   ) async {
     final trimmed = address.trim();
     late final Map<String, dynamic> body;
-    if (GatewayClient.instance.enabled) {
-      try {
-        body = await GatewayClient.instance.postJson('/v1/maps/geocode', {
-          'address': trimmed,
-        });
-      } on GatewayException catch (e) {
-        if (e.isTimeout) {
-          throw const GeocodingException(
-            'Could not reach the geocoding service. Check your connection '
-            'and try again.',
-          );
-        }
-        throw GeocodingException(
-          e.message.isNotEmpty
-              ? e.message
-              : 'Geocoding request failed. Please try again.',
-        );
-      } catch (_) {
-        throw const GeocodingException(
-          'Could not reach the geocoding service. Check your connection '
-          'and try again.',
-        );
-      }
-    } else {
-      final apiKey = await MapsKey.load();
-      if (apiKey.isEmpty) {
-        throw const GeocodingException('No Google Maps key is set up.');
-      }
-      final uri = Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
-        'address': trimmed,
-        'key': apiKey,
-      });
+    final apiKey = await MapsKey.load();
+    if (apiKey.isEmpty && !ApiGateway.enabled) {
+      throw const GeocodingException('No Google Maps key is set up.');
+    }
+    final uri = Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
+      'address': trimmed,
+      'key': apiKey,
+    });
 
-      final http.Response response;
-      try {
-        response = await http.get(uri);
-      } catch (_) {
-        throw const GeocodingException(
-          'Could not reach the geocoding service. Check your connection '
-          'and try again.',
-        );
-      }
+    final http.Response response;
+    try {
+      response = await ApiGateway.get(uri);
+    } catch (_) {
+      throw const GeocodingException(
+        'Could not reach the geocoding service. Check your connection '
+        'and try again.',
+      );
+    }
 
-      if (response.statusCode != 200) {
-        throw GeocodingException(
-          'Geocoding request failed (HTTP ${response.statusCode}). '
-          'Please try again.',
-        );
-      }
+    if (response.statusCode != 200) {
+      throw GeocodingException(
+        'Geocoding request failed (HTTP ${response.statusCode}). '
+        'Please try again.',
+      );
+    }
 
-      try {
-        body = jsonDecode(response.body) as Map<String, dynamic>;
-      } catch (_) {
-        throw const GeocodingException(
-          'Received an unexpected response while locating this address.',
-        );
-      }
+    try {
+      body = jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw const GeocodingException(
+        'Received an unexpected response while locating this address.',
+      );
     }
 
     final status = body['status'] as String?;

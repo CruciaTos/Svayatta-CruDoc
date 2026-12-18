@@ -614,6 +614,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // A clinic's request for its own AI number (paid in the app). Written
+    // only by planPayments and the admin provisioning function; the clinic
+    // follows it in Settings, Super Admin sees them all.
+    match /voice_requests/{requestId} {
+      allow get: if isSuperAdmin() || (isAuthenticated()
+        && (resource == null || clinicAllows(resource.data.clinicId, 'ai')));
+      allow list: if isSuperAdmin() || clinicAllows(resource.data.clinicId, 'ai');
+      allow write: if false;
+    }
+
     match /voice_usage/{usageId} {
       allow get: if isSuperAdmin() || (isAuthenticated()
         && (resource == null || clinicAllows(resource.data.doctorId, 'ai')));
@@ -1422,6 +1432,22 @@ service cloud.firestore {
     match /adminEvents/{eventId} {
       allow read: if isSuperAdmin();
       allow write: if false;
+    }
+
+    // ============================================================
+    // API GATEWAY (api-gateway on Cloud Run; see api-gateway/README.md)
+    // ============================================================
+
+    // Kill switches per vendor and operation. Super Admin sets them; the
+    // gateway reads them live through the Admin SDK.
+    match /gateway_config/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // One record per vendor call (never a request or response body), written
+    // only by the gateway. Deleted after 180 days by the expireAt TTL policy.
+    match /gateway_audit/{recordId} {
+      allow read: if isSuperAdmin();
     }
 
     // ============================================================

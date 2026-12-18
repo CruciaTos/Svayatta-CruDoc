@@ -1,7 +1,7 @@
 import {onCall, HttpsError, CallableRequest} from "firebase-functions/v2/https";
 import {loadCaller} from "./clinic";
 import {recordApiUsage} from "./api-usage";
-import {callGateway, GatewayError, gatewayEnabled} from "./gateway";
+import {vendorFetch} from "./gateway";
 import {sarvamApiKeySecret} from "./scan-extract";
 
 /**
@@ -84,7 +84,7 @@ export interface VoiceTranscribeDeps {
 }
 
 const liveDeps: VoiceTranscribeDeps = {
-  fetch: (url, init) => fetch(url, init),
+  fetch: (url, init) => vendorFetch(url, init),
   apiKey,
 };
 
@@ -119,24 +119,6 @@ export async function handleVoiceTranscribe(
   form.append("language_code", SARVAM_LANGUAGE);
   form.append("keyterms", JSON.stringify(keyterms(hints)));
   form.append("file", new Blob([new Uint8Array(wav(pcm))], {type: "audio/wav"}), "audio.wav");
-
-  if (gatewayEnabled()) {
-    try {
-      const body = await callGateway<{transcript?: unknown}>("/v1/sarvam/stt", null, {
-        multipart: form,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: clinicId ? {"X-Clinic-Id": clinicId} : undefined,
-      });
-      await recordApiUsage(clinicId, "sarvam", "voice_command");
-      return {text: typeof body?.transcript === "string" ? body.transcript.trim() : ""};
-    } catch (err) {
-      await recordApiUsage(clinicId, "sarvam", "voice_command", {error: true});
-      if (err instanceof GatewayError && (err.status === 429 || err.error === "rate_limited")) {
-        throw new HttpsError("resource-exhausted", "Voice is unavailable right now.");
-      }
-      throw new HttpsError("unavailable", "Voice is unavailable right now.");
-    }
-  }
 
   const key = deps.apiKey();
   if (!key) {

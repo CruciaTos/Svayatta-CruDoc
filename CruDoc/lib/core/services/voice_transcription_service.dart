@@ -3,16 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:doctor_management_app/core/services/ai_consent.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
-import 'package:doctor_management_app/core/services/gateway_client.dart';
-import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/core/utils/json_isolate.dart';
 
@@ -187,43 +185,6 @@ class VoiceTranscriptionService {
         'Return ONLY the direct transcribed text. '
         'Do NOT include formatting tags, quotes, explanations, or timestamps.';
 
-    if (GatewayClient.instance.enabled) {
-      try {
-        final resp = await GatewayGemini.generate(
-          model: _model,
-          contents: GatewayGemini.contentsFrom([
-            Content.multi([
-              const TextPart(prompt),
-              InlineDataPart('audio/mp4', audioBytes),
-            ]),
-          ]),
-          generationConfig: const {
-            'temperature': 0.1,
-            'maxOutputTokens': 256,
-          },
-          timeout: const Duration(seconds: 12),
-        );
-        final usage = GatewayGemini.usageOf(resp);
-        ApiUsage.record(
-          ApiService.gemini,
-          feature: 'voice_transcription',
-          inputTokens: usage.inputTokens,
-          outputTokens: usage.outputTokens,
-        );
-        final text = GatewayGemini.textOf(resp).trim();
-        if (text.isNotEmpty) {
-          return _cleanTranscript(text);
-        }
-      } catch (e) {
-        ApiUsage.record(
-          ApiService.gemini,
-          feature: 'voice_transcription',
-          error: true,
-        );
-        debugPrint('[VoiceTranscriptionService] Gateway note: $e');
-      }
-      return '';
-    }
 
     // Try Firebase AI first
     try {
@@ -268,12 +229,12 @@ class VoiceTranscriptionService {
 
     // 3. Optional Direct REST Fallback (only if explicit developer key provided via --dart-define)
     final apiKey = _apiKey;
-    if (apiKey.isNotEmpty) {
+    if (apiKey.isNotEmpty || ApiGateway.enabled) {
       try {
         final url = Uri.parse('$_baseUrl/$_model:generateContent?key=$apiKey');
         final base64Audio = base64Encode(audioBytes);
 
-        final response = await http
+        final response = await ApiGateway
             .post(
               url,
               headers: {'Content-Type': 'application/json'},

@@ -3,7 +3,7 @@ import {defineSecret} from "firebase-functions/params";
 import {createHash, randomUUID} from "crypto";
 import {loadCaller, requirePerm} from "./clinic";
 import {recordApiUsage} from "./api-usage";
-import {callGateway, GatewayError, gatewayEnabled} from "./gateway";
+import {gatewayEnabled, vendorFetch} from "./gateway";
 import {CreditCharge, digestImages, refundScanCredit, reserveScanCredit} from "./scan-credits";
 import {NudgeDeps, nudgeLowCredits} from "./scan-credits-nudge";
 
@@ -276,11 +276,13 @@ function sarvamApiKey(): string {
   } catch (_) {
     // Falls back to process.env in local/emulator environments
   }
-  return (process.env.SARVAM_API_KEY || "").trim();
+  const key = (process.env.SARVAM_API_KEY || "").trim();
+  // Through the gateway the key is the gateway's; this only marks Sarvam as set up.
+  return key || (gatewayEnabled() ? "via-gateway" : "");
 }
 
 const liveDeps: ScanExtractDeps = {
-  fetch: (url, init) => fetch(url, init),
+  fetch: (url, init) => vendorFetch(url, init),
   apiKey: sarvamApiKey,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
@@ -316,22 +318,6 @@ function errorForStatus(status: number): HttpsError {
   case 503: return fail("internal", MSG.down);
   default: return fail("internal", MSG.failed);
   }
-}
-
-function errorForGateway(err: unknown): HttpsError {
-  if (err instanceof GatewayError) {
-    switch (err.error) {
-    case "too_large": return fail("invalid-argument", MSG.tooLarge);
-    case "bad_request": return fail("invalid-argument", MSG.badImage);
-    case "rate_limited": return fail("resource-exhausted", MSG.busy);
-    case "timeout": return fail("deadline-exceeded", MSG.timeout);
-    case "disabled": return fail("failed-precondition", MSG.notConfigured);
-    default: return errorForStatus(err.status);
-    }
-  }
-  const name = (err as {name?: string})?.name ?? "";
-  if (name === "TimeoutError" || name === "AbortError") return fail("deadline-exceeded", MSG.timeout);
-  return fail("internal", MSG.down);
 }
 
 /** The decoded page; throws unless [input] is base64 of a JPEG within the size limit. */
@@ -561,30 +547,6 @@ async function translateOne(
   for (let attempt = 1; attempt <= 2; attempt++) {
     const left = finishBy - deps.now();
     if (left < 1000) return null;
-    if (gatewayEnabled()) {
-      let body: Record<string, unknown> | null = null;
-      try {
-        body = await callGateway<Record<string, unknown>>("/v1/sarvam/translate", {
-          input: text,
-          source_language_code: "auto",
-          target_language_code: "en-IN",
-          model: "mayura:v1",
-          mode: "formal",
-          numerals_format: "international",
-        }, {
-          signal: AbortSignal.timeout(Math.max(1, Math.min(TRANSLATE_TIMEOUT_MS, left))),
-          headers: clinicId ? {"X-Clinic-Id": clinicId} : undefined,
-        });
-      } catch (err) {
-        if (err instanceof GatewayError && (err.retryable || passing(err.status)) && attempt === 1) {
-          await deps.sleep(POLL_INTERVAL_MS);
-          continue;
-        }
-        return null;
-      }
-      const out = bounded(body?.translated_text, 4000);
-      return out ? {text: out, language: bounded(body?.source_language_code, 20)} : null;
-    }
 
     let res: Response;
     try {
@@ -834,48 +796,6 @@ async function extractJob<T>(
   // (empty for the original page reading, whose key is unchanged).
   const idempotencyKey = createHash("sha256").update(clinicId).update(tag).update(file.bytes).digest("hex");
   const deadline = Math.min(deps.now() + DEADLINE_MS, finishBy ?? Infinity);
-
-  if (gatewayEnabled()) {
-    const runGateway = async (jobKey: string): Promise<unknown> => {
-      const form = new FormData();
-      form.append("file", new Blob([new Uint8Array(file.bytes)], {type: file.type}), file.name);
-      form.append("schema", JSON.stringify(schema));
-      form.append("output_format", "json");
-      form.append("mode", "basic");
-      form.append("idempotency_key", jobKey);
-      const reply = await callGateway<Record<string, unknown>>("/v1/sarvam/doc-ocr", null, {
-        multipart: form,
-        signal: AbortSignal.timeout(Math.max(1, deadline - deps.now())),
-        headers: {
-          "Idempotency-Key": jobKey,
-          ...(clinicId ? {"X-Clinic-Id": clinicId} : {}),
-        },
-      });
-      return reply && typeof reply === "object" && "result" in reply && reply.result !== undefined ?
-        reply.result :
-        reply;
-    };
-
-    try {
-      let raw: unknown;
-      try {
-        raw = await runGateway(idempotencyKey);
-      } catch (err) {
-        if (err instanceof GatewayError && err.retryable && deadline - deps.now() > 2 * POLL_INTERVAL_MS) {
-          raw = await runGateway(randomUUID());
-        } else {
-          throw err;
-        }
-      }
-      const result = clean(raw);
-      await recordApiUsage(clinicId, "sarvam", feature);
-      return result;
-    } catch (err) {
-      await recordApiUsage(clinicId, "sarvam", feature, {error: true});
-      if (err instanceof HttpsError) throw err;
-      throw errorForGateway(err);
-    }
-  }
 
   const run = async (jobKey: string) => {
     const jobId = await submit(deps, key, jobKey, file, schema, deadline);

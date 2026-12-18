@@ -8,9 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
-import 'package:doctor_management_app/core/services/gateway_client.dart';
-import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/utils/json_isolate.dart';
 import 'package:doctor_management_app/core/utils/pii_scrub.dart';
 
@@ -31,7 +30,7 @@ class GeminiJsonClient {
     : _apiKey = apiKey ?? _resolveApiKey(),
       _modelOverride =
           model ?? (_resolveModel().isEmpty ? null : _resolveModel()),
-      _http = httpClient ?? http.Client();
+      _http = httpClient ?? ApiGateway.client();
 
   static const _envApiKey = String.fromEnvironment('GEMINI_API_KEY');
   static const _envModel = String.fromEnvironment('GEMINI_MODEL');
@@ -116,6 +115,9 @@ class GeminiJsonClient {
   /// True when calls go straight to the Gemini API with a developer key.
   bool get usesApiKey => _apiKey.isNotEmpty;
 
+  /// Google's REST API: with a developer key, or through the API gateway.
+  bool get _usesRest => usesApiKey || ApiGateway.enabled;
+
   Future<String> modelName() async {
     if (_modelOverride != null) return _modelOverride;
     try {
@@ -166,47 +168,31 @@ class GeminiJsonClient {
     final model = await modelName();
     final _GeminiReply reply;
     try {
-      if (GatewayClient.instance.enabled) {
-        reply = await _viaGateway(
-          model,
-          systemPrompt,
-          prompt,
-          audioBytes,
-          mimeType,
-          images,
-          schema,
-          maxOutputTokens,
-          timeout,
-          quick,
-          maskNames,
-        );
-      } else {
-        reply = usesApiKey
-            ? await _viaRest(
-                model,
-                systemPrompt,
-                prompt,
-                audioBytes,
-                mimeType,
-                images,
-                schema,
-                maxOutputTokens,
-                timeout,
-                quick,
-              )
-            : await _viaFirebase(
-                model,
-                systemPrompt,
-                prompt,
-                audioBytes,
-                mimeType,
-                images,
-                schema,
-                maxOutputTokens,
-                timeout,
-                quick,
-              );
-      }
+      reply = _usesRest
+          ? await _viaRest(
+              model,
+              systemPrompt,
+              prompt,
+              audioBytes,
+              mimeType,
+              images,
+              schema,
+              maxOutputTokens,
+              timeout,
+              quick,
+            )
+          : await _viaFirebase(
+              model,
+              systemPrompt,
+              prompt,
+              audioBytes,
+              mimeType,
+              images,
+              schema,
+              maxOutputTokens,
+              timeout,
+              quick,
+            );
     } catch (_) {
       ApiUsage.record(ApiService.gemini, feature: feature, error: true);
       rethrow;
@@ -233,52 +219,6 @@ class GeminiJsonClient {
   /// can't switch thinking off.
   static bool _canSkipThinking(String model) =>
       model.startsWith('gemini-') && model.contains('flash');
-
-  Future<_GeminiReply> _viaGateway(
-    String model,
-    String systemPrompt,
-    String prompt,
-    Uint8List? audioBytes,
-    String mimeType,
-    List<Uint8List> images,
-    Schema schema,
-    int maxOutputTokens,
-    Duration timeout,
-    bool quick,
-    List<String>? maskNames,
-  ) async {
-    final resp = await GatewayGemini.generate(
-      model: model,
-      systemInstruction: systemPrompt,
-      contents: GatewayGemini.contentsFrom([
-        Content.multi([
-          TextPart(prompt),
-          if (audioBytes != null) InlineDataPart(mimeType, audioBytes),
-          for (final page in images) InlineDataPart('image/jpeg', page),
-        ]),
-      ]),
-      generationConfig: GatewayGemini.configFrom(
-        GenerationConfig(
-          temperature: 0.1,
-          maxOutputTokens: maxOutputTokens,
-          responseMimeType: 'application/json',
-          responseSchema: schema,
-          thinkingConfig: quick && _canSkipThinking(model)
-              ? ThinkingConfig.withThinkingBudget(0)
-              : null,
-        ),
-      ),
-      maskNames: maskNames,
-      scrub: false, // generateJson already scrubbed the prompt.
-      timeout: timeout,
-    );
-    final usage = GatewayGemini.usageOf(resp);
-    return _GeminiReply(
-      GatewayGemini.textOf(resp),
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-    );
-  }
 
   Future<_GeminiReply> _viaFirebase(
     String model,

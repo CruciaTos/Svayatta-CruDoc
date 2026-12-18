@@ -11,9 +11,8 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
-import 'package:doctor_management_app/core/services/gateway_client.dart';
-import 'package:doctor_management_app/core/services/gateway_gemini.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/utils/json_isolate.dart';
 
@@ -182,13 +181,13 @@ String resolveGeminiApiKey() {
 class GeminiRadAiProvider implements RadAiProvider {
   GeminiRadAiProvider({String? apiKey, http.Client? client})
     : _apiKey = apiKey ?? resolveGeminiApiKey(),
-      _http = client ?? http.Client();
+      _http = client ?? ApiGateway.client();
 
   final String _apiKey;
   final http.Client _http;
 
   @override
-  bool get connected => GatewayClient.instance.enabled || _apiKey.isNotEmpty;
+  bool get connected => ApiGateway.enabled || _apiKey.isNotEmpty;
 
   @override
   Future<List<RadAiFinding>> secondRead(
@@ -229,107 +228,70 @@ Note: Coordinates in "box" must be normalised floats from 0.0 to 1.0 representin
 ''';
 
     final String text;
-    if (GatewayClient.instance.enabled) {
-      final Map<String, dynamic> resp;
-      try {
-        resp = await GatewayGemini.generate(
-          model: model,
-          systemInstruction: systemPrompt,
-          contents: GatewayGemini.contentsFrom([
-            Content.multi([
-              TextPart(prompt),
-              InlineDataPart('image/png', pngPixelsOnly),
-            ]),
-          ]),
-          generationConfig: const {
-            'temperature': 0.1,
-            'maxOutputTokens': 4096,
-            'responseMimeType': 'application/json',
-          },
-          timeout: const Duration(seconds: 45),
-        );
-      } catch (_) {
-        ApiUsage.record(
-          ApiService.gemini,
-          feature: 'radiology_ai',
-          error: true,
-        );
-        rethrow;
-      }
-      final usage = GatewayGemini.usageOf(resp);
-      ApiUsage.record(
-        ApiService.gemini,
-        feature: 'radiology_ai',
-        inputTokens: usage.inputTokens,
-        outputTokens: usage.outputTokens,
-      );
-      text = GatewayGemini.textOf(resp);
-      if (text.isEmpty) return [];
-    } else {
-      final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
-      );
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
+    );
 
-      final response = await _http
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': _apiKey,
+    final response = await _http
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': _apiKey,
+          },
+          body: jsonEncode({
+            'systemInstruction': {
+              'parts': [
+                {'text': systemPrompt},
+              ],
             },
-            body: jsonEncode({
-              'systemInstruction': {
+            'contents': [
+              {
+                'role': 'user',
                 'parts': [
-                  {'text': systemPrompt},
+                  {'text': prompt},
+                  {
+                    'inlineData': {
+                      'mimeType': 'image/png',
+                      'data': base64Encode(pngPixelsOnly),
+                    },
+                  },
                 ],
               },
-              'contents': [
-                {
-                  'role': 'user',
-                  'parts': [
-                    {'text': prompt},
-                    {
-                      'inlineData': {
-                        'mimeType': 'image/png',
-                        'data': base64Encode(pngPixelsOnly),
-                      },
-                    },
-                  ],
-                },
-              ],
-              'generationConfig': {
-                'temperature': 0.1,
-                'maxOutputTokens': 4096,
-                'responseMimeType': 'application/json',
-              },
-            }),
-          )
-          .timeout(const Duration(seconds: 45));
+            ],
+            'generationConfig': {
+              'temperature': 0.1,
+              'maxOutputTokens': 4096,
+              'responseMimeType': 'application/json',
+            },
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
 
-      final raw = utf8.decode(response.bodyBytes, allowMalformed: true);
-      ApiUsage.recordGeminiRest(
-        response.statusCode,
-        raw,
-        feature: 'radiology_ai',
-      );
-      if (response.statusCode != 200) {
-        throw GeminiHttpException(response.statusCode, raw);
-      }
-
-      final body = await decodeJsonInBackground(raw);
-      final rawCandidates = body is Map ? body['candidates'] : null;
-      final parts = rawCandidates is List
-          ? (rawCandidates.firstOrNull as Map?)?['content']?['parts']
-          : null;
-      if (parts is! List) return [];
-
-      text = parts
-          .whereType<Map>()
-          .where((p) => p['thought'] != true)
-          .map((p) => p['text'])
-          .whereType<String>()
-          .join();
+    final raw = utf8.decode(response.bodyBytes, allowMalformed: true);
+    ApiUsage.recordGeminiRest(
+      response.statusCode,
+      raw,
+      feature: 'radiology_ai',
+    );
+    if (response.statusCode != 200) {
+      throw GeminiHttpException(response.statusCode, raw);
     }
+
+    final body = await decodeJsonInBackground(raw);
+    final rawCandidates = body is Map ? body['candidates'] : null;
+    final parts = rawCandidates is List
+        ? (rawCandidates.firstOrNull as Map?)?['content']?['parts']
+        : null;
+    if (parts is! List) return [];
+
+    text = parts
+        .whereType<Map>()
+        .where((p) => p['thought'] != true)
+        .map((p) => p['text'])
+        .whereType<String>()
+        .join();
+    
 
     final jsonStr = GeminiJsonClient.extractJson(text);
     final decoded = await decodeJsonInBackground(jsonStr);
@@ -355,7 +317,7 @@ Note: Coordinates in "box" must be normalised floats from 0.0 to 1.0 representin
 /// Provider for the AI second reader.
 final radAiProviderProvider = Provider<RadAiProvider>((ref) {
   final key = resolveGeminiApiKey();
-  if (key.isEmpty && !GatewayClient.instance.enabled) return NoAiProvider();
+  if (key.isEmpty && !ApiGateway.enabled) return NoAiProvider();
   return GeminiRadAiProvider(apiKey: key);
 });
 

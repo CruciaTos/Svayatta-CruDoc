@@ -133,6 +133,7 @@ export const claimSuperAdmin = onCall(
 );
 
 export * from "./receptionist-admin";
+export {manageVoiceLines, provisionVoiceRequest} from "./voice-lines-admin";
 export {setClinicSeats} from "./clinic-admin";
 export {
   setGatewaySecret,

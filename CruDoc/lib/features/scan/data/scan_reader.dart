@@ -4,7 +4,6 @@ import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
-import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/scan/data/scan_capture.dart';
 
@@ -789,22 +788,10 @@ sort and label what the text says. You do not interpret it.
   static ScanReadException _explain(Object e) {
     debugPrint('[ScanReader] $e');
     if (e is ScanReadException) return e;
-    if (e is TimeoutException || (e is GatewayException && e.isTimeout)) {
+    if (e is TimeoutException) {
       return const ScanReadException(
         'Reading the scan took too long. Check the connection and try again.',
       );
-    }
-    if (e is GatewayException) {
-      if (e.isQuota) {
-        return const ScanReadException(
-          'The AI is busy right now. Try again in a minute.',
-        );
-      }
-      if (e.isDisabled || e.isUnauthenticated || e.isForbidden) {
-        return const ScanReadException(
-          "The AI isn't set up for this clinic yet.",
-        );
-      }
     }
     if (e is GeminiHttpException) {
       if (e.isQuota) {

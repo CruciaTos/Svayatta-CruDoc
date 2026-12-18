@@ -2,7 +2,6 @@ import * as crypto from "crypto";
 import {onRequest} from "firebase-functions/v2/https";
 import {FieldValue} from "firebase-admin/firestore";
 import {patientKekPepperSecret} from "../crypto/patientCipher";
-import {isFromGateway} from "../gateway";
 import {clinicDocs, DOC_ID, feeOf, markPaid} from "./store";
 import {openSecret} from "./vault";
 
@@ -72,18 +71,16 @@ export const razorpayWebhook = onRequest(
 
     try {
       const docs = clinicDocs(clinicId);
-      const fromGateway = await isFromGateway(req);
-      if (!fromGateway) {
-        const secret = openSecret(
-          clinicId, (await docs.secret.get()).data()?.sealedWebhookSecret,
-        );
-        if (!secret || !validSignature(
-          req.rawBody, req.headers["x-razorpay-signature"], secret,
-        )) {
-          res.status(401).send("Unauthorized");
-          return;
-        }
+      const secret = openSecret(
+        clinicId, (await docs.secret.get()).data()?.sealedWebhookSecret,
+      );
+      if (!secret || !validSignature(
+        req.rawBody, req.headers["x-razorpay-signature"], secret,
+      )) {
+        res.status(401).send("Unauthorized");
+        return;
       }
+
       await docs.status.set(
         {lastWebhookAt: FieldValue.serverTimestamp()}, {merge: true},
       );

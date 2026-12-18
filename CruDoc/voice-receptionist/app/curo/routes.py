@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
-from app.gateway import gateway_enabled
 from app.curo.auth import CuroUser, current_user
 from app.curo.data import CuroData
 from app.curo.llm import GeminiModel
@@ -29,13 +28,18 @@ def get_service() -> CuroService:
     if _service is None:
         s = get_settings()
         demo = s.curo_demo_data and s.app_env == "development"
-        if not ((s.curo_functions_url or demo) and (s.google_api_key or gateway_enabled()) and s.firebase_project_id):
+        if not ((s.curo_functions_url or demo) and (s.google_api_key or s.api_gateway_url) and s.firebase_project_id):
             raise HTTPException(503, "Curo isn't set up on this server yet.")
         if demo:
             from app.curo.demo import DemoData
         _service = CuroService(
             data=DemoData() if demo else CuroData(s.curo_functions_url),
-            model=GeminiModel(s.google_api_key, s.curo_model or s.gemini_model),
+            model=GeminiModel(
+                s.google_api_key,
+                s.curo_model or s.gemini_model,
+                gateway_url=s.api_gateway_url,
+                gateway_audience=s.api_gateway_audience,
+            ),
             messages_per_minute=s.curo_messages_per_minute,
         )
     return _service

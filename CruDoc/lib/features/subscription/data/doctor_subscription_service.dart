@@ -201,6 +201,30 @@ class DoctorSubscriptionService {
     }
   }
 
+  /// Opens the UPI checkout for the clinic's own AI receptionist number
+  /// (a one-time fee, priced on the server). Once the bank confirms, the
+  /// server sets the number up on its own; `voice_requests/{orderId}` and
+  /// then the clinic's `voice_lines` document show how far it got.
+  Future<PlanCheckout> startVoiceNumberCheckout(VoiceNumberOrder order) async {
+    if (_auth.currentUser == null) {
+      throw StateError('No doctor logged in');
+    }
+    try {
+      final result = await _functions.call('planPayments', {
+        'action': 'startVoiceNumber',
+        'publishedNumber': order.publishedNumber,
+        if (order.transferNumber case final t? when t.trim().isNotEmpty)
+          'transferNumber': t.trim(),
+        if (order.clinicId case final id?) 'clinicId': id,
+      });
+      return PlanCheckout.fromMap(Map<String, dynamic>.from(result as Map));
+    } on CallableException catch (e) {
+      throw StateError(
+        e.message.isNotEmpty ? e.message : 'Could not open the payment page.',
+      );
+    }
+  }
+
   /// Gives up on an open checkout and frees the gateway for the next person.
   /// If the money was already sent, the plan is still activated.
   Future<void> cancelPlanCheckout(String orderId) async {

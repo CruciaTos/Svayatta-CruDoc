@@ -8,7 +8,6 @@ import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
-import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 
@@ -311,22 +310,19 @@ RULES:
 
   static String _messageFor(Object e) {
     debugPrint('[PatientVoiceFill] $e');
-    if (e is TimeoutException || (e is GatewayException && e.isTimeout)) {
+    if (e is TimeoutException) {
       return 'The AI took too long. Try again.';
     }
     if (e is SocketException) {
       return "You're offline. Connect to the internet to fill by voice.";
     }
     if (e is QuotaExceeded ||
-        (e is GeminiHttpException && e.isQuota) ||
-        (e is GatewayException && e.isQuota)) {
+        (e is GeminiHttpException && e.isQuota)) {
       return 'AI usage limit reached. Try again in a minute.';
     }
     if (e is ServiceApiNotEnabled ||
         e is InvalidApiKey ||
-        (e is GeminiHttpException && e.isNotConfigured) ||
-        (e is GatewayException &&
-            (e.isDisabled || e.isUnauthenticated || e.isForbidden))) {
+        (e is GeminiHttpException && e.isNotConfigured)) {
       return "Voice fill isn't set up for this clinic yet.";
     }
     return "Couldn't fill the form from that recording. Try again.";

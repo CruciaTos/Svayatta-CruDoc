@@ -12,7 +12,7 @@ Everything below is about the **dev project `svayatta-crudoc-dev`** (Firebase + 
 | Admin functions (`functions-admin`, codebase `admin`) | **Deployed** 14–15 Dec, all callables reachable (they answer 401 without login, which is correct). |
 | Main functions (`functions`, codebase `default`) | **Not redeployed** since before these changes. Their old Super Admin check still accepts the new sign-in. Needs a redeploy once real keys are in (§3). |
 | Firestore rules | **Deployed** from `main` on 14 Dec. |
-| API gateway (`tool/api_gateway`) | **Live** on Cloud Run: service `api-gateway`, URL `https://api-gateway-474729174031.asia-south1.run.app`. Public (checks callers itself). **No traffic goes through it yet** (§5). |
+| API gateway | **Replaced (18 Dec).** The gateway is now `CruDoc/api-gateway` (its README has the deploy steps); the old `tool/api_gateway` code is gone. The service still running as `api-gateway` on Cloud Run is the old one, with no traffic. Deploying the new one under the same name and service account replaces it (§3.4). |
 | Clinic app (`CruDoc`) | Schedule sheet map/address fixes and payments sheet pushed to `main` (each push to `main` builds a release). |
 | Google Maps key | **Done**: saved in Super Admin (API Usage & Cost → Google Maps API Key) and as GitHub secret `GOOGLE_MAPS_API_KEY`. |
 
@@ -37,10 +37,10 @@ Checked 15 Dec by reading each secret (never printed) and calling the vendor:
 | `SARVAM_WEBHOOK_SECRET`, `VOICE_BOT_API_KEY`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | Look real | — |
 | YouPI keys | **Removed** from the key list (YouPI was never set up). | — |
 
-**How to enter a key:** Super Admin → API Gateway → Keys. It writes a new Secret Manager version. Saving may create a *pending change* that the other allowlisted admin must approve (two-person rule).
+**How to enter a key:** Super Admin → Vendor Keys. It writes a new Secret Manager version. Saving may create a *pending change* that the other allowlisted admin must approve (two-person rule).
 
 **Who picks up a new key:**
-- API gateway: within seconds (it watches `gatewayConfig/global.secretsUpdatedAt`).
+- API gateway: on its next deploy (it reads its keys from Secret Manager at start-up).
 - Cloud Functions: **only on the next deploy** (§3).
 
 To re-check keys without printing them, read each with `gcloud secrets versions access latest --secret NAME` inside a script and print only length / `PLACEHOLDER` / the vendor's HTTP status.
@@ -89,21 +89,15 @@ The org policy forbids `allUsers`, so `firebase deploy` ends with "Failed to set
 
 Check: an unauthenticated `POST` should return the function's own **401**, not 403 HTML. Updating an existing function keeps its access.
 
-### 3.4 Route traffic through the API gateway (after all keys are real)
+### 3.4 Deploy the API gateway and route traffic through it (after all keys are real)
 
-Nothing uses the gateway yet. To switch:
-- Functions: set env `API_GATEWAY_URL=https://api-gateway-474729174031.asia-south1.run.app` (in `functions/.env.svayatta-crudoc-dev`) and redeploy.
-- App: build with `--dart-define=API_GATEWAY_URL=...` (add to `.github/workflows/release.yml`).
-- Health and Usage tabs in Super Admin fill only once traffic flows.
-- Vendor webhooks move to `/hooks/{vendor}` (table in `tool/api_gateway/README.md`), with `HOOK_TARGET_*` env set on the gateway.
-
-Gateway facts:
-- Service account `api-gateway@svayatta-crudoc-dev.iam.gserviceaccount.com` (Secret Manager accessor + Datastore user).
-- `min-instances 0` (no idle bill; cold starts). The README suggests 1 — the owner's call on cost.
-- `/healthz` returns Google's 404 on `run.app` (Google reserves paths ending in `z`); test another route.
-- Redeploy: `gcloud run deploy api-gateway --source . --region asia-south1 --project svayatta-crudoc-dev --service-account api-gateway@svayatta-crudoc-dev.iam.gserviceaccount.com --min-instances 0 --timeout 3600` from `CruDoc/tool/api_gateway`.
-- `api.svayatta.in` is **not** mapped yet (DNS at Hostinger; Cloud Run domain mapping may not be offered in asia-south1 — may need a load balancer).
-- Optional (CERT-In): 180-day log bucket + sink, commands in the gateway README.
+The gateway is `CruDoc/api-gateway`. Follow its README: deploy (same service `api-gateway`, same service account, so it replaces the old one), point the vendor webhooks at `/hooks/{vendor}` (table in the README), then switch callers over:
+- Functions and admin functions: set env `GATEWAY_URL=https://<gateway>` and redeploy.
+- App: build with `--dart-define=API_GATEWAY_URL=https://<gateway>` (add to `.github/workflows/release.yml`).
+- Curo: set `API_GATEWAY_URL=https://<gateway>`.
+- Super Admin → API Gateway shows the switches and the call log once traffic flows.
+- Not covered by the gateway yet (still called directly): Razorpay, DigiLocker, Curo's Sarvam voice pipeline.
+- `api.svayatta.in` is **not** mapped yet (DNS at Hostinger; Cloud Run domain mapping may not be offered in asia-south1, so a load balancer may be needed).
 
 ### 3.5 Turn 2FA back on (when ready)
 

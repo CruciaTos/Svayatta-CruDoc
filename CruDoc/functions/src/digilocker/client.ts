@@ -1,4 +1,4 @@
-import {callGateway, GatewayError, gatewayEnabled} from "../gateway";
+import {vendorFetch} from "../gateway";
 import {DIGILOCKER} from "./config";
 import {AppConfig} from "./store";
 
@@ -33,7 +33,7 @@ async function call(
   url: string,
   init: RequestInit,
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
+  const res = await vendorFetch(url, {
     ...init,
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -52,38 +52,19 @@ export async function exchangeCode(
   verifier: string,
 ): Promise<Tokens> {
   let body: Record<string, unknown>;
-  if (gatewayEnabled()) {
-    try {
-      body = await callGateway<Record<string, unknown>>("/v1/digilocker/call", {
-        operation: "exchangeCode",
-        body: {
-          code,
-          grant_type: "authorization_code",
-          redirect_uri: config.redirectUri,
-          code_verifier: verifier,
-        },
-      }, {signal: AbortSignal.timeout(TIMEOUT_MS)});
-    } catch (err) {
-      if (err instanceof GatewayError) {
-        const errCode = /^[a-z_]{1,40}$/.exec(err.error)?.[0] ?? "";
-        throw new Error(`token refused: ${err.status} ${errCode}`);
-      }
-      throw err;
-    }
-  } else {
-    body = await call("token", DIGILOCKER.tokenUrl, {
-      method: "POST",
-      headers: {"Content-Type": "application/x-www-form-urlencoded"},
-      body: new URLSearchParams({
-        code,
-        grant_type: "authorization_code",
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        redirect_uri: config.redirectUri,
-        code_verifier: verifier,
-      }).toString(),
-    });
-  }
+  body = await call("token", DIGILOCKER.tokenUrl, {
+    method: "POST",
+    headers: {"Content-Type": "application/x-www-form-urlencoded"},
+    body: new URLSearchParams({
+      code,
+      grant_type: "authorization_code",
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      redirect_uri: config.redirectUri,
+      code_verifier: verifier,
+    }).toString(),
+  });
+
   if (typeof body.access_token !== "string" || !body.access_token) {
     throw new Error("token reply had no access token");
   }
@@ -95,20 +76,6 @@ export async function exchangeCode(
 }
 
 export async function readUser(tokens: Tokens): Promise<Record<string, unknown>> {
-  if (gatewayEnabled()) {
-    try {
-      return await callGateway<Record<string, unknown>>("/v1/digilocker/call", {
-        operation: "readUser",
-        body: {access_token: tokens.accessToken},
-      }, {signal: AbortSignal.timeout(TIMEOUT_MS)});
-    } catch (err) {
-      if (err instanceof GatewayError) {
-        const errCode = /^[a-z_]{1,40}$/.exec(err.error)?.[0] ?? "";
-        throw new Error(`user refused: ${err.status} ${errCode}`);
-      }
-      throw err;
-    }
-  }
   return call("user", DIGILOCKER.userUrl, {
     method: "GET",
     headers: {"Authorization": `Bearer ${tokens.accessToken}`},
@@ -120,29 +87,11 @@ export async function revokeTokens(
   config: AppConfig,
   tokens: Tokens,
 ): Promise<void> {
-  if (gatewayEnabled()) {
-    const revokeViaGateway = async (token: string, hint: string) => {
-      try {
-        await callGateway("/v1/digilocker/call", {
-          operation: "revokeTokens",
-          body: {token, token_type_hint: hint},
-        }, {signal: AbortSignal.timeout(TIMEOUT_MS)});
-      } catch (_) {
-        console.warn("[DigiLocker] could not revoke a token");
-      }
-    };
-    await Promise.all([
-      revokeViaGateway(tokens.accessToken, "access_token"),
-      ...(tokens.refreshToken ?
-        [revokeViaGateway(tokens.refreshToken, "refresh_token")] : []),
-    ]);
-    return;
-  }
   const basic = Buffer.from(`${config.clientId}:${config.clientSecret}`)
     .toString("base64");
   const revoke = async (token: string, hint: string) => {
     try {
-      await fetch(DIGILOCKER.revokeUrl, {
+      await vendorFetch(DIGILOCKER.revokeUrl, {
         method: "POST",
         headers: {
           "Authorization": `Basic ${basic}`,

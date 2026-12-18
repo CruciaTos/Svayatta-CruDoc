@@ -6,7 +6,7 @@ import {
 import {
   CallContext, callerIndexFor, clinicKey, db, decryptField, DEFAULT_INCLUDED_CALLS,
   Doctor, doctorById, encryptField, phoneForBooking, phoneIndexOf, pickDoctor,
-  readableKey, recordAction, str, VoiceError,
+  readableKey, recordAction, str, transferTarget, VoiceError,
 } from "./context";
 import {
   addDays, daysBetween, freeSlots, hoursText, localDateOf, localTimeOf,
@@ -395,10 +395,16 @@ export async function session(ctx: CallContext): Promise<Reply> {
   });
 
   const greetingName = callerFirstName ? ` ${callerFirstName} ji` : "";
+  // Sarvam's "Call forwarding" setting reads its destination from the
+  // `transfer_to` variable. Empty when the clinic has no receptionist number,
+  // in which case `can_transfer` is false and the agent takes a message.
+  const transferTo = transferTarget(ctx.line);
   return {
     ...base,
     ok: true,
     mode: "patient",
+    transfer_to: transferTo ?? "",
+    can_transfer: transferTo !== null,
     caller_known: patients.length > 0,
     caller_first_name: callerFirstName,
     family_names: firstNames.length > 1 ? firstNames.join(", ") : "",
@@ -798,7 +804,9 @@ export async function reschedule(ctx: CallContext): Promise<Reply> {
 
 export async function callback(ctx: CallContext): Promise<Reply> {
   const name = str(ctx.body, "name").slice(0, 100);
-  const note = (str(ctx.body, "note") || "Wants a call back").slice(0, 500);
+  // Older Sarvam agents send the text as `message`, not `note`; accept both
+  // so a patient's message is never replaced by the default.
+  const note = (str(ctx.body, "note") || str(ctx.body, "message") || "Wants a call back").slice(0, 500);
   const phone = phoneForBooking(ctx);
   const dek = await clinicKey(ctx);
   const index = phoneIndexOf(phone, dek);

@@ -40,11 +40,15 @@ class PaymentCheckoutSheet extends StatefulWidget {
   /// Set to buy Sarvam page credits instead of modules.
   final int? pages;
 
+  /// Set to buy the clinic's AI receptionist number instead of modules.
+  final VoiceNumberOrder? voiceNumber;
+
   const PaymentCheckoutSheet({
     super.key,
     required this.selectedModules,
     required this.totalAmount,
     this.pages,
+    this.voiceNumber,
   });
 
   static Future<bool?> show(
@@ -52,6 +56,7 @@ class PaymentCheckoutSheet extends StatefulWidget {
     required List<String> selectedModules,
     required double totalAmount,
     int? pages,
+    VoiceNumberOrder? voiceNumber,
   }) {
     return showModalBottomSheet<bool>(
       context: context,
@@ -61,6 +66,7 @@ class PaymentCheckoutSheet extends StatefulWidget {
         selectedModules: selectedModules,
         totalAmount: totalAmount,
         pages: pages,
+        voiceNumber: voiceNumber,
       ),
     );
   }
@@ -90,9 +96,25 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
 
   bool get _forPages => widget.pages != null;
 
+  bool get _forNumber => widget.voiceNumber != null;
+
+  /// Picks the words for what this checkout buys.
+  String _say({
+    required String number,
+    required String pages,
+    required String modules,
+  }) => _forNumber
+      ? number
+      : _forPages
+      ? pages
+      : modules;
+
   /// What happens once the bank confirms.
-  String get _switchOn =>
-      _forPages ? 'Your credits are added' : 'Your features switch on';
+  String get _switchOn => _say(
+    number: 'Your AI number is set up',
+    pages: 'Your credits are added',
+    modules: 'Your features switch on',
+  );
 
   double get _amountInr =>
       _checkout != null ? _checkout!.amountPaise / 100 : widget.totalAmount;
@@ -114,7 +136,10 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
     });
     try {
       final pages = widget.pages;
-      final checkout = pages != null
+      final number = widget.voiceNumber;
+      final checkout = number != null
+          ? await _subscriptionService.startVoiceNumberCheckout(number)
+          : pages != null
           ? await _subscriptionService.startPageCheckout(pages)
           : await _subscriptionService.startPlanCheckout(
               widget.selectedModules,
@@ -146,7 +171,8 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
     setState(() => _payment = payment);
     if (payment.status == PlanPaymentStatus.paid &&
         !wasPaid &&
-        widget.pages == null) {
+        widget.pages == null &&
+        widget.voiceNumber == null) {
       _subscriptionService.stampPaidMonth();
     }
   }
@@ -367,7 +393,7 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
                   style: CruType.callout.w600.tint(c.label),
                 ),
               ),
-              if (widget.pages == null)
+              if (widget.pages == null && widget.voiceNumber == null)
                 CruPill(
                   text: '30 days',
                   background: c.track,
@@ -376,6 +402,14 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
             ],
           ),
           const SizedBox(height: CruSpace.s10),
+          if (_forNumber)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: CruSpace.s2),
+              child: Text(
+                'AI receptionist phone number (one time)',
+                style: CruType.text.tint(c.label),
+              ),
+            ),
           if (widget.pages case final pages?)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: CruSpace.s2),
@@ -546,7 +580,7 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
             "Someone else is paying right now. You're number "
                 '${_checkout!.queuePosition} in line on the payment page.',
           'Finish paying on the payment page. This updates by itself once '
-              'your bank confirms. You can close it; ${_forPages ? 'your credits are still added' : 'your features still switch on'}.',
+              'your bank confirms. You can close it; ${_say(number: 'your number is still set up', pages: 'your credits are still added', modules: 'your features still switch on')}.',
         ].join('\n\n'),
       ),
       PlanPaymentStatus.expired => (
@@ -554,7 +588,7 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
         false,
         'The payment page timed out',
         'Nothing was charged. If money did leave your account, it will be '
-            'matched and ${_forPages ? 'your credits added' : 'your features switched on'}; otherwise try again.',
+            'matched and ${_say(number: 'your number set up', pages: 'your credits added', modules: 'your features switched on')}; otherwise try again.',
       ),
       PlanPaymentStatus.failed => (
         CruIcons.warning,
@@ -567,14 +601,14 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
         CruIcons.close,
         false,
         'Payment cancelled',
-        'If you had already paid, ${_forPages ? 'your credits will still be added' : 'your features will still switch on'}.',
+        'If you had already paid, ${_say(number: 'your number will still be set up', pages: 'your credits will still be added', modules: 'your features will still switch on')}.',
       ),
       PlanPaymentStatus.review => (
         CruIcons.search,
         true,
         "We're checking your payment",
         'A payment arrived that we need to check by hand before '
-            '${_forPages ? 'adding your credits' : 'switching your features on'}. This usually takes under a working day. '
+            '${_say(number: 'setting up your number', pages: 'adding your credits', modules: 'switching your features on')}. This usually takes under a working day. '
             'Your reference: '
             '${_checkout?.orderId ?? _payment?.orderId ?? ''}',
       ),
@@ -720,7 +754,10 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
           Text('Payment received', style: CruType.title2.tint(c.label)),
           const SizedBox(height: CruSpace.s6),
           Text(
-            _forPages
+            _forNumber
+                ? "Your bank confirmed the payment. We're setting up your AI "
+                      'number now; it shows here in a minute.'
+                : _forPages
                 ? 'Your bank confirmed the payment. ${widget.pages} page credits are added.'
                 : _checkout?.mock == true
                 ? 'Test payment complete. Your modules are on now.'
@@ -748,7 +785,10 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
                 _receiptRow(c, 'UPI reference (UTR)', payment?.utr ?? '—'),
                 const SizedBox(height: CruSpace.s6),
                 _receiptRow(c, 'Transaction ID', payment?.transactionId ?? '—'),
-                if (_forPages) ...[
+                if (_forNumber) ...[
+                  const SizedBox(height: CruSpace.s6),
+                  _receiptRow(c, 'For', 'AI phone number', strong: true),
+                ] else if (_forPages) ...[
                   const SizedBox(height: CruSpace.s6),
                   _receiptRow(
                     c,
@@ -774,7 +814,7 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
           ),
           const SizedBox(height: CruSpace.s24),
           CruButton(
-            label: _forPages ? 'Done' : 'Start using them',
+            label: _forPages || _forNumber ? 'Done' : 'Start using them',
             expand: true,
             large: true,
             onPressed: () => Navigator.pop(context, true),

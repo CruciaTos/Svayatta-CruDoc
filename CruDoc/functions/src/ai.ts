@@ -1,7 +1,7 @@
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {defineSecret} from "firebase-functions/params";
 import {requirePlanModule} from "./clinic-app-guard";
-import {callGateway, gatewayEnabled} from "./gateway";
+import {vendorFetch} from "./gateway";
 
 export const geminiApiKeySecret = defineSecret("GEMINI_API_KEY");
 
@@ -58,7 +58,7 @@ export const transcribeVoiceAudio = onCall(
     // Paid AI: only for plans with the AI Scribe module.
     await requirePlanModule(request.auth.uid, "ai_assistant", "AI Scribe");
 
-    const {audioBase64, mimeType = "audio/mp4", patientName} = request.data || {};
+    const {audioBase64, mimeType = "audio/mp4"} = request.data || {};
     if (!audioBase64 || typeof audioBase64 !== "string") {
       throw new HttpsError("invalid-argument", "audioBase64 is required.");
     }
@@ -87,43 +87,32 @@ export const transcribeVoiceAudio = onCall(
       temperature: 0.1,
       maxOutputTokens: 256,
     };
-    const maskName = typeof patientName === "string" ? patientName.trim() : "";
-
     try {
       let data: any;
-      if (gatewayEnabled()) {
-        data = await callGateway<any>("/v1/gemini/generate", {
-          model: GEMINI_MODEL,
+      const apiKey = getGeminiApiKey();
+      if (!apiKey) {
+        console.error("[transcribeVoiceAudio] GEMINI_API_KEY not configured");
+        throw new HttpsError("failed-precondition", "Transcription service is currently unconfigured.");
+      }
+
+      const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
+      // Audio cannot be masked: a spoken name goes to Gemini as is.
+      const response = await vendorFetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "x-goog-api-key": apiKey},
+        body: JSON.stringify({
           contents,
           generationConfig,
-          ...(maskName ? {mask: {names: [maskName]}} : {}),
-        });
-      } else {
-        const apiKey = getGeminiApiKey();
-        if (!apiKey) {
-          console.error("[transcribeVoiceAudio] GEMINI_API_KEY not configured");
-          throw new HttpsError("failed-precondition", "Transcription service is currently unconfigured.");
-        }
+        }),
+      });
 
-        const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
-        // Audio cannot be masked: a spoken name goes to Gemini as is.
-        const response = await fetch(url, {
-          method: "POST",
-          headers: {"Content-Type": "application/json", "x-goog-api-key": apiKey},
-          body: JSON.stringify({
-            contents,
-            generationConfig,
-          }),
-        });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          console.error(`[transcribeVoiceAudio] Gemini error ${response.status}:`, errorText);
-          throw new HttpsError("internal", "Failed to transcribe audio.");
-        }
-
-        data = await response.json();
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`[transcribeVoiceAudio] Gemini error ${response.status}:`, errorText);
+        throw new HttpsError("internal", "Failed to transcribe audio.");
       }
+
+      data = await response.json();
 
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
       return {text: text.trim().replace(/^["']|["']$/g, "")};
@@ -178,46 +167,34 @@ CRITICAL: Return ONLY valid raw JSON with NO markdown formatting, NO backticks, 
 
     try {
       let data: any;
-      if (gatewayEnabled()) {
-        data = await callGateway<any>("/v1/gemini/generate", {
-          model: GEMINI_MODEL,
-          systemInstruction: {
+      const apiKey = getGeminiApiKey();
+      if (!apiKey) {
+        console.error("[extractHomeopathyCaseSheet] GEMINI_API_KEY not configured");
+        throw new HttpsError("failed-precondition", "AI Scribe service is currently unconfigured.");
+      }
+
+      const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
+      const response = await vendorFetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "x-goog-api-key": apiKey},
+        body: JSON.stringify({
+          system_instruction: {
             parts: [{text: systemPrompt}],
           },
-          contents,
+          contents: maskName ?
+            [{role: "user", parts: [{text: maskPatientName(transcript, maskName)}]}] :
+            contents,
           generationConfig,
-          ...(maskName ? {mask: {names: [maskName]}} : {}),
-        });
-      } else {
-        const apiKey = getGeminiApiKey();
-        if (!apiKey) {
-          console.error("[extractHomeopathyCaseSheet] GEMINI_API_KEY not configured");
-          throw new HttpsError("failed-precondition", "AI Scribe service is currently unconfigured.");
-        }
+        }),
+      });
 
-        const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
-        const response = await fetch(url, {
-          method: "POST",
-          headers: {"Content-Type": "application/json", "x-goog-api-key": apiKey},
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [{text: systemPrompt}],
-            },
-            contents: maskName ?
-              [{role: "user", parts: [{text: maskPatientName(transcript, maskName)}]}] :
-              contents,
-            generationConfig,
-          }),
-        });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          console.error(`[extractHomeopathyCaseSheet] Gemini error ${response.status}:`, errorText);
-          throw new HttpsError("internal", "Failed to extract case sheet.");
-        }
-
-        data = await response.json();
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`[extractHomeopathyCaseSheet] Gemini error ${response.status}:`, errorText);
+        throw new HttpsError("internal", "Failed to extract case sheet.");
       }
+
+      data = await response.json();
 
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
       const cleaned = rawText.replace(/```json/g, "").replace(/```/g, "").trim();

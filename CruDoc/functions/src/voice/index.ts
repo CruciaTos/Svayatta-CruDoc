@@ -2,7 +2,6 @@ import {onRequest} from "firebase-functions/v2/https";
 import {defineInt} from "firebase-functions/params";
 import {voiceBotApiKeySecret} from "../appointments";
 import {patientKekPepperSecret} from "../crypto/patientCipher";
-import {isFromGateway} from "../gateway";
 import {callEnded, sarvamWebhookSecret, webhookTokenMatches} from "./callEnded";
 import {apiKeyMatches, CallContext, loadContext, VoiceError} from "./context";
 import {
@@ -90,10 +89,9 @@ export const voiceApi = onRequest(
     }
     const name = routeName(req.path || "");
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
-    const fromGateway = await isFromGateway(req);
 
     if (name === "call_ended") {
-      if (!fromGateway && !webhookTokenMatches(req.query.token)) {
+      if (!webhookTokenMatches(req.query.token)) {
         res.status(401).json({ok: false, code: "unauthorized"});
         return;
       }
@@ -114,20 +112,18 @@ export const voiceApi = onRequest(
     // copy is checked.
     const bodyKey = typeof body.api_key === "string" ? body.api_key : "";
     delete body.api_key;
-    if (!fromGateway) {
-      const provided = String(req.get("x-api-key") || bodyKey || "");
-      if (!provided.split(",").some((part) => apiKeyMatches(part.trim()))) {
-        // The shape of what arrived, never the value: enough to tell a missing,
-        // doubled or truncated key from a wrong one.
-        console.warn(
-          `voiceApi ${name} unauthorized: x-api-key ${provided ? `length ${provided.length}` : "missing"}` +
-          `${provided.includes(",") ? ", sent more than once" : ""}` +
-          `${provided !== provided.trim() ? ", has surrounding whitespace" : ""}` +
-          `; headers: ${Object.keys(req.headers).filter((h) => /key|auth/i.test(h)).join(" ") || "none"}`,
-        );
-        res.status(401).json({ok: false, code: "unauthorized"});
-        return;
-      }
+    const provided = String(req.get("x-api-key") || bodyKey || "");
+    if (!provided.split(",").some((part) => apiKeyMatches(part.trim()))) {
+      // The shape of what arrived, never the value: enough to tell a missing,
+      // doubled or truncated key from a wrong one.
+      console.warn(
+        `voiceApi ${name} unauthorized: x-api-key ${provided ? `length ${provided.length}` : "missing"}` +
+        `${provided.includes(",") ? ", sent more than once" : ""}` +
+        `${provided !== provided.trim() ? ", has surrounding whitespace" : ""}` +
+        `; headers: ${Object.keys(req.headers).filter((h) => /key|auth/i.test(h)).join(" ") || "none"}`,
+      );
+      res.status(401).json({ok: false, code: "unauthorized"});
+      return;
     }
 
     const route = ROUTES[name];

@@ -12,7 +12,6 @@ import {
   phoneIndexOf,
 } from "../crypto/patientCipher";
 import {AbdmClient, createAbdmClient} from "./client";
-import {isFromGateway} from "../gateway";
 import {abdmCallbackKey, abdmClientId, abdmClientSecret} from "./config";
 import {open, seal} from "./crypto";
 import {hmacOf} from "./index";
@@ -166,7 +165,6 @@ export async function handleAbdmCallback(
   req: CallbackRequestLike,
   res: CallbackResponseLike,
 ): Promise<void> {
-  const fromGateway = await isFromGateway(req);
   // 1. POST only and exact path /<key>/api/v3/hip/patient/share -> else 404
   const rawPath = (req.path ?? req.url ?? "").split("?")[0];
   const pathMatch = rawPath.match(/^\/([^/]+)\/api\/v3\/hip\/patient\/share$/);
@@ -174,21 +172,19 @@ export async function handleAbdmCallback(
     res.status(404).end();
     return;
   }
-  if (!fromGateway) {
-    if (!pathMatch) {
-      res.status(404).end();
-      return;
-    }
-    if (!callbackKey || !timingSafeMatch(pathMatch[1], callbackKey)) {
-      res.status(404).end();
-      return;
-    }
+  if (!pathMatch) {
+    res.status(404).end();
+    return;
+  }
+  if (!callbackKey || !timingSafeMatch(pathMatch[1], callbackKey)) {
+    res.status(404).end();
+    return;
+  }
 
-    // 2. Authorization: Bearer <non-empty> -> else 401
-    if (!verifyAbdmToken(getHeader(req, "authorization"))) {
-      res.status(401).end();
-      return;
-    }
+  // 2. Authorization: Bearer <non-empty> -> else 401
+  if (!verifyAbdmToken(getHeader(req, "authorization"))) {
+    res.status(401).end();
+    return;
   }
 
   // 3. X-HIP-ID present, equals metaData.hipId, and approved facility -> else 403

@@ -1,10 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
-import 'package:http/http.dart' as http;
 
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
-import 'package:doctor_management_app/core/services/gateway_client.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 import 'package:doctor_management_app/core/services/places_service_stub.dart'
     if (dart.library.js) 'places_service_web.dart'
@@ -78,7 +77,7 @@ class GooglePlacesService {
   /// Whether a Google Maps key is known yet ([MapsKey]), or the API gateway
   /// is enabled. Without one there are no suggestions: the address is typed
   /// in full.
-  bool get isConfigured => GatewayClient.instance.enabled || MapsKey.isSet;
+  bool get isConfigured => ApiGateway.enabled || MapsKey.isSet;
 
   /// How far around the origin to prefer results: a city practice.
   static const double _biasRadiusMeters = 30000;
@@ -114,32 +113,14 @@ class GooglePlacesService {
       },
     };
 
-    if (GatewayClient.instance.enabled) {
-      try {
-        final body = await GatewayClient.instance.postJson(
-          '/v1/places/autocomplete',
-          requestBody,
-        );
-        ApiUsage.record(ApiService.places, feature: 'autocomplete');
-        return _parseAutocompleteBody(body, near);
-      } catch (e) {
-        ApiUsage.record(
-          ApiService.places,
-          feature: 'autocomplete',
-          error: true,
-        );
-        debugPrint('Places autocomplete failed: $e');
-        return const [];
-      }
-    }
 
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty) return const [];
+    if (apiKey.isEmpty && !ApiGateway.enabled) return const [];
 
     if (kIsWeb) return web_impl.getWebAutocomplete(trimmed);
 
     try {
-      final response = await http.post(
+      final response = await ApiGateway.post(
         Uri.parse('https://places.googleapis.com/v1/places:autocomplete'),
         headers: {'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey},
         body: jsonEncode(requestBody),
@@ -222,41 +203,27 @@ class GooglePlacesService {
     if (key.isEmpty) return null;
     if (_geocoded.containsKey(key)) return _geocoded[key];
     ({double latitude, double longitude})? result;
-    if (GatewayClient.instance.enabled) {
-      try {
-        final body = await GatewayClient.instance.postJson('/v1/maps/geocode', {
+    final apiKey = await MapsKey.load();
+    if (apiKey.isEmpty && !ApiGateway.enabled) return null;
+    try {
+      final response = await ApiGateway.get(
+        Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
           'address': address.trim(),
           'region': 'in',
-        });
-        ApiUsage.record(ApiService.places, feature: 'geocode');
+          'key': apiKey,
+        }),
+      );
+      ApiUsage.record(
+        ApiService.places,
+        feature: 'geocode',
+        error: response.statusCode != 200,
+      );
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
         result = _parseGeocodeLocation(body);
-      } catch (e) {
-        ApiUsage.record(ApiService.places, feature: 'geocode', error: true);
-        debugPrint('Geocoding failed: $e');
       }
-    } else {
-      final apiKey = await MapsKey.load();
-      if (apiKey.isEmpty) return null;
-      try {
-        final response = await http.get(
-          Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
-            'address': address.trim(),
-            'region': 'in',
-            'key': apiKey,
-          }),
-        );
-        ApiUsage.record(
-          ApiService.places,
-          feature: 'geocode',
-          error: response.statusCode != 200,
-        );
-        if (response.statusCode == 200) {
-          final body = jsonDecode(response.body) as Map<String, dynamic>;
-          result = _parseGeocodeLocation(body);
-        }
-      } catch (e) {
-        debugPrint('Geocoding failed: $e');
-      }
+    } catch (e) {
+      debugPrint('Geocoding failed: $e');
     }
     _geocoded[key] = result;
     return result;
@@ -280,24 +247,10 @@ class GooglePlacesService {
   /// The address at a point (Geocoding API). Null with no key, no match or
   /// no network.
   Future<String?> reverseGeocode(double latitude, double longitude) async {
-    if (GatewayClient.instance.enabled) {
-      try {
-        final body = await GatewayClient.instance.postJson('/v1/maps/geocode', {
-          'latitude': latitude,
-          'longitude': longitude,
-        });
-        ApiUsage.record(ApiService.places, feature: 'geocode');
-        return _parseReverseGeocodeAddress(body);
-      } catch (e) {
-        ApiUsage.record(ApiService.places, feature: 'geocode', error: true);
-        debugPrint('Reverse geocoding failed: $e');
-        return null;
-      }
-    }
     final apiKey = await MapsKey.load();
     if (apiKey.isEmpty) return null;
     try {
-      final response = await http.get(
+      final response = await ApiGateway.get(
         Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
           'latlng': '$latitude,$longitude',
           'key': apiKey,
@@ -337,29 +290,9 @@ class GooglePlacesService {
       return null;
     }
 
-    if (GatewayClient.instance.enabled) {
-      try {
-        final body = await GatewayClient.instance.postJson(
-          '/v1/places/details',
-          {
-            'placeId': placeId,
-            'fieldMask': 'id,formattedAddress,location',
-          },
-        );
-        ApiUsage.record(ApiService.places, feature: 'place_details');
-        return _parsePlaceDetails(body);
-      } catch (_) {
-        ApiUsage.record(
-          ApiService.places,
-          feature: 'place_details',
-          error: true,
-        );
-        return null;
-      }
-    }
 
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty) return null;
+    if (apiKey.isEmpty && !ApiGateway.enabled) return null;
 
     if (kIsWeb) {
       return web_impl.getWebPlaceDetails(placeId);
@@ -368,7 +301,7 @@ class GooglePlacesService {
     final uri = Uri.parse('https://places.googleapis.com/v1/places/$placeId');
 
     try {
-      final response = await http.get(
+      final response = await ApiGateway.get(
         uri,
         headers: {
           'X-Goog-Api-Key': apiKey,

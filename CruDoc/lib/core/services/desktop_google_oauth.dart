@@ -6,8 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:doctor_management_app/core/services/api_gateway.dart';
 
-import 'package:doctor_management_app/core/services/gateway_client.dart';
 
 /// Tokens from one Google sign-in in the browser.
 class DesktopGoogleTokens {
@@ -66,7 +66,7 @@ abstract final class DesktopGoogleOAuth {
       !kIsWeb && (Platform.isWindows || Platform.isLinux);
 
   /// The build carries the desktop client.
-  static bool get configured => GatewayClient.instance.enabled
+  static bool get configured => ApiGateway.enabled
       ? clientId.isNotEmpty
       : clientId.isNotEmpty && clientSecret.isNotEmpty;
 
@@ -230,29 +230,7 @@ abstract final class DesktopGoogleOAuth {
     http.Client? client,
     Map<String, String> fields,
   ) async {
-    if (GatewayClient.instance.enabled) {
-      try {
-        final body = await GatewayClient.instance.postJson(
-          '/v1/google/oauth-token',
-          {...fields, 'client': 'desktop'},
-        );
-        if (body['access_token'] is! String) {
-          debugPrint('[google-desktop] gateway token missing access_token');
-          throw const DesktopGoogleOAuthException(
-            "Google didn't accept the sign-in. Please try again.",
-          );
-        }
-        return body;
-      } on DesktopGoogleOAuthException {
-        rethrow;
-      } catch (e) {
-        debugPrint('[google-desktop] gateway token error: $e');
-        throw const DesktopGoogleOAuthException(
-          "Google didn't accept the sign-in. Please try again.",
-        );
-      }
-    }
-    final c = client ?? http.Client();
+    final c = client ?? ApiGateway.client();
     try {
       final response = await c.post(
         Uri.parse(_tokenEndpoint),

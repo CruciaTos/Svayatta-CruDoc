@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
@@ -84,28 +85,130 @@ typedef _Skin = Color Function(Color);
 ///
 /// Flat, like a sticker: solid colours, a lighter belly, bold markings and
 /// clean fins, with no outlines.
+///
+/// [effort] is how hard it is swimming (0 gliding, 1 cruising, up to 1.5 in
+/// a dart): the tail beats wider and the little fins tuck in. [beat] is where
+/// the tail is in its stroke, when the swimmer keeps its own count; [gaze]
+/// is where the eyes look, -1 up to 1 down.
+///
+/// With [faces] (head, front body, rear body, tail: -1 facing left to 1
+/// facing right) the fish has a spine of four joints. A wave runs down it as
+/// it swims, and a turn twists it joint by joint, the head coming round
+/// first and the tail last, the body curling as it goes.
+///
+/// The eyes carry the mood: [joy] (0 to 1) squeezes them into happy arcs
+/// with a blush, [droop] (0 to 1) lowers the lids as if sleepy or unwell,
+/// and [wide] (0 to 1) opens them in surprise.
 void paintFishShape(
   Canvas canvas,
   FishLook look, {
   required double seconds,
   required bool unwell,
+  double effort = 0.5,
+  double? beat,
+  double gaze = 0,
+  List<double>? faces,
+  double joy = 0,
+  double droop = 0,
+  double wide = 0,
 }) {
   Color skin(Color c) => unwell
       ? Color.lerp(c, const Color(0xFFD9CDC2), 0.58)!.withValues(alpha: c.a)
       : c;
-  final fish = _Fish(canvas, skin, seconds: seconds, unwell: unwell);
-  switch (look.kind) {
-    case FishKind.goldfish:
-      fish.goldfish(_Gold.all[look.variant]);
-    case FishKind.golden:
-      fish.goldfish(_Gold.metal, glint: !unwell);
-    case FishKind.clownfish:
-      fish.clownfish(_Clown.all[look.variant]);
-    case FishKind.blueTang:
-      fish.blueTang(_Tang.all[look.variant]);
-    case FishKind.betta:
-      fish.betta(_Betta.all[look.variant]);
+  _Fish fishOn(Canvas c) => _Fish(
+    c,
+    skin,
+    seconds: seconds,
+    unwell: unwell,
+    effort: effort,
+    beat: beat,
+    gaze: gaze,
+    joy: joy,
+    droop: droop,
+    wide: wide,
+  );
+  void draw(_Fish fish) {
+    switch (look.kind) {
+      case FishKind.goldfish:
+        fish.goldfish(_Gold.all[look.variant]);
+      case FishKind.golden:
+        fish.goldfish(_Gold.metal, glint: !unwell);
+      case FishKind.clownfish:
+        fish.clownfish(_Clown.all[look.variant]);
+      case FishKind.blueTang:
+        fish.blueTang(_Tang.all[look.variant]);
+      case FishKind.betta:
+        fish.betta(_Betta.all[look.variant]);
+    }
   }
+
+  if (unwell || faces == null) {
+    draw(fishOn(canvas));
+    return;
+  }
+
+  // Draw the whole fish once, then lay it on the four parts of the spine,
+  // each cut out and moved on its own.
+  final recorder = ui.PictureRecorder();
+  final fish = fishOn(Canvas(recorder));
+  draw(fish);
+  final picture = recorder.endRecording();
+
+  final calm = fish._calm;
+  final wave = fish.beat;
+  final f = [
+    for (final v in faces) v.abs() < 0.06 ? (v < 0 ? -0.06 : 0.06) : v,
+  ];
+  // Mid-turn, the head dips and the tail curls the other way: a C.
+  double curl(int i, double by) => by * (1 - f[i].abs()) * f[i];
+  final angle = [
+    -0.03 * math.sin(wave) * calm + curl(0, 0.45),
+    0.05 * math.sin(wave - 0.7) * calm,
+    0.09 * math.sin(wave - 1.4) * calm + curl(2, -0.25),
+    0.15 * math.sin(wave - 2.1) * calm + curl(3, -0.5),
+  ];
+
+  // Where [local] lands when the part anchored at [from] (local) to [to]
+  // (on the canvas) is turned by [a] and narrowed to [scale].
+  Offset place(Offset from, Offset to, double scale, double a, Offset local) {
+    final dx = (local.dx - from.dx) * scale, dy = local.dy - from.dy;
+    return to +
+        Offset(
+          dx * math.cos(a) - dy * math.sin(a),
+          dx * math.sin(a) + dy * math.cos(a),
+        );
+  }
+
+  const head = 5.2, neck = -1.0, waist = -6.0;
+  const middle = Offset(2, 0);
+  final headAt = place(middle, middle, f[1], angle[1], const Offset(head, 0));
+  final neckAt = place(middle, middle, f[1], angle[1], const Offset(neck, 0));
+  final waistAt = place(
+    const Offset(neck, 0),
+    neckAt,
+    f[2],
+    angle[2],
+    const Offset(waist, 0),
+  );
+
+  // Back to front, so the head ends up on top.
+  void part(Offset from, Offset to, int i, double lo, double hi) {
+    canvas.save();
+    canvas.translate(to.dx, to.dy);
+    canvas.rotate(angle[i]);
+    canvas.scale(f[i], 1);
+    canvas.translate(-from.dx, -from.dy);
+    // A little over each edge, so the joints leave no gap.
+    canvas.clipRect(Rect.fromLTRB(lo - 1.3, -40, hi + 1.3, 40));
+    canvas.drawPicture(picture);
+    canvas.restore();
+  }
+
+  part(const Offset(waist, 0), waistAt, 3, -60, waist);
+  part(const Offset(neck, 0), neckAt, 2, waist, neck);
+  part(middle, middle, 1, neck, head);
+  part(const Offset(head, 0), headAt, 0, head, 60);
+  picture.dispose();
 }
 
 /// The colours of a goldfish, plain or true gold.
@@ -527,19 +630,40 @@ class _Frayed {
 }
 
 class _Fish {
-  _Fish(this.canvas, this.skin, {required this.seconds, required this.unwell})
-    : beat = seconds * (unwell ? 2 : 4.5);
+  _Fish(
+    this.canvas,
+    this.skin, {
+    required this.seconds,
+    required this.unwell,
+    this.effort = 0.5,
+    double? beat,
+    this.gaze = 0,
+    this.joy = 0,
+    this.droop = 0,
+    this.wide = 0,
+  }) : beat = beat ?? seconds * (unwell ? 2 : 4.5);
 
   final Canvas canvas;
   final _Skin skin;
   final double seconds;
   final bool unwell;
+  final double effort;
+  final double gaze;
+  final double joy, droop, wide;
 
   /// Where the tail is in its stroke, in radians.
   final double beat;
 
-  /// How much it moves: an unwell fish barely stirs.
-  double get _calm => unwell ? 0.3 : 1.0;
+  /// How much it moves: an unwell fish barely stirs, a sprinting one beats
+  /// its tail wide.
+  double get _calm => unwell ? 0.3 : 0.75 + 0.5 * effort;
+
+  /// 0 to 1: a quick blink every few seconds.
+  double get _blink {
+    if (unwell) return 0;
+    final b = seconds % 4.6 / 0.17;
+    return b < 1 ? math.sin(math.pi * b) : 0;
+  }
 
   Paint _paint(Color c) => Paint()..color = skin(c);
 
@@ -549,7 +673,7 @@ class _Fish {
     final s = math.sin(beat);
     canvas.save();
     canvas.translate(x, 0);
-    canvas.rotate(s * 0.12 * swing * _calm);
+    canvas.rotate(s * 0.07 * swing * _calm);
     canvas.scale(1 - 0.16 * _calm * s * s, 1);
     draw();
     canvas.restore();
@@ -559,8 +683,10 @@ class _Fish {
   void _paddle(Offset base, VoidCallback draw) {
     canvas.save();
     canvas.translate(base.dx, base.dy);
+    // Fanning wide when gliding, tucked in when it is swimming hard.
+    final fan = 0.18 + 0.28 * (1 - math.min(1.0, effort));
     canvas.rotate(
-      math.sin(seconds * (unwell ? 1.6 : 5.2) + 0.8) * (unwell ? 0.08 : 0.32),
+      math.sin(seconds * (unwell ? 1.6 : 5.2) + 0.8) * (unwell ? 0.08 : fan),
     );
     canvas.translate(-base.dx, -base.dy);
     draw();
@@ -823,18 +949,60 @@ class _Fish {
 
   /// A white eye with a dark pupil looking forward, and a catchlight.
   void _eye(Offset at, {double size = 1.7}) {
-    canvas.drawCircle(at, size, Paint()..color = const Color(0xFFFFFFFF));
-    final pupil = at + Offset(size * 0.2, 0);
-    canvas.drawCircle(
-      pupil,
-      size * 0.62,
-      Paint()..color = const Color(0xFF1B1726),
-    );
-    canvas.drawCircle(
-      pupil + Offset(size * 0.22, -size * 0.24),
-      size * 0.2,
-      Paint()..color = const Color(0xFFFFFFFF),
-    );
+    final ink = const Color(0xFF1B1726);
+    final r = size * (1 + 0.22 * wide);
+    // Blinks by squashing shut, droops when sleepy, and looks where it is
+    // heading.
+    final open = (1 - 0.5 * droop) * (1 - 0.88 * _blink);
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    if (joy > 0) {
+      // A blush under the happy eye.
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(-r * 0.5, r * 1.7),
+          width: r * 2.1,
+          height: r * 1.1,
+        ),
+        Paint()..color = const Color(0xFFFF6F91).withValues(alpha: 0.5 * joy),
+      );
+    }
+    if (joy < 1) {
+      canvas.save();
+      canvas.scale(1, open);
+      final fade = 1 - joy;
+      canvas.drawCircle(
+        Offset.zero,
+        r,
+        Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: fade),
+      );
+      final pupil = Offset(r * 0.2, r * 0.26 * gaze);
+      canvas.drawCircle(
+        pupil,
+        r * 0.62,
+        Paint()..color = ink.withValues(alpha: fade),
+      );
+      canvas.drawCircle(
+        pupil + Offset(r * 0.22, -r * 0.24),
+        r * 0.2,
+        Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: fade),
+      );
+      canvas.restore();
+    }
+    if (joy > 0) {
+      // Squeezed shut with delight: an upward arc, like ^.
+      canvas.drawPath(
+        Path()
+          ..moveTo(-r * 1.0, r * 0.45)
+          ..quadraticBezierTo(0, -r * 1.25, r * 1.0, r * 0.45),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = r * 0.5
+          ..color = ink.withValues(alpha: joy),
+      );
+    }
+    canvas.restore();
   }
 
   void goldfish(_Gold gold, {bool glint = false}) {

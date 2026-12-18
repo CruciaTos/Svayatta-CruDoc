@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_varieties.dart';
@@ -127,8 +128,9 @@ void _paintRoots(Canvas canvas, int stage) {
   final reach = 0.45 + 0.55 * math.min(1, stage / 30);
   // Cream, a little see-through and soft, as roots look under water;
   // crisp white hairlines look like the glass has cracked.
-  Paint root() => _line(const Color(0xB8F3E7CC), 1)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.35);
+  Paint root() =>
+      _line(const Color(0xB8F3E7CC), 1)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.35);
   final main = root();
   final fine = root()..color = const Color(0x8CF3E7CC);
   for (var i = 0; i < _roots.length; i++) {
@@ -426,28 +428,227 @@ void paintStem(
 }
 
 /// The fish, [seconds] into its slow round of the bowl. An [unwell] one is
-/// pale, hardly moves, and keeps low by the pebbles.
+/// pale, hardly moves, and keeps low by the pebbles. At [night] (0 to 1) it
+/// gets sleepy-eyed; after a [FishCheer] it is glad.
 void paintFish(
   Canvas canvas,
   FishLook look,
   double seconds, {
   required bool unwell,
+  double night = 0,
 }) {
-  final round = 2 * math.pi * seconds / (unwell ? 34 : 17);
-  // A little left of the middle, away from the cup.
-  final x = -3 + math.sin(round) * (unwell ? 6 : 13);
-  final y = unwell
-      ? -18.0 + math.sin(round * 2.3) * 0.5
-      : -31.0 + math.sin(round * 2.3) * 2.8;
-  // Foreshortens as it turns round at each end.
-  var facing = (math.cos(round) * 3).clamp(-1.0, 1.0);
-  if (facing.abs() < 0.2) facing = facing < 0 ? -0.2 : 0.2;
-
   canvas.save();
   canvas.clipPath(_water);
-  canvas.translate(x, y);
-  canvas.scale(facing * 1.1, 1.1);
-  if (unwell) canvas.rotate(0.16);
-  paintFishShape(canvas, look, seconds: seconds, unwell: unwell);
+  if (unwell) {
+    final round = 2 * math.pi * seconds / 34;
+    final x = -3 + math.sin(round) * 6;
+    final y = -18.0 + math.sin(round * 2.3) * 0.5;
+    var facing = (math.cos(round) * 3).clamp(-1.0, 1.0);
+    if (facing.abs() < 0.2) facing = facing < 0 ? -0.2 : 0.2;
+    canvas.translate(x, y);
+    canvas.scale(facing * 1.1, 1.1);
+    canvas.rotate(0.16);
+    paintFishShape(
+      canvas,
+      look,
+      seconds: seconds,
+      unwell: true,
+      droop: 0.8,
+      gaze: 0.8,
+    );
+  } else {
+    final s = _swim(seconds);
+    canvas.save();
+    canvas.translate(s.at.dx, s.at.dy);
+    // Nose up when climbing, down when diving.
+    canvas.rotate(s.pitch);
+    canvas.scale(s.size);
+    paintFishShape(
+      canvas,
+      look,
+      seconds: seconds,
+      unwell: false,
+      effort: s.effort,
+      beat: s.beat,
+      gaze: s.gaze,
+      faces: s.faces,
+      joy: FishCheer.joyAt(seconds),
+      droop: ((night - 0.5) / 0.4).clamp(0.0, 1.0),
+      wide: s.near,
+    );
+    canvas.restore();
+    _bubbles(canvas, seconds);
+  }
   canvas.restore();
+}
+
+/// Where the fish is and how it carries itself.
+typedef _Swim = ({
+  Offset at,
+  List<double> faces,
+  double pitch,
+  double size,
+  double effort,
+  double beat,
+  double gaze,
+  double near,
+});
+
+/// The surges of its swimming: every 5.3 s it speeds up and slows down.
+const double _surge = 2 * math.pi / 5.3;
+
+/// A hard dart across the bowl every 23 s, lasting 1.1 s.
+const double _dartEvery = 23, _dartFor = 1.1, _dartPush = 4.5;
+
+/// Its wander round the bowl, in steps of [u] along an unhurried route.
+Offset _route(double u) => Offset(
+  -4 +
+      13 * math.sin(2 * math.pi * u / 17) +
+      1.5 * math.sin(2 * math.pi * u / 7.7 + 1),
+  -29 +
+      5 * math.sin(2 * math.pi * u / 11.3 + 0.7) +
+      2 * math.sin(2 * math.pi * u / 4.1),
+);
+
+/// How far along its route the fish is [t] seconds in, and the beat of its
+/// tail; the surges and the darts are in here.
+({double u, double speed, double beat}) _course(double t) {
+  final n = (t / _dartEvery).floor();
+  final s = (t - n * _dartEvery) / _dartFor;
+  final darting = s < 1;
+  final ramp =
+      n + (darting ? s - math.sin(2 * math.pi * s) / (2 * math.pi) : 1);
+  final push = darting ? (1 - math.cos(2 * math.pi * s)) / _dartFor : 0.0;
+  final steady = t - 0.55 / _surge * math.cos(_surge * t);
+  return (
+    u: steady + _dartPush * ramp + FishCheer.advanceAt(t),
+    speed:
+        1 +
+        0.55 * math.sin(_surge * t) +
+        _dartPush * push +
+        FishCheer.speedAt(t),
+    beat: 4.2 * steady + 10 * ramp + 1.2 * FishCheer.advanceAt(t),
+  );
+}
+
+/// Which way the route runs sideways [t] seconds in: 1 right, -1 left.
+double _heading(double t) {
+  final u = _course(t).u;
+  return _route(u + 0.05).dx >= _route(u - 0.05).dx ? 1.0 : -1.0;
+}
+
+/// Which way a part of the fish faces, -1 left to 1 right. It keeps its way
+/// and, round each turn, goes through the side-on squash over a second, a
+/// half second either side of the moment the route reverses.
+double _face(double t) {
+  final was = _heading(t - 0.5);
+  var before = was;
+  for (var k = 1; k <= 10; k++) {
+    final at = t - 0.5 + k * 0.1;
+    final now = _heading(at);
+    if (now != before) {
+      return now * math.sin(math.pi * (t - (at - 0.05)));
+    }
+    before = now;
+  }
+  return was;
+}
+
+/// How far ahead (and behind) of the middle each part turns: the head
+/// first, then the front body, the rear body and the tail last.
+const _leads = [0.2, 0.07, -0.08, -0.24];
+
+/// The fish [t] seconds in: it surges and glides, darts now and then,
+/// turns joint by joint, tips its nose with its path, now and then swims
+/// up to the glass.
+_Swim _swim(double t) {
+  final c = _course(t);
+  final at = _route(c.u);
+  final way = (_route(c.u + 0.05) - _route(c.u - 0.05)) * 10;
+  final faces = [for (final lead in _leads) _face(t + lead)];
+  final facing = faces[1];
+  final pitch =
+      math.atan2(way.dy * 0.4, way.dx.abs() + 1).clamp(-0.4, 0.4) * facing;
+
+  // Every 31 s it comes up close to the glass for a moment, and goes back.
+  final w = t % 31 / 5;
+  final near = w < 1 ? 0.5 - 0.5 * math.cos(2 * math.pi * w) : 0.0;
+
+  return (
+    at: at + Offset(0, 3 * near),
+    faces: faces,
+    pitch: pitch,
+    size: 1.1 + 0.2 * near,
+    effort: ((c.speed - 0.45) / 1.1).clamp(0.0, 1.5),
+    beat: c.beat,
+    gaze: (way.dy / 6).clamp(-1.0, 1.0),
+    near: near,
+  );
+}
+
+/// Small bubbles it lets go from its mouth every ten seconds or so; each
+/// rises, wobbles, and pops at the surface.
+void _bubbles(Canvas canvas, double t) {
+  const every = 9.7, first = 3.1, top = _level + 1.5;
+  const delays = [0.0, 0.4, 0.85];
+  final latest = ((t - first) / every).floor();
+  final births = <(double, int)>[
+    for (var k = math.max(0, latest - 1); k <= latest; k++)
+      for (var j = 0; j < delays.length; j++)
+        (first + every * k + delays[j], j),
+  ];
+  // While it is glad, a stream of them.
+  final glad = FishCheer.start;
+  if (glad != null) {
+    for (var i = 0; i < 9; i++) {
+      births.add((glad + 0.15 + i * 0.3, i % 3));
+    }
+  }
+  for (final (born, j) in births) {
+    {
+      final age = t - born;
+      if (age < 0) continue;
+      final from = _swim(born);
+      final nose =
+          from.at +
+          Offset(
+            math.cos(from.pitch) * 11.5 * from.faces.first * from.size,
+            math.sin(from.pitch) * 11.5 * from.faces.first * from.size,
+          );
+      final rate = 9.0 + 2.5 * j;
+      final reach = nose.dy - top;
+      if (reach <= 0) continue;
+      final rise = reach / rate;
+      if (age > rise + 0.3) continue;
+      final radius = (0.95 + 0.3 * j) * (0.7 + 0.3 * math.min(1.0, age / 0.4));
+      final x = nose.dx + math.sin(age * 5 + j * 2) * 1.3 * math.min(1.0, age);
+      if (age <= rise) {
+        final at = Offset(x, nose.dy - age * rate);
+        canvas.drawCircle(at, radius, Paint()..color = const Color(0x40FFFFFF));
+        canvas.drawCircle(
+          at,
+          radius,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.55
+            ..color = const Color(0xB3FFFFFF),
+        );
+        canvas.drawCircle(
+          at + Offset(-radius * 0.35, -radius * 0.35),
+          radius * 0.22,
+          Paint()..color = const Color(0xFFFFFFFF),
+        );
+      } else {
+        final p = (age - rise) / 0.3;
+        canvas.drawCircle(
+          Offset(x, top),
+          radius * (1 + 1.3 * p),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.5
+            ..color = Color.fromRGBO(255, 255, 255, 0.7 * (1 - p)),
+        );
+      }
+    }
+  }
 }

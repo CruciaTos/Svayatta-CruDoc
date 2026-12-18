@@ -316,6 +316,7 @@ class _FishPainter extends CustomPainter {
           FishLook.of(scene.plant!.seed),
           moving ? seconds.value + 1.4 : 1.4,
           unwell: unwell,
+          night: scene.night,
         ),
       );
     });

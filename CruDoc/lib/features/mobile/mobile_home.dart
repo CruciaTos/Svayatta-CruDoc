@@ -32,6 +32,7 @@ import 'package:doctor_management_app/features/mobile/mobile_entrance.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_notifications.dart';
+import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
@@ -983,64 +984,68 @@ class _GlanceRow extends ConsumerWidget {
     }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
-      child: HeroStatCard(
-        semanticLabel: 'Today at a glance',
-        // Taller than Consults' card, same type sizes.
-        minHeight: 126,
-        label: 'Seen today',
-        value: g == null ? '–' : '${g.seen}',
-        suffix: g == null ? null : ' /${g.total}',
-        caption: g == null
-            ? null
-            : g.total == 0
-            ? 'No appointments yet'
-            : g.stillToSee == 0
-            ? 'Everyone seen'
-            : null,
-        onTap: () => _toTab(ref, MobileTab.schedule),
-        stats: [
-          HeroStat(
-            'Waiting',
-            g == null ? '–' : '$waiting',
-            color: waiting > 0 ? mobileTone(c, MobileTone.amber).$2 : null,
-            detail: g?.averageWaitMinutes == null || waiting == 0
-                ? null
-                : '~${DashFormat.minutes(g!.averageWaitMinutes!)}',
-            onTap: () => _toTab(ref, MobileTab.schedule),
-          ),
-          // Booked, not here yet: the rest of "still to see".
-          HeroStat(
-            'Booked',
-            data.schedule == null
-                ? '–'
-                : '${data.schedule!.where((s) => s.status == ScheduleStatus.booked).length}',
-            onTap: () => _toTab(ref, MobileTab.schedule),
-          ),
-          if (ref.watch(clinicCanProvider(ClinicPermission.revenue)))
+      // The fish is glad whenever a patient is seen or money comes in.
+      child: CheerOnRise(
+        counts: [g?.seen ?? 0, collected?.today ?? 0],
+        child: HeroStatCard(
+          semanticLabel: 'Today at a glance',
+          // Taller than Consults' card, same type sizes.
+          minHeight: 126,
+          label: 'Seen today',
+          value: g == null ? '–' : '${g.seen}',
+          suffix: g == null ? null : ' /${g.total}',
+          caption: g == null
+              ? null
+              : g.total == 0
+              ? 'No appointments yet'
+              : g.stillToSee == 0
+              ? 'Everyone seen'
+              : null,
+          onTap: () => _toTab(ref, MobileTab.schedule),
+          stats: [
             HeroStat(
-              'Collected',
-              collected == null
-                  ? '–'
-                  : DashFormat.rupeesCompact(collected.today),
-              color: (collected?.today ?? 0) > 0
-                  ? mobileTone(c, MobileTone.green).$2
-                  : null,
-              onTap: () => openMobileRevenue(ref),
+              'Waiting',
+              g == null ? '–' : '$waiting',
+              color: waiting > 0 ? mobileTone(c, MobileTone.amber).$2 : null,
+              detail: g?.averageWaitMinutes == null || waiting == 0
+                  ? null
+                  : '~${DashFormat.minutes(g!.averageWaitMinutes!)}',
+              onTap: () => _toTab(ref, MobileTab.schedule),
             ),
-        ],
-        // One block per patient: seen, then waiting, then still to come.
-        // Nobody seen or waiting yet: every block would be grey "still to
-        // come", which reads as an empty box, so there is no bar.
-        bar: g == null || g.total == 0 || (g.seen == 0 && waiting == 0)
-            ? null
-            : [HeroBarPart(g.seen, c.green), HeroBarPart(waiting, c.amber)],
-        barTotal: g?.total,
-        blocks: true,
-        scene: homeDeskScene(
-          light,
-          now: data.now,
-          plant: plant,
-          onTrim: () => ref.read(moneyPlantProvider.notifier).trim(data.now),
+            // Booked, not here yet: the rest of "still to see".
+            HeroStat(
+              'Booked',
+              data.schedule == null
+                  ? '–'
+                  : '${data.schedule!.where((s) => s.status == ScheduleStatus.booked).length}',
+              onTap: () => _toTab(ref, MobileTab.schedule),
+            ),
+            if (ref.watch(clinicCanProvider(ClinicPermission.revenue)))
+              HeroStat(
+                'Collected',
+                collected == null
+                    ? '–'
+                    : DashFormat.rupeesCompact(collected.today),
+                color: (collected?.today ?? 0) > 0
+                    ? mobileTone(c, MobileTone.green).$2
+                    : null,
+                onTap: () => openMobileRevenue(ref),
+              ),
+          ],
+          // One block per patient: seen, then waiting, then still to come.
+          // Nobody seen or waiting yet: every block would be grey "still to
+          // come", which reads as an empty box, so there is no bar.
+          bar: g == null || g.total == 0 || (g.seen == 0 && waiting == 0)
+              ? null
+              : [HeroBarPart(g.seen, c.green), HeroBarPart(waiting, c.amber)],
+          barTotal: g?.total,
+          blocks: true,
+          scene: homeDeskScene(
+            light,
+            now: data.now,
+            plant: plant,
+            onTrim: () => ref.read(moneyPlantProvider.notifier).trim(data.now),
+          ),
         ),
       ),
     );

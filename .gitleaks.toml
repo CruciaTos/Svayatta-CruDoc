@@ -12,6 +12,8 @@ paths = [
   '''^CruDoc/test/''',
   '''^CruDoc/functions/test/''',
   '''^CruDoc/voice-receptionist/tests/''',
+  # Masking test fixtures with fake identifiers (e.g. a made-up ?token= URL).
+  '''^CruDoc/api-gateway/test/''',
   '''\.example$''',
   '''\.sample$''',
   '''README\.md$''',

@@ -140,6 +140,42 @@ The service account's email must be on `GATEWAY_SERVICE_ACCOUNTS`.
 `timeout` 504. A vendor's own error body is never passed on (it can echo
 patient data); Gemini's status name (e.g. `INVALID_ARGUMENT`) is.
 
+### Masking personal data (Gemini and Sarvam translate)
+
+On by default (global switch in Super Admin). Before text goes to Gemini or
+Sarvam translate the gateway replaces personal data with placeholders
+(`⟦P1⟧`, `⟦PHONE1⟧` ...) and puts the real values back in the reply (streams
+and function-call arguments included). The vault lives for one request, in
+memory only. It works **without a name list**, because the native Gemini
+route and the Python Curo server can't send one:
+
+* **Names**, by cue, in English, Hinglish and Devanagari: Mr/Mrs/Dr/Shri/Smt/
+  श्री/सौ, "Patient name:", "नाव:", s/o d/o w/o c/o, "wife of", "father: ...",
+  "referred by", "appointment for ...", greetings, "my name is", "ji/saheb".
+  Once a name is found, each of its words is masked everywhere in the request.
+  `mask.names` (optional) adds names, case/spacing-insensitive.
+* **Identifiers**: phone (+91, 0, spaces, dashes, Devanagari digits), email,
+  Aadhaar, ABHA number and address, PAN, passport, driving licence, voter id,
+  vehicle plate, patient/MRN/UHID/OPD/file/case numbers when labelled, date of
+  birth when labelled (not visit dates), postal addresses and PIN codes, GPS
+  coordinates, URLs that carry an identifier. Strings inside function-call
+  arguments and function responses are masked too; JSON fields named
+  `patientName`, `fullName`, `guardian` ... are masked whole.
+* **Never masked**: tooth numbers, doses, amounts, times, BP and lab values,
+  drug names, ordinary dates.
+* **Fail closed**: after masking, a strict re-scan (phone, email, Aadhaar,
+  ABHA, PAN, `Name:` lines) runs over everything going out. A hit means
+  `422 unmasked_personal_data`; the vendor is not called and the audit record
+  carries the outcome only, never the values.
+* **Pictures and audio** (`inlineData` / `fileData`) can't be masked. They are
+  sent as they are; a document photo can show a patient's name. When a signed-in
+  user's request has them, the audit record says `masked: "partial"`.
+* **Known blind spots**: a first name with no cue anywhere in the request
+  ("Ramesh has pain" alone), an address with no label and no PIN, names in
+  other scripts, spelled-out numbers ("nine eight seven six ..."), obfuscated
+  email ("name at gmail dot com"). Callers that know the patient's name should
+  still pass `mask.names`.
+
 ## Controls
 
 * **Kill switches and protections**: two Firestore sources, both live

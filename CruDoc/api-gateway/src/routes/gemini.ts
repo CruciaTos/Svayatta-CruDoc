@@ -15,14 +15,20 @@
  * reply, streaming included. On by default; the body's optional
  * `mask: {names: string[], off?: boolean}` adds names to hide, and `off` is
  * honoured for service callers only. The native routes can't carry `mask`, so
- * they hide identifiers by pattern alone. It runs after admit(), so who the
- * caller is never depends on the body.
+ * they hide identifiers and names by pattern and cue alone. After masking, a
+ * strict re-scan refuses the call (422 unmasked_personal_data) if anything
+ * personal still shows. Pictures and audio can't be masked: for a user's
+ * request that has them the audit says `masked: "partial"`. It runs after
+ * admit(), so who the caller is never depends on the body.
  */
 import {FastifyInstance, FastifyReply, FastifyRequest} from "fastify";
 
 import {GatewayDeps, admit, auditCall, header} from "../app";
 import {GatewayError, badRequest, notConfigured, timedOut, vendorError} from "../errors";
-import {MaskVault, StreamUnmasker, maskGeminiBody, shouldMask, unmaskGeminiReply} from "../mask";
+import {
+  MaskVault, StreamUnmasker, assertNoResidual, findResidualInGeminiBody, hasUnmaskableMedia, maskGeminiBody,
+  shouldMask, unmaskGeminiReply,
+} from "../mask";
 import {policyFor} from "../policy";
 
 const FORWARDED = [
@@ -56,7 +62,13 @@ function prepare(deps: GatewayDeps, req: FastifyRequest, modelFromPath?: string)
   for (const k of FORWARDED) if (input[k] !== undefined) body[k] = input[k];
   if (vault) {
     body = maskGeminiBody(body, vault);
-    if (req.gw) req.gw.masked = vault.size > 0;
+    // Last gate: if anything personal still shows, refuse and send nothing.
+    assertNoResidual(findResidualInGeminiBody(body));
+    if (req.gw) {
+      // Pictures and audio can't be masked, so a signed-in user's request with media is only partly masked.
+      const partial = req.gw.caller?.kind === "user" && hasUnmaskableMedia(body);
+      req.gw.masked = partial ? "partial" : vault.size > 0;
+    }
   }
   if (req.gw) req.gw.model = model;
   return {model, body, vault};

@@ -9,7 +9,9 @@ import {FastifyInstance, FastifyRequest} from "fastify";
 import {GatewayDeps, admit, header} from "../app";
 import {CONNECTOR_BY_NAME, MAX_RESPONSE_BYTES} from "../connectors";
 import {GatewayError, badRequest, timedOut, tooLarge, vendorError} from "../errors";
-import {MaskVault, maskOptionOf, maskTranslateBody, shouldMask, unmaskTranslateReply} from "../mask";
+import {
+  MaskVault, assertNoResidual, findResidualInTranslateBody, maskOptionOf, maskTranslateBody, shouldMask, unmaskTranslateReply,
+} from "../mask";
 import {IDEMPOTENCY_KEY, IdempotencyStore, StoredAnswer} from "../idempotency";
 
 const MAX_REQUEST = 25_000_000;
@@ -72,6 +74,7 @@ export function registerRelay(app: FastifyInstance, deps: GatewayDeps): void {
           const v = new MaskVault(cfg.names);
           const masked = maskTranslateBody(body, v);
           if (masked) {
+            assertNoResidual(findResidualInTranslateBody(masked));
             body = masked;
             vault = v;
           }

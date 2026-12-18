@@ -27,8 +27,12 @@ export interface AuditRecord {
   appCheck: AppCheckResult | null;
   /** Gemini model, if any. Never prompts or transcripts. */
   model?: string;
-  /** True when patient identifiers were masked before the vendor saw the text. Never the values. */
-  masked?: boolean;
+  /**
+   * True when patient identifiers were masked before the vendor saw the text;
+   * "partial" when the request also carried pictures or audio, which can't be
+   * masked. Never the values.
+   */
+  masked?: boolean | "partial";
 }
 
 export interface AuditSink {

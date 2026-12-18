@@ -15,6 +15,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/display_corners.dart';
+import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/mobile/island_geometry.dart';
 import 'package:doctor_management_app/features/mobile/island_surface.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -1092,26 +1093,27 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
                 ],
               ],
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CruIcon(
-                  CruIcons.mic,
-                  size: 15,
-                  strokeWidth: 2,
-                  color: talk ? CruBrand.ink300 : _white60,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    talk ? (hold ?? 'Hold to talk') : 'Voice off',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: MobileType.caption.tint(_white60),
+            if (voiceInputSupported)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CruIcon(
+                    CruIcons.mic,
+                    size: 15,
+                    strokeWidth: 2,
+                    color: talk ? CruBrand.ink300 : _white60,
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      talk ? (hold ?? 'Hold to talk') : 'Voice off',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MobileType.caption.tint(_white60),
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
       ],

@@ -6,6 +6,7 @@ import 'package:camera/camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -1168,28 +1169,17 @@ class _DocumentCameraPageState extends State<DocumentCameraPage>
   Future<void> _close() async {
     if (_editor != null) return _closeEditor();
     if (_pages.isEmpty) return _leave(const CameraScanResult.pages([]));
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Discard the scan?'),
-        content: Text(
-          _pages.length == 1
-              ? 'The page you scanned will not be kept.'
-              : 'The ${_pages.length} pages you scanned will not be kept.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep scanning'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
+    final discard = await showCruConfirm(
+      context,
+      title: 'Discard the scan?',
+      message: _pages.length == 1
+          ? 'The page you scanned will not be kept.'
+          : 'The ${_pages.length} pages you scanned will not be kept.',
+      cancelLabel: 'Keep scanning',
+      confirmLabel: 'Discard',
+      destructive: true,
     );
-    if (discard == true) _leave(const CameraScanResult.pages([]));
+    if (discard) _leave(const CameraScanResult.pages([]));
   }
 
   // ---- UI ----------------------------------------------------------------

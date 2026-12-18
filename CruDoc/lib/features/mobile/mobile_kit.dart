@@ -2,6 +2,8 @@ import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:math' as math;
 import 'package:inspire_blur/inspire_blur.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
+import 'package:doctor_management_app/core/ui/ios_style.dart';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
@@ -458,22 +460,32 @@ class MobileHeader extends StatelessWidget {
                 GestureDetector(
                   onTap: onTitleTap,
                   behavior: HitTestBehavior.opaque,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: MobileType.largeTitle.tint(ink),
-                        ),
+                  child: ConstrainedBox(
+                    constraints: onTitleTap != null
+                        ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                        : const BoxConstraints(),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: MobileType.largeTitle.tint(ink),
+                            ),
+                          ),
+                          if (titleTrailing != null) ...[
+                            const SizedBox(width: CruSpace.s8),
+                            titleTrailing!,
+                          ],
+                        ],
                       ),
-                      if (titleTrailing != null) ...[
-                        const SizedBox(width: CruSpace.s8),
-                        titleTrailing!,
-                      ],
-                    ],
+                    ),
                   ),
                 ),
                 if (subtitle != null) ...[
@@ -1422,6 +1434,23 @@ Future<void> showMobileActionSheet(
   required List<MobileSheetAction> actions,
 }) {
   final root = mobileRoot(context);
+  if (iosStyle) {
+    return showCruActions(
+      root,
+      title: subtitle != null ? '$title — $subtitle' : title,
+      actions: [
+        for (final a in actions)
+          CruAction(
+            label: a.label,
+            destructive: a.destructive,
+            onTap: () {
+              MobileHaptics.tap();
+              a.onTap();
+            },
+          ),
+      ],
+    );
+  }
   return showModalBottomSheet<void>(
     context: root,
     useRootNavigator: true,

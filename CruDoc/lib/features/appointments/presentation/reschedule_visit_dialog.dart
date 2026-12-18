@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -84,8 +85,8 @@ class _RescheduleVisitDialogState extends ConsumerState<RescheduleVisitDialog>
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await pickDate(
+      context,
       initialDate: _date,
       firstDate: DateTime(_date.year - 1),
       lastDate: DateTime(_date.year + 2, 12, 31),
@@ -99,7 +100,7 @@ class _RescheduleVisitDialogState extends ConsumerState<RescheduleVisitDialog>
   }
 
   Future<void> _pickTime() async {
-    final picked = await showTimePicker(context: context, initialTime: _time);
+    final picked = await pickTime(context, initialTime: _time);
     if (picked != null && mounted) {
       setState(() {
         _time = picked;

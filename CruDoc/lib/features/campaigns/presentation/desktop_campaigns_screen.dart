@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -425,24 +426,14 @@ class _RowMenu extends ConsumerWidget {
   final CampaignModel campaign;
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete this campaign?'),
-        content: const Text(
-          'Its record and the delivery log for each patient are removed.',
-        ),
-        actions: [
-          CruButton(
-            label: 'Cancel',
-            kind: CruButtonKind.secondary,
-            onPressed: () => Navigator.pop(ctx, false),
-          ),
-          CruButton(label: 'Delete', onPressed: () => Navigator.pop(ctx, true)),
-        ],
-      ),
+    final ok = await showCruConfirm(
+      context,
+      title: 'Delete this campaign?',
+      message: 'Its record and the delivery log for each patient are removed.',
+      confirmLabel: 'Delete',
+      destructive: true,
     );
-    if (ok == true) {
+    if (ok) {
       await ref
           .read(campaignRepositoryProvider)
           .deleteCampaign(campaign.doctorId, campaign.id);

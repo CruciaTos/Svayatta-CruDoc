@@ -9,6 +9,7 @@ import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
+import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/repo/consultation_note_repository.dart';
@@ -114,8 +115,7 @@ class ScribeSessionController extends ChangeNotifier {
 
   /// Notes couldn't be written, but there is a transcript worth keeping.
   bool get canSaveTranscript =>
-      _phase == ScribeSessionPhase.failed &&
-      transcript.value.trim().isNotEmpty;
+      _phase == ScribeSessionPhase.failed && transcript.value.trim().isNotEmpty;
 
   ConsultationNote? _note;
 
@@ -195,14 +195,16 @@ class ScribeSessionController extends ChangeNotifier {
 
     // Dictation: the conversation is cut into sentences at pauses, each
     // transcribed once in full, and push-to-talk can't stop it.
-    try {
-      _transcriptSub?.cancel();
-      _transcriptSub = SpeechEngine.instance.transcripts.listen(
-        _onLiveTranscript,
-      );
-      await SpeechEngine.instance.startDictation();
-    } catch (e) {
-      debugPrint('[ScribeSession] Live transcription warning: $e');
+    if (voiceInputSupported) {
+      try {
+        _transcriptSub?.cancel();
+        _transcriptSub = SpeechEngine.instance.transcripts.listen(
+          _onLiveTranscript,
+        );
+        await SpeechEngine.instance.startDictation();
+      } catch (e) {
+        debugPrint('[ScribeSession] Live transcription warning: $e');
+      }
     }
 
     if (!kIsWeb) {
@@ -252,9 +254,7 @@ class ScribeSessionController extends ChangeNotifier {
       // The sentence being spoken: each pass replaces the last.
       _speaking = text;
     }
-    transcript.value = _speaking.isEmpty
-        ? _heard
-        : '$_heard $_speaking'.trim();
+    transcript.value = _speaking.isEmpty ? _heard : '$_heard $_speaking'.trim();
   }
 
   Future<void> pause() async {
@@ -264,7 +264,9 @@ class ScribeSessionController extends ChangeNotifier {
     } catch (e) {
       debugPrint('[ScribeSession] Pause failed: $e');
     }
-    unawaited(SpeechEngine.instance.stopDictation());
+    if (voiceInputSupported) {
+      unawaited(SpeechEngine.instance.stopDictation());
+    }
     _stopwatch.stop();
     levels.value = List<double>.filled(levelCount, 0);
     _phase = ScribeSessionPhase.paused;
@@ -278,7 +280,9 @@ class ScribeSessionController extends ChangeNotifier {
     } catch (e) {
       debugPrint('[ScribeSession] Resume failed: $e');
     }
-    unawaited(SpeechEngine.instance.startDictation());
+    if (voiceInputSupported) {
+      unawaited(SpeechEngine.instance.startDictation());
+    }
     _stopwatch.start();
     _phase = ScribeSessionPhase.recording;
     _notify();
@@ -482,7 +486,9 @@ class ScribeSessionController extends ChangeNotifier {
     _amplitudeSub = null;
     // The sentence being spoken is transcribed before the transcript
     // closes, so the end of the consultation isn't lost.
-    await SpeechEngine.instance.stopDictation(keepLast: !cancel);
+    if (voiceInputSupported) {
+      await SpeechEngine.instance.stopDictation(keepLast: !cancel);
+    }
     await _transcriptSub?.cancel();
     _transcriptSub = null;
     VoiceBus.openKind.value = null;
@@ -557,7 +563,9 @@ class ScribeSessionController extends ChangeNotifier {
     _amplitudeSub?.cancel();
     _transcriptSub?.cancel();
     _transcriptSub = null;
-    unawaited(SpeechEngine.instance.stopDictation(keepLast: false));
+    if (voiceInputSupported) {
+      unawaited(SpeechEngine.instance.stopDictation(keepLast: false));
+    }
     VoiceBus.openKind.value = null;
     final path = _audioPath;
     _audioPath = null;

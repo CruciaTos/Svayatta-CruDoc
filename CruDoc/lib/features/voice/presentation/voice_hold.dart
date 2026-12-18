@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_controller.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -50,6 +51,7 @@ abstract final class VoiceHold {
     required VoidCallback stop,
     required ValueListenable<double> level,
   }) {
+    if (!voiceInputSupported) return;
     _start = start;
     _stop = stop;
     _level = level;
@@ -132,6 +134,7 @@ class _BarHold extends LongPressGestureRecognizer {
 
   @override
   bool isPointerAllowed(PointerDownEvent event) =>
+      voiceInputSupported &&
       VoiceHold.available &&
       VoiceHold.session.value == null &&
       super.isPointerAllowed(event);
@@ -153,6 +156,7 @@ class _PageHold extends LongPressGestureRecognizer {
 
   @override
   bool isPointerAllowed(PointerDownEvent event) =>
+      voiceInputSupported &&
       VoiceHold.available &&
       VoiceHold.session.value == null &&
       !TutorialController.isShowing &&
@@ -168,19 +172,22 @@ class VoiceHoldPage extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => RawGestureDetector(
-    behavior: HitTestBehavior.translucent,
-    excludeFromSemantics: true,
-    gestures: {
-      _PageHold: GestureRecognizerFactoryWithHandlers<_PageHold>(
-        _PageHold.new,
-        (r) =>
-            r.onLongPressStart = (d) =>
-                VoiceHold.begin(d.globalPosition, viewId: r.viewId),
-      ),
-    },
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    if (!voiceInputSupported) return child;
+    return RawGestureDetector(
+      behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
+      gestures: {
+        _PageHold: GestureRecognizerFactoryWithHandlers<_PageHold>(
+          _PageHold.new,
+          (r) =>
+              r.onLongPressStart = (d) =>
+                  VoiceHold.begin(d.globalPosition, viewId: r.viewId),
+        ),
+      },
+      child: child,
+    );
+  }
 }
 
 /// A surface where a still finger means something else (drawing, an image
@@ -222,39 +229,42 @@ class _VoiceHoldBarState extends State<VoiceHoldBar> {
   }
 
   @override
-  Widget build(BuildContext context) => RawGestureDetector(
-    behavior: HitTestBehavior.opaque,
-    excludeFromSemantics: true,
-    gestures: {
-      _BarHold: GestureRecognizerFactoryWithHandlers<_BarHold>(
-        _BarHold.new,
-        (r) =>
-            r.onLongPressStart = (d) =>
-                VoiceHold.begin(d.globalPosition, viewId: r.viewId),
-      ),
-    },
-    child: Stack(
-      fit: StackFit.passthrough,
-      children: [
-        widget.child,
-        Positioned.fill(
-          child: _HoldReveal(
-            onBar: true,
-            builder: (context, wave) => ClipPath(
-              clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-              child: CustomPaint(
-                painter: _BarWave(wave, context.cru.ai),
-                child: ClipPath(
-                  clipper: _CircleClip(wave),
-                  child: const _BarListening(),
+  Widget build(BuildContext context) {
+    if (!voiceInputSupported) return widget.child;
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      gestures: {
+        _BarHold: GestureRecognizerFactoryWithHandlers<_BarHold>(
+          _BarHold.new,
+          (r) =>
+              r.onLongPressStart = (d) =>
+                  VoiceHold.begin(d.globalPosition, viewId: r.viewId),
+        ),
+      },
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          widget.child,
+          Positioned.fill(
+            child: _HoldReveal(
+              onBar: true,
+              builder: (context, wave) => ClipPath(
+                clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+                child: CustomPaint(
+                  painter: _BarWave(wave, context.cru.ai),
+                  child: ClipPath(
+                    clipper: _CircleClip(wave),
+                    child: const _BarListening(),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 /// The wave over the whole screen. A tap anywhere stops. Without a bottom

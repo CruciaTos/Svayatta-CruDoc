@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -156,25 +157,12 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
     return from.clamp(0, n - 1);
   }
 
-  Future<bool> _confirm(String title, String yes) async {
-    final r = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(title),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: Text(yes),
-          ),
-        ],
-      ),
-    );
-    return r ?? false;
-  }
+  Future<bool> _confirm(String title, String yes) => showCruConfirm(
+    context,
+    title: title,
+    confirmLabel: yes,
+    destructive: true,
+  );
 
   String _hhmm(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';

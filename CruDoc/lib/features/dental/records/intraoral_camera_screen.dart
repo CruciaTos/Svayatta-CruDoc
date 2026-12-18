@@ -1,6 +1,7 @@
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -247,27 +248,16 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
 
   Future<bool> _confirmLeave() async {
     if (_shots.isEmpty) return true;
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Discard photos?'),
-        content: Text(
+    return showCruConfirm(
+      context,
+      title: 'Discard photos?',
+      message:
           '${_shots.length} photo${_shots.length == 1 ? ' is' : 's are'} '
           'not saved to the patient yet.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep editing'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
+      cancelLabel: 'Keep editing',
+      confirmLabel: 'Discard',
+      destructive: true,
     );
-    return leave ?? false;
   }
 
   Future<void> _editShot(int index) async {

@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:intl/intl.dart';
 
@@ -364,8 +365,8 @@ class _MedicalReportGenerationSheetState
   Widget _buildDatePicker() {
     return InkWell(
       onTap: () async {
-        final pickedDate = await showDatePicker(
-          context: context,
+        final pickedDate = await pickDate(
+          context,
           initialDate: _reportDate,
           firstDate: DateTime(2020),
           lastDate: DateTime(2030),

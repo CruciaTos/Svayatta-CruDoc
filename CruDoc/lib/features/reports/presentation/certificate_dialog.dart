@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:intl/intl.dart';
 
@@ -172,8 +173,8 @@ class _CertificateDialogState extends State<CertificateDialog> {
                       placeholder: 'Select date',
                       value: DateFormat('d MMM yyyy').format(_fromDate),
                       onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
+                        final picked = await pickDate(
+                          context,
                           initialDate: _fromDate,
                           firstDate: DateTime(2020),
                           lastDate: DateTime.now().add(
@@ -198,8 +199,8 @@ class _CertificateDialogState extends State<CertificateDialog> {
                         placeholder: 'Select date',
                         value: DateFormat('d MMM yyyy').format(_toDate),
                         onTap: () async {
-                          final picked = await showDatePicker(
-                            context: context,
+                          final picked = await pickDate(
+                            context,
                             initialDate: _toDate,
                             firstDate: _fromDate,
                             lastDate: DateTime.now().add(

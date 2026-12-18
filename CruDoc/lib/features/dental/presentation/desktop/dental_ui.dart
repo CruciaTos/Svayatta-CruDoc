@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:intl/intl.dart';
 
@@ -160,8 +161,8 @@ Future<DateTime?> pickDentalDate(
   String? helpText,
   DateTime? last,
 }) {
-  return showDatePicker(
-    context: context,
+  return pickDate(
+    context,
     initialDate: initial,
     firstDate: DateTime(2015),
     lastDate: last ?? DateTime.now().add(const Duration(days: 365)),

@@ -16,7 +16,7 @@ export const BASE_MODULES = ["dashboard", "patients", "appointments", "inventory
 // so a tampered client cannot smuggle in unknown entitlements. Keep in sync
 // with crudoc_shared/subscription/feature_catalog.dart and
 // DoctorFeatureGuard.defaultModules.
-const VALID_MODULES = new Set<string>([
+export const VALID_MODULES = new Set<string>([
   ...BASE_MODULES,
   "revenue",
   "home_visits",
@@ -28,6 +28,12 @@ const VALID_MODULES = new Set<string>([
   "campaigns",
   "scribe",
 ]);
+
+/** Returns true if [key] is a recognised paid (non-base) module key. */
+export function isPaidModule(key: string): boolean {
+  const k = key.toLowerCase().trim();
+  return VALID_MODULES.has(k) && !BASE_MODULES.includes(k);
+}
 
 // One paid cycle, and the trial, both run 30 days.
 const PLAN_DAYS = 30;
@@ -103,6 +109,8 @@ export function writePaidPlan(
       enabledModules: modules,
       status: "active",
       expiresDate: validUntil,
+      paidPlanModules: modules,
+      paidPlanExpires: validUntil,
       allowMultiDevice,
       lastPaymentDate: now,
       lastTransactionId: transactionId,
@@ -142,6 +150,115 @@ export function writePaidPlan(
   });
 
   return {transactionId, validUntil};
+}
+
+/**
+ * Pure entitlement merger combining a UPI paid plan and per-module Apple
+ * App Store subscriptions. Base modules are always retained.
+ */
+export function mergeEntitlements(input: {
+  nowMs: number;
+  paidPlanModules?: string[];
+  paidPlanExpiresMs?: number;
+  appleSubs?: Record<string, {expiresMs: number}>;
+}): {modules: string[]; expiresMs: number; active: boolean} {
+  const {nowMs, paidPlanModules, paidPlanExpiresMs, appleSubs} = input;
+  const raw: string[] = [];
+  let latest = 0;
+
+  if (typeof paidPlanExpiresMs === "number" && paidPlanExpiresMs > nowMs) {
+    if (Array.isArray(paidPlanModules)) {
+      raw.push(...paidPlanModules);
+    }
+    if (paidPlanExpiresMs > latest) latest = paidPlanExpiresMs;
+  }
+
+  if (appleSubs && typeof appleSubs === "object") {
+    for (const [mod, sub] of Object.entries(appleSubs)) {
+      if (sub && typeof sub.expiresMs === "number" && sub.expiresMs > nowMs) {
+        raw.push(mod);
+        if (sub.expiresMs > latest) latest = sub.expiresMs;
+      }
+    }
+  }
+
+  const modules = sanitiseModules(raw);
+  return {
+    modules,
+    expiresMs: latest,
+    active: latest > nowMs,
+  };
+}
+
+/**
+ * Recomputes and writes a doctor's active modules and expiry from both their
+ * UPI paid plan and their Apple subscriptions, inside [tx].
+ */
+export function applyEntitlements(
+  tx: admin.firestore.Transaction,
+  uid: string,
+  user: admin.firestore.DocumentData,
+  appleSubs?: Record<string, {expiresMs: number}>,
+): {modules: string[]; expiresMs: number; active: boolean} {
+  const db = admin.firestore();
+  let paidPlanModules = Array.isArray(user.paidPlanModules) ?
+    user.paidPlanModules.map((m: unknown) => String(m)) :
+    undefined;
+  let paidPlanExpiresMs =
+    user.paidPlanExpires instanceof Timestamp ?
+      user.paidPlanExpires.toMillis() :
+      0;
+  // A plan or trial from before paidPlanModules existed: its modules are the
+  // current enabledModules until the current expiresDate. Without this, a
+  // first Apple purchase would switch the rest of a running plan off.
+  if (
+    paidPlanModules === undefined &&
+    String(user.lastPaymentMethod ?? "") !== "apple" &&
+    ["active", "trial"].includes(String(user.status ?? "").toLowerCase()) &&
+    user.expiresDate instanceof Timestamp &&
+    user.expiresDate.toMillis() > Date.now() &&
+    Array.isArray(user.enabledModules)
+  ) {
+    paidPlanModules = user.enabledModules.map((m: unknown) => String(m));
+    paidPlanExpiresMs = user.expiresDate.toMillis();
+  }
+  const effectiveAppleSubs = appleSubs ??
+    (user.appleSubs && typeof user.appleSubs === "object" ?
+      user.appleSubs as Record<string, {expiresMs: number}> :
+      undefined);
+
+  const result = mergeEntitlements({
+    nowMs: Date.now(),
+    paidPlanModules,
+    paidPlanExpiresMs,
+    appleSubs: effectiveAppleSubs,
+  });
+  const allowMultiDevice = result.modules.includes("multi_device_access");
+  const expiresDate = Timestamp.fromMillis(result.expiresMs);
+  const now = Timestamp.now();
+
+  tx.set(
+    db.collection("users").doc(uid),
+    {
+      enabledModules: result.modules,
+      expiresDate,
+      status: result.active ? "active" : "expired",
+      allowMultiDevice,
+    },
+    {merge: true},
+  );
+  tx.set(
+    db.collection("doctor_settings").doc(uid),
+    {
+      doctorId: uid,
+      enabledModules: result.modules,
+      allowMultiDevice,
+      lastModified: now,
+    },
+    {merge: true},
+  );
+
+  return result;
 }
 
 /**

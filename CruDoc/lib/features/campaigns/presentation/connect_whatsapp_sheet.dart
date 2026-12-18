@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -94,28 +95,16 @@ class _ConnectWhatsAppSheetState extends ConsumerState<ConnectWhatsAppSheet> {
   }
 
   Future<void> _disconnect() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Disconnect WhatsApp?'),
-        content: const Text(
+    final confirm = await showCruConfirm(
+      context,
+      title: 'Disconnect WhatsApp?',
+      message:
           'CruDoc will stop sending reminders and campaigns from your number. '
           'Your WhatsApp Business app on your phone is not affected.',
-        ),
-        actions: [
-          CruButton(
-            label: 'Cancel',
-            kind: CruButtonKind.secondary,
-            onPressed: () => Navigator.pop(ctx, false),
-          ),
-          CruButton(
-            label: 'Disconnect',
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-      ),
+      confirmLabel: 'Disconnect',
+      destructive: true,
     );
-    if (confirm != true || !mounted) return;
+    if (!confirm || !mounted) return;
 
     setState(() {
       _busy = true;

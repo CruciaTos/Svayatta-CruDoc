@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
+import 'package:doctor_management_app/core/ui/cru_glass.dart';
+import 'package:doctor_management_app/core/ui/ios_style.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
@@ -90,63 +92,99 @@ class MobileNavPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The rim: a white-to-grey ring around the blue bar.
+    // The rim: a white-to-grey ring around the blue bar, or frosted glass
+    // on iPhone when Low-end mode is off.
     return ValueListenableBuilder<bool>(
       valueListenable: LowEndMode.enabled,
-      builder: (context, lowEnd, _) => Container(
-        height: height,
-        padding: const EdgeInsets.all(rim),
-        decoration: ShapeDecoration(
-          shape: const StadiumBorder(),
-          gradient: const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFFFFFFFF), Color(0xFFE2E7EF), Color(0xFFA9B3C2)],
-            stops: [0, 0.5, 1],
-          ),
-          // Low-end mode drops the lift shadow (a blurred layer).
-          shadows: lowEnd
-              ? const []
-              : [
-                  BoxShadow(
-                    color: const Color(0xFF1E3A8A).withValues(alpha: 0.22),
-                    blurRadius: 22,
-                    offset: const Offset(0, 8),
-                  ),
-                  BoxShadow(
-                    color: const Color(0xFF0F172A).withValues(alpha: 0.10),
-                    blurRadius: 3,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-        ),
-        child: DecoratedBox(
-          decoration: const ShapeDecoration(
-            shape: StadiumBorder(),
-            gradient: _gradient,
-          ),
-          // Pressed-in edges: a highlight inside the top, a shade inside the
-          // bottom.
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: ShapeDecoration(
-              shape: const StadiumBorder(),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: const [0, 0.22, 0.7, 1],
-                colors: [
-                  Colors.white.withValues(alpha: 0.26),
-                  Colors.white.withValues(alpha: 0),
-                  Colors.black.withValues(alpha: 0),
-                  Colors.black.withValues(alpha: 0.16),
-                ],
+      builder: (context, lowEnd, _) {
+        if (iosGlass) {
+          final c = context.cru;
+          return Container(
+            height: height,
+            padding: const EdgeInsets.all(rim),
+            // The hairline is painted on top: as a decoration border it would
+            // pad the pill by 0.5 px a side and squeeze the last tab.
+            foregroundDecoration: ShapeDecoration(
+              shape: StadiumBorder(
+                side: BorderSide(color: c.cardBorder, width: 0.5),
               ),
             ),
-            child: VoiceHoldBar(child: child),
+            decoration: ShapeDecoration(
+              shape: const StadiumBorder(),
+              shadows: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.12),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                ),
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.06),
+                  blurRadius: 3,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
+            child: CruGlass(
+              radius: BorderRadius.circular(height / 2),
+              child: VoiceHoldBar(child: child),
+            ),
+          );
+        }
+        return Container(
+          height: height,
+          padding: const EdgeInsets.all(rim),
+          decoration: ShapeDecoration(
+            shape: const StadiumBorder(),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFFFFFFF), Color(0xFFE2E7EF), Color(0xFFA9B3C2)],
+              stops: [0, 0.5, 1],
+            ),
+            // Low-end mode drops the lift shadow (a blurred layer).
+            shadows: lowEnd
+                ? const []
+                : [
+                    BoxShadow(
+                      color: const Color(0xFF1E3A8A).withValues(alpha: 0.22),
+                      blurRadius: 22,
+                      offset: const Offset(0, 8),
+                    ),
+                    BoxShadow(
+                      color: const Color(0xFF0F172A).withValues(alpha: 0.10),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
           ),
-        ),
-      ),
+          child: DecoratedBox(
+            decoration: const ShapeDecoration(
+              shape: StadiumBorder(),
+              gradient: _gradient,
+            ),
+            // Pressed-in edges: a highlight inside the top, a shade inside the
+            // bottom.
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: ShapeDecoration(
+                shape: const StadiumBorder(),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0, 0.22, 0.7, 1],
+                  colors: [
+                    Colors.white.withValues(alpha: 0.26),
+                    Colors.white.withValues(alpha: 0),
+                    Colors.black.withValues(alpha: 0),
+                    Colors.black.withValues(alpha: 0.16),
+                  ],
+                ),
+              ),
+              child: VoiceHoldBar(child: child),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -256,53 +294,67 @@ class _MobileNavBarState extends State<MobileNavBar> {
           onHorizontalDragUpdate: (d) => _dragTo(d.localPosition.dx, slot),
           onHorizontalDragEnd: (_) => _settle(),
           onHorizontalDragCancel: _settle,
-          child: MobileNavPill(
-            child: _PageSource(
-              controller: widget.controller,
-              page: () => _page,
-              builder: (context, page) {
-                final inner = MobileMetrics.navHeight - _rim * 2;
-                return Stack(
-                  children: [
-                    Positioned(
-                      left: page.clamp(0.0, _count - 1.0) * slot + 4,
-                      top: 4,
-                      width: slot - 8,
-                      height: inner - 8,
-                      child: AnimatedScale(
-                        scale: _dragging ? 1.12 : 1,
-                        duration: CruMotion.fast,
-                        curve: CruMotion.curve,
-                        child: _Lens(lifted: _dragging),
-                      ),
-                    ),
-                    Row(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: LowEndMode.enabled,
+            builder: (context, _, _) {
+              final glass = iosGlass;
+              return MobileNavPill(
+                child: _PageSource(
+                  controller: widget.controller,
+                  page: () => _page,
+                  builder: (context, page) {
+                    final inner = MobileMetrics.navHeight - _rim * 2;
+                    return Stack(
                       children: [
-                        for (var i = 0; i < _count; i++)
-                          SizedBox(
-                            width: slot,
-                            child: _cursorTarget(
-                              i,
-                              TutorialAnchor.maybe(
-                                target: widget.items[i].tutorialTarget,
-                                shape: TutorialShape.circle,
-                                child: _Item(
-                                  item: widget.items[i],
-                                  // 1 on the tab, 0 one tab away or more.
-                                  focus: (1 - (page.clamp(0.0, _count - 1.0) - i).abs())
-                                      .clamp(0.0, 1.0),
-                                  badge: widget.badges[i] ?? 0,
-                                  showLabel: widget.showLabels,
+                        Positioned(
+                          left: page.clamp(0.0, _count - 1.0) * slot + 4,
+                          top: 4,
+                          width: slot - 8,
+                          height: inner - 8,
+                          child: AnimatedScale(
+                            scale: _dragging ? 1.12 : 1,
+                            duration: CruMotion.fast,
+                            curve: CruMotion.curve,
+                            child: _Lens(lifted: _dragging, glass: glass),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            for (var i = 0; i < _count; i++)
+                              SizedBox(
+                                width: slot,
+                                child: _cursorTarget(
+                                  i,
+                                  TutorialAnchor.maybe(
+                                    target: widget.items[i].tutorialTarget,
+                                    shape: TutorialShape.circle,
+                                    child: _Item(
+                                      item: widget.items[i],
+                                      // 1 on the tab, 0 one tab away or more.
+                                      focus:
+                                          (1 -
+                                                  (page.clamp(
+                                                            0.0,
+                                                            _count - 1.0,
+                                                          ) -
+                                                          i)
+                                                      .abs())
+                                              .clamp(0.0, 1.0),
+                                      badge: widget.badges[i] ?? 0,
+                                      showLabel: widget.showLabels,
+                                      glass: glass,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
+                          ],
+                        ),
                       ],
-                    ),
-                  ],
-                );
-              },
-            ),
+                    );
+                  },
+                ),
+              );
+            },
           ),
         );
       },
@@ -343,17 +395,21 @@ class _PageSource extends StatelessWidget {
 
 /// The current tab's shade: see-through white with a crisp white border.
 class _Lens extends StatelessWidget {
-  const _Lens({required this.lifted});
+  const _Lens({required this.lifted, required this.glass});
 
   final bool lifted;
+  final bool glass;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.cru;
     return AnimatedContainer(
       duration: CruMotion.fast,
       curve: CruMotion.curve,
       decoration: ShapeDecoration(
-        color: Colors.white.withValues(alpha: lifted ? 0.94 : 1),
+        color: glass
+            ? c.accent.withValues(alpha: lifted ? 0.20 : 0.14)
+            : Colors.white.withValues(alpha: lifted ? 0.94 : 1),
         shape: const StadiumBorder(),
       ),
     );
@@ -366,20 +422,29 @@ class _Item extends StatelessWidget {
     required this.focus,
     required this.badge,
     this.showLabel = false,
+    required this.glass,
   });
 
   final MobileNavItem item;
   final double focus;
   final int badge;
   final bool showLabel;
+  final bool glass;
 
   @override
   Widget build(BuildContext context) {
-    final color = Color.lerp(
-      Colors.white.withValues(alpha: 0.78),
-      const Color(0xFF2B4BDB),
-      Curves.easeOut.transform(focus),
-    )!;
+    final c = context.cru;
+    final color = glass
+        ? Color.lerp(
+            c.label2,
+            c.accentText,
+            Curves.easeOut.transform(focus),
+          )!
+        : Color.lerp(
+            Colors.white.withValues(alpha: 0.78),
+            const Color(0xFF2B4BDB),
+            Curves.easeOut.transform(focus),
+          )!;
     return Semantics(
       button: true,
       selected: focus > 0.5,
@@ -435,7 +500,7 @@ class _Item extends StatelessWidget {
                     color: const Color(0xFFFF9F0A),
                     shape: StadiumBorder(
                       side: BorderSide(
-                        color: const Color(0xFF2B4BDB),
+                        color: glass ? c.surface : const Color(0xFF2B4BDB),
                         width: 1.5,
                       ),
                     ),

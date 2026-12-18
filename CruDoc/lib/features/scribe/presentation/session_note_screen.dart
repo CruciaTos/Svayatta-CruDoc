@@ -1,5 +1,6 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -169,24 +170,15 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
       _stopEditing();
       return true;
     }
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Discard your changes?'),
-        content: const Text('The session note stays as it was.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep editing'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
+    final discard = await showCruConfirm(
+      context,
+      title: 'Discard your changes?',
+      message: 'The session note stays as it was.',
+      cancelLabel: 'Keep editing',
+      confirmLabel: 'Discard',
+      destructive: true,
     );
-    if (discard == true && mounted) {
+    if (discard && mounted) {
       _stopEditing();
       return true;
     }

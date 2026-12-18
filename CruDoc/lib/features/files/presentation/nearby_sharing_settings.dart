@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,28 +91,16 @@ class _NearbySharingSettingsCardState
   }
 
   Future<void> _removeDevice(LanDevice device) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Remove “${device.name}”?'),
-        content: const Text(
+    final ok = await showCruConfirm(
+      context,
+      title: 'Remove “${device.name}”?',
+      message:
           'It will no longer be trusted for direct Wi-Fi transfers until registered again.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Remove',
+      destructive: true,
     );
 
-    if (ok == true) {
+    if (ok) {
       final clinicId = FilesRepository.instance.doctorId;
       await DeviceRegistryService.instance.removeDevice(
         clinicId: clinicId,

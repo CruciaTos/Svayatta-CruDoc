@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/revenue/data/accounts_repository.dart';
 import 'package:doctor_management_app/features/revenue/domain/accounts.dart';
@@ -220,8 +221,8 @@ class _MoveMoneyDialogState extends ConsumerState<_MoveMoneyDialog>
                   placeholder: 'Pick a date',
                   onTap: () async {
                     final now = DateTime.now();
-                    final picked = await showDatePicker(
-                      context: context,
+                    final picked = await pickDate(
+                      context,
                       initialDate: _date ?? now,
                       firstDate: dayOf(first.isAfter(now) ? now : first),
                       lastDate: now,

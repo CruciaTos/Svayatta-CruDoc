@@ -15,8 +15,10 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 import 'package:doctor_management_app/features/voice/services/voice_timing.dart';
 import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
+import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/voice/services/fast_lane.dart';
 
 /// One transcript update. [isFinal] is true once the doctor lets go of the
@@ -152,7 +154,7 @@ class SpeechEngine {
 
   Future<void> setHandsFree(bool on) async {
     // Phones listen only while the island is held (or after a tap).
-    if (onPhone) return;
+    if (!voiceInputSupported || onPhone) return;
     await init();
     await _ensureMic();
     _handsFree = on;
@@ -163,6 +165,7 @@ class SpeechEngine {
   /// [VoiceTranscript.dictation] set: live partials for the sentence being
   /// spoken, and a final for each sentence once the speaker pauses.
   Future<void> startDictation() async {
+    if (!voiceInputSupported) return;
     // The phone's recognizer stops at every pause and can't share the mic
     // with the scribe's recording.
     if (onPhone) {
@@ -222,6 +225,7 @@ class SpeechEngine {
 
   /// Loads the model (or starts the GPU server). Safe to call repeatedly.
   Future<void> init() => _initFuture ??= () async {
+    if (!voiceInputSupported) return;
     if (onPhone) return _initPhone();
     await (model == 'server' ? _startServer() : _spawnWorker());
     try {
@@ -424,7 +428,7 @@ class SpeechEngine {
   /// Starts listening. Call on talk-key down. Ignored while dictating:
   /// the scribe owns the mic then, and cuts sentences itself.
   Future<void> start() async {
-    if (_dictating) return;
+    if (!voiceInputSupported || _dictating) return;
     VoiceTiming.press();
     if (onPhone) {
       _phoneHeld = true;
@@ -436,7 +440,7 @@ class SpeechEngine {
   /// Phones: listens until the speaker pauses, for a tap on the mic
   /// rather than a hold.
   Future<void> listenOnce() async {
-    if (_dictating || !onPhone) return;
+    if (!voiceInputSupported || _dictating || !onPhone) return;
     VoiceTiming.press();
     _phoneHeld = false;
     await _beginOnPhone(held: false);
@@ -570,6 +574,7 @@ class SpeechEngine {
   /// partials as it's spoken, and the final soon after [_streamedFinal]
   /// says it ended. Null when the relay can't be reached.
   Future<WebSocket?> _openStream(int utterance, bool dictation) async {
+    if (onPhone && !await AiConsent.granted) return null;
     final done = Completer<(String, int)>();
     // A stream that fails while nobody waits is not an error to report.
     done.future.ignore();
@@ -1088,6 +1093,7 @@ class SpeechEngine {
   /// The fallback when the relay isn't used: the utterance sent to the
   /// `voiceTranscribe` Cloud Function. Null when that can't be done either.
   Future<String?> _transcribeWhole(Float32List clip) async {
+    if (!await AiConsent.granted) return null;
     final clinic = ClinicSession.instance.tenantId;
     if (clinic == null || clip.isEmpty) return null;
     try {

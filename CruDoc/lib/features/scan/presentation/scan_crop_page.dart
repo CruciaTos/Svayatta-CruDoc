@@ -1,7 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import 'package:doctor_management_app/core/ui/ios_style.dart';
 
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/scan/data/docscan/page_crop.dart';
@@ -80,22 +83,31 @@ class ScanCropPage extends StatefulWidget {
     int total = 1,
     String closeLabel = 'Cancel',
   }) {
+    Widget pageBuilder(BuildContext _) => ScanCropPage(
+      display: display,
+      width: width,
+      height: height,
+      original: original,
+      turns: turns,
+      skippable: skippable,
+      position: position,
+      total: total,
+      closeLabel: closeLabel,
+    );
+    if (iosStyle) {
+      return Navigator.of(context, rootNavigator: true).push<CropResult>(
+        CupertinoPageRoute<CropResult>(
+          fullscreenDialog: true,
+          builder: pageBuilder,
+        ),
+      );
+    }
     return Navigator.of(context, rootNavigator: true).push<CropResult>(
       PageRouteBuilder<CropResult>(
         fullscreenDialog: true,
         transitionDuration: CruMotion.of(context, CruMotion.fast),
         reverseTransitionDuration: CruMotion.of(context, CruMotion.fast),
-        pageBuilder: (_, _, _) => ScanCropPage(
-          display: display,
-          width: width,
-          height: height,
-          original: original,
-          turns: turns,
-          skippable: skippable,
-          position: position,
-          total: total,
-          closeLabel: closeLabel,
-        ),
+        pageBuilder: (ctx, _, _) => pageBuilder(ctx),
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
           opacity: animation.drive(CurveTween(curve: CruMotion.curve)),
           child: child,

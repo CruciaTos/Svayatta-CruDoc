@@ -453,21 +453,28 @@ extension _ScanReviewActions on _ScanReviewPageState {
     String yes, {
     Widget? footer,
   }) async {
+    if (footer == null) {
+      return showCruConfirm(
+        context,
+        title: title,
+        message: body,
+        confirmLabel: yes,
+        destructive: true,
+      );
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title),
-        content: footer == null
-            ? Text(body)
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(body),
-                  const SizedBox(height: CruSpace.s12),
-                  footer,
-                ],
-              ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(body),
+            const SizedBox(height: CruSpace.s12),
+            footer,
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),

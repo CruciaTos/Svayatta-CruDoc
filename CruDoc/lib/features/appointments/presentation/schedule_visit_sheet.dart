@@ -4,6 +4,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -185,8 +187,8 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
 
   Future<void> _pickDate() async {
     final firstDate = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await pickDate(
+      context,
       initialDate: _selectedDate.isBefore(firstDate)
           ? firstDate
           : _selectedDate,
@@ -197,8 +199,8 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
   }
 
   Future<void> _pickTime() async {
-    final picked = await showTimePicker(
-      context: context,
+    final picked = await pickTime(
+      context,
       initialTime: _selectedTime,
     );
     if (picked != null) setState(() => _selectedTime = picked);
@@ -349,32 +351,15 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
       if (!mounted) return;
       setState(() => _isSaving = false);
 
-      final c = context.cru;
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: c.surface,
-          surfaceTintColor: c.surface.withValues(alpha: 0),
-          title: Text('Overlapping visit', style: CruType.title2.tint(c.label)),
-          content: Text(
+      final proceed = await showCruConfirm(
+        context,
+        title: 'Overlapping visit',
+        message:
             'This overlaps ${e.conflicts.length} existing visit(s) at this time. Save anyway?',
-            style: CruType.text.tint(c.label2),
-          ),
-          actions: [
-            CruButton(
-              label: 'Cancel',
-              kind: CruButtonKind.secondary,
-              onPressed: () => Navigator.pop(dialogContext, false),
-            ),
-            CruButton(
-              label: 'Save anyway',
-              onPressed: () => Navigator.pop(dialogContext, true),
-            ),
-          ],
-        ),
+        confirmLabel: 'Save anyway',
       );
 
-      if (proceed == true) {
+      if (proceed) {
         await _submit(acknowledgeOverlap: true);
       }
     } on VisitException catch (e) {

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -513,8 +514,8 @@ class _DesktopAddEditPatientDialogState
 
   Future<void> _pickDateOfBirth() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await pickDate(
+      context,
       initialDate: _dateOfBirth ?? DateTime(now.year - 30, now.month, now.day),
       firstDate: DateTime(1900),
       lastDate: now,

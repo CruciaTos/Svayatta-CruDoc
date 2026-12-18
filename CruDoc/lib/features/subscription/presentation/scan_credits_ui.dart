@@ -100,7 +100,7 @@ Future<void> showNoScanCredits(
             ? 'You need $needed credits, you have $have.'
             : canBuy
             ? 'Buy pages to read photos and notes with Sarvam AI.'
-            : 'Buy credits on Android or the web for now.',
+            : 'No page credits left.',
       ),
       actions: [
         TextButton(
@@ -163,20 +163,16 @@ class PageCreditsCard extends ConsumerWidget {
                 ],
               ],
             ),
-            const SizedBox(height: CruSpace.s12),
-            if (storePurchasesAllowed)
+            if (storePurchasesAllowed) ...[
+              const SizedBox(height: CruSpace.s12),
               Align(
                 alignment: Alignment.centerLeft,
                 child: CruButton(
                   label: 'Buy pages',
                   onPressed: () => buyScanCredits(context),
                 ),
-              )
-            else
-              Text(
-                'Buy credits on Android or the web for now',
-                style: MobileType.caption.tint(c.label2),
               ),
+            ],
           ],
         ),
       ),

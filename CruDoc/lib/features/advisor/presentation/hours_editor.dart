@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
@@ -117,8 +118,8 @@ class _HoursEditorState extends ConsumerState<_HoursEditor> {
   Future<void> _pick(int day, int index, {required bool start}) async {
     final span = _week[day]![index];
     final at = start ? span.start : span.end;
-    final picked = await showTimePicker(
-      context: context,
+    final picked = await pickTime(
+      context,
       initialTime: TimeOfDay(hour: at ~/ 60 % 24, minute: at % 60),
       helpText: start ? 'Opens' : 'Closes',
     );

@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.logging import get_logger
 from app.schemas.clinic import ResolvedClinic
+from app.voice.privacy import MARKER_PROMPT
 
 logger = get_logger(component="voice_prompts")
 
@@ -52,7 +53,9 @@ def clinic_now(clinic: ResolvedClinic) -> datetime:
         return datetime.now(ZoneInfo("UTC"))
 
 
-def build_system_prompt(clinic: ResolvedClinic, now: datetime | None = None) -> str:
+def build_system_prompt(
+    clinic: ResolvedClinic, now: datetime | None = None, caller_marker: str | None = None
+) -> str:
     doctor_list = "\n".join(
         f"- {d.get('name', 'Unknown')} "
         f"({d.get('specialization') or 'General'}) [doctor_id: {d.get('id')}]"
@@ -72,6 +75,9 @@ def build_system_prompt(clinic: ResolvedClinic, now: datetime | None = None) -> 
         current_datetime=now.strftime("%A, %d %B %Y, %H:%M"),
         doctor_list=doctor_list,
     )
+    prompt += "\n\n" + MARKER_PROMPT
+    if caller_marker:
+        prompt += f"\nThe caller's own phone number is {caller_marker}."
     if clinic.ai_instructions:
         prompt += f"\n\nAdditional clinic-specific instructions:\n{clinic.ai_instructions}"
     return prompt

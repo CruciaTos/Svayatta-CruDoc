@@ -37,6 +37,7 @@ from app.core.logging import get_logger
 from app.db.postgres import db_session
 from app.services import call_service, transfer_service
 from app.voice.call_session import CallSession, CallStatus
+from app.voice.privacy_processors import build_privacy_processors
 from app.voice.prompts import build_system_prompt
 from app.voice.tools import TOOL_DECLARATIONS, ToolExecutor
 from app.voice.voices import resolve_language, resolve_speaker
@@ -123,7 +124,7 @@ def build_voice_services(session: CallSession):
     llm = GoogleLLMService(
         api_key=settings.google_api_key,
         model=settings.gemini_model,
-        system_instruction=build_system_prompt(session.clinic),
+        system_instruction=build_system_prompt(session.clinic, caller_marker=session.caller_marker),
     )
     return stt, tts, llm
 
@@ -186,14 +187,18 @@ async def run_call_pipeline(websocket: WebSocket, session: CallSession, stream_s
         tool_executor = ToolExecutor(db=db, session=session)
         context, aggregators = build_llm_context(llm, tool_executor)
         fallback_monitor = HardFallbackMonitor(session, settings.stt_failure_threshold)
+        privacy_mask, privacy_guard, privacy_restore = build_privacy_processors(session.privacy)
 
         pipeline = Pipeline(
             [
                 transport.input(),
                 stt,
                 fallback_monitor,
+                privacy_mask,  # caller words -> markers, before the LLM
                 aggregators.user(),
+                privacy_guard,
                 llm,
+                privacy_restore,  # markers -> real words, before the TTS
                 tts,
                 transport.output(),
                 aggregators.assistant(),
@@ -258,6 +263,7 @@ async def run_call_pipeline(websocket: WebSocket, session: CallSession, stream_s
                 call_id=str(session.call_id),
                 clinic_id=str(session.clinic.clinic_id),
                 outcome=outcome,
+                masked=session.privacy.counts(),  # counts per kind, never values
             )
             if session.db_call_record_id:
                 # Teardown often runs under cancellation (the caller hung up),

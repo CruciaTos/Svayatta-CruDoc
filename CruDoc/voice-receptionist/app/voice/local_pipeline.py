@@ -34,6 +34,7 @@ from app.voice.pipeline import (
     build_voice_services,
     queue_greeting,
 )
+from app.voice.privacy_processors import build_privacy_processors
 from app.voice.tools import ToolExecutor
 
 logger = get_logger(component="local_voice_pipeline")
@@ -101,6 +102,7 @@ async def run_local_pipeline(websocket: WebSocket, session: CallSession) -> None
         fallback_monitor = HardFallbackMonitor(session, settings.stt_failure_threshold, allow_transfer=False)
 
         transcripts = TranscriptRelay(websocket)
+        privacy_mask, privacy_guard, privacy_restore = build_privacy_processors(session.privacy)
 
         pipeline = Pipeline(
             [
@@ -108,8 +110,11 @@ async def run_local_pipeline(websocket: WebSocket, session: CallSession) -> None
                 stt,
                 transcripts,
                 fallback_monitor,
+                privacy_mask,  # caller words -> markers, before the LLM
                 aggregators.user(),
+                privacy_guard,
                 llm,
+                privacy_restore,  # markers -> real words, before the TTS
                 tts,
                 TranscriptRelay(websocket),
                 transport.output(),
@@ -190,6 +195,7 @@ async def run_local_pipeline(websocket: WebSocket, session: CallSession) -> None
                 call_id=str(session.call_id),
                 clinic_id=str(session.clinic.clinic_id),
                 outcome=outcome,
+                masked=session.privacy.counts(),  # counts per kind, never values
             )
             if session.db_call_record_id:
                 # Teardown often runs under cancellation (the caller hung up),

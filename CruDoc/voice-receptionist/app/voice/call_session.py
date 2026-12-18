@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from enum import Enum
 
 from app.schemas.clinic import ResolvedClinic
+from app.voice.privacy import CallPrivacy
 
 
 class CallStatus(str, Enum):
@@ -50,6 +51,18 @@ class CallSession:
     db_call_record_id: uuid.UUID | None = None
 
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+    # Marker <-> real value for this call only (see app/voice/privacy.py). It
+    # lives in memory for the call and is never logged or stored.
+    privacy: CallPrivacy = field(default_factory=CallPrivacy, repr=False)
+
+    caller_marker: str | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        # Doctors are clinic staff: their names stay visible to the model.
+        self.privacy.protect_words([d.get("name", "") for d in self.clinic.doctors])
+        # The caller's own number, so the model can say it back by marker.
+        self.caller_marker = self.privacy.know_phone(self.caller_phone)
 
     def register_stt_result(self, transcript: str | None) -> None:
         if transcript and transcript.strip():

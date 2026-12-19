@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
@@ -1005,80 +1006,89 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
                     ),
                     CruFieldFrame(
                       label: 'Payment mode',
-                      child: Wrap(
-                        spacing: CruSpace.s6,
-                        runSpacing: CruSpace.s6,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (final mode in <String>{
-                            ..._paymentModes,
-                            // An older stored value stays selectable.
-                            if (widget.initialInvoice?.bill.paymentMode
-                                case final stored? when stored.isNotEmpty)
-                              stored,
-                          })
-                            CruCapsuleButton(
-                              label: mode,
-                              kind: _selectedPaymentMode == mode
-                                  ? CruCapsuleKind.tinted
-                                  : CruCapsuleKind.inset,
-                              onPressed: () {
-                                setState(() {
-                                  _selectedPaymentMode = mode;
-                                  _edited();
-                                });
-                              },
-                            ),
-                          Consumer(
-                            builder: (context, ref, _) =>
-                                ref.watch(canCollectProvider)
-                                ? CruCapsuleButton(
-                                    label: 'Show QR',
-                                    onPressed: () async {
-                                      // Tied to the bill only as saved.
-                                      final saved = _saved;
-                                      final owed =
-                                          saved != null &&
-                                              !_dirty &&
-                                              !saved.isCancelled &&
-                                              !saved.isPaid
-                                          ? balancePaise(saved)
-                                          : 0;
-                                      if (owed > 0) {
-                                        await showCollectPaymentSheet(
-                                          context,
-                                          amount: owed / 100.0,
-                                          note:
-                                              'Invoice ${saved!.invoiceNumber.isNotEmpty ? saved.invoiceNumber : saved.id}',
-                                          invoiceId: saved.id,
-                                        );
-                                        await _takeOnlinePayments();
-                                        return;
-                                      }
-                                      final received =
-                                          double.tryParse(
-                                            _amountReceivedController.text
-                                                .trim(),
-                                          ) ??
-                                          0.0;
-                                      final total = _totals.grand / 100.0;
-                                      // On a saved part-paid bill the field
-                                      // holds old money, so ask for the rest.
-                                      final due =
-                                          widget.initialInvoice != null &&
-                                              received < total
-                                          ? total - received
-                                          : received > 0
-                                          ? received
-                                          : total;
-                                      showCollectPaymentSheet(
-                                        context,
-                                        amount: due,
-                                      );
-                                    },
-                                  )
-                                : ref.watch(needsOnlinePaymentsSetupProvider)
-                                ? const OnlinePaymentsSetupCapsule()
-                                : const SizedBox.shrink(),
+                          DentalChipWrap<String>(
+                            options: [
+                              ..._paymentModes,
+                              // An older stored value stays selectable.
+                              if (widget.initialInvoice?.bill.paymentMode
+                                  case final stored?
+                                  when stored.isNotEmpty &&
+                                      !_paymentModes.contains(stored))
+                                stored,
+                            ],
+                            picker: true,
+                            pickerTitle: 'Payment mode',
+                            placeholder: 'Choose',
+                            label: (m) => m,
+                            isSelected: (m) => _selectedPaymentMode == m,
+                            onTap: (m) => setState(() {
+                              _selectedPaymentMode = m;
+                              _edited();
+                            }),
+                          ),
+                          const SizedBox(height: CruSpace.s8),
+                          Wrap(
+                            spacing: CruSpace.s6,
+                            runSpacing: CruSpace.s6,
+                            children: [
+                              Consumer(
+                                builder: (context, ref, _) =>
+                                    ref.watch(canCollectProvider)
+                                    ? CruCapsuleButton(
+                                        label: 'Show QR',
+                                        onPressed: () async {
+                                          // Tied to the bill only as saved.
+                                          final saved = _saved;
+                                          final owed =
+                                              saved != null &&
+                                                  !_dirty &&
+                                                  !saved.isCancelled &&
+                                                  !saved.isPaid
+                                              ? balancePaise(saved)
+                                              : 0;
+                                          if (owed > 0) {
+                                            await showCollectPaymentSheet(
+                                              context,
+                                              amount: owed / 100.0,
+                                              note:
+                                                  'Invoice ${saved!.invoiceNumber.isNotEmpty ? saved.invoiceNumber : saved.id}',
+                                              invoiceId: saved.id,
+                                            );
+                                            await _takeOnlinePayments();
+                                            return;
+                                          }
+                                          final received =
+                                              double.tryParse(
+                                                _amountReceivedController.text
+                                                    .trim(),
+                                              ) ??
+                                              0.0;
+                                          final total = _totals.grand / 100.0;
+                                          // On a saved part-paid bill the field
+                                          // holds old money, so ask for the rest.
+                                          final due =
+                                              widget.initialInvoice != null &&
+                                                  received < total
+                                              ? total - received
+                                              : received > 0
+                                              ? received
+                                              : total;
+                                          showCollectPaymentSheet(
+                                            context,
+                                            amount: due,
+                                          );
+                                        },
+                                      )
+                                    : ref.watch(
+                                        needsOnlinePaymentsSetupProvider,
+                                      )
+                                    ? const OnlinePaymentsSetupCapsule()
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
                           ),
                         ],
                       ),

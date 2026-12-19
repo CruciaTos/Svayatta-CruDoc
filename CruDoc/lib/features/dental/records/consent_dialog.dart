@@ -431,6 +431,8 @@ class _ConsentDialogState extends ConsumerState<_ConsentDialog> {
             children: [
               DentalChipWrap<ConsentType>(
                 options: ConsentType.values,
+                picker: true,
+                pickerTitle: 'Consent for',
                 label: (t) => t.label,
                 isSelected: (t) => t == _type,
                 onTap: _selectType,

@@ -574,63 +574,73 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
       if (canWrite || canBill || isPhysio)
         Padding(
           padding: _Section._inset,
-          child: Wrap(
-            spacing: CruSpace.s8,
-            runSpacing: CruSpace.s8,
-            children: [
-              if (canWrite)
-                CruCapsuleButton(
-                  label: 'Prescription',
-                  icon: CruIcons.fileText,
-                  onPressed: () => _prescription(visit),
-                ),
-              if (canBill)
-                CruCapsuleButton(
-                  label: 'Bill',
-                  icon: CruIcons.rupee,
-                  onPressed: () => showDesktopCreateInvoiceDialog(
-                    context,
-                    initialPatient: widget.patient,
-                    attendingDoctorUid: visit.attendingDoctorUid.isNotEmpty
-                        ? visit.attendingDoctorUid
-                        : null,
+          child: Builder(
+            builder: (context) {
+              // The note's own follow-up date, when it names one.
+              final next = SessionNoteSections.parse(
+                _note.text,
+              ).followUpDate(visit.scheduledStart);
+              final actions = <(String, CruIconData, VoidCallback)>[
+                if (canWrite)
+                  (
+                    'Prescription',
+                    CruIcons.fileText,
+                    () => _prescription(visit),
                   ),
-                ),
-              Builder(
-                builder: (context) {
-                  // The note's own follow-up date, when it names one.
-                  final next = SessionNoteSections.parse(
-                    _note.text,
-                  ).followUpDate(visit.scheduledStart);
-                  return CruCapsuleButton(
-                    label: next == null
-                        ? 'Book follow-up'
-                        : 'Book ${DateFormat('EEE d MMM').format(next)}',
-                    icon: CruIcons.calendar,
-                    onPressed: () => ApptActions.newAppointment(
+                if (canBill)
+                  (
+                    'Bill',
+                    CruIcons.rupee,
+                    () => showDesktopCreateInvoiceDialog(
                       context,
-                      ref,
-                      patient: widget.patient,
-                      day:
-                          next ??
-                          visit.scheduledStart.add(const Duration(days: 7)),
-                    ),
-                  );
-                },
-              ),
-              if (isPhysio)
-                CruCapsuleButton(
-                  label: 'Session photos',
-                  icon: FileIcons.image,
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => PhysioPhotosDialog(
-                      patient: widget.patient,
-                      initialVisitId: visit.id,
+                      initialPatient: widget.patient,
+                      attendingDoctorUid: visit.attendingDoctorUid.isNotEmpty
+                          ? visit.attendingDoctorUid
+                          : null,
                     ),
                   ),
+                (
+                  next == null
+                      ? 'Follow-up'
+                      : DateFormat('EEE d MMM').format(next),
+                  CruIcons.calendar,
+                  () => ApptActions.newAppointment(
+                    context,
+                    ref,
+                    patient: widget.patient,
+                    day:
+                        next ??
+                        visit.scheduledStart.add(const Duration(days: 7)),
+                  ),
                 ),
-            ],
+                if (isPhysio)
+                  (
+                    'Photos',
+                    FileIcons.image,
+                    () => showDialog<void>(
+                      context: context,
+                      builder: (_) => PhysioPhotosDialog(
+                        patient: widget.patient,
+                        initialVisitId: visit.id,
+                      ),
+                    ),
+                  ),
+              ];
+              return Row(
+                children: [
+                  for (var i = 0; i < actions.length; i++) ...[
+                    if (i > 0) const SizedBox(width: CruSpace.s8),
+                    Expanded(
+                      child: _VisitActionTile(
+                        label: actions[i].$1,
+                        icon: actions[i].$2,
+                        onTap: actions[i].$3,
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
       if (canSchedule)
@@ -1374,6 +1384,48 @@ class _HoverRow extends StatelessWidget {
               const SizedBox(width: CruSpace.s12),
               trailing!,
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One of the visit's quick actions: icon over a short label.
+class _VisitActionTile extends StatelessWidget {
+  const _VisitActionTile({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final CruIconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
+        decoration: BoxDecoration(
+          color: c.inset,
+          borderRadius: BorderRadius.circular(CruRadius.control),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CruIcon(icon, size: 20, color: c.accent),
+            const SizedBox(height: CruSpace.s4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CruType.caption.w600.tint(c.accent),
+            ),
           ],
         ),
       ),

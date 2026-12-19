@@ -401,6 +401,8 @@ class _EndoDialogState extends ConsumerState<_EndoDialog> {
                   label: 'Pulpal',
                   child: DentalChipWrap<String>(
                     options: _pulpalOptions,
+                    picker: true,
+                    pickerTitle: 'Pulpal diagnosis',
                     label: (s) => s,
                     isSelected: (s) => s == _pulpal,
                     onTap: (s) {
@@ -413,6 +415,8 @@ class _EndoDialogState extends ConsumerState<_EndoDialog> {
                   label: 'Periapical',
                   child: DentalChipWrap<String>(
                     options: _periapicalOptions,
+                    picker: true,
+                    pickerTitle: 'Periapical diagnosis',
                     label: (s) => s,
                     isSelected: (s) => s == _periapical,
                     onTap: (s) {
@@ -439,6 +443,8 @@ class _EndoDialogState extends ConsumerState<_EndoDialog> {
                       Expanded(
                         child: DentalChipWrap<String>(
                           options: t.value,
+                          picker: t.value.length > 3,
+                          pickerTitle: t.key,
                           label: (s) => s,
                           isSelected: (s) => _results[t.key] == s,
                           onTap: (s) {
@@ -479,21 +485,18 @@ class _EndoDialogState extends ConsumerState<_EndoDialog> {
                         Row(
                           children: [
                             Expanded(
-                              child: Wrap(
-                                spacing: CruSpace.s6,
-                                runSpacing: CruSpace.s6,
-                                children: [
-                                  for (final n in _canalNames)
-                                    DentalChoiceChip(
-                                      label: n,
-                                      onSurface: true,
-                                      selected: canal.name == n,
-                                      onTap: () {
-                                        setState(() => canal.name = n);
-                                        _edited();
-                                      },
-                                    ),
-                                ],
+                              child: DentalChipWrap<String>(
+                                options: _canalNames,
+                                picker: true,
+                                pickerTitle: 'Canal',
+                                placeholder: 'Canal',
+                                onSurface: true,
+                                label: (n) => n,
+                                isSelected: (n) => canal.name == n,
+                                onTap: (n) {
+                                  setState(() => canal.name = n);
+                                  _edited();
+                                },
                               ),
                             ),
                             CruIconButton(
@@ -583,6 +586,8 @@ class _EndoDialogState extends ConsumerState<_EndoDialog> {
                   optional: true,
                   child: DentalChipWrap<String>(
                     options: _techniques,
+                    picker: true,
+                    pickerTitle: 'Technique',
                     label: (s) => s,
                     isSelected: (s) => s == _technique,
                     onTap: (s) {
@@ -596,6 +601,8 @@ class _EndoDialogState extends ConsumerState<_EndoDialog> {
                   optional: true,
                   child: DentalChipWrap<String>(
                     options: _materials,
+                    picker: true,
+                    pickerTitle: 'Material',
                     label: (s) => s,
                     isSelected: (s) => s == _material,
                     onTap: (s) {

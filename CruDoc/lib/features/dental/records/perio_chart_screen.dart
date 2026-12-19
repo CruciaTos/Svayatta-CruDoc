@@ -10,6 +10,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
@@ -962,6 +963,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    _phone = !usesDesktopLayout(context);
     final exams = ref.watch(patientRecordsProvider(_key)).value;
     if (_record == null &&
         exams != null &&
@@ -1026,7 +1028,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
 
     Widget chart({required bool fill}) => CruCard(
       semanticLabel: 'Chart',
-      padding: const EdgeInsets.all(CruSpace.s16),
+      padding: EdgeInsets.all(_phone ? CruSpace.s12 : CruSpace.s16),
       child: _record == null
           ? Padding(
               padding: const EdgeInsets.symmetric(vertical: CruSpace.s32),
@@ -1077,29 +1079,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
                     const SizedBox(height: CruSpace.s12),
                     _SummaryLine(sum: sum, plaque: plaqueSum),
                     const SizedBox(height: CruSpace.s12),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _arch(
-                            context,
-                            DentalChart.adultUpper,
-                            'Upper',
-                            'Buccal',
-                            'Palatal',
-                          ),
-                          const SizedBox(height: CruSpace.s20),
-                          _arch(
-                            context,
-                            DentalChart.adultLower,
-                            'Lower',
-                            'Buccal',
-                            'Lingual',
-                          ),
-                        ],
-                      ),
-                    ),
+                    _grid(context),
                     const SizedBox(height: CruSpace.s16),
                     Text(
                       _mode == _ChartMode.pockets && _touch
@@ -1171,6 +1151,9 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
             final pad = _pad();
             if (!wide) {
               final page = SingleChildScrollView(
+                padding: _phone
+                    ? const EdgeInsets.symmetric(horizontal: CruSpace.s12)
+                    : null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1190,7 +1173,12 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(child: page),
-                  pad,
+                  Padding(
+                    padding: _phone
+                        ? const EdgeInsets.symmetric(horizontal: CruSpace.s12)
+                        : EdgeInsets.zero,
+                    child: pad,
+                  ),
                 ],
               );
             }
@@ -1275,10 +1263,20 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
     );
   }
 
-  static const _cellW = 22.0;
-  static const _labelW = 92.0;
+  /// Set each build: phones get bigger cells and pinned row labels.
+  bool _phone = false;
 
-  Widget _arch(
+  double get _cellW => _phone ? 26.0 : 22.0;
+  double get _labelW => _phone ? 76.0 : 92.0;
+
+  /// One row of one arch: its label, height and cells.
+  _GridRow _row(String label, double height, List<Widget> cells) => _GridRow(
+    label,
+    height,
+    Row(mainAxisSize: MainAxisSize.min, children: cells),
+  );
+
+  List<_GridRow> _archRows(
     BuildContext context,
     List<String> teeth,
     String title,
@@ -1286,92 +1284,158 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
     String inner,
   ) {
     final c = context.cru;
-    Widget label(String t) => SizedBox(
-      width: _labelW,
-      child: Text(t, style: CruType.caption.w600.tint(c.label2)),
-    );
+    final gap = const SizedBox(width: CruSpace.s4);
+    final valueH = _phone ? 36.0 : 26.0;
+    final calH = _phone ? 26.0 : 20.0;
+    final dotH = _phone ? 26.0 : 16.0;
+    final toothH = _phone ? 46.0 : 44.0;
+    final plaqueH = _phone ? 30.0 : 20.0;
 
-    Widget valueRow(bool lingual, _Field field) => Row(
-      children: [
-        label(
-          '${lingual ? inner : outer} ${field == _Field.pd ? 'PD' : 'rec'}',
-        ),
+    _GridRow valueRow(bool lingual, _Field field) => _row(
+      '${lingual ? inner : outer} ${field == _Field.pd ? 'PD' : 'rec'}',
+      valueH,
+      [
         for (final t in teeth) ...[
           for (var p = 0; p < 3; p++) _valueCell(context, t, lingual, p, field),
-          const SizedBox(width: CruSpace.s4),
+          gap,
         ],
       ],
     );
 
-    Widget calRow(bool lingual) => Row(
-      children: [
-        label('${lingual ? inner : outer} CAL'),
-        for (final t in teeth) ...[
-          for (var p = 0; p < 3; p++)
-            SizedBox(
-              width: _cellW,
-              height: 20,
-              child: Center(
-                child: Text(
-                  _teeth[t]!.missing
-                      ? ''
-                      : '${_teeth[t]!.cal(_site(t, lingual, p)) ?? ''}',
-                  style: CruType.caption.tabular.tint(c.label3),
+    _GridRow calRow(bool lingual) =>
+        _row('${lingual ? inner : outer} CAL', calH, [
+          for (final t in teeth) ...[
+            for (var p = 0; p < 3; p++)
+              SizedBox(
+                width: _cellW,
+                height: calH,
+                child: Center(
+                  child: Text(
+                    _teeth[t]!.missing
+                        ? ''
+                        : '${_teeth[t]!.cal(_site(t, lingual, p)) ?? ''}',
+                    style: CruType.caption.tabular.tint(c.label3),
+                  ),
                 ),
               ),
+            gap,
+          ],
+        ]);
+
+    _GridRow dotsRow(bool lingual) => _row('Bleed · pus', dotH, [
+      for (final t in teeth) ...[
+        for (var p = 0; p < 3; p++) _dotCell(context, t, lingual, p),
+        gap,
+      ],
+    ]);
+
+    _GridRow toothRow() => _row(title, toothH, [
+      for (final t in teeth) ...[_toothHeader(context, t), gap],
+    ]);
+
+    _GridRow plaqueRow() =>
+        _row(_phone ? 'Plaque' : 'Plaque (M D B L)', plaqueH, [
+          for (final t in teeth) ...[_plaqueCellGroup(context, t), gap],
+        ]);
+
+    return _mode == _ChartMode.pockets
+        ? [
+            valueRow(false, _Field.pd),
+            valueRow(false, _Field.rec),
+            calRow(false),
+            dotsRow(false),
+            _GridRow.gap(CruSpace.s6),
+            toothRow(),
+            _GridRow.gap(CruSpace.s6),
+            dotsRow(true),
+            valueRow(true, _Field.pd),
+            valueRow(true, _Field.rec),
+            calRow(true),
+          ]
+        : [toothRow(), _GridRow.gap(CruSpace.s6), plaqueRow()];
+  }
+
+  /// Both arches. On phones the labels stay put and only the teeth scroll
+  /// sideways; elsewhere the whole grid scrolls.
+  Widget _grid(BuildContext context) {
+    final c = context.cru;
+    final rows = [
+      ..._archRows(
+        context,
+        DentalChart.adultUpper,
+        'Upper',
+        'Buccal',
+        'Palatal',
+      ),
+      _GridRow.gap(CruSpace.s20),
+      ..._archRows(
+        context,
+        DentalChart.adultLower,
+        'Lower',
+        'Buccal',
+        'Lingual',
+      ),
+    ];
+    Widget label(_GridRow r) => SizedBox(
+      width: _labelW,
+      height: r.height,
+      child: r.label == null
+          ? null
+          : Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                r.label!,
+                style: CruType.caption.w600.tint(c.label2),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          const SizedBox(width: CruSpace.s4),
-        ],
-      ],
     );
-
-    Widget dotsRow(bool lingual) => Row(
-      children: [
-        label('Bleed · pus'),
-        for (final t in teeth) ...[
-          for (var p = 0; p < 3; p++) _dotCell(context, t, lingual, p),
-          const SizedBox(width: CruSpace.s4),
-        ],
-      ],
-    );
-
-    Widget toothRow() => Row(
-      children: [
-        label(title),
-        for (final t in teeth) ...[
-          _toothHeader(context, t),
-          const SizedBox(width: CruSpace.s4),
-        ],
-      ],
-    );
-
-    Widget plaqueRow() => Row(
-      children: [
-        label('Plaque (M D B L)'),
-        for (final t in teeth) ...[
-          _plaqueCellGroup(context, t),
-          const SizedBox(width: CruSpace.s4),
-        ],
-      ],
-    );
-
-    return Column(
+    if (!_phone) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final r in rows)
+              r.cells == null
+                  ? SizedBox(height: r.height)
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [label(r), r.cells!],
+                    ),
+          ],
+        ),
+      );
+    }
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: _mode == _ChartMode.pockets
-          ? [
-              valueRow(false, _Field.pd),
-              valueRow(false, _Field.rec),
-              calRow(false),
-              dotsRow(false),
-              const SizedBox(height: CruSpace.s6),
-              toothRow(),
-              const SizedBox(height: CruSpace.s6),
-              dotsRow(true),
-              valueRow(true, _Field.pd),
-              valueRow(true, _Field.rec),
-              calRow(true),
-            ]
-          : [toothRow(), const SizedBox(height: CruSpace.s6), plaqueRow()],
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [for (final r in rows) label(r)],
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final r in rows)
+                  SizedBox(
+                    height: r.height,
+                    child: r.cells == null
+                        ? null
+                        : Align(
+                            alignment: Alignment.centerLeft,
+                            child: r.cells,
+                          ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1379,7 +1443,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
     final tooth = _teeth[t]!;
     return SizedBox(
       width: _cellW * 3,
-      height: 20,
+      height: _phone ? 30 : 20,
       child: tooth.missing
           ? null
           : Row(
@@ -1397,14 +1461,20 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
     return Tooltip(
       message: _plaqueSurfaceNames[i],
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => _togglePlaque(t, i),
-        child: Container(
-          width: 8,
-          height: 8,
-          margin: const EdgeInsets.symmetric(horizontal: 1),
-          decoration: ShapeDecoration(
-            color: on ? c.label : c.inset,
-            shape: cruShape(2),
+        child: SizedBox(
+          width: _phone ? _cellW * 3 / 4 : 10,
+          height: _phone ? 30 : 10,
+          child: Center(
+            child: Container(
+              width: _phone ? 12 : 8,
+              height: _phone ? 12 : 8,
+              decoration: ShapeDecoration(
+                color: on ? c.label : c.inset,
+                shape: cruShape(2),
+              ),
+            ),
           ),
         ),
       ),
@@ -1440,7 +1510,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
       child: Container(
         key: selected ? _cursorKey : null,
         width: _cellW - 2,
-        height: 24,
+        height: _phone ? 34 : 24,
         margin: const EdgeInsets.all(1),
         alignment: Alignment.center,
         decoration: ShapeDecoration(
@@ -1456,9 +1526,12 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
         ),
         child: Text(
           tooth.missing ? '' : (v?.toString() ?? ''),
-          style: (deep && v >= 6 ? CruType.caption.w600 : CruType.caption)
-              .tabular
-              .tint(deep ? c.amberText : c.label),
+          style:
+              (deep && v >= 6
+                      ? (_phone ? CruType.subhead.w600 : CruType.caption.w600)
+                      : (_phone ? CruType.subhead : CruType.caption))
+                  .tabular
+                  .tint(deep ? c.amberText : c.label),
         ),
       ),
     );
@@ -1471,21 +1544,27 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
     Widget dot(bool on, Color color, VoidCallback onTap, String tip) => Tooltip(
       message: tip,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: tooth.missing ? null : onTap,
-        child: Container(
-          width: 8,
-          height: 8,
-          margin: const EdgeInsets.symmetric(horizontal: 1),
-          decoration: ShapeDecoration(
-            color: on ? color : c.inset,
-            shape: const CircleBorder(),
+        child: SizedBox(
+          width: _phone ? _cellW / 2 : 10,
+          height: _phone ? 26 : 10,
+          child: Center(
+            child: Container(
+              width: _phone ? 10 : 8,
+              height: _phone ? 10 : 8,
+              decoration: ShapeDecoration(
+                color: on ? color : c.inset,
+                shape: const CircleBorder(),
+              ),
+            ),
           ),
         ),
       ),
     );
     return SizedBox(
       width: _cellW,
-      height: 16,
+      height: _phone ? 26 : 16,
       child: tooth.missing
           ? null
           : Row(
@@ -1518,8 +1597,8 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          height: 18,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
+          height: _phone ? 22 : 18,
+          padding: EdgeInsets.symmetric(horizontal: _phone ? 5 : 4),
           decoration: ShapeDecoration(
             color: c.inset,
             shape: const StadiumBorder(),
@@ -1609,44 +1688,76 @@ class _SummaryLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    Widget cell(String label, String value, {bool warn = false}) => Padding(
-      padding: const EdgeInsets.only(right: CruSpace.s24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: CruType.caption.tint(c.label2)),
-          Text(
-            value,
-            style: CruType.headline.tabular.tint(warn ? c.amberText : c.label),
-          ),
-        ],
-      ),
-    );
-    return Wrap(
-      children: [
-        cell('Teeth charted', '${sum.teethCharted}'),
-        cell(
-          'Mean PD',
-          sum.meanPd == null ? '—' : '${sum.meanPd!.toStringAsFixed(1)} mm',
-        ),
-        cell(
-          'Mean CAL',
-          sum.meanCal == null ? '—' : '${sum.meanCal!.toStringAsFixed(1)} mm',
-        ),
-        cell(
-          'Bleeding',
-          sum.bopPct == null ? '—' : '${sum.bopPct!.toStringAsFixed(0)}%',
-          warn: (sum.bopPct ?? 0) >= 10,
-        ),
-        cell('Sites ≥ 4 mm', '${sum.deep4}', warn: sum.deep4 > 0),
-        cell('Sites ≥ 6 mm', '${sum.deep6}', warn: sum.deep6 > 0),
-        cell(
-          'Plaque',
-          plaque.pct == null ? '—' : '${plaque.pct!.toStringAsFixed(1)}%',
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Phones: four even columns instead of a ragged wrap.
+        final grid = box.maxWidth < 600;
+        Widget cell(String label, String value, {bool warn = false}) {
+          final body = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: CruType.caption.tint(c.label2),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                value,
+                style: CruType.headline.tabular.tint(
+                  warn ? c.amberText : c.label,
+                ),
+              ),
+            ],
+          );
+          return grid
+              ? SizedBox(width: box.maxWidth / 4, child: body)
+              : Padding(
+                  padding: const EdgeInsets.only(right: CruSpace.s24),
+                  child: body,
+                );
+        }
+
+        return Wrap(
+          runSpacing: grid ? CruSpace.s12 : 0,
+          children: [
+            cell('Teeth charted', '${sum.teethCharted}'),
+            cell(
+              'Mean PD',
+              sum.meanPd == null ? '—' : '${sum.meanPd!.toStringAsFixed(1)} mm',
+            ),
+            cell(
+              'Mean CAL',
+              sum.meanCal == null
+                  ? '—'
+                  : '${sum.meanCal!.toStringAsFixed(1)} mm',
+            ),
+            cell(
+              'Bleeding',
+              sum.bopPct == null ? '—' : '${sum.bopPct!.toStringAsFixed(0)}%',
+              warn: (sum.bopPct ?? 0) >= 10,
+            ),
+            cell('Sites ≥ 4 mm', '${sum.deep4}', warn: sum.deep4 > 0),
+            cell('Sites ≥ 6 mm', '${sum.deep6}', warn: sum.deep6 > 0),
+            cell(
+              'Plaque',
+              plaque.pct == null ? '—' : '${plaque.pct!.toStringAsFixed(1)}%',
+            ),
+          ],
+        );
+      },
     );
   }
+}
+
+/// One line of the chart grid: its label, height and cells (none for a gap).
+class _GridRow {
+  const _GridRow(this.label, this.height, this.cells);
+  const _GridRow.gap(this.height) : label = null, cells = null;
+
+  final String? label;
+  final double height;
+  final Widget? cells;
 }
 
 /// Past exams with a trend of mean depth, attachment and bleeding.

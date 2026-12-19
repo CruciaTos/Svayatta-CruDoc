@@ -445,16 +445,13 @@ class _PreopDialogState extends ConsumerState<PreopDialog> {
 
           CruFieldFrame(
             label: 'Planned Anaesthesia / Sedation',
-            child: Wrap(
-              spacing: CruSpace.s8,
-              children: [
-                for (final m in SedationModality.values)
-                  DentalChoiceChip(
-                    label: m.label,
-                    selected: _modality == m,
-                    onTap: () => setState(() => _modality = m),
-                  ),
-              ],
+            child: DentalChipWrap<SedationModality>(
+              options: SedationModality.values,
+              picker: true,
+              pickerTitle: 'Planned anaesthesia / sedation',
+              label: (m) => m.label,
+              isSelected: (m) => _modality == m,
+              onTap: (m) => setState(() => _modality = m),
             ),
           ),
           const SizedBox(height: CruSpace.s12),
@@ -462,22 +459,13 @@ class _PreopDialogState extends ConsumerState<PreopDialog> {
           // ASA Physical Status chips
           CruFieldFrame(
             label: 'ASA Physical Status',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: CruSpace.s8,
-                  runSpacing: CruSpace.s6,
-                  children: [
-                    for (var i = 1; i <= 5; i++)
-                      DentalChoiceChip(
-                        label: 'ASA $i: ${_asaMeaning(i)}',
-                        selected: _asa == i,
-                        onTap: () => setState(() => _asa = i),
-                      ),
-                  ],
-                ),
-              ],
+            child: DentalChipWrap<int>(
+              options: const [1, 2, 3, 4, 5],
+              picker: true,
+              pickerTitle: 'ASA physical status',
+              label: (i) => 'ASA $i: ${_asaMeaning(i)}',
+              isSelected: (i) => _asa == i,
+              onTap: (i) => setState(() => _asa = i),
             ),
           ),
           const SizedBox(height: CruSpace.s12),
@@ -549,17 +537,13 @@ class _PreopDialogState extends ConsumerState<PreopDialog> {
           // Airway & Mallampati
           CruFieldFrame(
             label: 'Mallampati Airway Classification',
-            child: Wrap(
-              spacing: CruSpace.s8,
-              runSpacing: CruSpace.s6,
-              children: [
-                for (var i = 1; i <= 4; i++)
-                  DentalChoiceChip(
-                    label: 'Class $i: ${_mallampatiMeaning(i)}',
-                    selected: _mallampati == i,
-                    onTap: () => setState(() => _mallampati = i),
-                  ),
-              ],
+            child: DentalChipWrap<int>(
+              options: const [1, 2, 3, 4],
+              picker: true,
+              pickerTitle: 'Mallampati class',
+              label: (i) => 'Class $i: ${_mallampatiMeaning(i)}',
+              isSelected: (i) => _mallampati == i,
+              onTap: (i) => setState(() => _mallampati = i),
             ),
           ),
           const SizedBox(height: CruSpace.s8),

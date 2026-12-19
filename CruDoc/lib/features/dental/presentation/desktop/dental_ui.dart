@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:intl/intl.dart';
@@ -258,7 +259,9 @@ class DentalChoiceChip extends StatelessWidget {
   }
 }
 
-/// Chips that wrap, one per option.
+/// Chips that wrap, one per option. With [picker] (single choice, many
+/// options) it is one field that opens a list instead, so a long list
+/// doesn't bury the form in pills.
 class DentalChipWrap<T> extends StatelessWidget {
   const DentalChipWrap({
     super.key,
@@ -267,6 +270,10 @@ class DentalChipWrap<T> extends StatelessWidget {
     required this.isSelected,
     required this.onTap,
     this.tabular = false,
+    this.picker = false,
+    this.pickerTitle,
+    this.placeholder = 'Select',
+    this.onSurface = false,
   });
 
   final List<T> options;
@@ -275,20 +282,86 @@ class DentalChipWrap<T> extends StatelessWidget {
   final ValueChanged<T> onTap;
   final bool tabular;
 
+  /// One field that opens a list, not chips. Only for a single choice.
+  final bool picker;
+  final String? pickerTitle;
+  final String placeholder;
+
+  /// Picker on a grey stage: white with a hairline instead of inset.
+  final bool onSurface;
+
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: CruSpace.s8,
-    runSpacing: CruSpace.s8,
-    children: [
-      for (final o in options)
-        DentalChoiceChip(
-          label: label(o),
-          selected: isSelected(o),
-          tabular: tabular,
-          onTap: () => onTap(o),
+  Widget build(BuildContext context) {
+    if (picker) {
+      final c = context.cru;
+      String? current;
+      for (final o in options) {
+        if (isSelected(o)) {
+          current = label(o);
+          break;
+        }
+      }
+      return CruPressable(
+        semanticLabel:
+            '${pickerTitle ?? placeholder}, ${current ?? placeholder}',
+        scaleOnPress: false,
+        onTap: () => showCruActions(
+          context,
+          title: pickerTitle,
+          actions: [
+            for (final o in options)
+              CruAction(
+                label: isSelected(o) ? '${label(o)}  ✓' : label(o),
+                onTap: () => onTap(o),
+              ),
+          ],
         ),
-    ],
-  );
+        builder: (context, hovered) => Container(
+          height: CruSize.actionButton,
+          padding: const EdgeInsets.symmetric(horizontal: CruSpace.s14),
+          decoration: ShapeDecoration(
+            color: hovered
+                ? cruHoverShade(onSurface ? c.surface : c.inset, c)
+                : onSurface
+                ? c.surface
+                : c.inset,
+            shape: cruShape(
+              CruRadius.control,
+              side: onSurface ? BorderSide(color: c.hairline) : BorderSide.none,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  current ?? placeholder,
+                  style: CruType.input.tint(
+                    current == null ? c.label3 : c.label,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              CruIcon(CruIcons.chevronDown, size: 16, color: c.label3),
+            ],
+          ),
+        ),
+      );
+    }
+    return Wrap(
+      spacing: CruSpace.s8,
+      runSpacing: CruSpace.s8,
+      children: [
+        for (final o in options)
+          DentalChoiceChip(
+            label: label(o),
+            selected: isSelected(o),
+            tabular: tabular,
+            onTap: () => onTap(o),
+          ),
+      ],
+    );
+  }
 }
 
 /// Page title, one-line subtitle and the header buttons.

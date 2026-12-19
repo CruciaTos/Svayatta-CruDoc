@@ -252,23 +252,37 @@ class _BuyPagesSheetState extends State<_BuyPagesSheet> {
             children: [
               Text('Buy pages', style: CruType.title2.tint(c.label)),
               const SizedBox(height: CruSpace.s16),
-              Wrap(
-                spacing: CruSpace.s8,
-                runSpacing: CruSpace.s8,
+              Row(
                 children: [
-                  for (final n in ScanCreditPacks.packs.keys)
-                    MobileChip(
-                      label: '$n',
-                      selected: !_custom && _pack == n,
-                      onTap: () => setState(() {
-                        _custom = false;
-                        _pack = n;
-                      }),
+                  for (final n in ScanCreditPacks.packs.keys) ...[
+                    Expanded(
+                      child: _PackCard(
+                        title: n == 10
+                            ? 'Handful'
+                            : n == 25
+                            ? 'Stack'
+                            : 'Ream',
+                        big: '$n',
+                        icon: CruIcons.fileText,
+                        price: '₹${ScanCreditPacks.packs[n]}',
+                        selected: !_custom && _pack == n,
+                        onTap: () => setState(() {
+                          _custom = false;
+                          _pack = n;
+                        }),
+                      ),
                     ),
-                  MobileChip(
-                    label: 'Custom',
-                    selected: _custom,
-                    onTap: () => setState(() => _custom = true),
+                    const SizedBox(width: CruSpace.s8),
+                  ],
+                  Expanded(
+                    child: _PackCard(
+                      title: 'Your own',
+                      big: '#',
+                      icon: CruIcons.plus,
+                      price: '₹${ScanCreditPacks.rupeesPerPage}/page',
+                      selected: _custom,
+                      onTap: () => setState(() => _custom = true),
+                    ),
                   ),
                 ],
               ),
@@ -296,6 +310,78 @@ class _BuyPagesSheetState extends State<_BuyPagesSheet> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One purchase card: name on top, count in the middle, price plate below.
+class _PackCard extends StatelessWidget {
+  const _PackCard({
+    required this.title,
+    required this.big,
+    required this.icon,
+    required this.price,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String big;
+  final CruIconData icon;
+  final String price;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.all(CruSpace.s4),
+        decoration: BoxDecoration(
+          color: c.inset,
+          borderRadius: BorderRadius.circular(CruRadius.card),
+          border: Border.all(
+            color: selected ? c.accent : c.hairline,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: CruSpace.s8),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CruType.caption.w600.tint(c.label2),
+            ),
+            const SizedBox(height: CruSpace.s8),
+            CruIcon(icon, size: 28, color: selected ? c.accent : c.label2),
+            const SizedBox(height: CruSpace.s4),
+            Text(big, style: CruType.title2.tabular.tint(c.label)),
+            const SizedBox(height: CruSpace.s12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(CruRadius.control),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                price,
+                maxLines: 1,
+                style: CruType.caption.w600.tabular.tint(c.label),
+              ),
+            ),
+          ],
         ),
       ),
     );

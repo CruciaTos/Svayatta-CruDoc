@@ -489,26 +489,57 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
               const SizedBox(height: CruSpace.s12),
             ],
 
-            // Findings
-            CruTextField(
-              label: 'Clinical findings & history',
-              controller: _findings,
-              maxLines: 4,
-              hint:
-                  'Relevant symptoms, examination and test findings, prior '
-                  'treatment...',
-            ),
-            const SizedBox(height: CruSpace.s12),
+            // Findings and question: optional detail, folded away on a phone.
+            if (cruIsPhone(context))
+              CruMoreFields(
+                label: 'Clinical details',
+                open: _findings.text.isNotEmpty || _question.text.isNotEmpty,
+                children: [
+                  CruTextField(
+                    label: 'Clinical findings & history',
+                    controller: _findings,
+                    maxLines: 3,
+                    hint:
+                        'Relevant symptoms, examination and test findings, prior '
+                        'treatment...',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
 
-            // Specific Question
-            CruTextField(
-              label: 'Specific question or requested procedure',
-              controller: _question,
-              maxLines: 4,
-              hint: dental
-                  ? 'e.g. Please evaluate for surgical extraction vs endodontic retreat'
-                  : 'e.g. Please assess for ligament injury; MRI if needed',
-            ),
+                  // Specific Question
+                  CruTextField(
+                    label: 'Specific question or requested procedure',
+                    controller: _question,
+                    maxLines: 3,
+                    hint: dental
+                        ? 'e.g. Please evaluate for surgical extraction vs endodontic retreat'
+                        : 'e.g. Please assess for ligament injury; MRI if needed',
+                  ),
+                  const SizedBox(height: CruSpace.s12),
+                ],
+              )
+            else ...[
+              // Findings
+              CruTextField(
+                label: 'Clinical findings & history',
+                controller: _findings,
+                maxLines: 3,
+                hint:
+                    'Relevant symptoms, examination and test findings, prior '
+                    'treatment...',
+              ),
+              const SizedBox(height: CruSpace.s12),
+
+              // Specific Question
+              CruTextField(
+                label: 'Specific question or requested procedure',
+                controller: _question,
+                maxLines: 3,
+                hint: dental
+                    ? 'e.g. Please evaluate for surgical extraction vs endodontic retreat'
+                    : 'e.g. Please assess for ligament injury; MRI if needed',
+              ),
+              const SizedBox(height: CruSpace.s12),
+            ],
             const SizedBox(height: CruSpace.s12),
 
             // Urgency

@@ -435,6 +435,8 @@ void paintStem(
 /// gets sleepy-eyed; it reacts to whatever [FishCheer] is told.
 ///
 /// A [still] fish is caught in the home pose and leaves the director alone.
+/// A leap goes as high as [leapTop] (a height in the bowl's own units, up
+/// negative): out of the bowl and up the card.
 void paintFish(
   Canvas canvas,
   FishLook look,
@@ -442,6 +444,7 @@ void paintFish(
   required bool unwell,
   double night = 0,
   bool still = false,
+  double leapTop = -120,
 }) {
   if (unwell) {
     canvas.save();
@@ -483,10 +486,10 @@ void paintFish(
     wanted: still ? null : dir.ahead,
   );
   final pose = FishClips.pose(reel, at);
-  final shift = FishClips.move(move, at, reach: s.at.dy - (_level - 7));
+  final shift = FishClips.move(move, at, spot: _spot(s, way, leapTop));
   canvas.save();
-  // A leap goes up out of the water, into the air of the bowl.
-  canvas.clipPath(move == FishMove.leap ? _glass : _water);
+  // Held to the water, unless it leaps up out of it.
+  if (move != FishMove.leap) canvas.clipPath(_water);
   canvas.save();
   canvas.translate(s.at.dx + shift.dx * way, s.at.dy + shift.lift);
   // Nose up when climbing, down when diving; a turn carries the tilt through
@@ -515,15 +518,29 @@ void paintFish(
     );
   }
   canvas.restore();
-  _bubbles(canvas, seconds);
+  canvas.restore();
+  canvas.save();
+  canvas.clipPath(_water);
+  _bubbles(canvas, seconds, leapTop);
   canvas.restore();
   if (!still) {
     canvas.save();
-    canvas.clipPath(_glass);
-    _effects(canvas, seconds);
+    // Spray flies as high as the leap; hearts and sparkles stay in the glass.
+    if (FishCheer.move != FishMove.leap) canvas.clipPath(_glass);
+    _effects(canvas, seconds, leapTop);
     canvas.restore();
   }
 }
+
+/// Where the fish is, for a leap to start from: see [FishSpot].
+FishSpot _spot(_Swim s, double way, double top) => (
+  x: s.at.dx,
+  depth: s.at.dy - _level,
+  // The pebbles are about here; it dips no further.
+  room: (-8 - s.at.dy).clamp(0.0, 14.0).toDouble(),
+  top: s.at.dy - top,
+  way: way,
+);
 
 /// Where the fish is and how it carries itself.
 typedef _Swim = ({
@@ -630,7 +647,7 @@ const _fishRoute = _FishRoute();
 
 /// Small bubbles it lets go from its mouth every ten seconds or so; each
 /// rises, wobbles, and pops at the surface.
-void _bubbles(Canvas canvas, double t) {
+void _bubbles(Canvas canvas, double t, double leapTop) {
   const every = 9.7, first = 3.1, top = _level + 1.5;
   const delays = [0.0, 0.4, 0.85];
   final latest = ((t - first) / every).floor();
@@ -668,7 +685,7 @@ void _bubbles(Canvas canvas, double t) {
           shift = FishClips.move(
             FishCheer.move,
             p,
-            reach: from.at.dy - (_level - 7),
+            spot: _spot(from, FishCheer.way, leapTop),
           );
           tilt -= way * shift.spin;
         }
@@ -720,17 +737,20 @@ void _bubbles(Canvas canvas, double t) {
 
 /// What a reaction throws up besides bubbles: hearts for a dance, a splash
 /// for a leap, sparkles for a spin. [t] is the fish's seconds.
-void _effects(Canvas canvas, double t) {
+void _effects(Canvas canvas, double t, double leapTop) {
   final start = FishCheer.start;
   if (start == null) return;
   final age = t - start;
   if (age < 0 || age > FishCheer.span + 0.6) return;
-  final at = _swim(start).at;
+  final swim = _swim(start);
+  final at = swim.at;
   switch (FishCheer.move) {
     case FishMove.dance:
       _hearts(canvas, at, age);
     case FishMove.leap:
-      _splash(canvas, at, _headingAt((start * 10).round()), age);
+      final spot = _spot(swim, FishCheer.way, leapTop);
+      _drips(canvas, at, spot, age);
+      _splash(canvas, at, spot, age);
     case FishMove.hop:
       _sparkles(canvas, at, age);
     default:
@@ -774,20 +794,57 @@ void _hearts(Canvas canvas, Offset at, double age) {
   }
 }
 
-/// Where the leap breaks the surface and where it comes back in, a ring
-/// spreading on the water and drops thrown up; gold if it was for money.
-void _splash(Canvas canvas, Offset at, double way, double age) {
-  const lift = 0.62, from = 0.12;
-  final reach = at.dy - (_level - 7);
-  final breach = ((at.dy - (_level + 2)) / reach).clamp(0.0, 1.0).toDouble();
-  final q1 = math.asin(breach) / math.pi;
+/// Water running off the fish in the air: drops that leave it as it climbs
+/// and hangs, and fall back to the bowl.
+void _drips(Canvas canvas, Offset at, FishSpot spot, double age) {
+  const gravity = 480.0;
+  for (var i = 0; i < 9; i++) {
+    final born = FishLeap.up + 0.04 + i * 0.12;
+    final e = age - born;
+    if (e < 0) continue;
+    final from = FishLeap.at(spot, born);
+    final next = FishLeap.at(spot, born + 0.02);
+    // They leave with a little of the fish's own speed, and some sideways.
+    final side = ((i * 7) % 5 - 2) * 5.0;
+    final x =
+        at.dx + from.dx + side * 0.25 + (side + (next.dx - from.dx) * 10) * e;
+    final y =
+        at.dy +
+        from.lift +
+        4 +
+        (next.lift - from.lift) * 10 * e +
+        0.5 * gravity * e * e;
+    if (y > _level + 1) continue;
+    canvas.drawCircle(
+      Offset(x, y),
+      0.8,
+      Paint()
+        ..color = Color.fromRGBO(
+          255,
+          255,
+          255,
+          0.85 * (1 - (e / 1.3).clamp(0, 1)),
+        ),
+    );
+  }
+}
+
+/// Where the leap breaks the surface and where it comes back in: a ring
+/// spreading on the water and drops thrown up, more as it falls in; gold if
+/// it was for money.
+void _splash(Canvas canvas, Offset at, FishSpot spot, double age) {
+  const gravity = 480.0;
   final gold = FishCheer.gold;
-  for (final (q, sign) in [(q1, 1.0), (1 - q1, -1.0)]) {
-    final e = age - (from + lift * q) * FishCheer.span;
-    if (e < 0 || e > 1.0) continue;
-    final x0 = at.dx + way * 4 * math.sin(math.pi * q) + way * 3;
-    final fade = 1 - e / 1.0;
-    final spread = 3 + 15 * math.min(1.0, e / 0.9);
+  // The nose goes through a moment before the middle does.
+  for (final (moment, sign) in [
+    (FishLeap.up - 0.04, 1.0),
+    (FishLeap.down - 0.045, -1.0),
+  ]) {
+    final e = age - moment;
+    if (e < 0 || e > 1.1) continue;
+    final x0 = at.dx + FishLeap.at(spot, moment).dx;
+    final fade = 1 - e / 1.1;
+    final spread = 3 + (sign < 0 ? 19 : 13) * math.min(1.0, e / 0.9);
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(x0, _level),
@@ -799,21 +856,21 @@ void _splash(Canvas canvas, Offset at, double way, double age) {
         ..strokeWidth = 0.7
         ..color = Color.fromRGBO(255, 255, 255, 0.75 * fade),
     );
-    for (var k = 0; k < 7; k++) {
-      final vx = (k - 3) * 3.2 + sign * 2;
-      final vy = -(24.0 + (k % 3) * 5);
-      final y = _level + vy * e + 0.5 * 75 * e * e;
+    for (var k = 0; k < 9; k++) {
+      final vx = (k - 4) * 7.0 + sign * 5;
+      final vy = -(70.0 + (k * 37 % 5) * 20) * (sign < 0 ? 1.25 : 0.85);
+      final y = _level + vy * e + 0.5 * gravity * e * e;
       if (y > _level + 1) continue;
-      final at = Offset(x0 + vx * e, y);
-      if (gold && k.isEven) {
+      final drop = Offset(x0 + vx * e, y);
+      if (gold && sign < 0 && k.isEven) {
         // A coin.
         canvas.drawCircle(
-          at,
+          drop,
           1.5,
           Paint()..color = Color.fromRGBO(242, 188, 52, fade),
         );
         canvas.drawCircle(
-          at,
+          drop,
           1.5,
           Paint()
             ..style = PaintingStyle.stroke
@@ -822,8 +879,8 @@ void _splash(Canvas canvas, Offset at, double way, double age) {
         );
       } else {
         canvas.drawCircle(
-          at,
-          0.85,
+          drop,
+          sign < 0 ? 1.0 : 0.85,
           Paint()
             ..color = gold
                 ? Color.fromRGBO(255, 224, 134, fade)

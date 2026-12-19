@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/mobile/plant/ambient_clock.dart';
 import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
+import 'package:doctor_management_app/features/mobile/plant/fish_clips.dart';
+import 'package:doctor_management_app/features/mobile/plant/fish_director.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
@@ -304,11 +306,24 @@ class _FishPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final foot = scene.foot;
     final bowl = Rect.fromCircle(
-      center: scene.foot + const Offset(0, -36),
+      center: foot + const Offset(0, -36),
       radius: 42,
     );
-    paintDimmed(canvas, size, scene.night, area: bowl, () {
+    // A leap goes up out of the bowl, to about the card's heading row.
+    final top = math.min(56 - foot.dy, -112.0);
+    // The dimming only covers the bowl, so while it leaps it covers the way up.
+    final leaping = moving && FishDirector.instance.move == FishMove.leap;
+    final area = leaping
+        ? Rect.fromLTRB(
+            foot.dx - 64,
+            foot.dy + top - 28,
+            foot.dx + 64,
+            foot.dy + 6,
+          )
+        : bowl;
+    paintDimmed(canvas, size, scene.night, area: area, () {
       scene.atBowl(
         canvas,
         // Held still, it is caught side on.
@@ -319,6 +334,7 @@ class _FishPainter extends CustomPainter {
           unwell: unwell,
           night: scene.night,
           still: !moving,
+          leapTop: top,
         ),
       );
     });

@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
 import 'package:doctor_management_app/features/mobile/plant/fish_clips.dart';
@@ -34,6 +37,19 @@ class FishDirector {
 
   static final instance = FishDirector._();
 
+  /// What the phone does for a [FishFeel]; swap it for a no-op to silence it.
+  static void Function(FishFeel feel) buzz = _buzz;
+
+  static void _buzz(FishFeel feel) {
+    final done = switch (feel) {
+      FishFeel.tick => HapticFeedback.selectionClick(),
+      FishFeel.soft => HapticFeedback.lightImpact(),
+      FishFeel.firm => HapticFeedback.mediumImpact(),
+      FishFeel.thud => HapticFeedback.heavyImpact(),
+    };
+    unawaited(done.catchError((_) {}));
+  }
+
   /// A thing that is due this soon is started now.
   static const _slack = 0.3;
 
@@ -47,6 +63,11 @@ class FishDirector {
   _Part _part = _Part.swim;
   FishReel _reel = FishReel.cruise;
   FishMove _move = FishMove.none;
+
+  /// What the phone does through the reaction that is playing, and how many
+  /// of those moments are done.
+  List<FishCue> _cues = const [];
+  var _cueAt = 0;
   final _random = math.Random(7);
 
   /// The next idle trick: when (route seconds) and which.
@@ -82,6 +103,8 @@ class FishDirector {
     _live = true;
     _facing = route.heading(t);
     _hurried = false;
+    _cues = const [];
+    _cueAt = 0;
     _sinceBlink = 0;
     _nextDash = FishCheer.routeTime(t) + _first;
     _nextTrick = FishCheer.routeTime(t) + 8 + _random.nextDouble() * 4;
@@ -102,6 +125,23 @@ class FishDirector {
       _next(_b, route);
     }
     _show(t, route);
+    _feel(t);
+  }
+
+  /// Buzzes the phone for each moment of the reaction that has just come.
+  void _feel(double t) {
+    if (_part != _Part.clip || _cueAt >= _cues.length) return;
+    final into = t - _a;
+    FishFeel? strongest;
+    while (_cueAt < _cues.length && _cues[_cueAt].at <= into) {
+      final cue = _cues[_cueAt++];
+      // One we have run well past (a stalled frame) is not worth a buzz now.
+      if (into - cue.at > 0.25) continue;
+      if (strongest == null || cue.feel.index > strongest.index) {
+        strongest = cue.feel;
+      }
+    }
+    if (strongest != null) buzz(strongest);
   }
 
   void _show(double t, FishRoute route) {
@@ -218,10 +258,15 @@ class FishDirector {
     _a = t;
     _b = t + FishClips.length(reel);
     _hurried = false;
+    // Only what somebody made happen is felt, not the fish's own whims.
+    _cues = plan == null
+        ? const []
+        : FishClips.cues(plan.move, gold: plan.gold);
+    _cueAt = 0;
     // The route holds still through everything that is not a swim, a turn or
     // a dart: the fish does its trick where it is.
     if (FishClips.onDemand(reel)) {
-      FishCheer.hold(t, FishClips.length(reel), plan: plan);
+      FishCheer.hold(t, FishClips.length(reel), plan: plan, facing: _facing);
     }
   }
 

@@ -76,12 +76,15 @@ class FishCheer {
         return const FishPlan(FishReel.twirl, FishMove.hop);
       case FishReaction.rich:
         _lastTrick = FishMove.leap;
-        return const FishPlan(FishReel.cheer, FishMove.leap, gold: true);
+        return const FishPlan(FishReel.leap, FishMove.leap, gold: true);
       case FishReaction.glad:
         const tricks = [FishMove.loop, FishMove.dance, FishMove.leap];
         final from = tricks.where((m) => m != _lastTrick).toList();
         _lastTrick = from[_random.nextInt(from.length)];
-        return FishPlan(FishReel.cheer, _lastTrick);
+        return FishPlan(
+          _lastTrick == FishMove.leap ? FishReel.leap : FishReel.cheer,
+          _lastTrick,
+        );
     }
   }
 
@@ -114,8 +117,9 @@ class FishCheer {
   static FishMove move = FishMove.none;
   static bool gold = false;
 
-  /// How long that reaction lasts, in seconds.
+  /// How long that reaction lasts, in seconds, and which way the fish faced.
   static double span = 0;
+  static double way = 1;
 
   // While it cheers the route holds still: the fish loops where it is, so no
   // turn can come in the middle of it. Each hold is (when it began, how long).
@@ -144,7 +148,12 @@ class FishCheer {
 
   /// Holds the route still for [length] seconds from [from]. A reaction
   /// ([plan]) also notes when it began and what it was.
-  static void hold(double from, double length, {FishPlan? plan}) {
+  static void hold(
+    double from,
+    double length, {
+    FishPlan? plan,
+    double facing = 1,
+  }) {
     if (_holds.length >= 4) {
       final (_, old) = _holds.removeAt(0);
       _held += old;
@@ -155,6 +164,7 @@ class FishCheer {
       move = plan.move;
       gold = plan.gold;
       span = length;
+      way = facing;
     }
     version++;
   }

@@ -498,7 +498,8 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
           asked != null &&
           sms.sent.difference(asked) <= unconfirmedAfter &&
           !sms.sent.isBefore(asked.subtract(const Duration(minutes: 1)));
-      final yes = inTime ||
+      final yes =
+          inTime ||
           await showCruConfirm(
             context,
             title: '${DashFormat.rupees(_total)} received',
@@ -668,16 +669,12 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       if (mounted) _wait.value = wait;
     });
 
-    final cashLabel = _saving
-        ? 'Saving…'
-        : _total > 0
-        ? 'Received ${DashFormat.rupees(_total)} in cash'
-        : 'Received in cash';
+    final cashLabel = _saving ? 'Saving…' : 'Cash';
     final ways = <Widget>[
       // Cash is a way like the others, recorded at a tap.
       _WayRow(
         leading: _cashTile(c),
-        title: 'Cash',
+        title: 'Mark collected',
         detail: cashLabel,
         open: false,
         onTap: _saving
@@ -704,9 +701,6 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         _WayRow(
           leading: PayBrandIcon(PayBrand.upi, size: _tile),
           title: upiIds.isEmpty ? 'UPI ID' : 'Add another UPI ID',
-          detail: upiIds.isEmpty
-              ? 'Add your UPI ID'
-              : 'Up to 3, each with its own QR',
           open: false,
           onTap: () => _editUpi(settings, upiIds.length),
           child: null,
@@ -716,7 +710,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
           leading: BankMark(bankName: settings!.bankName, size: _tile),
           title: 'Bank account',
           detail: settings.bankName.trim().isEmpty
-              ? 'Account number and IFSC'
+              ? null
               : settings.bankName.trim(),
           open: _open == _Way.bank,
           onTap: () => _toggle(_Way.bank),
@@ -726,7 +720,6 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         _WayRow(
           leading: const PayAppsCluster(size: _tile),
           title: 'Other payment apps',
-          detail: 'Open the app and show its QR',
           open: _open == _Way.apps,
           onTap: () => _toggle(_Way.apps),
           child: Column(
@@ -1205,7 +1198,7 @@ class _WayRow extends StatelessWidget {
   const _WayRow({
     required this.leading,
     required this.title,
-    required this.detail,
+    this.detail,
     required this.open,
     required this.onTap,
     required this.child,
@@ -1213,7 +1206,7 @@ class _WayRow extends StatelessWidget {
 
   final Widget leading;
   final String title;
-  final String detail;
+  final String? detail;
   final bool open;
   final VoidCallback? onTap;
   final Widget? child;
@@ -1239,12 +1232,13 @@ class _WayRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(title, style: CruType.text.w600.tint(c.label)),
-                        Text(
-                          detail,
-                          style: CruType.caption.tint(c.label2),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        if (detail != null)
+                          Text(
+                            detail!,
+                            style: CruType.caption.tint(c.label2),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                       ],
                     ),
                   ),

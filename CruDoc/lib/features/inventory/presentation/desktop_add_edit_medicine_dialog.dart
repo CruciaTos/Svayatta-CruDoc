@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -991,6 +992,39 @@ class _PresetField extends StatelessWidget {
         ? others
         : others.where((p) => p.toLowerCase().contains(q)).toList();
     if (open.isEmpty) open = others;
+    if (cruIsPhone(context)) {
+      // A phone: one list behind a chevron, not a row of suggestions.
+      return CruTextField(
+        label: label,
+        optional: optional,
+        controller: controller,
+        hint: hint,
+        textCapitalization: TextCapitalization.words,
+        onChanged: onChanged,
+        trailing: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => showCruActions(
+            context,
+            title: label,
+            actions: [
+              for (final p in presets)
+                CruAction(
+                  label: p.toLowerCase() == q ? '$p  ✓' : p,
+                  onTap: () => onPick(p),
+                ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(CruSpace.s8),
+            child: CruIcon(
+              CruIcons.chevronDown,
+              size: 16,
+              color: context.cru.label2,
+            ),
+          ),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,

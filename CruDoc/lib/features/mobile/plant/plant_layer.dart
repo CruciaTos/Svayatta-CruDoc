@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/mobile/plant/ambient_clock.dart';
+import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
@@ -317,6 +318,7 @@ class _FishPainter extends CustomPainter {
           moving ? seconds.value + 1.4 : 1.4,
           unwell: unwell,
           night: scene.night,
+          still: !moving,
         ),
       );
     });
@@ -504,6 +506,8 @@ class PlantCareTarget extends StatelessWidget {
                 key: plantVaseKey,
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
+                  // A tap on the bowl startles the fish.
+                  FishCheer.react(FishReaction.startle);
                   if (onTrim()) HapticFeedback.lightImpact();
                 },
               ),

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
+import 'package:doctor_management_app/features/mobile/plant/fish_clips.dart';
+import 'package:doctor_management_app/features/mobile/plant/fish_director.dart';
 import 'package:doctor_management_app/features/mobile/plant/fish_sprites.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
@@ -430,17 +432,20 @@ void paintStem(
 
 /// The fish, [seconds] into its slow round of the bowl. An [unwell] one is
 /// pale, hardly moves, and keeps low by the pebbles. At [night] (0 to 1) it
-/// gets sleepy-eyed; after a [FishCheer] it is glad.
+/// gets sleepy-eyed; it reacts to whatever [FishCheer] is told.
+///
+/// A [still] fish is caught in the home pose and leaves the director alone.
 void paintFish(
   Canvas canvas,
   FishLook look,
   double seconds, {
   required bool unwell,
   double night = 0,
+  bool still = false,
 }) {
-  canvas.save();
-  canvas.clipPath(_water);
   if (unwell) {
+    canvas.save();
+    canvas.clipPath(_water);
     final round = 2 * math.pi * seconds / 34;
     final x = -3 + math.sin(round) * 6;
     final y = -18.0 + math.sin(round * 2.3) * 0.5;
@@ -457,136 +462,74 @@ void paintFish(
       droop: 0.8,
       gaze: 0.8,
     );
-  } else {
-    final s = _swim(seconds);
-    final droop = ((night - 0.5) / 0.4).clamp(0.0, 1.0);
-    final sprites = FishSprites.of(look, sleepy: droop > 0.7);
-    // A few pictures more each frame until the fish is all baked.
-    sprites?.bake(const Duration(milliseconds: 4));
-    final shot = sprites == null ? null : _shot(sprites, seconds, s);
-    canvas.save();
-    canvas.translate(s.at.dx, s.at.dy);
-    // Nose up when climbing, down when diving.
-    canvas.rotate(s.pitch);
-    canvas.scale(s.size);
-    if (shot != null) {
-      // Moved, not drawn again.
-      sprites!.drawMix(canvas, shot);
-    } else {
-      paintFishShape(
-        canvas,
-        look,
-        seconds: seconds,
-        unwell: false,
-        effort: s.effort,
-        beat: s.beat,
-        gaze: s.gaze,
-        faces: s.faces,
-        joy: FishCheer.joyAt(seconds),
-        droop: droop,
-        wide: s.near,
-      );
-    }
     canvas.restore();
-    _bubbles(canvas, seconds);
+    return;
+  }
+  // What the fish is doing now: a whole run that starts and ends on the home
+  // pose, so one cuts to the next with no fading.
+  if (!still) FishDirector.instance.advance(seconds, _fishRoute);
+  final dir = FishDirector.instance;
+  final reel = still ? FishReel.cruise : dir.reel;
+  final at = still ? 0.0 : dir.p;
+  final way = still ? _heading(seconds) : dir.facing;
+  final move = still ? FishMove.none : dir.move;
+  final s = _swim(seconds);
+  final droop = ((night - 0.5) / 0.4).clamp(0.0, 1.0);
+  final sprites = FishSprites.of(look, sleepy: droop > 0.7);
+  // A few pictures more each frame until the fish is all baked, then any
+  // rarer run that is on its way.
+  sprites?.bake(
+    const Duration(milliseconds: 4),
+    wanted: still ? null : dir.ahead,
+  );
+  final pose = FishClips.pose(reel, at);
+  final shift = FishClips.move(move, at, reach: s.at.dy - (_level - 7));
+  canvas.save();
+  // A leap goes up out of the water, into the air of the bowl.
+  canvas.clipPath(move == FishMove.leap ? _glass : _water);
+  canvas.save();
+  canvas.translate(s.at.dx + shift.dx * way, s.at.dy + shift.lift);
+  // Nose up when climbing, down when diving; a turn carries the tilt through
+  // level. A loop or a leap tips it over backwards.
+  canvas.rotate(s.pitch * way * pose.faces[1] - way * shift.spin);
+  canvas.scale(s.size * shift.scale);
+  final image = sprites?.frame(reel, at);
+  if (image != null) {
+    // Moved, not drawn again.
+    sprites!.draw(canvas, image, flip: way < 0);
+  } else {
+    paintFishShape(
+      canvas,
+      look,
+      seconds: seconds,
+      unwell: false,
+      effort: pose.effort,
+      beat: pose.cycle,
+      cycle: pose.cycle,
+      gaze: pose.gaze,
+      faces: [for (final f in pose.faces) f * way],
+      joy: pose.joy,
+      droop: droop,
+      wide: pose.wide,
+      blink: pose.blink,
+    );
   }
   canvas.restore();
-}
-
-/// The baked pictures that make up the fish at [t], each with its weight;
-/// null if a turn it needs is not baked yet.
-///
-/// Nothing switches: sprinting, gladness, blinking and turning each fade in
-/// and out, so every look starts where the one before it ended.
-List<SpriteLayer>? _shot(FishSprites sprites, double t, _Swim s) {
-  final turn = _turnAt(t);
-  final phase = s.beat % (2 * math.pi);
-  final sprint = (s.effort - 0.5).clamp(0.0, 1.0).toDouble();
-  final glad = _ease(FishCheer.joyAt(t));
-  final b = t % 4.6 / 0.17;
-  // A fish does not blink while it dashes or beams.
-  final blink =
-      (b < 1 ? math.sin(math.pi * b) : 0.0) * (1 - sprint) * (1 - glad);
-  final fish = <(FishReel, double)>[
-    (FishReel.cruise, (1 - blink) * (1 - sprint) * (1 - glad)),
-    (FishReel.sprint, (1 - blink) * sprint * (1 - glad)),
-    (FishReel.joy, (1 - blink) * (1 - sprint) * glad),
-    (FishReel.glee, (1 - blink) * sprint * glad),
-    (FishReel.blink, blink),
-  ];
-  var turning = 0.0;
-  if (turn != null) {
-    // It eases into a turn and out of it over a fifth of a second.
-    turning =
-        _ease((turn.tau - FishSprites.turnFrom) / 0.2) *
-        _ease((FishSprites.turnTo - turn.tau) / 0.2);
+  _bubbles(canvas, seconds);
+  canvas.restore();
+  if (!still) {
+    canvas.save();
+    canvas.clipPath(_glass);
+    _effects(canvas, seconds);
+    canvas.restore();
   }
-  final layers = <SpriteLayer>[];
-  for (final (reel, w) in fish) {
-    final weight = w * (1 - turning);
-    if (weight < 0.003) continue;
-    final image =
-        sprites.beat(reel, phase) ?? sprites.beat(FishReel.cruise, phase);
-    if (image == null) return null;
-    layers.add((image: image, flip: s.faces.first < 0, weight: weight));
-  }
-  if (turn != null && turning > 0.003) {
-    final progress =
-        (turn.tau - FishSprites.turnFrom) /
-        (FishSprites.turnTo - FishSprites.turnFrom);
-    // The baked turn goes from right to left.
-    for (final (reel, w) in [
-      (FishReel.turn, 1 - glad),
-      (FishReel.turnJoy, glad),
-    ]) {
-      final weight = w * turning;
-      if (weight < 0.003) continue;
-      final image = sprites.turn(reel, progress);
-      if (image == null) return null;
-      layers.add((image: image, flip: turn.toward > 0, weight: weight));
-    }
-  }
-  if (layers.isEmpty) return null;
-  final total = layers.fold<double>(0, (sum, l) => sum + l.weight);
-  return [
-    for (final l in layers)
-      (image: l.image, flip: l.flip, weight: l.weight / total),
-  ];
-}
-
-/// 0 to 1 over [x] going from 0 to 1, easing at both ends.
-double _ease(double x) {
-  final c = x.clamp(0.0, 1.0).toDouble();
-  return c * c * (3 - 2 * c);
-}
-
-/// The turn the fish is in at [t]: how many seconds after the route reversed
-/// it is, and which way it is turning to (1 right, -1 left); null if it is
-/// not turning.
-({double tau, double toward})? _turnAt(double t) {
-  final from = ((t - 0.8) * 10).ceil(), to = ((t + 0.8) * 10).floor();
-  var before = _headingAt(from);
-  for (var i = from + 1; i <= to; i++) {
-    final now = _headingAt(i);
-    if (now != before) {
-      final tau = t - (i - 0.5) / 10;
-      if (tau > FishSprites.turnFrom && tau < FishSprites.turnTo) {
-        return (tau: tau, toward: now);
-      }
-    }
-    before = now;
-  }
-  return null;
 }
 
 /// Where the fish is and how it carries itself.
 typedef _Swim = ({
   Offset at,
-  List<double> faces,
   double pitch,
   double size,
-  double effort,
-  double beat,
   double gaze,
   double near,
 });
@@ -594,8 +537,8 @@ typedef _Swim = ({
 /// The surges of its swimming: every 5.3 s it speeds up and slows down.
 const double _surge = 2 * math.pi / 5.3;
 
-/// A hard dart across the bowl every 23 s, lasting 1.1 s.
-const double _dartEvery = 23, _dartFor = 1.1, _dartPush = 4.5;
+/// How far along its route a dart carries it, in steps of [_route].
+const double _dartPush = 4.5;
 
 /// Its wander round the bowl, in steps of [u] along an unhurried route.
 Offset _route(double u) => Offset(
@@ -607,30 +550,27 @@ Offset _route(double u) => Offset(
       2 * math.sin(2 * math.pi * u / 4.1),
 );
 
-/// How far along its route the fish is [t] seconds in, and the beat of its
-/// tail; the surges and the darts are in here.
-({double u, double speed, double beat}) _course(double t) {
-  final n = (t / _dartEvery).floor();
-  final s = (t - n * _dartEvery) / _dartFor;
-  final darting = s < 1;
-  final ramp =
-      n + (darting ? s - math.sin(2 * math.pi * s) / (2 * math.pi) : 1);
-  final push = darting ? (1 - math.cos(2 * math.pi * s)) / _dartFor : 0.0;
-  final steady = t - 0.55 / _surge * math.cos(_surge * t);
-  return (
-    u: steady + _dartPush * ramp + FishCheer.advanceAt(t),
-    speed:
-        1 +
-        0.55 * math.sin(_surge * t) +
-        _dartPush * push +
-        FishCheer.speedAt(t),
-    beat: 4.2 * steady + 10 * ramp + 1.2 * FishCheer.advanceAt(t),
-  );
+/// The swim's steady count [rt] seconds in: it surges and glides, and the
+/// tail beats faster in a surge ([FishClips.beatSpan] a beat).
+double _steady(double rt) => rt - 0.55 / _surge * math.cos(_surge * rt);
+
+/// How far along its route the fish is [rt] seconds in: the steady swim and
+/// the darts ([FishCheer.darts]), each a push of [_dartPush] over
+/// [FishClips.dartFor]. [rt] is the route's own time, with the holds taken
+/// out ([FishCheer.routeTime]).
+double _progress(double rt) {
+  var ramp = FishCheer.dartsDone.toDouble();
+  for (final start in FishCheer.darts) {
+    final s = (rt - start) / FishClips.dartFor;
+    if (s <= 0) continue;
+    ramp += s >= 1 ? 1 : s - math.sin(2 * math.pi * s) / (2 * math.pi);
+  }
+  return _steady(rt) + _dartPush * ramp;
 }
 
 /// Which way the route runs sideways [t] seconds in: 1 right, -1 left.
 double _heading(double t) {
-  final u = _course(t).u;
+  final u = _progress(FishCheer.routeTime(t));
   return _route(u + 0.05).dx >= _route(u - 0.05).dx ? 1.0 : -1.0;
 }
 
@@ -647,54 +587,46 @@ double _headingAt(int tenth) {
   return _grid[tenth] ??= _heading(tenth / 10);
 }
 
-/// Which way a part of the fish faces, -1 left to 1 right. It keeps its way
-/// and, round each turn, goes through the side-on squash over a second, a
-/// half second either side of the moment the route reverses.
-double _face(double t) {
-  final from = ((t - 0.6) * 10).ceil(), to = ((t + 0.6) * 10).floor();
-  var before = _headingAt(from);
-  for (var i = from + 1; i <= to; i++) {
-    final now = _headingAt(i);
-    if (now != before) {
-      final x = t - (i - 0.5) / 10;
-      if (x > -0.5 && x < 0.5) return now * math.sin(math.pi * x);
-    }
-    before = now;
-  }
-  return _headingAt((t * 10).round());
-}
-
-/// How far ahead (and behind) of the middle each part turns: the head
-/// first, then the front body, the rear body and the tail last.
-const _leads = [0.2, 0.07, -0.08, -0.24];
-
-/// The fish [t] seconds in: it surges and glides, darts now and then,
-/// turns joint by joint, tips its nose with its path, now and then swims
-/// up to the glass.
+/// Where the fish is [t] seconds in: it surges and glides, darts now and then,
+/// tips its nose with its path, now and then swims up to the glass.
 _Swim _swim(double t) {
-  final c = _course(t);
-  final at = _route(c.u);
-  final way = (_route(c.u + 0.05) - _route(c.u - 0.05)) * 10;
-  final faces = [for (final lead in _leads) _face(t + lead)];
-  final facing = faces[1];
-  final pitch =
-      math.atan2(way.dy * 0.4, way.dx.abs() + 1).clamp(-0.4, 0.4) * facing;
+  final rt = FishCheer.routeTime(t);
+  final u = _progress(rt);
+  final at = _route(u);
+  final way = (_route(u + 0.05) - _route(u - 0.05)) * 10;
+  final pitch = math
+      .atan2(way.dy * 0.4, way.dx.abs() + 1)
+      .clamp(-0.4, 0.4)
+      .toDouble();
 
   // Every 31 s it comes up close to the glass for a moment, and goes back.
-  final w = t % 31 / 5;
+  final w = rt % 31 / 5;
   final near = w < 1 ? 0.5 - 0.5 * math.cos(2 * math.pi * w) : 0.0;
 
   return (
     at: at + Offset(0, 3 * near),
-    faces: faces,
     pitch: pitch,
     size: 1.1 + 0.2 * near,
-    effort: ((c.speed - 0.45) / 1.1).clamp(0.0, 1.5),
-    beat: c.beat,
     gaze: (way.dy / 6).clamp(-1.0, 1.0),
     near: near,
   );
 }
+
+/// The route as the director sees it.
+class _FishRoute implements FishRoute {
+  const _FishRoute();
+
+  @override
+  double steady(double t) => _steady(FishCheer.routeTime(t));
+
+  @override
+  double heading(double t) => _headingAt((t * 10).round());
+
+  @override
+  double progress(double t) => _progress(FishCheer.routeTime(t));
+}
+
+const _fishRoute = _FishRoute();
 
 /// Small bubbles it lets go from its mouth every ten seconds or so; each
 /// rises, wobbles, and pops at the surface.
@@ -707,11 +639,17 @@ void _bubbles(Canvas canvas, double t) {
       for (var j = 0; j < delays.length; j++)
         (first + every * k + delays[j], j),
   ];
-  // While it is glad, a stream of them.
+  // A loop is a stream of them, a fright a quick puff, a spin a few.
   final glad = FishCheer.start;
   if (glad != null) {
-    for (var i = 0; i < 9; i++) {
-      births.add((glad + 0.15 + i * 0.3, i % 3));
+    final (count, first, gap) = switch (FishCheer.move) {
+      FishMove.loop => (9, 0.15, 0.3),
+      FishMove.flinch => (4, 0.1, 0.12),
+      FishMove.hop => (5, 0.3, 0.25),
+      _ => (0, 0.0, 0.0),
+    };
+    for (var i = 0; i < count; i++) {
+      births.add((glad + first + i * gap, i % 3));
     }
   }
   for (final (born, j) in births) {
@@ -719,11 +657,28 @@ void _bubbles(Canvas canvas, double t) {
       final age = t - born;
       if (age < 0 || age > 3.5) continue;
       final from = _swim(born);
+      // The nose, which is up and over while it loops.
+      final way = _headingAt((born * 10).round());
+      var tilt = from.pitch * way;
+      var shift = (dx: 0.0, lift: 0.0, spin: 0.0, scale: 1.0);
+      final cheered = FishCheer.start;
+      if (cheered != null && FishCheer.span > 0) {
+        final p = (born - cheered) / FishCheer.span;
+        if (p >= 0 && p <= 1) {
+          shift = FishClips.move(
+            FishCheer.move,
+            p,
+            reach: from.at.dy - (_level - 7),
+          );
+          tilt -= way * shift.spin;
+        }
+      }
       final nose =
           from.at +
+          Offset(shift.dx * way, shift.lift) +
           Offset(
-            math.cos(from.pitch) * 11.5 * from.faces.first * from.size,
-            math.sin(from.pitch) * 11.5 * from.faces.first * from.size,
+            math.cos(tilt) * (FishSprites.pivot + 9.5 * way) * from.size,
+            math.sin(tilt) * (FishSprites.pivot + 9.5 * way) * from.size,
           );
       final rate = 9.0 + 2.5 * j;
       final reach = nose.dy - top;
@@ -760,5 +715,139 @@ void _bubbles(Canvas canvas, double t) {
         );
       }
     }
+  }
+}
+
+/// What a reaction throws up besides bubbles: hearts for a dance, a splash
+/// for a leap, sparkles for a spin. [t] is the fish's seconds.
+void _effects(Canvas canvas, double t) {
+  final start = FishCheer.start;
+  if (start == null) return;
+  final age = t - start;
+  if (age < 0 || age > FishCheer.span + 0.6) return;
+  final at = _swim(start).at;
+  switch (FishCheer.move) {
+    case FishMove.dance:
+      _hearts(canvas, at, age);
+    case FishMove.leap:
+      _splash(canvas, at, _headingAt((start * 10).round()), age);
+    case FishMove.hop:
+      _sparkles(canvas, at, age);
+    default:
+      break;
+  }
+}
+
+Path _heart(double r) => Path()
+  ..moveTo(0, r * 0.9)
+  ..cubicTo(-r * 1.6, -r * 0.2, -r * 0.7, -r * 1.3, 0, -r * 0.45)
+  ..cubicTo(r * 0.7, -r * 1.3, r * 1.6, -r * 0.2, 0, r * 0.9)
+  ..close();
+
+Path _star(double r) => Path()
+  ..moveTo(0, -r)
+  ..quadraticBezierTo(0, 0, r, 0)
+  ..quadraticBezierTo(0, 0, 0, r)
+  ..quadraticBezierTo(0, 0, -r, 0)
+  ..quadraticBezierTo(0, 0, 0, -r)
+  ..close();
+
+/// Little hearts float up from a dancing fish.
+void _hearts(Canvas canvas, Offset at, double age) {
+  const sides = [-4.0, 3.0, -1.0, 5.0, -5.0, 1.0];
+  for (var i = 0; i < sides.length; i++) {
+    final e = age - 0.35 - i * 0.4;
+    if (e < 0 || e > 1.7) continue;
+    final grow = math.min(1.0, e / 0.3);
+    final fade = math.min(1.0, (1.7 - e) / 0.5);
+    canvas.save();
+    canvas.translate(
+      at.dx + sides[i] + math.sin(e * 3 + i) * 2,
+      at.dy - 7 - e * 11,
+    );
+    canvas.scale(0.6 + 0.4 * grow);
+    canvas.drawPath(
+      _heart(2.4),
+      Paint()..color = Color.fromRGBO(255, 111, 145, 0.9 * fade),
+    );
+    canvas.restore();
+  }
+}
+
+/// Where the leap breaks the surface and where it comes back in, a ring
+/// spreading on the water and drops thrown up; gold if it was for money.
+void _splash(Canvas canvas, Offset at, double way, double age) {
+  const lift = 0.62, from = 0.12;
+  final reach = at.dy - (_level - 7);
+  final breach = ((at.dy - (_level + 2)) / reach).clamp(0.0, 1.0).toDouble();
+  final q1 = math.asin(breach) / math.pi;
+  final gold = FishCheer.gold;
+  for (final (q, sign) in [(q1, 1.0), (1 - q1, -1.0)]) {
+    final e = age - (from + lift * q) * FishCheer.span;
+    if (e < 0 || e > 1.0) continue;
+    final x0 = at.dx + way * 4 * math.sin(math.pi * q) + way * 3;
+    final fade = 1 - e / 1.0;
+    final spread = 3 + 15 * math.min(1.0, e / 0.9);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(x0, _level),
+        width: spread * 2,
+        height: spread * 0.56,
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..color = Color.fromRGBO(255, 255, 255, 0.75 * fade),
+    );
+    for (var k = 0; k < 7; k++) {
+      final vx = (k - 3) * 3.2 + sign * 2;
+      final vy = -(24.0 + (k % 3) * 5);
+      final y = _level + vy * e + 0.5 * 75 * e * e;
+      if (y > _level + 1) continue;
+      final at = Offset(x0 + vx * e, y);
+      if (gold && k.isEven) {
+        // A coin.
+        canvas.drawCircle(
+          at,
+          1.5,
+          Paint()..color = Color.fromRGBO(242, 188, 52, fade),
+        );
+        canvas.drawCircle(
+          at,
+          1.5,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.5
+            ..color = Color.fromRGBO(201, 133, 10, fade),
+        );
+      } else {
+        canvas.drawCircle(
+          at,
+          0.85,
+          Paint()
+            ..color = gold
+                ? Color.fromRGBO(255, 224, 134, fade)
+                : Color.fromRGBO(255, 255, 255, 0.9 * fade),
+        );
+      }
+    }
+  }
+}
+
+/// Stars twinkle round a fish that is spinning with pride.
+void _sparkles(Canvas canvas, Offset at, double age) {
+  for (var i = 0; i < 5; i++) {
+    final e = (age - 0.2 - i * 0.25) / 0.9;
+    if (e < 0 || e > 1) continue;
+    final angle = i * 1.26 + age * 2.4;
+    final radius = 11.0 + 3 * (i % 2);
+    canvas.save();
+    canvas.translate(
+      at.dx + math.cos(angle) * radius,
+      at.dy + math.sin(angle) * radius * 0.6 - 2,
+    );
+    canvas.scale(math.sin(math.pi * e));
+    canvas.drawPath(_star(2.6), Paint()..color = const Color(0xFFFFE9A0));
+    canvas.restore();
   }
 }

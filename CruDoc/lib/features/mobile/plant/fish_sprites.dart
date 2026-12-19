@@ -1,46 +1,43 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import 'package:doctor_management_app/features/mobile/plant/fish_clips.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 
-/// Which run of pictures a frame comes from.
-enum FishReel { cruise, turn, turnJoy, sprint, joy, glee, blink }
-
-/// One picture to put down, and how much of the final look it makes up; the
-/// weights of all the layers of a frame add up to one.
-typedef SpriteLayer = ({ui.Image image, bool flip, double weight});
-
-/// A fish drawn once, as small pictures of each moment of its swim, so that
-/// moving it costs a picture put down, not a fish drawn again.
+/// A fish drawn once, as small pictures of each run of its day (see
+/// [FishReel]), so that moving it costs a picture put down, not a fish drawn
+/// again.
 ///
-/// Every reel is one beat of the tail, [beatFrames] pictures round, except
-/// the turn, which is the one turn from facing right to facing left (mirror
-/// it for the other way). The fish is baked a few pictures at a time, while
-/// the real drawing fills in for the ones that are not ready.
+/// Every run starts and ends on the same pose, so they are cut together with
+/// no fading. The fish is baked a few pictures at a time, while the real
+/// drawing (posed the same way) fills in for the ones that are not ready.
 class FishSprites {
   FishSprites._(this.look, this.sleepy, this.scale);
 
-  static const beatFrames = 36;
-  static const turnFrames = 44;
+  /// The fish's middle, where it turns: facing left is facing right mirrored
+  /// about this (see [paintFishShape]).
+  static const pivot = 2.0;
 
-  /// A turn runs from this many seconds before the route reverses to this
-  /// many after: the head starts first and the tail finishes last.
-  static const turnFrom = -0.7, turnTo = 0.74;
+  /// What each picture covers, in the fish's own units. It reaches the same
+  /// way on both sides of the [pivot]: a turn ends facing the other way, and
+  /// every picture must sit on the same grid of pixels as the one it is cut
+  /// to.
+  static const box = Rect.fromLTRB(-19, -17, 23, 17);
 
-  /// What each picture covers, in the fish's own units.
-  static const box = Rect.fromLTRB(-19, -17, 15, 17);
-
+  // The runs it needs all the time. The others (see FishClips.onDemand) are
+  // baked only when one is on its way, and forgotten when it has not been
+  // wanted for a while.
   static const _order = [
     FishReel.cruise,
     FishReel.turn,
-    FishReel.sprint,
-    FishReel.joy,
-    FishReel.glee,
     FishReel.blink,
-    FishReel.turnJoy,
+    FishReel.dart,
   ];
+
+  static const _keepFor = 45.0;
+  static final _clock = Stopwatch()..start();
+  static double get _now => _clock.elapsedMilliseconds / 1000;
 
   static FishSprites? _current;
 
@@ -52,7 +49,9 @@ class FishSprites {
         ? 2.6
         : ui.PlatformDispatcher.instance.views.first.devicePixelRatio;
     // The fish is drawn up to 1.3 times its size on the card.
-    final scale = (dpr * 1.3).clamp(2.5, 4.0);
+    // A whole number of pixels across, so that a picture mirrored about the
+    // middle lands on exactly the pixels of the fish drawn facing the other way.
+    final scale = ((dpr * 1.3).clamp(2.5, 4.0) * box.width).round() / box.width;
     final now = _current;
     if (now != null &&
         now.look == look &&
@@ -71,19 +70,22 @@ class FishSprites {
   final double scale;
 
   final Map<FishReel, List<ui.Image?>> _reels = {
-    for (final r in FishReel.values)
-      r: List.filled(
-        r == FishReel.turn || r == FishReel.turnJoy ? turnFrames : beatFrames,
-        null,
-      ),
+    for (final r in FishReel.values) r: List.filled(FishClips.frames(r), null),
   };
   var _reel = 0, _frame = 0;
+
+  /// How many pictures of each run that is baked on demand are done, and when
+  /// each was last wanted.
+  final _done = <FishReel, int>{};
+  final _wanted = <FishReel, double>{};
   static final _paint = Paint()..filterQuality = FilterQuality.medium;
 
   /// Bakes more pictures, one at least, and more only while [budget] lasts,
-  /// so no frame is held up for long.
-  void bake(Duration budget) {
+  /// so no frame is held up for long. A run that is baked on demand is baked
+  /// when it is the one [wanted].
+  void bake(Duration budget, {FishReel? wanted}) {
     final clock = Stopwatch()..start();
+    _forget();
     while (_reel < _order.length) {
       final reel = _order[_reel];
       final images = _reels[reel]!;
@@ -92,35 +94,39 @@ class FishSprites {
         _frame = 0;
         _reel++;
       }
-      if (clock.elapsed >= budget) break;
+      if (clock.elapsed >= budget) return;
+    }
+    if (wanted == null || !FishClips.onDemand(wanted)) return;
+    _wanted[wanted] = _now;
+    final images = _reels[wanted]!;
+    var i = _done[wanted] ?? 0;
+    while (i < images.length) {
+      images[i] = _render(wanted, i, images.length);
+      _done[wanted] = ++i;
+      if (clock.elapsed >= budget) return;
+    }
+  }
+
+  /// Lets go of the on-demand runs nobody has wanted for a while.
+  void _forget() {
+    final now = _now;
+    for (final reel in _wanted.keys.toList()) {
+      if (now - _wanted[reel]! < _keepFor) continue;
+      final images = _reels[reel]!;
+      for (var i = 0; i < images.length; i++) {
+        images[i]?.dispose();
+        images[i] = null;
+      }
+      _wanted.remove(reel);
+      _done.remove(reel);
     }
   }
 
   ui.Image _render(FishReel reel, int i, int of) {
-    final p = i / of;
-    final cycle = 2 * math.pi * p;
-    var faces = const [1.0, 1.0, 1.0, 1.0];
-    var effort = 0.5, joy = 0.0;
-    var blink = 0.0;
-    var beat = cycle;
-    switch (reel) {
-      case FishReel.cruise:
-        break;
-      case FishReel.blink:
-        blink = 1;
-      case FishReel.sprint:
-        effort = 1.5;
-      case FishReel.joy:
-        joy = 1;
-      case FishReel.glee:
-        effort = 1.5;
-        joy = 1;
-      case FishReel.turn || FishReel.turnJoy:
-        // One beat of the tail goes by while it turns, as when cruising.
-        joy = reel == FishReel.turnJoy ? 1 : 0;
-        final tau = turnFrom + (turnTo - turnFrom) * i / (of - 1);
-        faces = [for (final lead in _leads) _turnFace(tau + lead)];
-    }
+    // A looping run's last picture is followed by its first; any other run
+    // ends on the home pose, so its last picture is the end of it.
+    final p = FishClips.loops(reel) ? i / of : i / (of - 1);
+    final pose = FishClips.pose(reel, p);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.scale(scale);
@@ -130,90 +136,51 @@ class FishSprites {
       look,
       seconds: 1,
       unwell: false,
-      effort: effort,
-      beat: beat,
-      faces: faces,
-      joy: joy,
+      effort: pose.effort,
+      beat: pose.cycle,
+      gaze: pose.gaze,
+      wide: pose.wide,
+      faces: pose.faces,
+      joy: pose.joy,
       droop: sleepy ? 0.9 : 0,
-      cycle: cycle,
-      blink: blink,
+      cycle: pose.cycle,
+      blink: pose.blink,
     );
     final picture = recorder.endRecording();
     final image = picture.toImageSync(
-      (box.width * scale).ceil(),
-      (box.height * scale).ceil(),
+      (box.width * scale).round(),
+      (box.height * scale).round(),
     );
     picture.dispose();
     return image;
   }
 
-  /// How far ahead of the middle each part turns; see the swim.
-  static const _leads = [0.2, 0.07, -0.08, -0.24];
-
-  /// A part's facing [x] seconds after the route reverses, turning from
-  /// right to left.
-  static double _turnFace(double x) =>
-      x <= -0.5 ? 1 : (x >= 0.5 ? -1 : -math.sin(math.pi * x));
-
-  /// The picture of the beat at [phase] (radians) from [reel], or null if
-  /// it is not baked yet.
-  ui.Image? beat(FishReel reel, double phase) {
+  /// The picture [p] (0 to 1) of the way through [reel], or null if it is
+  /// not baked yet.
+  ui.Image? frame(FishReel reel, double p) {
     final images = _reels[reel]!;
-    final i = (phase / (2 * math.pi) * images.length).floor() % images.length;
-    return images[i];
-  }
-
-  /// The picture [progress] (0 to 1) of the way through a turn, from the
-  /// [reel] of turns that is wanted.
-  ui.Image? turn(FishReel reel, double progress) {
-    final images = _reels[reel]!;
-    final i = (progress * (images.length - 1)).round().clamp(
-      0,
-      images.length - 1,
-    );
+    if (FishClips.onDemand(reel)) _wanted[reel] = _now;
+    final n = images.length;
+    final i = FishClips.loops(reel)
+        ? (p * n).floor() % n
+        : (p * (n - 1)).round().clamp(0, n - 1);
     return images[i];
   }
 
   /// Puts [image] down at the fish's own origin, mirrored if [flip].
   void draw(Canvas canvas, ui.Image image, {required bool flip}) {
     canvas.save();
-    if (flip) canvas.scale(-1, 1);
+    if (flip) {
+      canvas.translate(pivot, 0);
+      canvas.scale(-1, 1);
+      canvas.translate(-pivot, 0);
+    }
     canvas.drawImageRect(
       image,
       Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
       box,
       _paint,
     );
-    canvas.restore();
-  }
-
-  /// Puts down several pictures at once, each as much as its weight, so one
-  /// look melts into the next instead of jumping.
-  void drawMix(Canvas canvas, List<SpriteLayer> layers) {
-    if (layers.length == 1) {
-      draw(canvas, layers.first.image, flip: layers.first.flip);
-      return;
-    }
-    canvas.saveLayer(const Rect.fromLTRB(-19, -17, 19, 17), Paint());
-    for (final l in layers) {
-      canvas.save();
-      if (l.flip) canvas.scale(-1, 1);
-      canvas.drawImageRect(
-        l.image,
-        Rect.fromLTWH(
-          0,
-          0,
-          l.image.width.toDouble(),
-          l.image.height.toDouble(),
-        ),
-        box,
-        Paint()
-          ..filterQuality = FilterQuality.medium
-          ..blendMode = BlendMode.plus
-          ..color = Color.fromRGBO(255, 255, 255, l.weight.clamp(0.0, 1.0)),
-      );
-      canvas.restore();
-    }
     canvas.restore();
   }
 

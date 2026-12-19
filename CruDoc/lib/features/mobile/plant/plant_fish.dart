@@ -165,11 +165,13 @@ void paintFishShape(
   ];
   // Mid-turn, the head dips and the tail curls the other way: a C.
   double curl(int i, double by) => by * (1 - f[i].abs()) * f[i];
+  // A part facing left sways the mirror way, so that all four facing left
+  // are exactly the mirror image of all four facing right.
   final angle = [
-    -0.03 * math.sin(wave) * calm + curl(0, 0.45),
-    0.05 * math.sin(wave - 0.7) * calm,
-    0.09 * math.sin(wave - 1.4) * calm + curl(2, -0.25),
-    0.15 * math.sin(wave - 2.1) * calm + curl(3, -0.5),
+    -0.03 * math.sin(wave) * calm * f[0] + curl(0, 0.45),
+    0.05 * math.sin(wave - 0.7) * calm * f[1],
+    0.09 * math.sin(wave - 1.4) * calm * f[2] + curl(2, -0.25),
+    0.15 * math.sin(wave - 2.1) * calm * f[3] + curl(3, -0.5),
   ];
 
   // Where [local] lands when the part anchored at [from] (local) to [to]

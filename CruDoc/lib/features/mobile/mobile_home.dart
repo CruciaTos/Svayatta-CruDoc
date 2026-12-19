@@ -984,9 +984,11 @@ class _GlanceRow extends ConsumerWidget {
     }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
-      // The fish is glad whenever a patient is seen or money comes in.
+      // The fish reacts whenever a patient is seen (it spins, proud) or money
+      // comes in (it leaps in a spray of gold).
       child: CheerOnRise(
         counts: [g?.seen ?? 0, collected?.today ?? 0],
+        reactions: const [FishReaction.proud, FishReaction.rich],
         child: HeroStatCard(
           semanticLabel: 'Today at a glance',
           // Taller than Consults' card, same type sizes.

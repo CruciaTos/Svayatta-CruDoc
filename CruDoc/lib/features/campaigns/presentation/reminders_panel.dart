@@ -335,6 +335,17 @@ class _WordingCard extends ConsumerStatefulWidget {
   ConsumerState<_WordingCard> createState() => _WordingCardState();
 }
 
+/// Plain words for the tokens the server fills in. The token itself still
+/// goes into the text; the button only has to be readable, because `{date}`
+/// tells a clinic nothing about what it will become.
+const Map<String, String> _variableLabels = {
+  'patient': "Patient's name",
+  'date': 'Date',
+  'time': 'Time',
+  'clinic': 'Clinic name',
+  'doctor': "Doctor's name",
+};
+
 class _WordingCardState extends ConsumerState<_WordingCard> {
   ReminderKind _kind = ReminderKind.reminder;
   late final _subject = TextEditingController();
@@ -343,6 +354,10 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
   final _bodyFocus = FocusNode();
   late TextEditingController _target = _body;
   bool _saving = false;
+
+  /// Edits not yet saved, kept per message so switching between
+  /// "Appointment reminder" and "Recall" does not throw them away.
+  final _drafts = <ReminderKind, ({String subject, String body})>{};
 
   @override
   void initState() {
@@ -400,6 +415,7 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
         subject: _subject.text,
         body: _body.text,
       );
+      _drafts.remove(_kind);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -407,6 +423,7 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
 
   Future<void> _reset() async {
     await resetReminderEmailTemplate(_kind);
+    _drafts.remove(_kind);
     _load(kDefaultEmailTemplates[_kind]!);
   }
 
@@ -438,25 +455,34 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
     final isDefault = saved == kDefaultEmailTemplates[_kind] && !dirty;
 
     return _Card(
-      title: 'Email wording',
+      title: 'What the email says',
+      description:
+          'Only the email. WhatsApp wording is fixed by Meta and cannot '
+          'be changed here.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text('Which message', style: CruType.subhead.tint(c.label2)),
+          const SizedBox(height: CruSpace.s8),
           CruSegmentedControl<ReminderKind>(
-            semanticLabel: 'Message type',
+            semanticLabel: 'Which message',
             expand: true,
             segments: [
               for (final k in ReminderKind.values) CruSegment(k, k.label),
             ],
             selected: _kind,
             onChanged: (k) => setState(() {
+              // Keep what is typed but not saved, so the other message is
+              // still here when they switch back.
+              _drafts[_kind] = (subject: _subject.text, body: _body.text);
               _kind = k;
-              _load(ref.read(reminderEmailTemplateProvider(k)));
+              _load(_drafts[k] ?? ref.read(reminderEmailTemplateProvider(k)));
             }),
           ),
           const SizedBox(height: CruSpace.s16),
           CruTextField(
             label: 'Subject',
+            help: 'The line the patient sees in their inbox.',
             controller: _subject,
             focusNode: _subjectFocus,
           ),
@@ -467,27 +493,39 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
             focusNode: _bodyFocus,
             maxLines: 8,
           ),
-          const SizedBox(height: CruSpace.s12),
+          const SizedBox(height: CruSpace.s16),
+          Text('Add a detail', style: CruType.subhead.tint(c.label2)),
+          const SizedBox(height: CruSpace.s4),
+          Text(
+            'Tap one to drop it where the cursor is. Each patient gets '
+            'their own details filled in when the email goes out.',
+            style: CruType.caption.tint(c.label2),
+          ),
+          const SizedBox(height: CruSpace.s8),
           Wrap(
             spacing: CruSpace.s8,
             runSpacing: CruSpace.s8,
             children: [
               for (final v in kReminderVariables)
                 CruCapsuleButton(
-                  label: '{$v}',
-                  semanticLabel: 'Insert $v',
+                  label: _variableLabels[v] ?? v,
+                  semanticLabel: 'Add ${_variableLabels[v] ?? v}',
+                  icon: CruIcons.plus,
                   onPressed: () => _insert(v),
                 ),
             ],
           ),
           const SizedBox(height: CruSpace.s20),
-          Text('Preview', style: CruType.subhead.tint(c.label2)),
+          Text(
+            'What the patient gets',
+            style: CruType.subhead.tint(c.label2),
+          ),
           const SizedBox(height: CruSpace.s8),
           Container(
             padding: const EdgeInsets.all(CruSpace.s12),
             decoration: BoxDecoration(
               color: c.inset,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(CruRadius.control),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -513,14 +551,13 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              if (!isDefault) ...[
-                CruButton(
-                  label: 'Use default',
-                  kind: CruButtonKind.inset,
-                  onPressed: _saving ? null : _reset,
-                ),
-                const SizedBox(width: CruSpace.s8),
-              ],
+              // Always here, so the row does not jump as it is edited.
+              CruButton(
+                label: 'Use default',
+                kind: CruButtonKind.inset,
+                onPressed: isDefault || _saving ? null : _reset,
+              ),
+              const SizedBox(width: CruSpace.s8),
               CruButton(
                 label: 'Save wording',
                 onPressed: dirty && !_saving ? _save : null,

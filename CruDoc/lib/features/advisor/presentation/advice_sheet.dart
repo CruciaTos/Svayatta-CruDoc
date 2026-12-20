@@ -21,7 +21,6 @@ import 'package:doctor_management_app/features/appointments/data/repo/visits_rep
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
 import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
-import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_chat_panel.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_controller.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_launcher.dart';
@@ -521,13 +520,13 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
           Navigator.of(root).popUntil((r) => r.isFirst);
           switch (target) {
             case AdviceTarget.reminders:
-              container.read(campaignRemindersViewProvider.notifier).state =
-                  true;
+              container.read(settingsSectionProvider.notifier).state =
+                  SettingsSection.reminders;
               _openDesktopOrMobileTab(
                 root,
                 container,
                 desktop,
-                DesktopTab.campaigns,
+                DesktopTab.settings,
               );
             case AdviceTarget.storage:
               container.read(settingsSectionProvider.notifier).state =

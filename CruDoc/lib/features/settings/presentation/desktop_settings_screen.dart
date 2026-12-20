@@ -36,6 +36,7 @@ import 'package:doctor_management_app/features/messaging/data/providers/gmail_au
 import 'package:doctor_management_app/features/calendar_sync/calendar_sync_providers.dart';
 import 'package:doctor_management_app/features/calendar_sync/calendar_sync_service.dart';
 import 'package:doctor_management_app/features/calendar_sync/connect_calendar_sheet.dart';
+import 'package:doctor_management_app/features/campaigns/presentation/reminders_panel.dart';
 import 'package:doctor_management_app/features/onboarding/presentation/doctor_loyalty_card.dart';
 import 'package:doctor_management_app/features/subscription/data/doctor_subscription_service.dart';
 import 'package:doctor_management_app/features/subscription/presentation/subscription_billing_page.dart';
@@ -99,6 +100,11 @@ enum SettingsSection {
   /// Not on the web, which keeps nothing on the device.
   storage('Storage', CruIcons.download),
 
+  /// Automatic appointment reminders and recalls: what goes out, which
+  /// channel goes first, the email wording and what was sent. The server
+  /// is the sender, so this is the whole of the clinic-side control.
+  reminders('Reminders & recalls', CruIcons.send),
+
   /// Forwards the doctor's number to the clinic's AI receptionist. People
   /// who may use the AI ('ai'), which is also what the line's rules ask.
   callForwarding('Call forwarding', CruIcons.phone),
@@ -138,6 +144,8 @@ bool showSettingsSection(WidgetRef ref, SettingsSection s) {
     SettingsSection.storage => !kIsWeb,
     SettingsSection.importExport =>
       access == null || access.can(ClinicPermission.patientsEdit),
+    // The clinic's own automatic messages: the owner decides what goes out.
+    SettingsSection.reminders => isOwner,
     // Forwards calls to the AI receptionist: the AI Calling module.
     SettingsSection.callForwarding =>
       (access == null || access.can(ClinicPermission.ai)) &&
@@ -194,6 +202,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
       SettingsSection.noteHeadings => const NoteHeadingsSection(),
       SettingsSection.importExport => const ImportExportSection(),
       SettingsSection.storage => const StorageSection(),
+      SettingsSection.reminders => const RemindersPanel(),
       SettingsSection.callForwarding => const CallForwardingSection(),
       SettingsSection.dental => const _DentalSection(),
       SettingsSection.radiology => const RadSettingsSection(),

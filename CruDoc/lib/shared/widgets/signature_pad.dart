@@ -119,11 +119,31 @@ class SignaturePad extends StatelessWidget {
   }
 }
 
-/// A pan recognizer that refuses to lose the gesture arena: inside the
-/// consent dialog's scroll view a plain [GestureDetector] hands vertical
-/// finger-drags to the scrollable, so nothing is drawn. Accepting on reject
-/// keeps every stroke on the pad, on touch as well as with a mouse.
+/// A pan recognizer that takes the gesture arena the moment a finger lands,
+/// instead of waiting to be chosen.
+///
+/// The pad sits inside the consent dialog's [SingleChildScrollView]. Left to
+/// the usual rules, both this recognizer and the scroll view's own vertical
+/// drag wait for the touch slop, and the scrollable is the one that wins, so
+/// a downward stroke scrolls the dialog. Accepting after a rejection (what
+/// this did before) is too late: the scrollable has already won and is
+/// scrolling, which is why the page moved under the finger *and* drew.
+///
+/// Claiming at pointer-down rejects the scrollable outright, so a finger on
+/// the pad only ever draws. Scrolling still works everywhere else in the
+/// dialog, which is what a signature pad should do.
 class _SignPanRecognizer extends PanGestureRecognizer {
+  _SignPanRecognizer() {
+    // Begin the stroke where the finger landed, not a slop-width later.
+    dragStartBehavior = DragStartBehavior.down;
+  }
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+  }
+
   @override
   void rejectGesture(int pointer) => acceptGesture(pointer);
 }

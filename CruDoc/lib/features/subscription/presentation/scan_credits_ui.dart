@@ -180,16 +180,20 @@ class PageCreditsCard extends ConsumerWidget {
   }
 }
 
-class _BuyPagesSheet extends StatefulWidget {
+class _BuyPagesSheet extends ConsumerStatefulWidget {
   const _BuyPagesSheet();
 
   @override
-  State<_BuyPagesSheet> createState() => _BuyPagesSheetState();
+  ConsumerState<_BuyPagesSheet> createState() => _BuyPagesSheetState();
 }
 
-class _BuyPagesSheetState extends State<_BuyPagesSheet> {
-  /// A fixed pack, or null while Custom is chosen.
-  int? _pack = 25;
+/// Game-shop style: a sideways row of tall pack cards, each with a pile of
+/// pages that grows with the pack. Tapping a pack buys it; Your own opens a
+/// count field and a Pay button.
+class _BuyPagesSheetState extends ConsumerState<_BuyPagesSheet> {
+  static const _names = ['Handful', 'Stack', 'Ream'];
+  static const _sheets = [2, 4, 7];
+
   bool _custom = false;
   final _field = TextEditingController();
 
@@ -201,13 +205,11 @@ class _BuyPagesSheetState extends State<_BuyPagesSheet> {
 
   int? get _customPages => int.tryParse(_field.text.trim());
 
-  int? get _pages => _custom ? _customPages : _pack;
-
-  /// Live message under the Custom entry; null when the count is fine or
+  /// Live message under the Your own entry; null when the count is fine or
   /// nothing has been typed yet.
   String? get _problem {
     final text = _field.text.trim();
-    if (!_custom || text.isEmpty) return null;
+    if (text.isEmpty) return null;
     final n = int.tryParse(text);
     if (n == null) return 'Enter a number of pages';
     if (n < ScanCreditPacks.minPages) {
@@ -220,15 +222,17 @@ class _BuyPagesSheetState extends State<_BuyPagesSheet> {
   }
 
   bool get _ok {
-    final n = _pages;
+    final n = _customPages;
     return n != null && ScanCreditPacks.isValid(n);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final pages = _pages;
-    final price = _ok ? ScanCreditPacks.priceFor(pages!) : null;
+    final balance = ref.watch(scanCreditsProvider).value;
+    final packs = ScanCreditPacks.packs.keys.toList();
+    final price = _ok ? ScanCreditPacks.priceFor(_customPages!) : null;
+    const side = EdgeInsets.symmetric(horizontal: CruSpace.s20);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Container(
@@ -238,75 +242,247 @@ class _BuyPagesSheetState extends State<_BuyPagesSheet> {
             top: Radius.circular(CruRadius.card),
           ),
         ),
-        padding: const EdgeInsets.fromLTRB(
-          CruSpace.s20,
-          CruSpace.s20,
-          CruSpace.s20,
-          CruSpace.s24,
-        ),
+        padding: const EdgeInsets.only(top: CruSpace.s20, bottom: CruSpace.s24),
         child: SafeArea(
           top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Buy pages', style: CruType.title2.tint(c.label)),
-              const SizedBox(height: CruSpace.s16),
-              Row(
-                children: [
-                  for (final n in ScanCreditPacks.packs.keys) ...[
+              Padding(
+                padding: side,
+                child: Row(
+                  children: [
                     Expanded(
-                      child: _PackCard(
-                        title: n == 10
-                            ? 'Handful'
-                            : n == 25
-                            ? 'Stack'
-                            : 'Ream',
-                        big: '$n',
-                        icon: CruIcons.fileText,
-                        price: '₹${ScanCreditPacks.packs[n]}',
-                        selected: !_custom && _pack == n,
-                        onTap: () => setState(() {
-                          _custom = false;
-                          _pack = n;
-                        }),
+                      child: Text(
+                        'Buy pages',
+                        style: CruType.title2.tint(c.label),
                       ),
                     ),
-                    const SizedBox(width: CruSpace.s8),
+                    if (balance != null) _BalancePill(balance: balance),
                   ],
-                  Expanded(
-                    child: _PackCard(
+                ),
+              ),
+              const SizedBox(height: CruSpace.s16),
+              SizedBox(
+                height: _PackCard.height,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: side,
+                  children: [
+                    for (var i = 0; i < packs.length; i++) ...[
+                      _PackCard(
+                        title: _names[i.clamp(0, _names.length - 1)],
+                        count: '${packs[i]}',
+                        art: _PagePile(
+                          sheets: _sheets[i.clamp(0, _sheets.length - 1)],
+                        ),
+                        price: '₹${ScanCreditPacks.packs[packs[i]]}',
+                        best: i == packs.length - 1,
+                        selected: false,
+                        onTap: () => Navigator.pop(context, packs[i]),
+                      ),
+                      const SizedBox(width: CruSpace.s12),
+                    ],
+                    _PackCard(
                       title: 'Your own',
-                      big: '#',
-                      icon: CruIcons.plus,
+                      count: _customPages == null ? '#' : '${_customPages!}',
+                      art: CruIcon(
+                        CruIcons.plus,
+                        size: 40,
+                        color: _custom ? c.accent : c.label2,
+                      ),
                       price: '₹${ScanCreditPacks.rupeesPerPage}/page',
+                      best: false,
                       selected: _custom,
                       onTap: () => setState(() => _custom = true),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (_custom) ...[
+                const SizedBox(height: CruSpace.s16),
+                Padding(
+                  padding: side,
+                  child: TextField(
+                    controller: _field,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText:
+                          '${ScanCreditPacks.minPages} to ${ScanCreditPacks.maxPages} pages',
+                      errorText: _problem,
+                    ),
+                  ),
+                ),
                 const SizedBox(height: CruSpace.s12),
-                TextField(
-                  controller: _field,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText:
-                        '${ScanCreditPacks.minPages} to ${ScanCreditPacks.maxPages} pages',
-                    errorText: _problem,
+                Padding(
+                  padding: side,
+                  child: CruButton(
+                    label: price == null ? 'Pay' : 'Pay ₹$price',
+                    expand: true,
+                    large: true,
+                    onPressed: _ok
+                        ? () => Navigator.pop(context, _customPages)
+                        : null,
                   ),
                 ),
               ],
-              const SizedBox(height: CruSpace.s16),
-              CruButton(
-                label: price == null ? 'Pay' : 'Pay ₹$price',
-                expand: true,
-                large: true,
-                onPressed: _ok ? () => Navigator.pop(context, pages) : null,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The pages you have now, like a game's resource counter.
+class _BalancePill extends StatelessWidget {
+  const _BalancePill({required this.balance});
+
+  final int balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        CruSpace.s8,
+        CruSpace.s4,
+        CruSpace.s12,
+        CruSpace.s4,
+      ),
+      decoration: ShapeDecoration(color: c.inset, shape: const StadiumBorder()),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CruIcon(CruIcons.fileText, size: 16, color: c.accent),
+          const SizedBox(width: CruSpace.s4),
+          Text('$balance', style: CruType.caption.w600.tabular.tint(c.label)),
+        ],
+      ),
+    );
+  }
+}
+
+/// One shop card: name on top, the pile on a tinted stage, the page count,
+/// and a price plate across the bottom. Sinks a little while pressed.
+class _PackCard extends StatefulWidget {
+  const _PackCard({
+    required this.title,
+    required this.count,
+    required this.art,
+    required this.price,
+    required this.best,
+    required this.selected,
+    required this.onTap,
+  });
+
+  static const double width = 132;
+  static const double height = 228;
+
+  final String title;
+  final String count;
+  final Widget art;
+  final String price;
+
+  /// The biggest pack: its price plate is the filled one.
+  final bool best;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_PackCard> createState() => _PackCardState();
+}
+
+class _PackCardState extends State<_PackCard> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    const inner = CruRadius.card - CruSpace.s4;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        widget.onTap();
+      },
+      child: AnimatedScale(
+        scale: _down ? 0.96 : 1,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          width: _PackCard.width,
+          padding: const EdgeInsets.all(CruSpace.s4),
+          decoration: BoxDecoration(
+            color: c.inset,
+            borderRadius: BorderRadius.circular(CruRadius.card),
+            border: Border.all(
+              color: widget.selected ? c.accent : c.hairline,
+              width: widget.selected ? 2 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              const SizedBox(height: CruSpace.s8),
+              Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CruType.body.w600.tint(c.label),
+              ),
+              const SizedBox(height: CruSpace.s8),
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [c.accentWash, c.inset],
+                    ),
+                    borderRadius: BorderRadius.circular(inner),
+                  ),
+                  alignment: Alignment.center,
+                  child: widget.art,
+                ),
+              ),
+              const SizedBox(height: CruSpace.s8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CruIcon(CruIcons.fileText, size: 18, color: c.accent),
+                  const SizedBox(width: CruSpace.s4),
+                  Text(
+                    widget.count,
+                    style: CruType.title2.tabular.tint(c.label),
+                  ),
+                ],
+              ),
+              const SizedBox(height: CruSpace.s8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
+                decoration: BoxDecoration(
+                  color: widget.best ? c.accent : c.surface,
+                  borderRadius: BorderRadius.circular(inner),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  widget.price,
+                  maxLines: 1,
+                  style: CruType.body.w600.tabular.tint(
+                    widget.best ? c.surface : c.label,
+                  ),
+                ),
               ),
             ],
           ),
@@ -316,74 +492,98 @@ class _BuyPagesSheetState extends State<_BuyPagesSheet> {
   }
 }
 
-/// One purchase card: name on top, count in the middle, price plate below.
-class _PackCard extends StatelessWidget {
-  const _PackCard({
-    required this.title,
-    required this.big,
-    required this.icon,
-    required this.price,
-    required this.selected,
-    required this.onTap,
-  });
+/// A pile of [sheets] pages drawn in code, a little askew, the top one
+/// lined like a written page. More sheets, taller pile.
+class _PagePile extends StatelessWidget {
+  const _PagePile({required this.sheets});
 
-  final String title;
-  final String big;
-  final CruIconData icon;
-  final String price;
-  final bool selected;
-  final VoidCallback onTap;
+  final int sheets;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.all(CruSpace.s4),
-        decoration: BoxDecoration(
-          color: c.inset,
-          borderRadius: BorderRadius.circular(CruRadius.card),
-          border: Border.all(
-            color: selected ? c.accent : c.hairline,
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: CruSpace.s8),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CruType.caption.w600.tint(c.label2),
-            ),
-            const SizedBox(height: CruSpace.s8),
-            CruIcon(icon, size: 28, color: selected ? c.accent : c.label2),
-            const SizedBox(height: CruSpace.s4),
-            Text(big, style: CruType.title2.tabular.tint(c.label)),
-            const SizedBox(height: CruSpace.s12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(CruRadius.control),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                price,
-                maxLines: 1,
-                style: CruType.caption.w600.tabular.tint(c.label),
-              ),
-            ),
-          ],
-        ),
+    return CustomPaint(
+      size: const Size(92, 76),
+      painter: _PilePainter(
+        sheets: sheets,
+        paper: c.surface,
+        edge: c.hairline,
+        line: c.separator,
+        band: c.accentTint,
       ),
     );
   }
+}
+
+class _PilePainter extends CustomPainter {
+  _PilePainter({
+    required this.sheets,
+    required this.paper,
+    required this.edge,
+    required this.line,
+    required this.band,
+  });
+
+  final int sheets;
+  final Color paper;
+  final Color edge;
+  final Color line;
+  final Color band;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const w = 56.0, h = 40.0, step = 5.0;
+    final fill = Paint()..color = paper;
+    final stroke = Paint()
+      ..color = edge
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final ink = Paint()
+      ..color = line
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    final pileHeight = h + (sheets - 1) * step;
+    final base = (size.height + pileHeight) / 2;
+    for (var i = 0; i < sheets; i++) {
+      final cx = size.width / 2 + ((i * 7) % 5 - 2) * 1.5;
+      final cy = base - h / 2 - i * step;
+      final angle = ((i * 3) % 5 - 2) * 0.03;
+      canvas.save();
+      canvas.translate(cx, cy);
+      canvas.rotate(angle);
+      final r = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset.zero, width: w, height: h),
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(r, fill);
+      canvas.drawRRect(r, stroke);
+      if (i == sheets - 1) {
+        for (var l = 0; l < 3; l++) {
+          final y = -h / 2 + 11 + l * 8.0;
+          canvas.drawLine(
+            Offset(-w / 2 + 9, y),
+            Offset(w / 2 - (l == 2 ? 22 : 9), y),
+            ink,
+          );
+        }
+      }
+      canvas.restore();
+    }
+    // A ream gets its paper band around the middle.
+    if (sheets >= 6) {
+      final top = base - pileHeight;
+      canvas.drawRect(
+        Rect.fromLTWH(size.width / 2 - 6, top + h / 2, 12, pileHeight - h / 2),
+        Paint()..color = band,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PilePainter old) =>
+      old.sheets != sheets ||
+      old.paper != paper ||
+      old.edge != edge ||
+      old.line != line ||
+      old.band != band;
 }

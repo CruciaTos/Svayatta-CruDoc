@@ -367,11 +367,24 @@ class MobileTabSurface extends InheritedWidget {
   bool updateShouldNotify(MobileTabSurface oldWidget) => false;
 }
 
+/// Marks a screen that draws its own dark background (Schedule), so the
+/// header and its buttons take light ink there.
+class MobileOnDarkScope extends InheritedWidget {
+  const MobileOnDarkScope({super.key, required super.child});
+
+  static bool on(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<MobileOnDarkScope>() != null;
+
+  @override
+  bool updateShouldNotify(MobileOnDarkScope oldWidget) => false;
+}
+
 /// True when text and glyphs straight on the background need to be
 /// light: always in Evening; in Day on the tabs when the Day look is dark
 /// at the top (pushed pages stay light, with dark text).
 bool mobileOnDark(BuildContext context) =>
     context.cru.isEvening ||
+    MobileOnDarkScope.on(context) ||
     (kMobileDayLook.darkHeader && MobileTabSurface.on(context));
 
 /// Text and glyphs at the top of every tab: white on a dark background,
@@ -493,7 +506,11 @@ class MobileHeader extends StatelessWidget {
                   // Blue, like every page's summary line.
                   Text(
                     subtitle!,
-                    style: MobileType.subhead.tint(context.cru.accentText),
+                    style: MobileType.subhead.tint(
+                      MobileOnDarkScope.on(context)
+                          ? Colors.white.withValues(alpha: 0.75)
+                          : context.cru.accentText,
+                    ),
                   ),
                 ],
               ],

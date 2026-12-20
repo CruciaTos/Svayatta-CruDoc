@@ -46,7 +46,7 @@ class _Rail extends StatelessWidget {
             DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: c.surface,
+                color: c.canvas,
               ),
               child: const Padding(
                 padding: EdgeInsets.all(CruSpace.s2),
@@ -57,7 +57,7 @@ class _Rail extends StatelessWidget {
             DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: c.surface,
+                color: c.canvas,
               ),
               child: Padding(
                 padding: const EdgeInsets.all(CruSpace.s4),
@@ -180,11 +180,8 @@ const double _timeColumn = 72;
 /// Space between the time and the name.
 const double _timeGap = CruSpace.s8;
 
-/// Where a row's text starts; the hairlines between visits start here.
-const double _textInset = _rowLead + _Rail.width + _timeColumn + _timeGap;
-
-/// One stop on the timeline, as a flat row like the rest of the phone's
-/// cards: an optional "1 h free" line above, then the dot, the time, the
+/// One stop on the timeline: the dot and the time on the left and, to the
+/// right, its own rounded card: an optional "1 h free" line above, then the dot, the time, the
 /// name and reason, the status on the right and the more button. The
 /// visit with the doctor is washed in the accent, as on the dashboard.
 class _TimelineTile extends StatefulWidget {
@@ -195,7 +192,6 @@ class _TimelineTile extends StatefulWidget {
     required this.detail,
     required this.first,
     required this.last,
-    required this.divider,
     required this.onTap,
     required this.onMore,
     this.status,
@@ -228,8 +224,6 @@ class _TimelineTile extends StatefulWidget {
   final bool first;
   final bool last;
 
-  /// A hairline above this row, from the text column to the edge.
-  final bool divider;
   final VoidCallback onTap;
   final VoidCallback onMore;
   final String? gapLabel;
@@ -247,14 +241,16 @@ class _TimelineTileState extends State<_TimelineTile> {
     final w = widget;
     final time = w.time, dot = w.dot, title = w.title, detail = w.detail;
     final badge = w.badge, status = w.status, struck = w.struck;
-    final first = w.first, last = w.last, divider = w.divider;
+    final first = w.first, last = w.last;
     final gapLabel = w.gapLabel, swipe = w.swipe, onMore = w.onMore;
     final c = context.cru;
     final (hm, meridiem) = DashFormat.timeParts(time);
     final now = dot == CruDotKind.now;
     final quiet = dot == CruDotKind.done || dot == CruDotKind.inactive;
 
-    final row = Material(
+    // The card: its own rounded white box with a soft shadow, holding the
+    // name, tags, status, chevron and the opened details.
+    final card = Material(
       color: now ? c.accentWash : c.surface,
       child: InkWell(
         onTap: w.more == null
@@ -269,140 +265,176 @@ class _TimelineTileState extends State<_TimelineTile> {
         },
         splashFactory: NoSplash.splashFactory,
         highlightColor: c.hoverFill,
-        child: Stack(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
+            Row(
               children: [
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(width: _rowLead),
-                      _Rail(top: !first, bottom: !last, dot: dot, next: w.next),
-                      SizedBox(
-                        width: _timeColumn,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: hm,
-                                    style: MobileType.rowTime.tabular.tint(
-                                      now
-                                          ? c.accentText
-                                          : (quiet ? c.label2 : c.label),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      CruSpace.s16,
+                      CruSpace.s12,
+                      0,
+                      CruSpace.s12,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: MobileType.row.copyWith(
+                            color: struck
+                                ? c.label3
+                                : (quiet ? c.label2 : c.label),
+                            decoration: struck
+                                ? TextDecoration.lineThrough
+                                : null,
+                            decorationColor: c.label3,
+                          ),
+                        ),
+                        if (detail != null || badge != null) ...[
+                          const SizedBox(height: CruSpace.s2),
+                          Row(
+                            children: [
+                              if (badge != null) ...[
+                                badge,
+                                const SizedBox(width: CruSpace.s6),
+                              ],
+                              if (detail != null)
+                                Flexible(
+                                  child: Text(
+                                    detail,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: MobileType.caption.tabular.tint(
+                                      c.label2,
                                     ),
                                   ),
-                                  TextSpan(
-                                    text: ' $meridiem',
-                                    style: MobileType.micro.tint(c.label3),
-                                  ),
-                                ],
-                              ),
-                              maxLines: 1,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: _timeGap),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: CruSpace.s12,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: MobileType.row.copyWith(
-                                  color: struck
-                                      ? c.label3
-                                      : (quiet ? c.label2 : c.label),
-                                  decoration: struck
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                  decorationColor: c.label3,
                                 ),
-                              ),
-                              if (detail != null || badge != null) ...[
-                                const SizedBox(height: CruSpace.s2),
-                                Row(
-                                  children: [
-                                    if (badge != null) ...[
-                                      badge,
-                                      const SizedBox(width: CruSpace.s6),
-                                    ],
-                                    if (detail != null)
-                                      Flexible(
-                                        child: Text(
-                                          detail,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: MobileType.caption.tabular
-                                              .tint(c.label2),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
                             ],
                           ),
-                        ),
-                      ),
-                      if (status != null) ...[
-                        const SizedBox(width: CruSpace.s8),
-                        Center(child: status),
+                        ],
                       ],
-                      Center(
-                        child: CruIconButton(
-                          icon: CruIcons.chevronRight,
-                          semanticLabel: 'More for $title',
-                          size: CruSize.squareButton,
-                          iconSize: 18,
-                          onPressed: () {
-                            MobileHaptics.tap();
-                            onMore();
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: CruSpace.s4),
-                    ],
+                    ),
                   ),
                 ),
-                AnimatedSize(
-                  duration: CruMotion.of(context, CruMotion.standard),
-                  curve: CruMotion.curve,
-                  alignment: Alignment.topCenter,
-                  child: _open && w.more != null
-                      ? Padding(
-                          padding: const EdgeInsets.only(
-                            left: _textInset,
-                            right: CruSpace.s16,
-                            bottom: CruSpace.s12,
-                          ),
-                          child: w.more,
-                        )
-                      : const SizedBox(width: double.infinity),
+                if (status != null) ...[
+                  const SizedBox(width: CruSpace.s8),
+                  status,
+                ],
+                CruIconButton(
+                  icon: CruIcons.chevronRight,
+                  semanticLabel: 'More for $title',
+                  size: CruSize.squareButton,
+                  iconSize: 18,
+                  onPressed: () {
+                    MobileHaptics.tap();
+                    onMore();
+                  },
                 ),
+                const SizedBox(width: CruSpace.s4),
               ],
             ),
-            if (divider)
-              const Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                child: CruSeparator(indent: _textInset),
-              ),
+            AnimatedSize(
+              duration: CruMotion.of(context, CruMotion.standard),
+              curve: CruMotion.curve,
+              alignment: Alignment.topCenter,
+              child: _open && w.more != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(
+                        left: CruSpace.s16,
+                        right: CruSpace.s16,
+                        bottom: CruSpace.s12,
+                      ),
+                      child: w.more,
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
           ],
         ),
+      ),
+    );
+
+    final cardRadius = BorderRadius.circular(MobileCard.radius);
+    final row = IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(width: _rowLead),
+          _Rail(top: !first, bottom: !last, dot: dot, next: w.next),
+          SizedBox(
+            width: _timeColumn,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: hm,
+                        style: MobileType.rowTime.tabular.tint(
+                          now ? c.accentText : (quiet ? c.label2 : c.label),
+                        ),
+                      ),
+                      TextSpan(
+                        text: ' $meridiem',
+                        style: MobileType.micro.tint(c.label3),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: _timeGap),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                0,
+                CruSpace.s4,
+                CruSpace.s12,
+                CruSpace.s4,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: cardRadius,
+                  boxShadow: c.isEvening
+                      ? null
+                      : [
+                          ...c.cardShadow,
+                          BoxShadow(
+                            color: c.label.withValues(alpha: 0.1),
+                            blurRadius: CruSpace.s12,
+                            offset: const Offset(0, CruSpace.s4),
+                          ),
+                        ],
+                ),
+                // The swipe's action sits behind the card's rounded
+                // corners, so it is clipped to them.
+                child: DecoratedBox(
+                  // Evening has no shadow: a hairline edge instead.
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: cardRadius,
+                    border: c.isEvening
+                        ? Border.all(color: c.cardBorder)
+                        : null,
+                  ),
+                  child: ClipRRect(
+                    borderRadius: cardRadius,
+                    child: MobileSwipeRow(action: swipe, child: card),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
 
@@ -439,7 +471,7 @@ class _TimelineTileState extends State<_TimelineTile> {
               ],
             ),
           ),
-        MobileSwipeRow(action: swipe, child: row),
+        row,
       ],
     );
   }

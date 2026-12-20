@@ -7,14 +7,12 @@ class _WalkInRow extends ConsumerWidget {
     required this.item,
     required this.first,
     required this.last,
-    required this.divider,
     this.gapLabel,
   });
 
   final ScheduleItem item;
   final bool first;
   final bool last;
-  final bool divider;
   final String? gapLabel;
 
   Future<void> _run(
@@ -148,7 +146,6 @@ class _WalkInRow extends ConsumerWidget {
       ].join(' · '),
       first: first,
       last: last,
-      divider: divider,
       gapLabel: gapLabel,
       swipe: _swipe(context, ref),
       onTap: item.patient == null
@@ -221,7 +218,6 @@ class _ApptRow extends ConsumerWidget {
     required this.today,
     required this.first,
     required this.last,
-    required this.divider,
     this.gapLabel,
     this.next = false,
   });
@@ -231,7 +227,6 @@ class _ApptRow extends ConsumerWidget {
   final bool today;
   final bool first;
   final bool last;
-  final bool divider;
   final String? gapLabel;
 
   QueueEntry? _entry(WidgetRef ref) {
@@ -415,7 +410,6 @@ class _ApptRow extends ConsumerWidget {
       ].join(' · ').nullIfEmpty,
       first: first,
       last: last,
-      divider: divider,
       gapLabel: gapLabel,
       swipe: _swipe(context, ref),
       onTap: () => ApptActions.openVisit(context, item),

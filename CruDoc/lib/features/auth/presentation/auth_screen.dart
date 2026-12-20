@@ -19,6 +19,7 @@ import 'package:doctor_management_app/core/services/demo_data_seeder.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
 import 'package:doctor_management_app/core/services/device_session_service.dart';
 import 'package:doctor_management_app/core/services/firestore_account_reset.dart';
+import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/auth/presentation/phone_auth_sheet.dart';
 import 'package:doctor_management_app/features/onboarding/presentation/onboarding_flow.dart';
@@ -70,6 +71,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   @override
   void initState() {
     super.initState();
+    // Signing in is the first screen: the opening splash may fade over it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => StartupCover.release());
     _loadRememberedCredentials();
     _secureStorage
         .read(key: _kSeenGetStarted)

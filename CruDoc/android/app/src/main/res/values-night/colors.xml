@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CruColors.evening.canvas, for phones in dark mode. -->
+    <color name="cru_launch_bg">#111214</color>
+</resources>

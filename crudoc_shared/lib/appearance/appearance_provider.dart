@@ -8,16 +8,31 @@ final appearancePreferencesProvider = Provider<AppearancePreferences>(
   (ref) => AppearancePreferences(),
 );
 
-/// Auto / Day / Evening, persisted. Starts on Auto until the stored
-/// choice loads.
+/// Reads the stored appearance choices once, before the first frame, so the
+/// app opens in the person's own look instead of the defaults below and then
+/// switches (a dark flash for anyone on Day, a reflow for a large text size).
+/// Never throws: a failure leaves the defaults.
+Future<void> preloadAppearance() async {
+  try {
+    final prefs = AppearancePreferences();
+    AppearanceModeNotifier.initial = await prefs.getMode();
+    TextSizePreferenceNotifier.initial = await prefs.getTextSize();
+    DayBackgroundColorNotifier.initial = await prefs.getDayBackgroundColor();
+  } catch (_) {}
+}
+
+/// Auto / Day / Evening, persisted. Starts on [initial] (see
+/// [preloadAppearance]) until the stored choice loads.
 class AppearanceModeNotifier extends Notifier<AppearanceMode> {
+  static AppearanceMode initial = AppearanceMode.evening;
+
   @override
   AppearanceMode build() {
     Future(() async {
       final stored = await ref.read(appearancePreferencesProvider).getMode();
       if (ref.mounted && stored != state) state = stored;
     });
-    return AppearanceMode.evening;
+    return initial;
   }
 
   Future<void> select(AppearanceMode mode) async {
@@ -43,13 +58,15 @@ final appearanceModeProvider =
     );
 
 class TextSizePreferenceNotifier extends Notifier<TextSizePreference> {
+  static TextSizePreference initial = TextSizePreference.standard;
+
   @override
   TextSizePreference build() {
     Future(() async {
       final stored = await ref.read(appearancePreferencesProvider).getTextSize();
       if (ref.mounted && stored != state) state = stored;
     });
-    return TextSizePreference.standard;
+    return initial;
   }
 
   Future<void> select(TextSizePreference size) async {
@@ -64,6 +81,8 @@ final textSizePreferenceProvider =
     );
 
 class DayBackgroundColorNotifier extends Notifier<int> {
+  static int initial = AppearancePreferences.defaultDayBackgroundColor;
+
   @override
   int build() {
     Future(() async {
@@ -72,7 +91,7 @@ class DayBackgroundColorNotifier extends Notifier<int> {
           .getDayBackgroundColor();
       if (ref.mounted && stored != state) state = stored;
     });
-    return AppearancePreferences.defaultDayBackgroundColor;
+    return initial;
   }
 
   Future<void> select(int argb) async {

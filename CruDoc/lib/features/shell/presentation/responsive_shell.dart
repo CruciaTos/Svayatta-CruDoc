@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,10 +10,13 @@ import 'package:doctor_management_app/features/todos/presentation/todo_reminder_
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
+import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_network_watcher.dart';
 import 'package:doctor_management_app/features/mobile/mobile_shell.dart';
 import 'package:doctor_management_app/features/onboarding/data/loyalty_card.dart';
+import 'package:doctor_management_app/features/onboarding/presentation/onboarding_art.dart'
+    show SvayattaMark;
 import 'package:doctor_management_app/features/onboarding/presentation/onboarding_flow.dart';
 import 'package:doctor_management_app/features/revenue/presentation/bank_sms_watcher.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payments_watcher.dart';
@@ -44,6 +49,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
   /// updates the profile (until the doctor taps Open CruDoc).
   bool _onboarding = false;
   bool _stampChecked = false;
+  bool _revealScheduled = false;
 
   /// Joined a clinic, or someone a clinic added (they skip onboarding).
   static bool _isClinicMember(Map<String, dynamic>? profile) =>
@@ -113,30 +119,53 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
     // Open the app once it knows which clinic this person works in, and
     // rebuild every screen when that changes (joining a clinic).
     final access = ref.watch(clinicAccessProvider).value;
-    if (access == null &&
+    final signedIn =
         !DemoSessionService.isDemoMode &&
-        FirebaseAuth.instance.currentUser != null) {
-      return _loading(context);
-    }
-    return KeyedSubtree(
-      key: ValueKey(access?.clinicId),
-      // The first-run tour, separately per layout.
-      child: usesDesktopLayout(context)
-          ? const TutorialGate(
-              key: ValueKey(TutorialPlatform.desktop),
-              platform: TutorialPlatform.desktop,
-              child: DesktopShell(),
-            )
-          : const TutorialGate(
-              key: ValueKey(TutorialPlatform.mobile),
-              platform: TutorialPlatform.mobile,
-              child: MobileShell(),
-            ),
+        FirebaseAuth.instance.currentUser != null;
+    if (access == null && signedIn) return _loading(context);
+    // At startup the opening splash covers all of this. The dashboard is built
+    // under it only once the local data is open, so its first build and first
+    // queries never race the database opening; it is then given a moment to
+    // settle before the splash fades away over it.
+    return ListenableBuilder(
+      listenable: StartupCover.gate,
+      builder: (context, _) {
+        if (signedIn && !StartupCover.firstScreenMayBuild) {
+          return _loading(context);
+        }
+        _revealWhenSettled();
+        return KeyedSubtree(
+          key: ValueKey(access?.clinicId),
+          // The first-run tour, separately per layout.
+          child: usesDesktopLayout(context)
+              ? const TutorialGate(
+                  key: ValueKey(TutorialPlatform.desktop),
+                  platform: TutorialPlatform.desktop,
+                  child: DesktopShell(),
+                )
+              : const TutorialGate(
+                  key: ValueKey(TutorialPlatform.mobile),
+                  platform: TutorialPlatform.mobile,
+                  child: MobileShell(),
+                ),
+        );
+      },
     );
+  }
+
+  /// Tells the opening splash the first screen is up, after a few frames and
+  /// a short pause for its first data. Once only.
+  void _revealWhenSettled() {
+    if (_revealScheduled || !StartupCover.covering.value) return;
+    _revealScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Timer(const Duration(milliseconds: 400), StartupCover.release);
+    });
   }
 
   Widget _onboardingFlow(Map<String, dynamic>? profile) {
     _onboarding = true;
+    _revealWhenSettled();
     return OnboardingFlow(
       initialName: switch (profile?['displayName']) {
         final String n when n != 'Doctor' => n,
@@ -149,8 +178,19 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
     );
   }
 
+  /// Waiting for the clinic (or, at startup, for the local data). Under the
+  /// opening splash it is just the canvas; after a sign-in, where there is no
+  /// splash, it is the same Svayatta mark, so waiting looks like the app.
   Widget _loading(BuildContext context) => Scaffold(
     backgroundColor: context.cru.canvas,
-    body: const Center(child: CircularProgressIndicator()),
+    body: StartupCover.covering.value
+        ? const SizedBox.expand()
+        : const Center(
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: SvayattaMark(progress: 1, height: 72),
+              ),
+            ),
+          ),
   );
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The canvas colour (CruColors.day.canvas): the window the phone shows
+         while CruDoc starts, so it hands over to the app's own opening splash
+         without a flash. -->
+    <color name="cru_launch_bg">#F1F4F9</color>
+</resources>

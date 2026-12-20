@@ -23,6 +23,7 @@ import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dental/dental_features.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
+import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
 import 'package:doctor_management_app/core/services/account_server_check.dart';
 import 'package:doctor_management_app/core/services/app_check_setup.dart';
@@ -82,7 +83,23 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // The nav glass's shaders, loaded early so its first frame doesn't jank.
   unawaited(Inspire.warmUp());
+  // The stored look (Day or Evening, text size) is read before the first
+  // frame, so the app doesn't open in the default look and then switch.
+  await preloadAppearance();
 
+  // The splash is on screen from the first frame while everything else
+  // starts (_boot), then carries on over the app until the first screen has
+  // settled, and fades away over it (see StartupHost).
+  runApp(
+    ProviderScope(
+      child: StartupHost(boot: _boot(), app: const MoodyDashboardApp()),
+    ),
+  );
+}
+
+/// Everything that must be ready before the app can be built: Firebase, the
+/// data layer's wiring, and the feature sync registrations.
+Future<void> _boot() async {
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
@@ -156,8 +173,6 @@ Future<void> main() async {
   try {
     await LowEndMode.init();
   } catch (_) {}
-
-  runApp(const ProviderScope(child: MoodyDashboardApp()));
 }
 
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
@@ -187,8 +202,11 @@ void _showForcedLogoutSnackBar(String reason) {
 void _wireWebEncryptionKeyLoading() {
   _followClinic(
     platform: 'Web',
-    open: (user, access) =>
-        EncryptionKeyManager.instance.loadForDoctor(access.clinicId),
+    open: (user, access) async {
+      await EncryptionKeyManager.instance.loadForDoctor(access.clinicId);
+      // Nothing local to open on Web: the key is all the first screen needs.
+      StartupCover.dataReady.value = true;
+    },
     close: () async {
       // Started on first use here (see FilesCloudSync).
       FilesCloudSync.instance.stop();
@@ -248,6 +266,9 @@ void _wireDoctorScopedStartup() {
       );
       // Turns any unreadable ciphertext left in the local rows back into text.
       await CipherHeal.run();
+      // The local data is open and this person's: the dashboard, held back
+      // under the opening splash until now, may be built.
+      StartupCover.dataReady.value = true;
       // The first pull of a clinic's data (migration) needs the network, and
       // offline it can take a long while to give up. Only that case runs in
       // the background; once a device has done it, this is a quick local
@@ -264,6 +285,9 @@ void _wireDoctorScopedStartup() {
           ),
         );
       } else {
+        // Not while the opening splash is still fading away: starting sync
+        // is database work that would stutter the fade.
+        await StartupCover.afterReveal;
         await FirestoreSyncService.instance.start();
       }
       FilesCloudSync.instance.ensureStarted();
@@ -402,7 +426,10 @@ void _followClinic({
   Future<void> onAccess(ClinicAccess? access) async {
     final user = FirebaseAuth.instance.currentUser;
     if (access == null || user == null) {
-      if (openedUid != null) await close();
+      if (openedUid != null) {
+        StartupCover.dataReady.value = false;
+        await close();
+      }
       openedUid = null;
       openedClinicId = null;
       return;
@@ -411,7 +438,10 @@ void _followClinic({
     if (openedUid == user.uid && openedClinicId == access.clinicId) return;
 
     final wasInClinic = openedUid == user.uid ? openedClinicId : null;
-    if (openedUid != null) await close();
+    if (openedUid != null) {
+      StartupCover.dataReady.value = false;
+      await close();
+    }
     openedUid = null;
     openedClinicId = null;
 

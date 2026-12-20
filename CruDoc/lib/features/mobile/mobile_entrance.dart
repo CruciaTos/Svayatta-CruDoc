@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The phone app's opening animation, the same ripple as More ⇄ Revenue
@@ -46,6 +47,22 @@ class _MobileEntranceState extends State<MobileEntrance>
     super.initState();
     // Starts after the first frame, so startup jank doesn't eat it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _controller.isCompleted) return;
+      // At startup the opening splash still covers this screen: wait until
+      // it begins to fade, so the ripple plays as it lifts, not hidden.
+      if (StartupCover.covering.value) {
+        StartupCover.covering.addListener(_onUncovered);
+      } else {
+        _controller.forward();
+      }
+    });
+  }
+
+  void _onUncovered() {
+    if (StartupCover.covering.value) return;
+    StartupCover.covering.removeListener(_onUncovered);
+    // A beat after the fade begins, so the mark has started to dissolve.
+    Future<void>.delayed(const Duration(milliseconds: 150), () {
       if (mounted && !_controller.isCompleted) _controller.forward();
     });
   }
@@ -59,6 +76,7 @@ class _MobileEntranceState extends State<MobileEntrance>
 
   @override
   void dispose() {
+    StartupCover.covering.removeListener(_onUncovered);
     _controller.dispose();
     super.dispose();
   }

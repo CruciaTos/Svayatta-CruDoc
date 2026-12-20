@@ -9,14 +9,24 @@ class _Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        CruSpace.s8,
-        CruSpace.s8,
-        CruSpace.s8,
-        CruSpace.s4,
-      ),
-      child: child,
+    // The first and last day circles sit exactly on the page's side margin,
+    // the same line as the header's action and the day card's content, so
+    // the page has one left and one right edge.
+    return LayoutBuilder(
+      builder: (context, box) {
+        const circle = 36.0;
+        const edge = MobileMetrics.gutter;
+        // Seven equal columns of (W - 2p) / 7, each circle centred in its
+        // column: p puts the first circle's left edge on [edge].
+        final p = ((edge + circle / 2 - box.maxWidth / 14) * 7 / 6).clamp(
+          0.0,
+          edge,
+        );
+        return Padding(
+          padding: EdgeInsets.fromLTRB(p, CruSpace.s8, p, CruSpace.s4),
+          child: child,
+        );
+      },
     );
   }
 }
@@ -89,6 +99,8 @@ class _DayCell extends ConsumerWidget {
     const accent = Colors.white;
     final isSel = ApptsBuilder.sameDay(day, selected);
     final isToday = ApptsBuilder.sameDay(day, today);
+    // Days gone by sit back: fainter circle, number and pills.
+    final isPast = day.isBefore(ApptsBuilder.dateOnly(today));
     final all =
         ref.watch(apptDayItemsProvider(day)).value ?? const <ApptItem>[];
     final home = all.where((i) => i.isHomeVisit).length;
@@ -111,7 +123,9 @@ class _DayCell extends ConsumerWidget {
                 shape: BoxShape.circle,
                 color: isSel
                     ? selFill
-                    : accent.withValues(alpha: isToday ? 0.28 : 0.1),
+                    : accent.withValues(
+                        alpha: isToday ? 0.28 : (isPast ? 0.04 : 0.1),
+                      ),
               ),
               child: Text(
                 '${day.day}',
@@ -120,21 +134,28 @@ class _DayCell extends ConsumerWidget {
                       fontSize: 16,
                       fontWeight: isSel ? FontWeight.w700 : FontWeight.w400,
                     )
-                    .tint(isSel ? selText : ink),
+                    .tint(
+                      isSel
+                          ? selText
+                          : (isPast ? ink.withValues(alpha: 0.42) : ink),
+                    ),
               ),
             ),
             const SizedBox(height: CruSpace.s4),
             SizedBox(
               height: _pillHeight,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: CruSpace.s2,
-                  children: [
-                    if (appts > 0) _DayPill(CruIcons.calendar, appts),
-                    if (home > 0) _DayPill(CruIcons.home, home),
-                  ],
+              child: Opacity(
+                opacity: isPast ? 0.5 : 1,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: CruSpace.s2,
+                    children: [
+                      if (appts > 0) _DayPill(CruIcons.calendar, appts),
+                      if (home > 0) _DayPill(CruIcons.home, home),
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -171,7 +171,7 @@ class _DashPainter extends CustomPainter {
 }
 
 /// Left padding of every timeline row, before the rail.
-const double _rowLead = CruSpace.s8;
+const double _rowLead = CruSpace.s10;
 
 /// The time column. Wider than the desktop's, because the phone sets the
 /// time larger and the meridiem rides beside it.
@@ -398,7 +398,7 @@ class _TimelineTileState extends State<_TimelineTile> {
               padding: const EdgeInsets.fromLTRB(
                 0,
                 CruSpace.s4,
-                CruSpace.s12,
+                CruSpace.s16,
                 CruSpace.s4,
               ),
               child: DecoratedBox(

@@ -150,6 +150,31 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     }
   }
 
+  DateTime? _lastTapDay;
+  DateTime _lastTapAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// A tap on a day selects it; a second tap on the same day within a
+  /// moment, today or later, opens "Book a visit" for it. Past days only
+  /// select.
+  void _tapDay(DateTime day, {bool fromMonth = false}) {
+    final at = DateTime.now();
+    final twice =
+        _lastTapDay != null &&
+        ApptsBuilder.sameDay(_lastTapDay!, day) &&
+        at.difference(_lastTapAt) < const Duration(milliseconds: 400);
+    _lastTapDay = twice ? null : day;
+    _lastTapAt = at;
+    final past = day.isBefore(
+      ApptsBuilder.dateOnly(ref.read(apptsNowProvider)),
+    );
+    if (twice && !past) {
+      MobileHaptics.commit();
+      _book(day);
+      return;
+    }
+    fromMonth ? _pickFromMonth(day) : _select(day);
+  }
+
   void _pickFromMonth(DateTime day) {
     _select(day);
     _collapse();
@@ -411,9 +436,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                   children: [
                     LayoutBuilder(
                       builder: (context, box) => Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: MobileMetrics.gutter,
-                        ),
+                        padding: EdgeInsets.zero,
                         // In week mode a sideways drag anywhere on the card changes
                         // the week (the strip takes its own), never the tab.
                         child: GestureDetector(
@@ -460,7 +483,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                                                 start: _weekStart(page),
                                                 selected: day,
                                                 today: now,
-                                                onSelect: _select,
+                                                onSelect: _tapDay,
                                               ),
                                         ),
                                       );
@@ -474,7 +497,8 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                                         month: _monthDate,
                                         selected: day,
                                         today: now,
-                                        onSelect: _pickFromMonth,
+                                        onSelect: (d) =>
+                                            _tapDay(d, fromMonth: true),
                                         onPageChanged: (p) => setState(
                                           () => _monthDate = _pageMonth(p),
                                         ),
@@ -490,7 +514,8 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                                       t: _expand.value,
                                       selected: day,
                                       today: now,
-                                      onSelect: _pickFromMonth,
+                                      onSelect: (d) =>
+                                          _tapDay(d, fromMonth: true),
                                       onToday: _goToday,
                                       onMonthChange: (newMonth) {
                                         setState(() => _monthDate = newMonth);
@@ -611,7 +636,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
           padding: const EdgeInsets.fromLTRB(
             CruSpace.s16,
             CruSpace.s4,
-            CruSpace.s12,
+            CruSpace.s16,
             CruSpace.s10,
           ),
           child: ConstrainedBox(

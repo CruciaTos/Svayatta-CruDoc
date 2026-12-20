@@ -5,17 +5,15 @@ part of 'mobile_schedule.dart';
 const _calNavy = Color(0xFF1E2B6F);
 const _calRoyal = Color(0xFF3454D1);
 
-/// The calendar's hero card: a diagonal navy-to-royal gradient with a soft
-/// blue glow behind its top-right corner. Everything inside reads white.
-class _Glass extends StatelessWidget {
-  const _Glass({required this.child});
-
-  final Widget child;
+/// The Schedule screen's own background: the calendar's navy-to-royal
+/// gradient with its soft glow at the top right, top to bottom, opaque. The
+/// calendar sits straight on it, so there is no card edge to see.
+class _ScheduleBackdrop extends StatelessWidget {
+  const _ScheduleBackdrop();
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(CruRadius.card),
+    return RepaintBoundary(
       child: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -35,17 +33,30 @@ class _Glass extends StatelessWidget {
               ],
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              CruSpace.s8,
-              CruSpace.s8,
-              CruSpace.s8,
-              CruSpace.s4,
-            ),
-            child: child,
-          ),
+          child: const SizedBox.expand(),
         ),
       ),
+    );
+  }
+}
+
+/// The calendar area: week strip or month grid, directly on the blue
+/// background. Everything inside reads white.
+class _Glass extends StatelessWidget {
+  const _Glass({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        CruSpace.s8,
+        CruSpace.s8,
+        CruSpace.s8,
+        CruSpace.s4,
+      ),
+      child: child,
     );
   }
 }
@@ -89,8 +100,9 @@ class _WeekdayInitials extends StatelessWidget {
   }
 }
 
-/// One day in the week strip or the month grid: a number in a circle and a
-/// dot when the day is booked.
+/// One day in the week strip or the month grid: a number in a circle and,
+/// under it, a pill for appointments and one for home visits (each only
+/// when the day has any).
 class _DayCell extends ConsumerWidget {
   const _DayCell({
     required this.day,
@@ -99,7 +111,8 @@ class _DayCell extends ConsumerWidget {
     required this.onSelect,
   });
 
-  static const rowHeight = 44.0;
+  static const rowHeight = 52.0;
+  static const _pillHeight = 12.0;
 
   final DateTime day;
   final DateTime selected;
@@ -116,7 +129,10 @@ class _DayCell extends ConsumerWidget {
     const accent = Colors.white;
     final isSel = ApptsBuilder.sameDay(day, selected);
     final isToday = ApptsBuilder.sameDay(day, today);
-    final count = ref.watch(apptDayItemsProvider(day)).value?.length ?? 0;
+    final all =
+        ref.watch(apptDayItemsProvider(day)).value ?? const <ApptItem>[];
+    final home = all.where((i) => i.isHomeVisit).length;
+    final appts = all.length - home;
     return CruPressable(
       onTap: () => onSelect(day),
       semanticLabel: DateFormat('EEEE d MMMM').format(day),
@@ -149,21 +165,17 @@ class _DayCell extends ConsumerWidget {
             ),
             const SizedBox(height: CruSpace.s4),
             SizedBox(
-              height: 4,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < count.clamp(0, 3); i++)
-                    Container(
-                      width: 4,
-                      height: 4,
-                      margin: EdgeInsets.only(left: i == 0 ? 0 : 3),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: accent.withValues(alpha: 0.7),
-                      ),
-                    ),
-                ],
+              height: _pillHeight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: CruSpace.s2,
+                  children: [
+                    if (appts > 0) _DayPill(CruIcons.calendar, appts),
+                    if (home > 0) _DayPill(CruIcons.home, home),
+                  ],
+                ),
               ),
             ),
           ],
@@ -173,7 +185,42 @@ class _DayCell extends ConsumerWidget {
   }
 }
 
-/// Seven days; swipe it for other weeks. A dot marks booked days.
+/// A tiny count pill under a day: the notification screen's icon and the
+/// number, white on a faint white fill.
+class _DayPill extends StatelessWidget {
+  const _DayPill(this.icon, this.count);
+
+  final CruIconData icon;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: Colors.white.withValues(alpha: 0.18),
+        shape: const StadiumBorder(),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: CruSpace.s2,
+          children: [
+            CruIcon(icon, size: 10, strokeWidth: 2.2, color: Colors.white),
+            Text(
+              '$count',
+              style: MobileType.micro.tabular
+                  .copyWith(fontSize: 10, height: 1.2)
+                  .tint(Colors.white),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Seven days; swipe it for other weeks. Pills mark booked days.
 class _WeekStrip extends StatelessWidget {
   const _WeekStrip({
     required this.start,
@@ -227,7 +274,8 @@ class _PullTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = mobileInk(context);
+    // The tab sits on the pale sheet, so its ink is the sheet's own.
+    final ink = context.cru.label;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -242,11 +290,18 @@ class _PullTab extends StatelessWidget {
           height: 20,
           child: Center(
             child: Container(
-              width: 36,
-              height: 4,
+              width: 44,
+              height: 5,
               decoration: ShapeDecoration(
-                color: ink.withValues(alpha: 0.25),
+                color: ink.withValues(alpha: 0.4),
                 shape: const StadiumBorder(),
+                shadows: [
+                  BoxShadow(
+                    color: ink.withValues(alpha: 0.35),
+                    blurRadius: CruSpace.s6,
+                    offset: const Offset(0, CruSpace.s2),
+                  ),
+                ],
               ),
             ),
           ),

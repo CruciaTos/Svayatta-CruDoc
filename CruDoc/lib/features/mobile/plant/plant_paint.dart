@@ -489,7 +489,7 @@ void paintFish(
   final shift = FishClips.move(move, at, spot: _spot(s, way, leapTop));
   canvas.save();
   // Held to the water, unless it leaps up out of it.
-  if (move != FishMove.leap) canvas.clipPath(_water);
+  if (!move.airborne) canvas.clipPath(_water);
   canvas.save();
   canvas.translate(s.at.dx + shift.dx * way, s.at.dy + shift.lift);
   // Nose up when climbing, down when diving; a turn carries the tilt through
@@ -526,7 +526,7 @@ void paintFish(
   if (!still) {
     canvas.save();
     // Spray flies as high as the leap; hearts and sparkles stay in the glass.
-    if (FishCheer.move != FishMove.leap) canvas.clipPath(_glass);
+    if (!FishCheer.move.airborne) canvas.clipPath(_glass);
     _effects(canvas, seconds, leapTop);
     canvas.restore();
   }
@@ -663,6 +663,12 @@ void _bubbles(Canvas canvas, double t, double leapTop) {
       FishMove.loop => (9, 0.15, 0.3),
       FishMove.flinch => (4, 0.1, 0.12),
       FishMove.hop => (5, 0.3, 0.25),
+      FishMove.laps || FishMove.eight => (13, 0.2, 0.22),
+      FishMove.corkscrew || FishMove.spiral => (8, 0.3, 0.3),
+      FishMove.ripple => (6, 0.3, 0.5),
+      FishMove.rocket => (6, 0.05, 0.12),
+      FishMove.backpedal || FishMove.jolt => (4, 0.05, 0.1),
+      FishMove.dodge || FishMove.drill => (5, 0.05, 0.1),
       _ => (0, 0.0, 0.0),
     };
     for (var i = 0; i < count; i++) {
@@ -745,13 +751,18 @@ void _effects(Canvas canvas, double t, double leapTop) {
   final swim = _swim(start);
   final at = swim.at;
   switch (FishCheer.move) {
-    case FishMove.dance:
+    case FishMove.dance || FishMove.shimmy || FishMove.hello || FishMove.bow:
       _hearts(canvas, at, age);
-    case FishMove.leap:
+    case FishMove.leap ||
+        FishMove.flip ||
+        FishMove.frontflip ||
+        FishMove.tumble:
       final spot = _spot(swim, FishCheer.way, leapTop);
       _drips(canvas, at, spot, age);
       _splash(canvas, at, spot, age);
-    case FishMove.hop:
+    case FishMove.dolphin || FishMove.skip || FishMove.tailwalk:
+      _splash(canvas, at, _spot(swim, FishCheer.way, leapTop), age);
+    case FishMove.hop || FishMove.spinjump || FishMove.bounce || FishMove.peek:
       _sparkles(canvas, at, age);
     default:
       break;
@@ -836,15 +847,18 @@ void _splash(Canvas canvas, Offset at, FishSpot spot, double age) {
   const gravity = 480.0;
   final gold = FishCheer.gold;
   // The nose goes through a moment before the middle does.
-  for (final (moment, sign) in [
-    (FishLeap.up - 0.04, 1.0),
-    (FishLeap.down - 0.045, -1.0),
-  ]) {
+  final move = FishCheer.move;
+  final length = FishCheer.span;
+  for (final c in FishClips.crossings(move)) {
+    final moment = c.at;
+    final sign = c.down ? -1.0 : 1.0;
+    final power = c.power;
     final e = age - moment;
     if (e < 0 || e > 1.1) continue;
-    final x0 = at.dx + FishLeap.at(spot, moment).dx;
+    final x0 =
+        at.dx + FishClips.move(move, moment / length, spot: spot).dx * spot.way;
     final fade = 1 - e / 1.1;
-    final spread = 3 + (sign < 0 ? 19 : 13) * math.min(1.0, e / 0.9);
+    final spread = 3 + (sign < 0 ? 19 : 13) * power * math.min(1.0, e / 0.9);
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(x0, _level),
@@ -858,7 +872,7 @@ void _splash(Canvas canvas, Offset at, FishSpot spot, double age) {
     );
     for (var k = 0; k < 9; k++) {
       final vx = (k - 4) * 7.0 + sign * 5;
-      final vy = -(70.0 + (k * 37 % 5) * 20) * (sign < 0 ? 1.25 : 0.85);
+      final vy = -(70.0 + (k * 37 % 5) * 20) * (sign < 0 ? 1.25 : 0.85) * power;
       final y = _level + vy * e + 0.5 * gravity * e * e;
       if (y > _level + 1) continue;
       final drop = Offset(x0 + vx * e, y);

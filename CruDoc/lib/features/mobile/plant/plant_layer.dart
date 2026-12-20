@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/mobile/plant/ambient_clock.dart';
 import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
-import 'package:doctor_management_app/features/mobile/plant/fish_clips.dart';
 import 'package:doctor_management_app/features/mobile/plant/fish_director.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
@@ -314,7 +313,7 @@ class _FishPainter extends CustomPainter {
     // A leap goes up out of the bowl, to about the card's heading row.
     final top = math.min(56 - foot.dy, -112.0);
     // The dimming only covers the bowl, so while it leaps it covers the way up.
-    final leaping = moving && FishDirector.instance.move == FishMove.leap;
+    final leaping = moving && FishDirector.instance.move.airborne;
     final area = leaping
         ? Rect.fromLTRB(
             foot.dx - 64,

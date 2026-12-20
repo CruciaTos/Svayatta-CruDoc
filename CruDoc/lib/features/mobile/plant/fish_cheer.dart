@@ -9,10 +9,10 @@ enum FishReaction {
   /// Something good: it picks a happy trick of its own.
   glad,
 
-  /// A patient was seen: it spins on the spot, pleased with itself.
+  /// A patient was seen: it spins, hops or circles, pleased with itself.
   proud,
 
-  /// Money came in: it leaps out of the water in a spray of gold.
+  /// Money came in: it leaps, flips or skips out of the water in a spray of gold.
   rich,
 
   /// A tap on the bowl: it jumps in fright.
@@ -47,7 +47,6 @@ class FishCheer {
   static final _random = math.Random();
   static FishPlan? _plan;
   static DateTime? _asked;
-  static FishMove _lastTrick = FishMove.none;
 
   /// Changes whenever the route changes shape (a hold or a dart), for
   /// anything that remembers the route.
@@ -68,24 +67,74 @@ class FishCheer {
     _asked = DateTime.now();
   }
 
+  /// What it may do for each reaction; it never does one of the last few
+  /// again straight away.
+  static const _gladTricks = [
+    FishMove.loop,
+    FishMove.dance,
+    FishMove.leap,
+    FishMove.flip,
+    FishMove.frontflip,
+    FishMove.dolphin,
+    FishMove.skip,
+    FishMove.tailwalk,
+    FishMove.laps,
+    FishMove.eight,
+    FishMove.corkscrew,
+    FishMove.spiral,
+    FishMove.ripple,
+    FishMove.shimmy,
+    FishMove.rocket,
+    FishMove.backpedal,
+    FishMove.peek,
+    FishMove.hello,
+  ];
+  static const _proudTricks = [
+    FishMove.hop,
+    FishMove.spinjump,
+    FishMove.bounce,
+    FishMove.drill,
+    FishMove.laps,
+    FishMove.corkscrew,
+    FishMove.bow,
+    FishMove.hello,
+    FishMove.peek,
+  ];
+  static const _richTricks = [
+    FishMove.leap,
+    FishMove.flip,
+    FishMove.frontflip,
+    FishMove.tumble,
+    FishMove.dolphin,
+    FishMove.skip,
+  ];
+  static const _frightTricks = [FishMove.flinch, FishMove.jolt, FishMove.dodge];
+
+  static final _recent = <FishMove>[];
+
+  static FishMove _pick(List<FishMove> pool) {
+    final fresh = pool.where((m) => !_recent.contains(m)).toList();
+    final from = fresh.isEmpty ? pool : fresh;
+    final move = from[_random.nextInt(from.length)];
+    _recent.add(move);
+    if (_recent.length > 4) _recent.removeAt(0);
+    return move;
+  }
+
   static FishPlan _planFor(FishReaction what) {
-    switch (what) {
-      case FishReaction.startle:
-        return const FishPlan(FishReel.startle, FishMove.flinch, hurry: 3.2);
-      case FishReaction.proud:
-        return const FishPlan(FishReel.twirl, FishMove.hop);
-      case FishReaction.rich:
-        _lastTrick = FishMove.leap;
-        return const FishPlan(FishReel.leap, FishMove.leap, gold: true);
-      case FishReaction.glad:
-        const tricks = [FishMove.loop, FishMove.dance, FishMove.leap];
-        final from = tricks.where((m) => m != _lastTrick).toList();
-        _lastTrick = from[_random.nextInt(from.length)];
-        return FishPlan(
-          _lastTrick == FishMove.leap ? FishReel.leap : FishReel.cheer,
-          _lastTrick,
-        );
-    }
+    final (pool, gold) = switch (what) {
+      FishReaction.startle => (_frightTricks, false),
+      FishReaction.proud => (_proudTricks, false),
+      FishReaction.rich => (_richTricks, true),
+      FishReaction.glad => (_gladTricks, false),
+    };
+    final move = _pick(pool);
+    return FishPlan(
+      FishClips.reelFor(move),
+      move,
+      hurry: what == FishReaction.startle ? 3.2 : 2.2,
+      gold: gold,
+    );
   }
 
   /// The reaction waiting for the fish to get to it, if any.

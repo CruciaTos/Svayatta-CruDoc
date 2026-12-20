@@ -39,6 +39,10 @@ enum FishReel {
 
   /// Eyes wide, tail flicked: something made it jump.
   startle,
+
+  /// Races round the bowl on the spot: three fast circles, turning to face
+  /// each way in turn as the tail beats hard; where it goes is a [FishMove].
+  circle,
 }
 
 /// What the whole fish does on the canvas during a run, apart from how it is
@@ -67,6 +71,52 @@ enum FishMove {
 
   /// Tips its nose with its eyes.
   nod,
+
+  /// A leap with a backward somersault, a forward one, or two backward ones.
+  flip,
+  frontflip,
+  tumble,
+
+  /// Skims out of the water in a low arc twice; skips across it like a
+  /// stone; walks on its tail in little hops (see [FishHops]).
+  dolphin,
+  skip,
+  tailwalk,
+
+  /// Fast circles of the bowl; a figure of eight; a climbing spiral; a
+  /// spiral down to the pebbles.
+  laps,
+  eight,
+  corkscrew,
+  spiral,
+
+  /// Swims in waves; shivers to a quick beat.
+  ripple,
+  shimmy,
+
+  /// Hops that spin: one high, three that settle, a dive.
+  spinjump,
+  bounce,
+  drill,
+
+  /// Stands on its tail to look about; comes up close to the glass; bows.
+  peek,
+  hello,
+  bow,
+
+  /// Shoots up and sinks back; slides backwards.
+  rocket,
+  backpedal,
+
+  /// Starts up in fright; ducks down.
+  jolt,
+  dodge;
+
+  /// It leaves the water and is seen in the air.
+  bool get airborne => switch (this) {
+    leap || flip || frontflip || tumble || dolphin || skip || tailwalk => true,
+    _ => false,
+  };
 }
 
 /// How one picture of the fish is posed.
@@ -154,7 +204,7 @@ abstract final class FishLeap {
   /// How the fish is moved [t] seconds into the leap. Unlike other moves,
   /// [FishShift.dx] is across the bowl, not forward: the caller turns it to
   /// the way the fish faces.
-  static FishShift at(FishSpot s, double t) {
+  static FishShift at(FishSpot s, double t, {double turns = 0}) {
     if (t <= 0 || t >= total) return (dx: 0, lift: 0, spin: 0, scale: 1);
     final dip = math.min(7.0, s.room);
     // How high above the surface it must go, and the speed to go that high in
@@ -198,7 +248,7 @@ abstract final class FishLeap {
         dx: xe + drift * q,
         lift: -s.depth - (speed * tau - 0.5 * gravity * tau * tau),
         // Nose up on the way up, level at the top, nose down on the way in.
-        spin: 1.35 * math.cos(math.pi * q),
+        spin: 1.35 * math.cos(math.pi * q) + 2 * math.pi * turns * _smooth(q),
         scale: 1.02 + 0.06 * math.cos(math.pi * q).abs(),
       );
     }
@@ -226,6 +276,160 @@ abstract final class FishLeap {
   }
 }
 
+/// One hop out of the water: [gap] seconds of getting ready (the first one
+/// crouches), [flight] seconds in the air, [height] above the surface; [tilt]
+/// holds the nose at an angle all through, else it follows the arc.
+typedef FishHop = ({double gap, double flight, double height, double? tilt});
+
+/// A string of hops with the way the fish drifts [travel] along them.
+typedef FishHopRun = ({List<FishHop> hops, double travel});
+
+/// Moves that are several low jumps, not one great leap. Built as a leap is:
+/// real arcs, and a splash at every crossing of the surface.
+abstract final class FishHops {
+  static const _burst = 0.14;
+
+  static const _dolphin = (
+    hops: <FishHop>[
+      (gap: 0.95, flight: 0.7, height: 26, tilt: null),
+      (gap: 0.6, flight: 0.8, height: 34, tilt: null),
+    ],
+    travel: 12.0,
+  );
+  static const _skip = (
+    hops: <FishHop>[
+      (gap: 0.8, flight: 0.55, height: 20, tilt: null),
+      (gap: 0.2, flight: 0.45, height: 14, tilt: null),
+      (gap: 0.2, flight: 0.36, height: 9, tilt: null),
+      (gap: 0.2, flight: 0.3, height: 5, tilt: null),
+    ],
+    travel: 14.0,
+  );
+  static const _tail = (
+    hops: <FishHop>[
+      (gap: 0.8, flight: 0.38, height: 10, tilt: 1.25),
+      (gap: 0.26, flight: 0.38, height: 10, tilt: 1.25),
+      (gap: 0.26, flight: 0.38, height: 10, tilt: 1.25),
+      (gap: 0.26, flight: 0.38, height: 10, tilt: 1.25),
+    ],
+    travel: 7.0,
+  );
+
+  /// The hops of a move (none if it is not one).
+  static FishHopRun? of(FishMove move) => switch (move) {
+    FishMove.dolphin => _dolphin,
+    FishMove.skip => _skip,
+    FishMove.tailwalk => _tail,
+    _ => null,
+  };
+
+  static double _smooth(double x) {
+    final c = x.clamp(0.0, 1.0).toDouble();
+    return c * c * (3 - 2 * c);
+  }
+
+  /// When each hop leaves the surface and when it comes back, in seconds.
+  static List<({double up, double down})> times(List<FishHop> hops) {
+    final out = <({double up, double down})>[];
+    var at = 0.0;
+    for (final h in hops) {
+      out.add((up: at + h.gap, down: at + h.gap + h.flight));
+      at += h.gap + h.flight;
+    }
+    return out;
+  }
+
+  static double _spinOf(FishHop h) {
+    if (h.tilt != null) return h.tilt!;
+    final speed = 4 * h.height / h.flight;
+    return math.atan2(speed, 90).clamp(0.5, 1.25).toDouble();
+  }
+
+  /// How the fish is moved [t] seconds into a run of [total] seconds (world
+  /// across, like [FishLeap.at]).
+  static FishShift at(FishSpot s, double t, FishHopRun run, double total) {
+    if (t <= 0 || t >= total) return (dx: 0, lift: 0, spin: 0, scale: 1);
+    final hops = run.hops;
+    final dip = math.min(7.0, s.room);
+    final extra = math.min(12.0, math.max(s.room, 3.0));
+    final span = times(hops);
+    final lastDown = span.last.down;
+    final room = s.way > 0 ? 16 - s.x : 16 + s.x;
+    final drift = s.way * math.min(run.travel, math.max(room, 3.0));
+    final first = hops.first.gap - _burst;
+    double across(double u) => drift * u;
+
+    var begin = 0.0;
+    var from = 0.0;
+    for (var i = 0; i < hops.length; i++) {
+      final h = hops[i];
+      final up = span[i].up, down = span[i].down;
+      final speed = 4 * h.height / h.flight;
+      final gravity = 2 * speed / h.flight;
+      final a = _spinOf(h);
+      final end = h.tilt != null ? a : -a;
+      final moving = across(_smooth((t - first) / (lastDown - first)));
+      if (t < up) {
+        final tau = t - begin;
+        if (i == 0) {
+          if (tau < first) {
+            final u = _smooth(tau / first);
+            return (dx: 0, lift: dip * u, spin: -0.2 * u, scale: 1 - 0.07 * u);
+          }
+          final v = (tau - first) / _burst;
+          final k = (speed * _burst / (dip + s.depth)).clamp(1.2, 6.0);
+          return (
+            dx: moving,
+            lift: dip - (dip + s.depth) * math.pow(v, k),
+            spin: -0.2 + (a + 0.2) * _smooth(v),
+            scale: 0.93 + 0.1 * v,
+          );
+        }
+        final x = tau / h.gap;
+        final dd = math.min(s.room + 3, 2 + 9 * math.min(h.gap, 0.6));
+        return (
+          dx: moving,
+          lift: -s.depth + dd * math.sin(math.pi * x),
+          spin: from + (a - from) * _smooth(x),
+          scale: 1,
+        );
+      }
+      if (t < down) {
+        final tau = t - up;
+        final q = tau / h.flight;
+        return (
+          dx: moving,
+          lift: -s.depth - (speed * tau - 0.5 * gravity * tau * tau),
+          spin: h.tilt ?? a * math.cos(math.pi * q),
+          scale: 1 + 0.05 * math.sin(math.pi * q),
+        );
+      }
+      begin = down;
+      from = end;
+    }
+
+    // Down for good: sinks a little, rights itself, drifts back to the start.
+    final h = hops.last;
+    final speed = 4 * h.height / h.flight;
+    final rest = total - lastDown;
+    final tau = t - lastDown;
+    final drag = speed * 0.975 / (s.depth + extra);
+    double sunk(double x) =>
+        -s.depth + speed / drag * (1 - math.exp(-drag * x));
+    final plunge = math.min(0.3, rest * 0.5);
+    final deepest = sunk(plunge);
+    final u = _smooth(tau / rest);
+    return (
+      dx: drift * (1 - u),
+      lift: tau < plunge
+          ? sunk(tau)
+          : deepest * (1 - _smooth((tau - plunge) / (rest - plunge))),
+      spin: (h.tilt != null ? h.tilt! : -_spinOf(h)) * (1 - u),
+      scale: 1,
+    );
+  }
+}
+
 /// The runs themselves: how long each lasts and how the fish is posed at any
 /// point of it.
 class FishClips {
@@ -241,7 +445,7 @@ class FishClips {
 
   /// How long the runs that are not tied to the tail last.
   static const turnFor = turnTo - turnFrom;
-  static const dartFor = 1.1, cheerFor = 3.8;
+  static const dartFor = 1.1, cheerFor = 3.8, circleFor = 3.2;
 
   static const _tau = 2 * math.pi;
 
@@ -255,6 +459,7 @@ class FishClips {
     FishReel.twirl => 60,
     FishReel.leap => 96,
     FishReel.startle => 30,
+    FishReel.circle => 90,
   };
 
   /// A looping run goes round and its last picture is followed by its first
@@ -270,6 +475,7 @@ class FishClips {
     FishReel.cheer ||
     FishReel.twirl ||
     FishReel.leap ||
+    FishReel.circle ||
     FishReel.startle => true,
     _ => false,
   };
@@ -284,6 +490,7 @@ class FishClips {
     FishReel.twirl => 1.8,
     FishReel.leap => FishLeap.total,
     FishReel.startle => 0.9,
+    FishReel.circle => circleFor,
     _ => 0,
   };
 
@@ -364,6 +571,53 @@ class FishClips {
   static double _snap(double v) =>
       (v - v.roundToDouble()).abs() < 1e-9 ? v.roundToDouble() : v;
 
+  /// How far round it is (radians) at [p] of the circling run: three laps,
+  /// quickest in the middle.
+  static double _orbit(double p) => _stroke(p, 3, 0.45);
+
+  /// 0 to 1 and back, with a quick ease in and out of the ends.
+  static double _env(double p) => _smooth(math.min(p / 0.12, (1 - p) / 0.12));
+
+  /// Room to climb in the bowl, and to dive, for the spot [s].
+  static double _climb(FishSpot s, double most) =>
+      math.min(most, math.max(s.depth - 7, 2.0));
+  static double _dive(FishSpot s, double most) => math.min(most, s.room);
+
+  /// How far forward to be moved so a swing of [amp] either side of the
+  /// middle stays inside the bowl.
+  static double _centre(FishSpot s, double amp) =>
+      (s.x.clamp(-(16.0 - amp), 16.0 - amp).toDouble() - s.x) * s.way;
+
+  /// Which reel goes with a move.
+  static FishReel reelFor(FishMove move) => switch (move) {
+    FishMove.none => FishReel.cruise,
+    FishMove.loop ||
+    FishMove.dance ||
+    FishMove.ripple ||
+    FishMove.shimmy ||
+    FishMove.dolphin ||
+    FishMove.skip ||
+    FishMove.tailwalk => FishReel.cheer,
+    FishMove.leap ||
+    FishMove.flip ||
+    FishMove.frontflip ||
+    FishMove.tumble => FishReel.leap,
+    FishMove.hop ||
+    FishMove.spinjump ||
+    FishMove.bounce ||
+    FishMove.drill => FishReel.twirl,
+    FishMove.laps ||
+    FishMove.eight ||
+    FishMove.corkscrew ||
+    FishMove.spiral => FishReel.circle,
+    FishMove.peek ||
+    FishMove.hello ||
+    FishMove.bow ||
+    FishMove.nod => FishReel.look,
+    FishMove.rocket || FishMove.backpedal || FishMove.rock => FishReel.wiggle,
+    FishMove.flinch || FishMove.jolt || FishMove.dodge => FishReel.startle,
+  };
+
   /// How the fish is posed at [p] (0 to 1) of [reel].
   static FishPose pose(FishReel reel, double p) {
     switch (reel) {
@@ -424,6 +678,20 @@ class FishClips {
           ),
           // Eyes shut in glee from the launch to the settling.
           joy: _smooth(math.min((t - 0.3) / 0.3, (2.9 - t) / 0.6)),
+        );
+      case FishReel.circle:
+        return FishPose(
+          cycle: _stroke(p, 7, 0.45),
+          effort: 0.5 + 0.9 * _bell(p),
+          joy: 0.5 * _joy(p, circleFor, 0.3, 0.6),
+          // Round and round: it faces each way in turn, each part a little
+          // ahead of the next.
+          faces: [
+            for (final lead in _leads)
+              _snap(
+                math.cos(_orbit(p + lead * math.sin(math.pi * p) / circleFor)),
+              ),
+          ],
         );
       case FishReel.startle:
         return FishPose(
@@ -489,7 +757,194 @@ class FishClips {
         );
       case FishMove.nod:
         return (dx: 0, lift: 0, spin: 0.24 * math.sin(_tau * p), scale: 1);
+      case FishMove.flip || FishMove.frontflip || FishMove.tumble:
+        final turns = switch (move) {
+          FishMove.frontflip => -1.0,
+          FishMove.tumble => 2.0,
+          _ => 1.0,
+        };
+        final shift = FishLeap.at(spot, p * FishLeap.total, turns: turns);
+        return (
+          dx: shift.dx * spot.way,
+          lift: shift.lift,
+          spin: shift.spin,
+          scale: shift.scale,
+        );
+      case FishMove.dolphin || FishMove.skip || FishMove.tailwalk:
+        final shift = FishHops.at(
+          spot,
+          p * cheerFor,
+          FishHops.of(move)!,
+          cheerFor,
+        );
+        return (
+          dx: shift.dx * spot.way,
+          lift: shift.lift,
+          spin: shift.spin,
+          scale: shift.scale,
+        );
+      case FishMove.laps:
+        final th = _orbit(p);
+        final near = 0.5 - 0.5 * math.cos(th);
+        return (
+          dx: _centre(spot, 9) * _env(p) + 9 * math.sin(th),
+          lift: _dive(spot, 2) * near,
+          spin: 0,
+          scale: 1 + 0.1 * near,
+        );
+      case FishMove.eight:
+        final th = _orbit(p);
+        final a = _climb(spot, 5);
+        return (
+          dx: _centre(spot, 9) * _env(p) + 9 * math.sin(th),
+          lift: -a * math.sin(2 * th),
+          spin:
+              0.5 *
+              math.atan(
+                2 * a * math.cos(2 * th) / (9 * (math.cos(th).abs() + 0.35)),
+              ) *
+              _env(p),
+          scale: 1,
+        );
+      case FishMove.corkscrew:
+        final th = _orbit(p);
+        return (
+          dx: _centre(spot, 8) * _env(p) + 8 * math.sin(th),
+          lift: -_climb(spot, 13) * _bell(p),
+          spin: 0.35 * math.sin(_tau * p),
+          scale: 1 + 0.04 * (0.5 - 0.5 * math.cos(th)),
+        );
+      case FishMove.spiral:
+        final th = _orbit(p);
+        return (
+          dx: _centre(spot, 8) * _env(p) + 8 * math.sin(th),
+          lift: _dive(spot, 10) * _bell(p),
+          spin: -0.35 * math.sin(_tau * p),
+          scale: 1 + 0.04 * (0.5 - 0.5 * math.cos(th)),
+        );
+      case FishMove.ripple:
+        final e = _env(p);
+        return (
+          dx: 0,
+          lift: -_climb(spot, 6) * math.sin(_tau * 3 * p) * e,
+          spin: 0.5 * math.cos(_tau * 3 * p) * e,
+          scale: 1,
+        );
+      case FishMove.shimmy:
+        final e = _env(p);
+        return (
+          dx: 2.5 * math.sin(_tau * 5 * p) * e,
+          lift: 0,
+          spin: 0.34 * math.cos(_tau * 5 * p) * e,
+          scale: 1,
+        );
+      case FishMove.spinjump:
+        return (
+          dx: 0,
+          lift: -_climb(spot, 16) * 4 * p * (1 - p),
+          spin: 0,
+          scale: 1 + 0.06 * math.sin(math.pi * p),
+        );
+      case FishMove.bounce:
+        return (
+          dx: 0,
+          lift:
+              -_climb(spot, 11) *
+              math.sin(_tau * 1.5 * p).abs() *
+              (1 - 0.5 * p),
+          spin: 0,
+          scale: 1,
+        );
+      case FishMove.drill:
+        final b = math.sin(math.pi * p);
+        return (dx: 0, lift: _dive(spot, 10) * b, spin: -0.85 * b, scale: 1);
+      case FishMove.peek:
+        final e = _smooth(math.min(p / 0.25, (1 - p) / 0.25));
+        return (
+          dx: 0,
+          lift: -_climb(spot, 12) * e - 1.2 * math.sin(_tau * 2 * p) * e,
+          spin: 1.25 * e,
+          scale: 1,
+        );
+      case FishMove.hello:
+        final e = _smooth(math.min(p / 0.3, (1 - p) / 0.3));
+        return (
+          dx: 0,
+          lift: _dive(spot, 2) * e,
+          spin: 0.1 * math.sin(_tau * 2 * p) * e,
+          scale: 1 + 0.38 * e,
+        );
+      case FishMove.bow:
+        final e = _smooth(math.min(p / 0.3, (1 - p) / 0.3));
+        return (dx: 0, lift: _dive(spot, 2) * e, spin: -0.8 * e, scale: 1);
+      case FishMove.rocket:
+        final up = _climb(spot, 22);
+        final rise = p < 0.3;
+        final x = p / 0.3;
+        return (
+          dx: 0,
+          lift: rise
+              ? -up * (1 - (1 - x) * (1 - x))
+              : -up * (1 - _smooth((p - 0.3) / 0.7)),
+          spin: 1.3 * (rise ? _smooth(p / 0.1) : 1 - _smooth((p - 0.3) / 0.7)),
+          scale: 1,
+        );
+      case FishMove.backpedal:
+        final back = math.min(10.0, spot.way > 0 ? spot.x + 16 : 16 - spot.x);
+        return (
+          dx: -math.max(back, 2.0) * _bell(p),
+          lift: 0,
+          spin: 0.12 * math.sin(_tau * 6 * p) * math.sin(math.pi * p),
+          scale: 1,
+        );
+      case FishMove.jolt:
+        final b = math.sin(math.pi * (p / 0.55).clamp(0.0, 1.0));
+        return (
+          dx: -2 * b,
+          lift: -_climb(spot, 10) * b,
+          spin: 0.55 * b,
+          scale: 1 + 0.05 * b,
+        );
+      case FishMove.dodge:
+        final b = math.sin(math.pi * (p / 0.7).clamp(0.0, 1.0));
+        return (
+          dx: -4 * b,
+          lift: _dive(spot, 9) * b,
+          spin: -0.5 * b,
+          scale: 1 - 0.08 * b,
+        );
     }
+  }
+
+  /// When a move crosses the surface of the water, in seconds into it: going
+  /// up ([down] false) and coming back in, with how hard it hits (0 to 1).
+  static List<({double at, bool down, double power})> crossings(FishMove move) {
+    if (move == FishMove.leap ||
+        move == FishMove.flip ||
+        move == FishMove.frontflip ||
+        move == FishMove.tumble) {
+      return [
+        (at: FishLeap.up - 0.04, down: false, power: 1.0),
+        (at: FishLeap.down - 0.045, down: true, power: 1.0),
+      ];
+    }
+    final run = FishHops.of(move);
+    if (run == null) return const [];
+    final times = FishHops.times(run.hops);
+    return [
+      for (var i = 0; i < times.length; i++) ...[
+        (
+          at: times[i].up - 0.03,
+          down: false,
+          power: (run.hops[i].height / 34).clamp(0.3, 1.0).toDouble(),
+        ),
+        (
+          at: times[i].down - 0.03,
+          down: true,
+          power: (run.hops[i].height / 34).clamp(0.3, 1.0).toDouble(),
+        ),
+      ],
+    ];
   }
 
   /// What the phone does through a run that [move] goes with: a buzz at each
@@ -537,6 +992,110 @@ class FishClips {
         return const [
           (at: 0.02, feel: FishFeel.soft),
           (at: 0.45, feel: FishFeel.tick),
+        ];
+      case FishMove.flip || FishMove.frontflip || FishMove.tumble:
+        return [
+          ...cues(FishMove.leap, gold: gold),
+          (at: FishLeap.apex - 0.3, feel: FishFeel.tick),
+          (at: FishLeap.apex + 0.3, feel: FishFeel.tick),
+        ]..sort((a, b) => a.at.compareTo(b.at));
+      case FishMove.dolphin || FishMove.skip || FishMove.tailwalk:
+        final run = FishHops.of(move)!;
+        final times = FishHops.times(run.hops);
+        return [
+          (at: 0.4, feel: FishFeel.tick),
+          for (var i = 0; i < times.length; i++) ...[
+            (at: times[i].up - 0.03, feel: FishFeel.tick),
+            (
+              at: times[i].down - 0.03,
+              feel: run.hops[i].height >= 24
+                  ? FishFeel.firm
+                  : (run.hops[i].height >= 12 ? FishFeel.soft : FishFeel.tick),
+            ),
+            if (gold) (at: times[i].down + 0.1, feel: FishFeel.tick),
+          ],
+        ];
+      case FishMove.laps || FishMove.eight:
+        return const [
+          (at: 0.05, feel: FishFeel.soft),
+          (at: 1.05, feel: FishFeel.tick),
+          (at: 1.6, feel: FishFeel.tick),
+          (at: 2.15, feel: FishFeel.tick),
+          (at: 3.05, feel: FishFeel.soft),
+        ];
+      case FishMove.corkscrew || FishMove.spiral:
+        return const [
+          (at: 0.1, feel: FishFeel.soft),
+          (at: 1.6, feel: FishFeel.firm),
+          (at: 3.05, feel: FishFeel.soft),
+        ];
+      case FishMove.ripple:
+        return const [
+          (at: 0.6, feel: FishFeel.tick),
+          (at: 1.5, feel: FishFeel.tick),
+          (at: 2.4, feel: FishFeel.tick),
+          (at: 3.4, feel: FishFeel.soft),
+        ];
+      case FishMove.shimmy:
+        return const [
+          (at: 0.5, feel: FishFeel.tick),
+          (at: 1.2, feel: FishFeel.tick),
+          (at: 1.9, feel: FishFeel.tick),
+          (at: 2.6, feel: FishFeel.tick),
+          (at: 3.3, feel: FishFeel.soft),
+        ];
+      case FishMove.spinjump:
+        return const [
+          (at: 0.05, feel: FishFeel.soft),
+          (at: 0.9, feel: FishFeel.tick),
+          (at: 1.75, feel: FishFeel.soft),
+        ];
+      case FishMove.bounce:
+        return const [
+          (at: 0.6, feel: FishFeel.soft),
+          (at: 1.2, feel: FishFeel.tick),
+          (at: 1.75, feel: FishFeel.tick),
+        ];
+      case FishMove.drill:
+        return const [
+          (at: 0.1, feel: FishFeel.tick),
+          (at: 0.9, feel: FishFeel.firm),
+          (at: 1.7, feel: FishFeel.soft),
+        ];
+      case FishMove.peek:
+        return const [
+          (at: 0.5, feel: FishFeel.soft),
+          (at: 1.2, feel: FishFeel.tick),
+          (at: 2.2, feel: FishFeel.soft),
+        ];
+      case FishMove.hello:
+        return const [
+          (at: 0.6, feel: FishFeel.soft),
+          (at: 1.5, feel: FishFeel.tick),
+        ];
+      case FishMove.bow:
+        return const [(at: 0.9, feel: FishFeel.soft)];
+      case FishMove.rocket:
+        return const [
+          (at: 0.05, feel: FishFeel.firm),
+          (at: 0.5, feel: FishFeel.tick),
+          (at: 1.4, feel: FishFeel.soft),
+        ];
+      case FishMove.backpedal:
+        return const [
+          (at: 0.4, feel: FishFeel.tick),
+          (at: 0.8, feel: FishFeel.tick),
+          (at: 1.5, feel: FishFeel.soft),
+        ];
+      case FishMove.jolt:
+        return const [
+          (at: 0.02, feel: FishFeel.firm),
+          (at: 0.4, feel: FishFeel.tick),
+        ];
+      case FishMove.dodge:
+        return const [
+          (at: 0.02, feel: FishFeel.soft),
+          (at: 0.4, feel: FishFeel.soft),
         ];
       case FishMove.none || FishMove.rock || FishMove.nod:
         return const [];

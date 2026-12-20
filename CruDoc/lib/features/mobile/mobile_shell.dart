@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/feature_usage_service.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
+import 'package:doctor_management_app/features/mobile/mobile_schedule_backdrop.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
@@ -220,6 +221,13 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                     child: Stack(
                       children: [
                         Positioned.fill(child: MobileBackdrop(pages: _pages)),
+                        // Schedule's blue, outside the status-bar fade below.
+                        Positioned.fill(
+                          child: MobileScheduleBackdrop(
+                            pages: _pages,
+                            index: _index,
+                          ),
+                        ),
                         // Content fades out as it scrolls up under the status
                         // bar, so text never runs into the clock or island.
                         ValueListenableBuilder<bool>(

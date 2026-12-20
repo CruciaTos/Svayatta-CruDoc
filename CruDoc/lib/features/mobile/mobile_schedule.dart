@@ -21,6 +21,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
+import 'package:doctor_management_app/features/mobile/mobile_schedule_backdrop.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -355,9 +356,6 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     return Stack(
       fit: StackFit.expand,
       children: [
-        // The calendar's blue runs the whole screen; the day's sheet rises
-        // from it.
-        const _ScheduleBackdrop(),
         // Everything here sits on blue: light header ink.
         MobileOnDarkScope(
           child: Column(

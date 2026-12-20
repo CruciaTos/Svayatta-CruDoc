@@ -46,7 +46,7 @@ class _Rail extends StatelessWidget {
             DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: c.surface,
+                color: c.canvas,
               ),
               child: const Padding(
                 padding: EdgeInsets.all(CruSpace.s2),
@@ -57,7 +57,7 @@ class _Rail extends StatelessWidget {
             DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: c.surface,
+                color: c.canvas,
               ),
               child: Padding(
                 padding: const EdgeInsets.all(CruSpace.s4),
@@ -404,13 +404,32 @@ class _TimelineTileState extends State<_TimelineTile> {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: cardRadius,
-                  boxShadow: c.cardShadow,
+                  boxShadow: c.isEvening
+                      ? null
+                      : [
+                          ...c.cardShadow,
+                          BoxShadow(
+                            color: c.label.withValues(alpha: 0.1),
+                            blurRadius: CruSpace.s12,
+                            offset: const Offset(0, CruSpace.s4),
+                          ),
+                        ],
                 ),
                 // The swipe's action sits behind the card's rounded
                 // corners, so it is clipped to them.
-                child: ClipRRect(
-                  borderRadius: cardRadius,
-                  child: MobileSwipeRow(action: swipe, child: card),
+                child: DecoratedBox(
+                  // Evening has no shadow: a hairline edge instead.
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: cardRadius,
+                    border: c.isEvening
+                        ? Border.all(color: c.cardBorder)
+                        : null,
+                  ),
+                  child: ClipRRect(
+                    borderRadius: cardRadius,
+                    child: MobileSwipeRow(action: swipe, child: card),
+                  ),
                 ),
               ),
             ),

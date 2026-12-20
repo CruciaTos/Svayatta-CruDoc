@@ -1,45 +1,5 @@
 part of 'mobile_schedule.dart';
 
-/// The calendar card's blue: the nav bar's gradient, deep navy into royal
-/// blue, so the white day card sits between two blue anchors.
-const _calNavy = Color(0xFF1E2B6F);
-const _calRoyal = Color(0xFF3454D1);
-
-/// The Schedule screen's own background: the calendar's navy-to-royal
-/// gradient with its soft glow at the top right, top to bottom, opaque. The
-/// calendar sits straight on it, so there is no card edge to see.
-class _ScheduleBackdrop extends StatelessWidget {
-  const _ScheduleBackdrop();
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [_calNavy, _calRoyal],
-          ),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment.topRight,
-              radius: 0.9,
-              colors: [
-                const Color(0xFF8FA8FF).withValues(alpha: 0.35),
-                const Color(0xFF8FA8FF).withValues(alpha: 0),
-              ],
-            ),
-          ),
-          child: const SizedBox.expand(),
-        ),
-      ),
-    );
-  }
-}
-
 /// The calendar area: week strip or month grid, directly on the blue
 /// background. Everything inside reads white.
 class _Glass extends StatelessWidget {
@@ -125,7 +85,7 @@ class _DayCell extends ConsumerWidget {
     // circle with bold blue text.
     const ink = Colors.white;
     const selFill = Colors.white;
-    const selText = _calRoyal;
+    final selText = kScheduleBlue;
     const accent = Colors.white;
     final isSel = ApptsBuilder.sameDay(day, selected);
     final isToday = ApptsBuilder.sameDay(day, today);
@@ -407,8 +367,8 @@ class _OnBlueButton extends StatelessWidget {
           shape: const StadiumBorder(),
         ),
         child: icon != null
-            ? CruIcon(icon!, size: 16, strokeWidth: 2.2, color: _calRoyal)
-            : Text(label, style: MobileType.button.tint(_calRoyal)),
+            ? CruIcon(icon!, size: 16, strokeWidth: 2.2, color: kScheduleBlue)
+            : Text(label, style: MobileType.button.tint(kScheduleBlue)),
       ),
     );
   }

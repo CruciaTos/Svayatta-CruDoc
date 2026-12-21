@@ -216,6 +216,15 @@ class Transaction {
   set(ref, data, opts = {}) {
     this.writes.push(() => this.db.write(ref.path, data, !!opts.merge));
   }
+  /** Like Firestore's: the commit fails if the document is already there. */
+  create(ref, data) {
+    this.writes.push(() => {
+      if (this.db.store.has(ref.path)) {
+        throw new Error(`ALREADY_EXISTS: ${ref.path}`);
+      }
+      this.db.write(ref.path, data, false);
+    });
+  }
   update(ref, data) {
     this.writes.push(() => {
       if (!this.db.store.has(ref.path)) throw new Error(`NOT_FOUND: ${ref.path}`);

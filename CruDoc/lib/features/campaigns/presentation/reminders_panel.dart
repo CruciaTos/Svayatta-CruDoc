@@ -137,6 +137,16 @@ class _SwitchesCard extends ConsumerWidget {
             value: ref.watch(recallsEnabledProvider),
             onChanged: setRecallsEnabled,
           ),
+          const SizedBox(height: CruSpace.s16),
+          const CruSeparator(),
+          const SizedBox(height: CruSpace.s16),
+          _SwitchRow(
+            label: 'Payment receipts',
+            caption:
+                'As soon as an invoice is fully paid. Email only for now.',
+            value: ref.watch(receiptsEnabledProvider),
+            onChanged: setReceiptsEnabled,
+          ),
         ],
       ),
     );
@@ -346,6 +356,8 @@ const Map<String, String> _variableLabels = {
   'time': 'Time',
   'clinic': 'Clinic name',
   'doctor': "Doctor's name",
+  'amount': 'Amount paid',
+  'invoice': 'Invoice number',
 };
 
 class _WordingCardState extends ConsumerState<_WordingCard> {
@@ -441,7 +453,7 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
       'doctor': doctor.isEmpty ? '[doctor]' : doctor,
     };
     return text.replaceAllMapped(
-      RegExp('\\{(patient|date|time|clinic|doctor)\\}'),
+      RegExp('\\{(patient|date|time|clinic|doctor|amount|invoice)\\}'),
       (m) => known[m[1]!] ?? '[${m[1]}]',
     );
   }
@@ -508,7 +520,7 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
             spacing: CruSpace.s8,
             runSpacing: CruSpace.s8,
             children: [
-              for (final v in kReminderVariables)
+              for (final v in variablesFor(_kind))
                 CruCapsuleButton(
                   label: _variableLabels[v] ?? v,
                   semanticLabel: 'Add ${_variableLabels[v] ?? v}',
@@ -543,7 +555,7 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
                 ),
                 const SizedBox(height: CruSpace.s12),
                 Text(
-                  _preview(kEmailFooter, clinic: clinic, doctor: doctor),
+                  _preview(footerFor(_kind), clinic: clinic, doctor: doctor),
                   style: CruType.caption.tint(c.label3),
                 ),
               ],

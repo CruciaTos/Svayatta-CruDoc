@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
 import {getDb} from "../whatsapp/db";
-import {enqueueWhatsApp} from "../whatsapp/outbox";
+import {enqueueWhatsApp, OutboxKind} from "../whatsapp/outbox";
 import {getConfig} from "../whatsapp/config";
 import {getTenantConfig} from "../whatsapp/tenants";
 import {
@@ -42,6 +42,17 @@ export const GMAIL_STATUS_DOC = ["messaging_status", "gmail"] as const;
 
 /** A failed attempt is tried once more by the next sweep, then left alone. */
 const MAX_ATTEMPTS = 2;
+
+/**
+ * What the WhatsApp outbox calls each of these. A receipt is "payment"
+ * there: the outbox named that kind before receipts existed, and it is the
+ * same thing - a message about money already taken.
+ */
+const OUTBOX_KIND: Record<ReminderKind, OutboxKind> = {
+  reminder: "reminder",
+  recall: "recall",
+  receipt: "payment",
+};
 
 export interface GmailSender {
   address: string;
@@ -289,7 +300,7 @@ export async function deliver(
           toPhone: patient.phone,
           templateKey: rendered.whatsapp.templateKey,
           params: rendered.whatsapp.params,
-          kind,
+          kind: OUTBOX_KIND[kind],
           patientId: patient.patientId ?? undefined,
           dedupeKey: `${id}_wa`,
         });

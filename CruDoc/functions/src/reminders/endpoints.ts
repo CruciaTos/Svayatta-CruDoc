@@ -1,5 +1,6 @@
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
+import {onDocumentUpdated} from "firebase-functions/v2/firestore";
 import * as admin from "firebase-admin";
 import {getDb} from "../whatsapp/db";
 import {patientKekPepperSecret} from "../crypto/patientCipher";
@@ -10,6 +11,7 @@ import {
 } from "./gmail";
 import {GMAIL_PRIVATE_DOC, GMAIL_STATUS_DOC} from "./deliver";
 import {sendDueRecalls} from "./recalls";
+import {sendReceiptForInvoice} from "./receipts";
 import {openToken, sealToken} from "./vault";
 
 /**
@@ -160,5 +162,37 @@ export const sendDueRecallsDaily = onSchedule(
   },
   async () => {
     await sendDueRecalls();
+  },
+);
+
+/**
+ * The receipt, the moment an invoice is marked paid.
+ *
+ * A trigger rather than a sweep: the patient is still at the counter, and a
+ * confirmation that lands tomorrow morning is not a confirmation. It never
+ * throws - a receipt that cannot go out must not retry forever against the
+ * invoice, and the reminder log already records why it did not.
+ */
+export const sendReceiptOnInvoicePaid = onDocumentUpdated(
+  {
+    document: "invoices/{invoiceId}",
+    region: REGION,
+    retry: false,
+    secrets: [
+      patientKekPepperSecret, gmailClientIdSecret, gmailClientSecretSecret,
+    ],
+  },
+  async (event) => {
+    try {
+      await sendReceiptForInvoice(
+        event.params.invoiceId,
+        event.data?.before.data(),
+        event.data?.after.data(),
+      );
+    } catch (err) {
+      console.error(
+        `[receipts] ${event.params.invoiceId}: ${(err as Error)?.message}`,
+      );
+    }
   },
 );

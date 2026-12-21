@@ -8,15 +8,17 @@ import * as admin from "firebase-admin";
  *
  *   whatsappRemindersEnabled  appointment reminders on/off (absent = on)
  *   recallsEnabled            automatic recalls on/off (absent = off)
+ *   receiptsEnabled           payment receipts on/off (absent = off)
  *   reminderChannelOrder      ["whatsapp", "email"] in the clinic's order
  *   reminderTemplates         { reminder: {emailSubject, emailBody},
- *                               recall:   {emailSubject, emailBody} }
+ *                               recall:   {emailSubject, emailBody},
+ *                               receipt:  {emailSubject, emailBody} }
  *
  * WhatsApp wording is not editable: Meta approves a template once, so the
  * clinic only ever uses CruDoc's approved names.
  */
 
-export type ReminderKind = "reminder" | "recall";
+export type ReminderKind = "reminder" | "recall" | "receipt";
 export type Channel = "whatsapp" | "email";
 
 export interface EmailTemplate {
@@ -27,6 +29,7 @@ export interface EmailTemplate {
 export interface ReminderSettings {
   remindersEnabled: boolean;
   recallsEnabled: boolean;
+  receiptsEnabled: boolean;
   channelOrder: Channel[];
   email: Record<ReminderKind, EmailTemplate>;
 }
@@ -39,6 +42,10 @@ export interface TemplateVars {
   doctor: string;
   /** Recall only: the reason on the recall, e.g. "check-up and cleaning". */
   reason?: string;
+  /** Receipt only: what was paid, already formatted, e.g. "Rs. 1,200". */
+  amount?: string;
+  /** Receipt only: the clinic's own invoice number, blank if it has none. */
+  invoice?: string;
 }
 
 export const DEFAULT_EMAIL_TEMPLATES: Record<ReminderKind, EmailTemplate> = {
@@ -60,11 +67,28 @@ export const DEFAULT_EMAIL_TEMPLATES: Record<ReminderKind, EmailTemplate> = {
       "Please call the clinic to pick a time that suits you.\n\n" +
       "Thank you,\n{clinic}",
   },
+  receipt: {
+    subject: "Payment received by {clinic}",
+    body:
+      "Hi {patient},\n\n" +
+      "We have received {amount} on {date}. Thank you.\n\n" +
+      "This email confirms the payment. Please keep it for your records.\n\n" +
+      "{clinic}",
+  },
 };
 
 export const EMAIL_FOOTER =
   "You're receiving this because you're a patient of {clinic}. " +
   "To stop these reminders, reply to this email or let the clinic know.";
+
+/**
+ * A receipt is a record of money taken, not a reminder, so it does not
+ * invite the patient to turn anything off: a clinic that stopped sending
+ * these would still have taken the payment.
+ */
+export const RECEIPT_FOOTER =
+  "This is a record of a payment to {clinic}. " +
+  "If anything here looks wrong, please contact the clinic.";
 
 const MAX_SUBJECT = 200;
 const MAX_BODY = 3000;
@@ -98,7 +122,7 @@ export function readSettings(
     d.reminderTemplates as Record<string, Record<string, unknown>> :
     {};
   const email = {} as Record<ReminderKind, EmailTemplate>;
-  for (const kind of ["reminder", "recall"] as ReminderKind[]) {
+  for (const kind of ["reminder", "recall", "receipt"] as ReminderKind[]) {
     const def = DEFAULT_EMAIL_TEMPLATES[kind];
     const mine = stored[kind] || {};
     email[kind] = {
@@ -110,15 +134,18 @@ export function readSettings(
   return {
     remindersEnabled: d.whatsappRemindersEnabled !== false,
     recallsEnabled: d.recallsEnabled === true,
+    // Off unless the clinic turns it on. Receipts go to real patients the
+    // moment money is taken, so no clinic starts sending them by surprise.
+    receiptsEnabled: d.receiptsEnabled === true,
     channelOrder: order,
     email,
   };
 }
 
-/** Replaces {patient}, {date}, {time}, {clinic}, {doctor} and {reason}. */
+/** Replaces {patient}, {date}, {time}, {clinic}, {doctor}, {reason}, {amount} and {invoice}. */
 export function fill(template: string, vars: TemplateVars): string {
   return template.replace(
-    /\{(patient|date|time|clinic|doctor|reason)\}/g,
+    /\{(patient|date|time|clinic|doctor|reason|amount|invoice)\}/g,
     (_, key: keyof TemplateVars) => (vars[key] ?? "").toString(),
   );
 }
@@ -127,9 +154,11 @@ export function fill(template: string, vars: TemplateVars): string {
 export function renderEmail(
   template: EmailTemplate,
   vars: TemplateVars,
+  kind: ReminderKind = "reminder",
 ): EmailTemplate {
+  const footer = kind === "receipt" ? RECEIPT_FOOTER : EMAIL_FOOTER;
   return {
     subject: fill(template.subject, vars),
-    body: `${fill(template.body, vars)}\n\n--\n${fill(EMAIL_FOOTER, vars)}`,
+    body: `${fill(template.body, vars)}\n\n--\n${fill(footer, vars)}`,
   };
 }

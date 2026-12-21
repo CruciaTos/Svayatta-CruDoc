@@ -66,6 +66,11 @@ Future<void> setWhatsAppRemindersEnabled(bool enabled) async {
 /// Recalls on or off. Absent means off: unlike reminders, a clinic opts in.
 const String kRecallsField = 'recallsEnabled';
 
+/// Payment receipts on or off. Absent means off: money is taken at the
+/// counter and the patient is emailed straight away, so a clinic opts in
+/// rather than discovering it has started mailing people.
+const String kReceiptsField = 'receiptsEnabled';
+
 /// `["whatsapp", "email"]` in the order the clinic prefers.
 const String kChannelOrderField = 'reminderChannelOrder';
 
@@ -81,9 +86,14 @@ enum ReminderChannel {
 }
 
 enum ReminderKind {
-  reminder('Appointment reminder'),
-  recall('Recall');
+  reminder('Reminder'),
+  recall('Recall'),
+  receipt('Receipt');
 
+  /// Short on purpose. These are the three segments of one picker, and a
+  /// segment that stretches to fill shrinks its label to fit: "Appointment
+  /// reminder" in a third of a phone's width renders at about a third of
+  /// its proper size. The card above names each one in full.
   const ReminderKind(this.label);
   final String label;
 }
@@ -96,6 +106,21 @@ const List<String> kReminderVariables = [
   'clinic',
   'doctor',
 ];
+
+/// A receipt talks about money, not about an appointment, so it offers the
+/// amount and the invoice number instead of a time.
+const List<String> kReceiptVariables = [
+  'patient',
+  'amount',
+  'date',
+  'invoice',
+  'clinic',
+  'doctor',
+];
+
+/// The variables [kind] may use.
+List<String> variablesFor(ReminderKind kind) =>
+    kind == ReminderKind.receipt ? kReceiptVariables : kReminderVariables;
 
 /// Mirrors the server's defaults (functions/src/reminders/settings.ts), shown
 /// until the clinic writes its own.
@@ -119,6 +144,14 @@ kDefaultEmailTemplates = {
         'Please call the clinic to pick a time that suits you.\n\n'
         'Thank you,\n{clinic}',
   ),
+  ReminderKind.receipt: (
+    subject: 'Payment received by {clinic}',
+    body:
+        'Hi {patient},\n\n'
+        'We have received {amount} on {date}. Thank you.\n\n'
+        'This email confirms the payment. Please keep it for your records.\n\n'
+        '{clinic}',
+  ),
 };
 
 /// Added to every email by the server, not editable.
@@ -126,9 +159,24 @@ const String kEmailFooter =
     "You're receiving this because you're a patient of {clinic}. "
     'To stop these reminders, reply to this email or let the clinic know.';
 
+/// A receipt gets its own: there is nothing to unsubscribe from, because
+/// the clinic took the money whether or not it sends the confirmation.
+const String kReceiptFooter =
+    'This is a record of a payment to {clinic}. '
+    'If anything here looks wrong, please contact the clinic.';
+
+/// The footer the server will add to [kind].
+String footerFor(ReminderKind kind) =>
+    kind == ReminderKind.receipt ? kReceiptFooter : kEmailFooter;
+
 final recallsEnabledProvider = Provider<bool>((ref) {
   final profile = ref.watch(doctorProfileProvider).value;
   return profile?[kRecallsField] == true;
+});
+
+final receiptsEnabledProvider = Provider<bool>((ref) {
+  final profile = ref.watch(doctorProfileProvider).value;
+  return profile?[kReceiptsField] == true;
 });
 
 final reminderChannelOrderProvider = Provider<List<ReminderChannel>>((ref) {
@@ -173,6 +221,13 @@ DocumentReference<Map<String, dynamic>>? _profileRef() {
 Future<void> setRecallsEnabled(bool enabled) async {
   await _profileRef()?.set({
     kRecallsField: enabled,
+    'updatedAt': FieldValue.serverTimestamp(),
+  }, SetOptions(merge: true));
+}
+
+Future<void> setReceiptsEnabled(bool enabled) async {
+  await _profileRef()?.set({
+    kReceiptsField: enabled,
     'updatedAt': FieldValue.serverTimestamp(),
   }, SetOptions(merge: true));
 }

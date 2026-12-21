@@ -32,6 +32,14 @@ const test = (name, fn) => tests.push([name, fn]);
 const NOW = new Date('2026-12-12T05:00:00Z');
 const SWEEP_DAY = new Date('2026-12-16T05:30:00Z'); // 11:00 IST, the day the ask is due
 const TARGET = '2026-12-21';
+// processWebhook reads the real clock unless it is given one. These tests
+// book a slot on TARGET, so without this they pass only while TARGET is
+// still ahead and the hour has not gone by — they began failing of their
+// own accord the morning TARGET became today. 08:30 IST on the target day:
+// every slot the tests pick is still to come.
+const WEBHOOK_NOW = new Date('2026-12-21T03:00:00Z');
+const webhookDeps = () => ({now: WEBHOOK_NOW});
+const webhookStamp = () => String(Math.floor(WEBHOOK_NOW.getTime() / 1000));
 
 const CLINIC = 'clinic1';
 const DOC = 'doc1';
@@ -811,8 +819,8 @@ test('webhook: a text reply and a list pick are routed to the follow-up', async 
   console.error = () => {}; // the confirmation cannot send: no WhatsApp config in tests
   try {
     await processWebhook(inbound({
-      id: 'w2', from: '919876543210', type: 'text', text: {body: '5 pm'}, timestamp: String(Math.floor(Date.now() / 1000)),
-    }));
+      id: 'w2', from: '919876543210', type: 'text', text: {body: '5 pm'}, timestamp: webhookStamp(),
+    }), webhookDeps());
   } finally {
     console.error = quiet;
   }
@@ -822,14 +830,14 @@ test('webhook: a text reply and a list pick are routed to the follow-up', async 
 
   reset();
   seedAsked();
-  const startMs = new Date('2026-12-21T05:30:00Z').getTime();
+  const startMs = new Date('2026-12-21T05:30:00Z').getTime(); // 11:00 IST
   console.error = () => {};
   try {
     await processWebhook(inbound({
       id: 'w3', from: '919876543210', type: 'interactive',
       interactive: {type: 'list_reply', list_reply: {id: `fu:v1:${startMs}`, title: '11:00 AM'}},
-      timestamp: String(Math.floor(Date.now() / 1000)),
-    }));
+      timestamp: webhookStamp(),
+    }), webhookDeps());
   } finally {
     console.error = quiet;
   }

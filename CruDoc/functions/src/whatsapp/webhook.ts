@@ -7,7 +7,7 @@ import {classifyReply, optIn, optOut} from "./optouts";
 import {sendSessionText} from "./send";
 import {WhatsAppConfig, getMode} from "./config";
 import {getTenantCreds} from "./tenants";
-import {handleFollowUpReply} from "../followups/reply";
+import {handleFollowUpReply, ReplyDeps} from "../followups/reply";
 
 /**
  * Meta's callbacks: delivery receipts, and anything a patient writes back.
@@ -209,6 +209,7 @@ async function recordReply(
 async function handleInbound(
   messages: Array<Record<string, any>>,
   phoneNumberId = "",
+  deps: ReplyDeps = {},
 ): Promise<void> {
   const tenantConfig = await tenantSendConfigFor(phoneNumberId);
 
@@ -271,7 +272,7 @@ async function handleInbound(
         messageId: String(m.id || ""),
         receivedAt: timestampFrom(m.timestamp),
         config: tenantConfig,
-      });
+      }, deps);
       if (consumed) continue;
     } catch (err) {
       console.error("[WhatsApp Webhook] follow-up reply failed", err);
@@ -303,8 +304,16 @@ async function handleInbound(
  *
  * Never throws: Meta disables a webhook that keeps failing, and a routing
  * problem on one event must not cost every later one.
+ *
+ * `deps` is handed to the follow-up reply handler, which already takes a
+ * clock and its senders that way. Production passes nothing and gets the
+ * real ones; tests pass a fixed clock, so a booking test does not depend on
+ * the hour the suite happens to run at.
  */
-export async function processWebhook(body: any): Promise<void> {
+export async function processWebhook(
+  body: any,
+  deps: ReplyDeps = {},
+): Promise<void> {
   const entries: Array<Record<string, any>> = Array.isArray(body?.entry) ?
     body.entry :
     [];
@@ -355,6 +364,7 @@ export async function processWebhook(body: any): Promise<void> {
           await handleInbound(
             value.messages,
             String(value.metadata?.phone_number_id ?? ""),
+            deps,
           );
         }
       } catch (err) {

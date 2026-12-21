@@ -183,7 +183,6 @@ class CruCapsuleButton extends StatelessWidget {
         curve: CruMotion.curve,
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: CruSpace.s14),
-        alignment: Alignment.center,
         decoration: ShapeDecoration(
           color: hovered ? cruHoverShade(fill, c) : fill,
           shape: StadiumBorder(
@@ -193,24 +192,35 @@ class CruCapsuleButton extends StatelessWidget {
           ),
           shadows: const [],
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              CruIcon(icon!, size: 15, strokeWidth: 2, color: c.accentText),
-              const SizedBox(width: CruSpace.s6),
-            ],
-            // Loose flex: natural width when there's room, ellipsis when
-            // the capsule is squeezed (narrow columns, large system text).
-            Flexible(
-              child: Text(
-                label,
-                style: style,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+        // Align with a width factor, not the container's own `alignment`:
+        // a Container that aligns its child fills whatever bounded width it
+        // is offered, so in a Wrap every capsule came out the full width of
+        // the row instead of the width of its label. The factor makes it
+        // take the child's width when it is free to, and it still centres
+        // when something gives it a width of its own.
+        child: Align(
+          alignment: Alignment.center,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                CruIcon(icon!, size: 15, strokeWidth: 2, color: c.accentText),
+                const SizedBox(width: CruSpace.s6),
+              ],
+              // Loose flex: natural width when there's room, ellipsis when
+              // the capsule is squeezed (narrow columns, large system text).
+              Flexible(
+                child: Text(
+                  label,
+                  style: style,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

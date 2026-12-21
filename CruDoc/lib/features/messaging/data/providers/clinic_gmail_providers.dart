@@ -74,7 +74,7 @@ final clinicGmailStatusProvider = StreamProvider.autoDispose<ClinicGmailStatus>(
   },
 );
 
-/// One automatic reminder or recall attempt, from `reminder_log`. Holds a
+/// One automatic reminder, recall or receipt attempt, from `reminder_log`. Holds a
 /// patient id and no contact details; the screen looks the name up locally.
 class ReminderLogEntry {
   const ReminderLogEntry({
@@ -118,9 +118,11 @@ final reminderLogProvider = StreamProvider.autoDispose<List<ReminderLogEntry>>((
           for (final d in snap.docs)
             ReminderLogEntry(
               id: d.id,
-              kind: d.data()['kind'] == 'recall'
-                  ? ReminderKind.recall
-                  : ReminderKind.reminder,
+              kind: switch (d.data()['kind']) {
+                'recall' => ReminderKind.recall,
+                'receipt' => ReminderKind.receipt,
+                _ => ReminderKind.reminder,
+              },
               status: d.data()['status'] as String? ?? 'pending',
               at:
                   (d.data()['createdAt'] as Timestamp?)?.toDate() ??

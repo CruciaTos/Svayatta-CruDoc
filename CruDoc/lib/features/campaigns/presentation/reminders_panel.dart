@@ -598,7 +598,8 @@ class _ActivityCard extends ConsumerWidget {
           ? const SizedBox.shrink()
           : log.isEmpty
           ? Text(
-              'Nothing sent yet. The first reminders go out at 6:00 pm.',
+              'Nothing sent yet. Reminders go out at 6:00 pm, recalls at '
+              '10:00 am, and a receipt as soon as an invoice is paid.',
               style: CruType.text.tint(c.label2),
             )
           : Column(

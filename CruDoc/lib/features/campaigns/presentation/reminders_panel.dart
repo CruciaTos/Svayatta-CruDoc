@@ -255,7 +255,9 @@ class _ChannelsCardState extends ConsumerState<_ChannelsCard> {
           ),
           const SizedBox(height: CruSpace.s16),
           _ChannelRow(
-            icon: CruIcons.megaphone,
+            // An envelope, not the campaigns megaphone: this row is the
+            // clinic's own mailbox, not an announcement.
+            icon: const CruIconData.glyph(PhosphorIconsRegular.envelopeSimple),
             name: 'Email',
             status: gmailLine,
             waiting: gmail != null && !gmail.connected,

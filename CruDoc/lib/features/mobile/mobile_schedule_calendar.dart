@@ -70,12 +70,10 @@ class _WeekdayInitials extends StatelessWidget {
   }
 }
 
-/// One day in the week strip or the month grid: a number in a circle and,
-/// under it, a pill for appointments and one for home visits (each only
-/// when the day has any).
+/// One day in the week strip or the month grid: a number in a circle.
 ///
 /// A booked day also wears one dot per booking, clockwise from twelve. Up
-/// to [_ringSlots] the circle shrinks and the dots ring it, within the
+/// to [_ringMax] the circle shrinks and the dots ring it, within the
 /// plain circle's footprint; beyond that the circle grows and holds them.
 class _DayCell extends ConsumerWidget {
   const _DayCell({
@@ -85,14 +83,14 @@ class _DayCell extends ConsumerWidget {
     required this.onSelect,
   });
 
-  static const rowHeight = 56.0;
-  static const _pillHeight = 12.0;
+  static const rowHeight = 46.0;
   static const _circle = 36.0;
   static const _shrunk = 24.0;
   static const _grown = 42.0;
   static const _dot = 4.0;
-  static const _ringSlots = 10;
-  static const _insideSlots = 20;
+  static const _insideDot = 3.0;
+  static const _ringMax = 10;
+  static const _insideMax = 20;
 
   final DateTime day;
   final DateTime selected;
@@ -106,21 +104,20 @@ class _DayCell extends ConsumerWidget {
     const ink = Colors.white;
     const selFill = Colors.white;
     final selText = kScheduleBlue;
-    const accent = Colors.white;
     final isSel = ApptsBuilder.sameDay(day, selected);
     final isToday = ApptsBuilder.sameDay(day, today);
-    // Days gone by sit back: fainter circle, number and pills.
+    // Days gone by sit back: fainter circle, number and dots.
     final isPast = day.isBefore(ApptsBuilder.dateOnly(today));
     final all =
         ref.watch(apptDayItemsProvider(day)).value ?? const <ApptItem>[];
     final home = all.where((i) => i.isHomeVisit).length;
     final appts = all.length - home;
-    final inside = all.length > _ringSlots;
+    final inside = all.length > _ringMax;
     final size = all.isEmpty ? _circle : (inside ? _grown : _shrunk);
     final dim = isPast ? 0.5 : 1.0;
-    // Inside the selected day's white circle a white dot would vanish; an
-    // outer ring is always on the blue card.
-    final apptDot = isSel && inside ? kScheduleBlue : ink;
+    // Inside the selected day's white circle cyan is too faint; an outer
+    // ring is always on the blue card.
+    final apptDot = isSel && inside ? kScheduleBlue : kScheduleCyan;
     final homeDot = context.cru.green;
     return CruPressable(
       onTap: () => onSelect(day),
@@ -128,78 +125,57 @@ class _DayCell extends ConsumerWidget {
       scaleOnPress: false,
       builder: (context, _) => SizedBox(
         height: rowHeight,
-        child: Column(
-          children: [
-            CustomPaint(
-              foregroundPainter: _DayDotsPainter(
-                appts: appts,
-                home: home,
-                apptColor: apptDot.withValues(alpha: dim),
-                homeColor: homeDot.withValues(alpha: dim),
-              ),
-              child: SizedBox.square(
-                dimension: _grown,
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: CruMotion.of(context, CruMotion.fast),
-                    curve: CruMotion.curve,
-                    width: size,
-                    height: size,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isSel
-                          ? selFill
-                          : accent.withValues(
-                              alpha: isToday ? 0.28 : (isPast ? 0.04 : 0.1),
-                            ),
-                    ),
-                    child: Text(
-                      '${day.day}',
-                      style: MobileType.date.tabular
-                          .copyWith(
-                            fontSize: size == _shrunk ? 13 : 16,
-                            fontWeight: isSel
-                                ? FontWeight.w700
-                                : FontWeight.w400,
-                          )
-                          .tint(
-                            isSel
-                                ? selText
-                                : (isPast ? ink.withValues(alpha: 0.42) : ink),
-                          ),
-                    ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: CustomPaint(
+            foregroundPainter: _DayDotsPainter(
+              appts: appts,
+              home: home,
+              apptColor: apptDot.withValues(alpha: dim),
+              homeColor: homeDot.withValues(alpha: dim),
+            ),
+            child: SizedBox.square(
+              dimension: _grown,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: CruMotion.of(context, CruMotion.fast),
+                  curve: CruMotion.curve,
+                  width: size,
+                  height: size,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isSel
+                        ? selFill
+                        : (isToday
+                              ? kScheduleNavyToday
+                              : kScheduleNavy.withValues(alpha: dim)),
+                  ),
+                  child: Text(
+                    '${day.day}',
+                    style: MobileType.date.tabular
+                        .copyWith(
+                          fontSize: size == _shrunk ? 13 : 16,
+                          fontWeight: isSel ? FontWeight.w700 : FontWeight.w400,
+                        )
+                        .tint(
+                          isSel
+                              ? selText
+                              : (isPast ? ink.withValues(alpha: 0.42) : ink),
+                        ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: CruSpace.s2),
-            SizedBox(
-              height: _pillHeight,
-              child: Opacity(
-                opacity: isPast ? 0.5 : 1,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: CruSpace.s2,
-                    children: [
-                      if (appts > 0) _DayPill(CruIcons.calendar, appts),
-                      if (home > 0) _DayPill(CruIcons.home, home),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// The dots of a booked day: appointments first, then home visits, each in
-/// its own fixed place clockwise from twelve.
+/// The dots of a booked day, evenly spaced clockwise from twelve:
+/// appointments first, then home visits.
 class _DayDotsPainter extends CustomPainter {
   const _DayDotsPainter({
     required this.appts,
@@ -216,21 +192,23 @@ class _DayDotsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final total = appts + home;
-    final inside = total > _DayCell._ringSlots;
-    final slots = inside ? _DayCell._insideSlots : _DayCell._ringSlots;
-    // Ring: the dots' outer edge is the plain circle's edge. Inside: two
-    // points in from the grown circle's edge.
-    final radius =
-        (inside ? _DayCell._grown / 2 - 2 : _DayCell._circle / 2) -
-        _DayCell._dot / 2;
+    final inside = total > _DayCell._ringMax;
+    // However few, they share the whole circle evenly.
+    final shown = math.min(total, _DayCell._insideMax);
+    // Ring: the dots' outer edge is the plain circle's edge. Inside: smaller
+    // dots, their centres four points in from the grown circle's edge.
+    final dot = inside ? _DayCell._insideDot : _DayCell._dot;
+    final radius = inside
+        ? _DayCell._grown / 2 - 4
+        : (_DayCell._circle - _DayCell._dot) / 2;
     final centre = size.center(Offset.zero);
     final paint = Paint();
-    for (var i = 0; i < math.min(total, slots); i++) {
+    for (var i = 0; i < shown; i++) {
       paint.color = i < appts ? apptColor : homeColor;
-      final angle = 2 * math.pi * i / slots - math.pi / 2;
+      final angle = 2 * math.pi * i / shown - math.pi / 2;
       canvas.drawCircle(
         centre + Offset.fromDirection(angle, radius),
-        _DayCell._dot / 2,
+        dot / 2,
         paint,
       );
     }
@@ -244,42 +222,7 @@ class _DayDotsPainter extends CustomPainter {
       old.homeColor != homeColor;
 }
 
-/// A tiny count pill under a day: the notification screen's icon and the
-/// number, white on a faint white fill.
-class _DayPill extends StatelessWidget {
-  const _DayPill(this.icon, this.count);
-
-  final CruIconData icon;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: Colors.white.withValues(alpha: 0.18),
-        shape: const StadiumBorder(),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: CruSpace.s2,
-          children: [
-            CruIcon(icon, size: 10, strokeWidth: 2.2, color: Colors.white),
-            Text(
-              '$count',
-              style: MobileType.micro.tabular
-                  .copyWith(fontSize: 10, height: 1.2)
-                  .tint(Colors.white),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Seven days; swipe it for other weeks. Pills mark booked days.
+/// Seven days; swipe it for other weeks. Dots mark booked days.
 class _WeekStrip extends StatelessWidget {
   const _WeekStrip({
     required this.start,

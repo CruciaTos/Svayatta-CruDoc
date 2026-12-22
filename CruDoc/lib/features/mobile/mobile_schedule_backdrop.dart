@@ -10,6 +10,14 @@ const LinearGradient kScheduleGradient = CruInkCard.gradient;
 /// controls over it (the selected day, the Today pill).
 Color get kScheduleBlue => kScheduleGradient.colors.last;
 
+/// Appointment dots on the blue calendar: a light cyan that stands off both
+/// the card and the white of the figures.
+const Color kScheduleCyan = Color(0xFF64D2FF);
+
+/// The date circles on the blue calendar, and today's a shade deeper.
+const Color kScheduleNavy = Color(0xFF17306F);
+const Color kScheduleNavyToday = Color(0xFF0E2157);
+
 /// The Schedule tab's blue, drawn by the shell outside the status-bar fade
 /// so it reaches the top edge. It is fully there on the Schedule page
 /// (index 1) and fades with the swipe to either side.

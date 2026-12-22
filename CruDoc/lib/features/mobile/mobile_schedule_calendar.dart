@@ -149,7 +149,7 @@ class _DayCell extends ConsumerWidget {
                         ? selFill
                         : (isToday
                               ? kScheduleNavyToday
-                              : kScheduleNavy.withValues(alpha: dim)),
+                              : (isPast ? kSchedulePast : kScheduleNavy)),
                   ),
                   child: Text(
                     '${day.day}',

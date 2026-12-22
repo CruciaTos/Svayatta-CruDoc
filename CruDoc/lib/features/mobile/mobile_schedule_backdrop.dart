@@ -18,6 +18,9 @@ const Color kScheduleCyan = Color(0xFF64D2FF);
 const Color kScheduleNavy = Color(0xFF17306F);
 const Color kScheduleNavyToday = Color(0xFF0E2157);
 
+/// The circle of a day gone by: a faint white, so it sits back.
+const Color kSchedulePast = Color(0x17FFFFFF);
+
 /// The Schedule tab's blue, drawn by the shell outside the status-bar fade
 /// so it reaches the top edge. It is fully there on the Schedule page
 /// (index 1) and fades with the swipe to either side.

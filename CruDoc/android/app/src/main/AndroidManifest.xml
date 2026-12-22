@@ -83,9 +83,19 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Skia, not Impeller. Measured on a vivo V2303 (Snapdragon 695,
+             Adreno, Android 15), scrolling the More tab in a profile build:
+             Impeller rasterised at 36.8 ms a frame against a 16.7 ms budget,
+             Skia at 6.4 ms. Home: 11.7 ms on Skia. The screens are plain
+             cards over a painted backdrop, and deleting the backdrop outright
+             only bought 6.5 ms of the 36.8, so this is the renderer on this
+             driver rather than anything the app draws.
+             Not permanent: the engine already calls this opt-out deprecated,
+             so when it goes, the blurred card shadows are the thing to look
+             at first. An emulator is no guide here - there Impeller won. -->
         <meta-data
             android:name="io.flutter.embedding.android.EnableImpeller"
-            android:value="true" />
+            android:value="false" />
         <!-- Pushes about referrals between doctors land in this channel
              (created by ReferralNotifications at start-up). -->
         <meta-data

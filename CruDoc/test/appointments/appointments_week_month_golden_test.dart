@@ -17,12 +17,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 
-import '../patients/patients_fixtures.dart' show loadGeist;
+import '../patients/patients_fixtures.dart' show loadGoldenFonts;
 import 'appointments_harness.dart' show pumpAppointments;
 import 'appointments_week_fixtures.dart';
 
 void main() {
-  setUpAll(loadGeist);
+  setUpAll(loadGoldenFonts);
 
   testWidgets('Week, 1440 x 860', (tester) async {
     await pumpAppointments(

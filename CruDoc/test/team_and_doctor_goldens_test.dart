@@ -20,10 +20,10 @@ import 'package:doctor_management_app/features/team/presentation/role_editor_she
 import 'package:doctor_management_app/features/team/presentation/team_section.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-import 'patients/patients_fixtures.dart' show fixturePlan, loadGeist;
+import 'patients/patients_fixtures.dart' show fixturePlan, loadGoldenFonts;
 
 void main() {
-  setUpAll(loadGeist);
+  setUpAll(loadGoldenFonts);
 
   final ownerMember = ClinicMember(
     uid: 'owner-1',

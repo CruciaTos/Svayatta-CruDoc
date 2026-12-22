@@ -16,14 +16,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 
-import '../patients/patients_fixtures.dart' show loadGeist;
+import '../patients/patients_fixtures.dart' show loadGoldenFonts;
 import 'appointments_fixtures.dart';
 import 'appointments_harness.dart';
 
 const Size _size = Size(1440, 1180);
 
 void main() {
-  setUpAll(loadGeist);
+  setUpAll(loadGoldenFonts);
 
   testWidgets('Day, Kavya Iyer waiting and selected', (tester) async {
     await pumpAppointments(

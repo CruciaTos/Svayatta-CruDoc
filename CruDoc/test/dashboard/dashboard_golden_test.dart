@@ -29,7 +29,7 @@ Future<void> _render(
 }
 
 void main() {
-  setUpAll(loadGeist);
+  setUpAll(loadGoldenFonts);
   // The shell reads saved settings. AI consent is already answered, or its
   // first-run dialog would cover every frame.
   setUp(() => SharedPreferences.setMockInitialValues({'ai.consent.v1': 'yes'}));

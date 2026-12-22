@@ -1,7 +1,7 @@
 // Test-only sample data mirroring the design mock-ups
 // (design/dashboard-redesign/screens). Never imported by app code.
 
-import 'package:flutter/services.dart';
+export '../golden_fonts.dart' show loadGeist, loadGoldenFonts, loadIcons;
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import 'package:doctor_management_app/core/clinic/clinic_access.dart';
@@ -291,15 +291,4 @@ List<Override> dashboardOverrides({
   ];
 }
 
-bool _geistLoaded = false;
 
-/// Loads the bundled Geist TTFs so text renders with real metrics.
-Future<void> loadGeist() async {
-  if (_geistLoaded) return;
-  final loader = FontLoader('Geist');
-  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-    loader.addFont(rootBundle.load('assets/fonts/Geist/Geist-$w.ttf'));
-  }
-  await loader.load();
-  _geistLoaded = true;
-}

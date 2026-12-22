@@ -12,11 +12,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../patients/patients_fixtures.dart' show loadGeist;
+import '../patients/patients_fixtures.dart' show loadGoldenFonts;
 import 'revenue_harness.dart';
 
 void main() {
-  setUpAll(loadGeist);
+  setUpAll(loadGoldenFonts);
 
   testWidgets('Revenue Overview, Month, 1440 x 1088', (tester) async {
     setViewSize(tester, const Size(1440, 1088), dpr: 1.5);

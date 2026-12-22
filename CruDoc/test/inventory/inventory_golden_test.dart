@@ -10,11 +10,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../patients/patients_fixtures.dart' show loadGeist;
+import '../patients/patients_fixtures.dart' show loadGoldenFonts;
 import 'inventory_harness.dart';
 
 void main() {
-  setUpAll(loadGeist);
+  setUpAll(loadGoldenFonts);
   setUp(mockPreferences);
 
   testWidgets('List, 1440 x 1030', (tester) async {

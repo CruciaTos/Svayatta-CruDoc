@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:intl/intl.dart';
 

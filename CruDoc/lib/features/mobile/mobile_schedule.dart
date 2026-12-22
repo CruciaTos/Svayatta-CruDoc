@@ -2,7 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:intl/intl.dart';
 
@@ -23,6 +22,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_models
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_schedule_backdrop.dart';
+import 'package:doctor_management_app/features/mobile/mobile_schedule_day.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -95,16 +95,32 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
   int _monthTarget = 0;
   int _monthSlides = 0;
 
+  /// What just happened to the calendar, for the dates to answer.
+  final _cue = ValueNotifier<ScheduleCueEvent?>(null);
+
+  void _fire(ScheduleCue cue, {DateTime? day}) =>
+      _cue.value = ScheduleCueEvent(cue, day: day);
+
+  /// Whether [cue] fired a moment ago, so a later one should not cover it.
+  bool _justFired(ScheduleCue cue) {
+    final last = _cue.value;
+    return last != null &&
+        last.cue == cue &&
+        DateTime.now().difference(last.at) < const Duration(milliseconds: 500);
+  }
+
   @override
   void initState() {
     super.initState();
     _monthDate = DateTime.now();
     _expand.addStatusListener(_onExpandStatus);
+    _fire(ScheduleCue.enter);
   }
 
   @override
   void dispose() {
     _expand.dispose();
+    _cue.dispose();
     _weeks.dispose();
     _months?.dispose();
     super.dispose();
@@ -113,7 +129,15 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
   /// Once the month is fully open, the animated grid hands over to pages
   /// that follow the finger, starting on the same month.
   void _onExpandStatus(AnimationStatus status) {
+    // Folding with animateTo(0) also ends "completed", so go by the value.
+    if (!_isMonthExpanded &&
+        !status.isAnimating &&
+        _expand.value == 0 &&
+        !_justFired(ScheduleCue.monthFold)) {
+      _fire(ScheduleCue.monthFold);
+    }
     if (status != AnimationStatus.completed || !_isMonthExpanded) return;
+    _fire(ScheduleCue.monthOpen);
     _months?.dispose();
     _months = PageController(initialPage: _monthPage(_monthDate));
   }
@@ -142,6 +166,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
   /// the calendar and the list move together.
   void _goToday() {
     final now = ref.read(apptsNowProvider);
+    _fire(ScheduleCue.today, day: now);
     _select(now);
     if (!_isMonthExpanded) return;
     if (_expand.isCompleted) {
@@ -170,6 +195,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     );
     if (twice && !past) {
       MobileHaptics.commit();
+      _fire(ScheduleCue.book, day: day);
       _book(day);
       return;
     }
@@ -358,6 +384,12 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    // The tab is kept alive, so coming back to it is heard here.
+    ref.listen(mobileCurrentTabProvider, (_, tab) {
+      if (tab == MobileTab.schedule && !_justFired(ScheduleCue.enter)) {
+        _fire(ScheduleCue.enter);
+      }
+    });
     final day = ref.watch(mobileScheduleDayProvider);
     final now = ref.watch(apptsNowProvider);
     final isToday = ApptsBuilder.sameDay(day, now);
@@ -454,77 +486,101 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                           onHorizontalDragCancel: _isMonthExpanded
                               ? null
                               : () => _weekDrag?.cancel(),
-                          child: _Glass(
-                            child: Column(
-                              children: [
-                                _WeekdayInitials(
-                                  today: _isMonthExpanded
-                                      ? (now.year == _monthDate.year &&
-                                                now.month == _monthDate.month
-                                            ? now
-                                            : null)
-                                      : (_pageOf(now) == _page ? now : null),
-                                ),
-                                const SizedBox(height: CruSpace.s12),
-                                AnimatedBuilder(
-                                  animation: _expand,
-                                  builder: (context, _) {
-                                    // By value, not status: folding with animateTo(0)
-                                    // ends "completed", never "dismissed".
-                                    if (_expand.value == 0 &&
-                                        !_isMonthExpanded) {
-                                      return SizedBox(
-                                        height: _DayCell.rowHeight,
-                                        child: PageView.builder(
-                                          controller: _weeks,
-                                          onPageChanged: (p) =>
-                                              setState(() => _page = p),
-                                          itemBuilder: (context, page) =>
-                                              _WeekStrip(
-                                                start: _weekStart(page),
-                                                selected: day,
-                                                today: now,
-                                                onSelect: _tapDay,
-                                              ),
-                                        ),
-                                      );
-                                    }
-                                    final months = _months;
-                                    if (_expand.isCompleted &&
-                                        _isMonthExpanded &&
-                                        months != null) {
-                                      return _MonthPager(
-                                        controller: months,
+                          child: ScheduleCueScope(
+                            notifier: _cue,
+                            child: _Glass(
+                              child: Column(
+                                children: [
+                                  _WeekdayInitials(
+                                    today: _isMonthExpanded
+                                        ? (now.year == _monthDate.year &&
+                                                  now.month == _monthDate.month
+                                              ? now
+                                              : null)
+                                        : (_pageOf(now) == _page ? now : null),
+                                  ),
+                                  const SizedBox(height: CruSpace.s12),
+                                  AnimatedBuilder(
+                                    animation: _expand,
+                                    builder: (context, _) {
+                                      // By value, not status: folding with animateTo(0)
+                                      // ends "completed", never "dismissed".
+                                      if (_expand.value == 0 &&
+                                          !_isMonthExpanded) {
+                                        return SizedBox(
+                                          height: _DayCell.rowHeight,
+                                          child: PageView.builder(
+                                            controller: _weeks,
+                                            onPageChanged: (p) {
+                                              if (!_justFired(
+                                                ScheduleCue.today,
+                                              )) {
+                                                _fire(
+                                                  p > _page
+                                                      ? ScheduleCue.weekNext
+                                                      : ScheduleCue.weekBack,
+                                                );
+                                              }
+                                              setState(() => _page = p);
+                                            },
+                                            itemBuilder: (context, page) =>
+                                                _WeekStrip(
+                                                  start: _weekStart(page),
+                                                  selected: day,
+                                                  today: now,
+                                                  onSelect: _tapDay,
+                                                ),
+                                          ),
+                                        );
+                                      }
+                                      final months = _months;
+                                      if (_expand.isCompleted &&
+                                          _isMonthExpanded &&
+                                          months != null) {
+                                        return _MonthPager(
+                                          controller: months,
+                                          month: _monthDate,
+                                          selected: day,
+                                          today: now,
+                                          onSelect: (d) =>
+                                              _tapDay(d, fromMonth: true),
+                                          onPageChanged: (p) {
+                                            if (!_justFired(
+                                              ScheduleCue.today,
+                                            )) {
+                                              _fire(
+                                                p > _monthPage(_monthDate)
+                                                    ? ScheduleCue.monthNext
+                                                    : ScheduleCue.monthBack,
+                                              );
+                                            }
+                                            setState(
+                                              () => _monthDate = _pageMonth(p),
+                                            );
+                                          },
+                                          onStep: _stepMonth,
+                                          onToday: _goToday,
+                                        );
+                                      }
+                                      // Opening or closing: one month, its week row
+                                      // sliding.
+                                      return _MonthGrid(
                                         month: _monthDate,
+                                        anchorRow: _anchorRow,
+                                        t: _expand.value,
                                         selected: day,
                                         today: now,
                                         onSelect: (d) =>
                                             _tapDay(d, fromMonth: true),
-                                        onPageChanged: (p) => setState(
-                                          () => _monthDate = _pageMonth(p),
-                                        ),
-                                        onStep: _stepMonth,
                                         onToday: _goToday,
+                                        onMonthChange: (newMonth) {
+                                          setState(() => _monthDate = newMonth);
+                                        },
                                       );
-                                    }
-                                    // Opening or closing: one month, its week row
-                                    // sliding.
-                                    return _MonthGrid(
-                                      month: _monthDate,
-                                      anchorRow: _anchorRow,
-                                      t: _expand.value,
-                                      selected: day,
-                                      today: now,
-                                      onSelect: (d) =>
-                                          _tapDay(d, fromMonth: true),
-                                      onToday: _goToday,
-                                      onMonthChange: (newMonth) {
-                                        setState(() => _monthDate = newMonth);
-                                      },
-                                    );
-                                  },
-                                ),
-                              ],
+                                    },
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

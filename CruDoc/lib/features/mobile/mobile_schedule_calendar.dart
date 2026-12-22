@@ -70,11 +70,8 @@ class _WeekdayInitials extends StatelessWidget {
   }
 }
 
-/// One day in the week strip or the month grid: a number in a circle.
-///
-/// A booked day also wears one dot per booking, clockwise from twelve. Up
-/// to [_ringMax] the circle shrinks and the dots ring it, within the
-/// plain circle's footprint; beyond that the circle grows and holds them.
+/// One day in the week strip or the month grid: its [ScheduleDayFace], fed
+/// that day's bookings, and the tap that selects it.
 class _DayCell extends ConsumerWidget {
   const _DayCell({
     required this.day,
@@ -84,13 +81,6 @@ class _DayCell extends ConsumerWidget {
   });
 
   static const rowHeight = 46.0;
-  static const _circle = 36.0;
-  static const _shrunk = 24.0;
-  static const _grown = 42.0;
-  static const _dot = 4.0;
-  static const _insideDot = 3.0;
-  static const _ringMax = 10;
-  static const _insideMax = 20;
 
   final DateTime day;
   final DateTime selected;
@@ -99,26 +89,9 @@ class _DayCell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // On the blue calendar card: white numbers, the selected day a white
-    // circle with bold blue text.
-    const ink = Colors.white;
-    const selFill = Colors.white;
-    final selText = kScheduleBlue;
-    final isSel = ApptsBuilder.sameDay(day, selected);
-    final isToday = ApptsBuilder.sameDay(day, today);
-    // Days gone by sit back: fainter circle, number and dots.
-    final isPast = day.isBefore(ApptsBuilder.dateOnly(today));
-    final all =
-        ref.watch(apptDayItemsProvider(day)).value ?? const <ApptItem>[];
+    final items = ref.watch(apptDayItemsProvider(day));
+    final all = items.value ?? const <ApptItem>[];
     final home = all.where((i) => i.isHomeVisit).length;
-    final appts = all.length - home;
-    final inside = all.length > _ringMax;
-    final size = all.isEmpty ? _circle : (inside ? _grown : _shrunk);
-    final dim = isPast ? 0.5 : 1.0;
-    // Inside the selected day's white circle cyan is too faint; an outer
-    // ring is always on the blue card.
-    final apptDot = isSel && inside ? kScheduleBlue : kScheduleCyan;
-    final homeDot = context.cru.green;
     return CruPressable(
       onTap: () => onSelect(day),
       semanticLabel: DateFormat('EEEE d MMMM').format(day),
@@ -127,99 +100,22 @@ class _DayCell extends ConsumerWidget {
         height: rowHeight,
         child: Align(
           alignment: Alignment.topCenter,
-          child: CustomPaint(
-            foregroundPainter: _DayDotsPainter(
-              appts: appts,
-              home: home,
-              apptColor: apptDot.withValues(alpha: dim),
-              homeColor: homeDot.withValues(alpha: dim),
-            ),
-            child: SizedBox.square(
-              dimension: _grown,
-              child: Center(
-                child: AnimatedContainer(
-                  duration: CruMotion.of(context, CruMotion.fast),
-                  curve: CruMotion.curve,
-                  width: size,
-                  height: size,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isSel
-                        ? selFill
-                        : (isToday
-                              ? kScheduleNavyToday
-                              : (isPast ? kSchedulePast : kScheduleNavy)),
-                  ),
-                  child: Text(
-                    '${day.day}',
-                    style: MobileType.date.tabular
-                        .copyWith(
-                          fontSize: size == _shrunk ? 13 : 16,
-                          fontWeight: isSel ? FontWeight.w700 : FontWeight.w400,
-                        )
-                        .tint(
-                          isSel
-                              ? selText
-                              : (isPast ? ink.withValues(alpha: 0.42) : ink),
-                        ),
-                  ),
-                ),
-              ),
-            ),
+          child: ScheduleDayFace(
+            // A date keeps its own motion, whatever slot it is rebuilt in.
+            key: ValueKey(day),
+            day: day,
+            appts: all.length - home,
+            home: home,
+            loaded: items.hasValue,
+            selected: ApptsBuilder.sameDay(day, selected),
+            isToday: ApptsBuilder.sameDay(day, today),
+            // Days gone by sit back: fainter circle, number and dots.
+            isPast: day.isBefore(ApptsBuilder.dateOnly(today)),
           ),
         ),
       ),
     );
   }
-}
-
-/// The dots of a booked day, evenly spaced clockwise from twelve:
-/// appointments first, then home visits.
-class _DayDotsPainter extends CustomPainter {
-  const _DayDotsPainter({
-    required this.appts,
-    required this.home,
-    required this.apptColor,
-    required this.homeColor,
-  });
-
-  final int appts;
-  final int home;
-  final Color apptColor;
-  final Color homeColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final total = appts + home;
-    final inside = total > _DayCell._ringMax;
-    // However few, they share the whole circle evenly.
-    final shown = math.min(total, _DayCell._insideMax);
-    // Ring: the dots' outer edge is the plain circle's edge. Inside: smaller
-    // dots, their centres four points in from the grown circle's edge.
-    final dot = inside ? _DayCell._insideDot : _DayCell._dot;
-    final radius = inside
-        ? _DayCell._grown / 2 - 4
-        : (_DayCell._circle - _DayCell._dot) / 2;
-    final centre = size.center(Offset.zero);
-    final paint = Paint();
-    for (var i = 0; i < shown; i++) {
-      paint.color = i < appts ? apptColor : homeColor;
-      final angle = 2 * math.pi * i / shown - math.pi / 2;
-      canvas.drawCircle(
-        centre + Offset.fromDirection(angle, radius),
-        dot / 2,
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DayDotsPainter old) =>
-      old.appts != appts ||
-      old.home != home ||
-      old.apptColor != apptColor ||
-      old.homeColor != homeColor;
 }
 
 /// Seven days; swipe it for other weeks. Dots mark booked days.

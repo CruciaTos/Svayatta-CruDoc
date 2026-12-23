@@ -15,6 +15,16 @@ const titaniumMat = new THREE.MeshPhysicalMaterial({
 });
 
 const _matCache = new Map();
+// Ceramic is shown in the same light tone as the natural enamel around it (see studioShade in toothMaterial.js).
+const _c = new THREE.Color();
+function besideEnamel(hex) {
+  _c.set(hex);
+  const lum = _c.r * 0.2126 + _c.g * 0.7152 + _c.b * 0.0722;
+  const t = Math.min(1, Math.max(0, (lum - 0.55) / 0.17)), k = t * t * (3 - 2 * t);
+  const f = (v) => v + (Math.min((lum + (v - lum) * 0.4) * 0.98, 0.82) - v) * k;
+  return new THREE.Color(f(_c.r), f(_c.g) * 0.985, f(_c.b) * 0.945);
+}
+
 function getMaterial(matKey, fallbackColor = '#EFE8D6') {
   const cacheKey = `${matKey}_${fallbackColor}`;
   if (_matCache.has(cacheKey)) return _matCache.get(cacheKey);
@@ -22,12 +32,12 @@ function getMaterial(matKey, fallbackColor = '#EFE8D6') {
   const info = MATERIALS[matKey] || MATERIALS.emax;
   const col = info.color || fallbackColor;
   const mat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(col),
-    roughness: info.roughness ?? 0.18,
+    color: info.metalness ? new THREE.Color(col) : besideEnamel(col),
+    roughness: Math.max(0.22, info.roughness ?? 0.18),
     metalness: info.metalness ?? 0,
     transmission: info.transmission ?? 0,
     clearcoat: info.metalness ? 0 : 0.6,
-    clearcoatRoughness: 0.12,
+    clearcoatRoughness: 0.18,
   });
   _matCache.set(cacheKey, mat);
   return mat;

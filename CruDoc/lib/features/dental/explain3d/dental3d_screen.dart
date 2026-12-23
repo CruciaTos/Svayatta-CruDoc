@@ -109,6 +109,35 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     });
   }
 
+  /// The app's own colours for the page: its background, cards and markers.
+  void _sendTheme() {
+    if (!_ready) return;
+    final c = context.cru;
+    String hex(Color v) =>
+        '#${(v.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    unawaited(
+      _callWeb('window.App3DBridge.setTheme(theme);', {
+        'theme': {
+          'ink': hex(c.label),
+          'soft': hex(c.label2),
+          'panel': hex(c.surface),
+          'inset': hex(c.inset),
+          'line': hex(c.track),
+          'bad': hex(c.amberText),
+          'ok': hex(c.greenText),
+          'top': hex(c.inset),
+          'bottom': hex(Color.lerp(c.inset, c.track, 0.6)!),
+        },
+      }),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sendTheme();
+  }
+
   void _selectToothInWeb(int? fdi) {
     if (!_ready || fdi == _webFdi) return;
     _webFdi = fdi;
@@ -237,6 +266,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     switch (msg['type']) {
       case 'READY':
         _ready = true;
+        _sendTheme();
         final snapshot = _snapshot;
         if (snapshot != null) {
           unawaited(
@@ -296,9 +326,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     final error = _error;
     final url = _url;
     if (error != null) {
-      return Center(
-        child: Text(error, style: CruType.callout.tint(c.label2)),
-      );
+      return Center(child: Text(error, style: CruType.callout.tint(c.label2)));
     }
     if (url == null) {
       return Center(

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { STATUS_COLORS, MATERIALS } from '../data/treatments.js';
 import { createToothMaterial, setTint, NEUTRAL_LIGHT } from './toothMaterial.js';
-import { createGhostMaterial, createPulpMaterial } from './materials.js';
+import { createGhostMaterial, createGlassMaterial, createPulpMaterial } from './materials.js';
 import { effectiveTooth } from '../treatments/effective.js';
 
 const SELECT = '#3B82F6';
@@ -13,6 +13,7 @@ export const MODES = ['pbr', 'xray', 'heatmap'];
 export function createAppearance(registry, store, stage, gums) {
   const ghost = createGhostMaterial();
   stage.ghostMaterial = ghost;
+  const glass = { gum: createGlassMaterial('gum'), bone: createGlassMaterial('bone') };
   const pulpMat = createPulpMaterial();
   pulpMat.color.set('#C9A0A0'); pulpMat.emissive.set('#3A2424'); pulpMat.emissiveIntensity = 0.2;
   const pulpSel = createPulpMaterial();
@@ -65,7 +66,7 @@ export function createAppearance(registry, store, stage, gums) {
       const endo = t.rctDone
         || (Array.isArray(t.conditions) && t.conditions.some((c) => c && /endo|pulp|periapical|abscess|rct/i.test(c.type || '')))
         || (Array.isArray(s.treatments) && s.treatments.some((tr) => tr && tr.type === 'rct' && (tr.tooth == fdi || (Array.isArray(tr.teeth) && tr.teeth.includes(fdi)))));
-      const showPulp = !!endo && t.present;
+      const showPulp = (!!endo || (xray && sel)) && t.present;
       const wasTransparent = mat.transparent;
       mat.transparent = false; mat.opacity = 1; mat.depthWrite = true;
       mat.emissive.set('#000000'); mat.emissiveIntensity = 1;
@@ -98,12 +99,14 @@ export function createAppearance(registry, store, stage, gums) {
     for (const m of runtime) {
       const id = m.name;
       const isGum = m.userData.kind === 'gum';
-      m.visible = isGum ? L.gums : (L.bone && (!L.gums || xray));
+      const asGlass = s.gumStyle === 'glass' && !xray && L.gums;
+      m.visible = isGum ? L.gums : (L.bone && (!L.gums || xray || asGlass));
       const sel = s.selectedId === id;
       const hov = s.hoveredId === id && !sel;
       const useGhost = xray && !sel;
-      m.material = useGhost ? ghost : m.userData.natural;
-      if (useGhost) ghostActive = true;
+      m.material = useGhost ? ghost : asGlass ? glass[isGum ? 'gum' : 'bone'] : m.userData.natural;
+      if (asGlass && isGum) glass.gum.uniforms.uSel.value = sel ? 1 : 0;
+      if (useGhost || asGlass) ghostActive = true;
       const nat = m.userData.natural;
       if (nat.emissive) {
         nat.emissive.set(sel ? SELECT : hov ? HOVER : '#000000');

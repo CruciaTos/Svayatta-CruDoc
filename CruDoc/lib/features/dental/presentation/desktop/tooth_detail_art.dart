@@ -168,41 +168,21 @@ class _ArtGeometry {
     );
     shape = ToothShape(spec, k);
 
+    final biting = ToothPictures.outline(spec);
     final ko = math.min(
-      occlusal.height * 0.74 / spec.bl,
-      width * 0.52 / spec.md,
+      occlusal.height * 0.82 / biting.bl,
+      width * 0.56 / biting.md,
     );
-    final a = spec.md * ko / 2;
-    final b = spec.bl * ko / 2;
+    final a = biting.md * ko / 2;
+    final b = biting.bl * ko / 2;
     center = Offset(width / 2 + _artShift, occlusal.center.dy);
+    bitingSide = math.max(a, b) * 2 * ToothPictures.occlusalFrame;
     final mx = spec.patientRight ? -1.0 : 1.0;
     final by = spec.upper ? 1.0 : -1.0;
     // Unit shape with the buccal side up and mesial left, placed so the
     // top side matches the view above it and mesial faces the midline.
     at = (double x, double y) => center + Offset(x * a * mx, y * b * by);
-    final unit = switch (spec.kind) {
-      ToothKind.centralIncisor || ToothKind.lateralIncisor => const [
-        Offset(-1, -0.55),
-        Offset(-0.55, -1),
-        Offset(0.55, -1),
-        Offset(1, -0.55),
-        Offset(0.55, 0.35),
-        Offset(0.18, 0.95),
-        Offset(-0.18, 0.95),
-        Offset(-0.55, 0.35),
-      ],
-      ToothKind.canine => const [
-        Offset(-1, -0.25),
-        Offset(-0.45, -0.95),
-        Offset(0.45, -0.95),
-        Offset(1, -0.25),
-        Offset(0.55, 0.5),
-        Offset(0, 1),
-        Offset(-0.55, 0.5),
-      ],
-      ToothKind.premolar => _superellipse(2.4),
-      ToothKind.molar => _superellipse(3.4),
-    };
+    final unit = biting.points;
     outline = ToothShape.smoothClosed([for (final u in unit) at(u.dx, u.dy)]);
     inner = _anterior(spec)
         ? (Path()..addOval(
@@ -255,6 +235,9 @@ class _ArtGeometry {
   late final ToothShape shape;
   late final Offset center;
 
+  /// The biting picture is a square of this side, around [center].
+  late final double bitingSide;
+
   /// Unit coordinates (buccal up, mesial left) to screen.
   late final Offset Function(double x, double y) at;
   late final Path outline;
@@ -263,17 +246,19 @@ class _ArtGeometry {
   late final Map<ToothSurface, Path> regions;
   late final List<(Offset, Offset)> dividers;
 
-  static List<Offset> _superellipse(double n) => [
-    for (var i = 0; i < 16; i++)
-      () {
-        final t = i / 16 * 2 * math.pi;
-        final c = math.cos(t), s = math.sin(t);
-        return Offset(
-          c.sign * math.pow(c.abs(), 2 / n).toDouble(),
-          s.sign * math.pow(s.abs(), 2 / n).toDouble(),
-        );
-      }(),
-  ];
+  /// Where the biting edge of a side view sits.
+  double edgeY({required bool top}) =>
+      top ? this.top.bottom - 8 : bottom.top + 8;
+
+  /// The frame of a side view's picture, so its biting edge lands on
+  /// [edgeY] and its length matches the millimetre guides.
+  Rect sideRect({required bool top}) {
+    final length = (spec.crown + spec.root) * k;
+    final margin = length * ToothPictures.sideMargin;
+    final edge = edgeY(top: top);
+    final from = top ? edge - length - margin : edge - margin;
+    return Rect.fromLTWH(_artShift, from, width, length + margin * 2);
+  }
 
   ToothSurface? surfaceAt(Offset p) {
     if (!outline.contains(p)) return null;
@@ -315,6 +300,44 @@ class _ToothArtState extends State<_ToothArt> {
     return _geo = _ArtGeometry(width, widget.spec);
   }
 
+  /// The three pictures of this tooth, under the readings and surfaces.
+  List<Widget> _pictures(_ArtGeometry geo) {
+    final spec = widget.spec;
+    final v = widget.visual;
+    final mirrored = ToothPictures.source(spec).$2;
+    final opacity = v.missing
+        ? 0.16
+        : (v.state == ToothState.notErupted ? 0.42 : 1.0);
+    Widget picture(Rect r, ToothSide side) => Positioned.fromRect(
+      rect: r,
+      child: Opacity(
+        opacity: opacity,
+        child: ToothPicture(
+          ToothPictures.view(spec, side, v),
+          mirrored: mirrored,
+        ),
+      ),
+    );
+    return [
+      picture(
+        geo.sideRect(top: true),
+        spec.upper ? ToothSide.buccal : ToothSide.lingual,
+      ),
+      picture(
+        geo.sideRect(top: false),
+        spec.upper ? ToothSide.lingual : ToothSide.buccal,
+      ),
+      picture(
+        Rect.fromCenter(
+          center: geo.center,
+          width: geo.bitingSide,
+          height: geo.bitingSide,
+        ),
+        ToothSide.occlusal,
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -330,9 +353,14 @@ class _ToothArtState extends State<_ToothArt> {
             children: [
               Positioned.fill(
                 child: CachedPaint(
+                  painter: _GuidePainter(geo: geo, colors: c),
+                ),
+              ),
+              ..._pictures(geo),
+              Positioned.fill(
+                child: CachedPaint(
                   painter: _ArtPainter(
                     geo: geo,
-                    visual: widget.visual,
                     // A copy: the caller's set changes in place.
                     surfaces: Set.of(widget.surfaces),
                     hover: _hover,
@@ -387,10 +415,43 @@ class _ToothArtState extends State<_ToothArt> {
   }
 }
 
+/// Millimetre guides behind the side views, every 2 mm from the biting edge.
+class _GuidePainter extends CustomPainter {
+  _GuidePainter({required this.geo, required this.colors});
+
+  final _ArtGeometry geo;
+  final CruColors colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = geo.k;
+    final guide = Paint()
+      ..color = colors.separator
+      ..strokeWidth = 1;
+    for (final top in const [true, false]) {
+      final zone = top ? geo.top : geo.bottom;
+      final edge = geo.edgeY(top: top);
+      for (var mm = 2; mm * k < zone.height - 4; mm += 2) {
+        final y = top ? edge - mm * k : edge + mm * k;
+        for (var x = zone.left + 44; x < zone.right; x += 5) {
+          canvas.drawLine(
+            Offset(x, y),
+            Offset(math.min(x + 2, zone.right), y),
+            guide,
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GuidePainter old) =>
+      old.geo != geo || old.colors != colors;
+}
+
 class _ArtPainter extends CustomPainter {
   _ArtPainter({
     required this.geo,
-    required this.visual,
     required this.surfaces,
     required this.hover,
     required this.tone,
@@ -399,7 +460,6 @@ class _ArtPainter extends CustomPainter {
   });
 
   final _ArtGeometry geo;
-  final ToothVisual visual;
   final Set<ToothSurface> surfaces;
   final ToothSurface? hover;
   final Color tone;
@@ -442,32 +502,9 @@ class _ArtPainter extends CustomPainter {
     required double mx,
     required List<int> sites,
   }) {
-    final c = colors;
-    final k = geo.k;
-    // Millimetre guides from the biting edge, every 2 mm.
-    final guide = Paint()
-      ..color = c.separator
-      ..strokeWidth = 1;
-    for (var mm = 2; mm * k < zone.height - 4; mm += 2) {
-      final y = flipped ? edgeY - mm * k : edgeY + mm * k;
-      for (var x = zone.left + 44; x < zone.right; x += 5) {
-        canvas.drawLine(
-          Offset(x, y),
-          Offset(math.min(x + 2, zone.right), y),
-          guide,
-        );
-      }
-    }
     canvas.save();
     canvas.translate(zone.center.dx + _artShift, edgeY);
     canvas.scale(mx, flipped ? -1 : 1);
-    paintTooth(
-      canvas,
-      geo.shape,
-      visual,
-      c,
-      look: ToothLook(down: flipped ? -1 : 1),
-    );
     final t = perio;
     if (t != null) _perio(canvas, t, sites);
     canvas.restore();
@@ -497,16 +534,25 @@ class _ArtPainter extends CustomPainter {
     ];
     final m = _spline(spread(margin));
     final pk = _spline(spread(pocket));
+    // The readings belong to the gum around the neck: they melt away beside
+    // the tooth instead of ending in a hard edge.
+    final reach = s.mw + 10;
+    Shader fade(Color color) => ui.Gradient.linear(
+      Offset(-reach, 0),
+      Offset(reach, 0),
+      [color.withValues(alpha: 0), color, color, color.withValues(alpha: 0)],
+      const [0, 0.24, 0.76, 1],
+    );
     canvas.drawPath(
       Path()..addPolygon([...m, ...pk.reversed], true),
-      Paint()..color = c.amber.withValues(alpha: 0.28),
+      Paint()..shader = fade(c.amber.withValues(alpha: 0.28)),
     );
     canvas.drawPath(
       Path()..addPolygon(pk, false),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4
-        ..color = c.amberText,
+        ..shader = fade(c.amberText),
     );
     canvas.drawPath(
       Path()..addPolygon(m, false),
@@ -514,7 +560,7 @@ class _ArtPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.8
         ..strokeCap = StrokeCap.round
-        ..color = c.gumShade,
+        ..shader = fade(c.gumShade),
     );
     for (var i = 0; i < 3; i++) {
       if (t.bop[sites[i]]) {
@@ -536,107 +582,20 @@ class _ArtPainter extends CustomPainter {
   /// The biting surface from above, split into its five surfaces.
   void _occlusal(Canvas canvas) {
     final c = colors;
-    final eve = c.isEvening;
     final o = geo.outline;
-    final b = o.getBounds();
-    canvas.drawPath(
-      o.shift(const Offset(0, 3)),
-      Paint()
-        ..color = Colors.black.withValues(alpha: eve ? 0.4 : 0.13)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-    );
-    canvas.drawPath(
-      o,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          geo.center + Offset(-b.width * 0.08, -b.height * 0.1),
-          math.max(b.width, b.height) * 0.62,
-          [c.enamel, c.enamel, c.enamelShade],
-          [0, 0.5, 1],
-        ),
-    );
-    canvas.save();
-    canvas.clipPath(o);
-    canvas.drawPath(
-      o,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = b.width * 0.16
-        ..color = c.enamelEdge.withValues(alpha: eve ? 0.5 : 0.35)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, b.width * 0.06),
-    );
-    final glow = Paint()
-      ..color = Colors.white.withValues(alpha: eve ? 0.14 : 0.6)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, b.width * 0.07);
-    final spec = geo.spec;
-    final cusps = switch (spec.kind) {
-      ToothKind.molar => const [
-        Offset(-0.45, -0.45),
-        Offset(0.45, -0.45),
-        Offset(-0.45, 0.45),
-        Offset(0.45, 0.45),
-      ],
-      ToothKind.premolar => const [Offset(0, -0.48), Offset(0, 0.5)],
-      ToothKind.canine => const [Offset(0, -0.3)],
-      _ => const <Offset>[],
-    };
-    for (final u in cusps) {
-      canvas.drawCircle(geo.at(u.dx, u.dy), b.width * 0.13, glow);
-    }
-    final groove = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.3
-      ..strokeCap = StrokeCap.round
-      ..color = c.enamelEdge.withValues(alpha: 0.55)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.6);
-    Path line(List<Offset> u) =>
-        Path()..addPolygon([for (final p in u) geo.at(p.dx, p.dy)], false);
-    switch (spec.kind) {
-      case ToothKind.molar:
-        canvas.drawPath(
-          line(const [
-            Offset(-0.6, 0.02),
-            Offset(-0.2, 0.1),
-            Offset(0.15, -0.06),
-            Offset(0.6, 0.02),
-          ]),
-          groove,
-        );
-        canvas.drawPath(
-          line(const [Offset(-0.02, -0.04), Offset(0, -0.62)]),
-          groove,
-        );
-        canvas.drawPath(
-          line(const [Offset(0.08, 0.04), Offset(0.1, 0.62)]),
-          groove,
-        );
-      case ToothKind.premolar:
-        canvas.drawPath(
-          line(const [
-            Offset(-0.55, 0.02),
-            Offset(0, -0.04),
-            Offset(0.55, 0.02),
-          ]),
-          groove,
-        );
-      case ToothKind.centralIncisor || ToothKind.lateralIncisor:
-        canvas.drawPath(
-          line(const [Offset(-0.75, -0.25), Offset(0.75, -0.25)]),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2
-            ..color = glow.color
-            ..maskFilter = glow.maskFilter,
-        );
-      case ToothKind.canine:
-        break;
-    }
-    canvas.restore();
-
     // Picked surfaces, then the hovered one.
     for (final e in geo.regions.entries) {
       if (surfaces.contains(e.key)) {
-        canvas.drawPath(e.value, Paint()..color = tone.withValues(alpha: 0.34));
+        // Light enough to leave the picture under it readable.
+        canvas.drawPath(e.value, Paint()..color = tone.withValues(alpha: 0.13));
+        canvas.drawPath(
+          e.value,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.8
+            ..strokeJoin = StrokeJoin.round
+            ..color = tone,
+        );
       }
     }
     final h = hover;
@@ -699,10 +658,6 @@ class _ArtPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ArtPainter old) =>
       old.geo != geo ||
-      old.visual.state != visual.state ||
-      old.visual.condition != visual.condition ||
-      old.visual.treatment != visual.treatment ||
-      !listEquals(old.visual.planned, visual.planned) ||
       !setEquals(old.surfaces, surfaces) ||
       old.hover != hover ||
       old.tone != tone ||

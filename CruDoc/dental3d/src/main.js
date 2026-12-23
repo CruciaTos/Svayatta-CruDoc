@@ -20,6 +20,7 @@ import { createActions } from './engine/actions.js';
 import { createBridge } from './bridge.js';
 import { createToolbar } from './ui/toolbar.js';
 import { createInspector } from './ui/inspector.js';
+import { createMarkers } from './ui/markers.js';
 import { h } from './ui/dom.js';
 
 const app = document.getElementById('app');
@@ -99,7 +100,12 @@ async function boot() {
   const toolbar = createToolbar({ store, actions });
   const inspector = createInspector({ store, actions, registry, player });
   // Bottom stack (first child = lowest): toolbar, timeline, explainer.
-  stageEl.append(h('div', { class: 'dock' }, toolbar.el, timeline.el, player.el));
+  const dock = h('div', { class: 'dock' }, toolbar.el, timeline.el, player.el);
+  const markers = createMarkers({ stage, registry, store, actions, player, dock });
+  stageEl.append(markers.el, dock);
+  // phones: the controls and the sheet cover the bottom, so the jaw is centred in what is left
+  stage.covered = (height) => (stageEl.clientWidth < 560 ? Math.max(0, height - toolbar.el.offsetTop - dock.offsetTop) : 0);
+  stage.resize();
   app.append(inspector.el);
 
   const { bridge, markReady } = createBridge({ store, actions, registry });
@@ -110,6 +116,7 @@ async function boot() {
     visuals,
     timeline,
     player,
+    markers,
     snap: () => { explode.snap(); },
     flyDone: () => !cameraRig.flying,
   };

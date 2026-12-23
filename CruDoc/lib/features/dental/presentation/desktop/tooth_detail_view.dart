@@ -20,6 +20,7 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/chart
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_anatomy.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_pictures.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_render.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/chart_session_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_dialogs.dart';
@@ -524,8 +525,8 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
             trailing: writeVisit != null
                 ? null
                 : (DentalFormat.sameDay(_date, DateTime.now())
-                    ? const CruInfoPill(text: 'Today')
-                    : null),
+                      ? const CruInfoPill(text: 'Today')
+                      : null),
             onTap: writeVisit != null
                 ? () {}
                 : () async {
@@ -586,18 +587,38 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
     );
 
     const gap = SizedBox(height: CruSpace.s16, width: CruSpace.s16);
-    final middle = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: fill
-          ? [
-              tiles,
-              gap,
-              Expanded(child: historyCard),
-              gap,
-              Expanded(child: planCard),
-            ]
-          : [tiles, gap, historyCard, gap, planCard],
-    );
+    final middle = fill
+        ? CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(child: tiles),
+              const SliverToBoxAdapter(child: gap),
+              // History and Plan share what the tiles leave. On a short
+              // window they keep a readable height and the column scrolls.
+              SliverLayoutBuilder(
+                builder: (context, constraints) => SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: math.max(
+                      400,
+                      constraints.viewportMainAxisExtent -
+                          constraints.precedingScrollExtent,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: historyCard),
+                        gap,
+                        Expanded(child: planCard),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [tiles, gap, historyCard, gap, planCard],
+          );
     final right = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -726,7 +747,10 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
                   endoCard,
                   gap,
                   perioCard,
-                  ToothImagesStrip(patient: p, tooth: int.tryParse(_tooth) ?? 0),
+                  ToothImagesStrip(
+                    patient: p,
+                    tooth: int.tryParse(_tooth) ?? 0,
+                  ),
                 ]),
               ],
             ),

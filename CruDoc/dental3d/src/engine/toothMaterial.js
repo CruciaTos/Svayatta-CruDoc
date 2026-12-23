@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SHADES } from '../data/treatments.js';
 
-const CEMENTUM = '#E6DCC4';
+const CEMENTUM = '#DDCEB2';
 const INCISAL_GREY = '#B4C0CC';
 const NEUTRAL_LIGHT = '#D5D8DE';
 
@@ -15,6 +15,7 @@ export function createToothMaterial(toothPart, { vertexColors = true } = {}) {
     uCementum: { value: new THREE.Color(CEMENTUM) },
     uIncisal: { value: new THREE.Color(INCISAL_GREY) },
     uCrownH: { value: dims.crownHeight },
+    uNeck: { value: new THREE.Vector3(...(NECK[toothPart.fdi % 10] ?? NECK[6])) },
     uAnterior: { value: isAnterior ? 1 : 0 },
     uTint: { value: new THREE.Vector4(1, 1, 1, 0) }, // rgb (linear) + amount
     // --- reserved for pass 2 (neutral defaults) ---
@@ -33,10 +34,10 @@ export function createToothMaterial(toothPart, { vertexColors = true } = {}) {
 
   const mat = new THREE.MeshPhysicalMaterial({
     color: '#FFFFFF',
-    roughness: 0.16,
+    roughness: 0.3,
     metalness: 0,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.08,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.2,
     sheen: 0.3,
     sheenRoughness: 0.6,
     sheenColor: new THREE.Color('#FFE6D8'),
@@ -82,9 +83,16 @@ uniform vec3 uShade; uniform vec3 uCementum; uniform vec3 uIncisal;
 uniform float uCrownH; uniform float uAnterior; uniform vec4 uTint;
 uniform float uMd; uniform float uBl; uniform float uMesialSign;
 uniform vec4 uSurfFill[5]; uniform float uSurfCaries[5]; uniform float uSurfMetal[5];
-uniform float uPrep; uniform float uStain; uniform float uCalculus; uniform float uWear; uniform float uChip;
+uniform vec3 uNeck; uniform float uPrep; uniform float uStain; uniform float uCalculus; uniform float uWear; uniform float uChip;
 float gRootW;
 float gFillMetal;
+float gDecay;
+float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise3(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
 
 void calcSurfaceWeights(in vec3 pos, in float signM, in float md, in float bl, in float h, out float w[5]) {
   w[0] = 0.0; w[1] = 0.0; w[2] = 0.0; w[3] = 0.0; w[4] = 0.0;
@@ -102,11 +110,17 @@ void calcSurfaceWeights(in vec3 pos, in float signM, in float md, in float bl, i
 }`)
       .replace('#include <color_fragment>', `
       float yN = vLocalPos.y / max(uCrownH, 0.001);
-      gRootW = 1.0 - smoothstep(-1.0, 0.25, vLocalPos.y);
+      // the neck line curves around the tooth, as a real one does
+      float x2 = vLocalPos.x * vLocalPos.x;
+      float side = x2 / (x2 + 0.55 * vLocalPos.z * vLocalPos.z + 0.02);
+      float neck = side * (uNeck.x + uNeck.y) - uNeck.y + side * uNeck.z * clamp(vLocalPos.x * uMesialSign / 3.2, -1.0, 1.0);
+      neck *= 1.0 - smoothstep(2.5, 6.0, abs(vLocalPos.y));
+      gRootW = 1.0 - smoothstep(-0.45, 0.35, vLocalPos.y - neck);
       // studio whitening: the default enamel reads pearl white; darker patient shades keep their difference
       float shLum = dot(uShade, vec3(0.2126, 0.7152, 0.0722));
       float shWhite = smoothstep(0.55, 0.72, shLum);
-      vec3 studioShade = mix(uShade, min(mix(vec3(shLum), uShade, 0.4) * 1.12, vec3(0.97)), shWhite);
+      vec3 studioShade = mix(uShade, min(mix(vec3(shLum), uShade, 0.4) * 1.03, vec3(0.88)), shWhite);
+      studioShade *= mix(vec3(0.96, 0.92, 0.84), vec3(1.0), smoothstep(0.0, 0.45, yN)); // warmer near the neck
       vec3 base = mix(studioShade, uCementum, gRootW);
       float incisal = smoothstep(0.88, 1.0, yN) * uAnterior;
       base = mix(base, uIncisal, incisal * 0.45);
@@ -116,22 +130,30 @@ void calcSurfaceWeights(in vec3 pos, in float signM, in float md, in float bl, i
 
       float sWeights[5];
       calcSurfaceWeights(vLocalPos, uMesialSign, uMd, uBl, uCrownH, sWeights);
-      float cNoise = fract(sin(dot(floor(vLocalPos * 16.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-      for (int i = 0; i < 5; i++) {
-        if (uSurfCaries[i] > 0.0) {
-          float edgeF = smoothstep(0.08, 0.4, sWeights[i]) * (1.0 - smoothstep(0.65, 0.95, sWeights[i]));
-          float cw = clamp(sWeights[i] * uSurfCaries[i] + (cNoise - 0.5) * 0.15 * edgeF, 0.0, 1.0);
-          base = mix(base, vec3(0.16, 0.09, 0.05), cw);
-        }
-        if (uSurfFill[i].a > 0.0) {
-          base = mix(base, uSurfFill[i].rgb, sWeights[i] * uSurfFill[i].a);
-        }
-      }
-
+      gDecay = 0.0;
       gFillMetal = 0.0;
-      for (int i = 0; i < 5; i++) {
-        if (uSurfMetal[i] > 0.0) {
-          gFillMetal = max(gFillMetal, sWeights[i] * uSurfMetal[i]);
+      // The patterns are worked out once per point, and only on a tooth that has decay or a filling:
+      // inside the loop they would be compiled five times over and make weak phones wait.
+      float cariesAny = 0.0, fillAny = 0.0;
+      for (int i = 0; i < 5; i++) { cariesAny += uSurfCaries[i]; fillAny += uSurfFill[i].a + uSurfMetal[i]; }
+      if (cariesAny + fillAny > 0.0) {
+        float n = noise3(vLocalPos * 1.7), grain = 0.5;
+        float cut = smoothstep(0.3, 0.42, yN);
+        // a filling on the biting side follows the grooves: a rounded, uneven shape with a clean edge
+        float df = length(vec2(vLocalPos.x + 0.2, (vLocalPos.z - 0.1) * 1.15)) / (min(uMd, uBl) * 0.27) + 0.09 * sin(vLocalPos.x * 2.1 + 0.6) * cos(vLocalPos.z * 1.8) + 0.07 * sin(vLocalPos.z * 3.1 - vLocalPos.x * 1.4);
+        if (cariesAny > 0.0) { grain = noise3(mat3(0.8, 0.36, -0.48, -0.6, 0.48, -0.64, 0.0, 0.8, 0.6) * vLocalPos * 5.0); n = n * 0.74 + grain * 0.26; }
+        for (int i = 0; i < 5; i++) {
+          // one uneven hole in the middle of the surface: chalky rim, brown wall, dark floor
+          vec2 q = i == 1 ? vec2(vLocalPos.x + 0.3, vLocalPos.z - 0.2) : (i == 0 || i == 2) ? vec2(vLocalPos.y - uCrownH * 0.55, vLocalPos.z) : vec2(vLocalPos.x, vLocalPos.y - uCrownH * 0.5);
+          float d = length(q) / (min(uMd, uBl) * 0.2) + (n - 0.5) * 1.1;
+          float on = (i == 1 ? cut : smoothstep(0.02, 0.2, sWeights[i])) * uSurfCaries[i];
+          base = mix(base, vec3(0.66, 0.52, 0.36), (1.0 - smoothstep(1.0, 1.8, d)) * on * 0.6);
+          base = mix(base, vec3(0.115, 0.055, 0.026) * (0.55 + 0.8 * grain), (1.0 - smoothstep(0.84, 1.14, d)) * on);
+          base = mix(base, vec3(0.016, 0.009, 0.006) * (0.4 + grain), (1.0 - smoothstep(0.45, 0.95, d)) * on);
+          gDecay = max(gDecay, (1.0 - smoothstep(0.86, 1.1, d)) * on);
+          float fill = i == 1 ? (1.0 - smoothstep(0.98, 1.04, df)) * cut : smoothstep(0.42, 0.52, sWeights[i]);
+          base = mix(base, uSurfFill[i].rgb, fill * uSurfFill[i].a);
+          gFillMetal = max(gFillMetal, fill * uSurfMetal[i]);
         }
       }
 
@@ -147,15 +169,18 @@ void calcSurfaceWeights(in vec3 pos, in float signM, in float md, in float bl, i
       totalEmissiveRadiance += uTint.rgb * uTint.a * (1.0 - step(0.99, uTint.a)) * tintRim * 1.1;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, 0.62, gRootW);
+      roughnessFactor = mix(roughnessFactor, 0.9, gDecay);
       if (gFillMetal > 0.0) {
         roughnessFactor = mix(roughnessFactor, 0.45, gFillMetal);
       }`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+      material.clearcoat *= 1.0 - gDecay; material.specularColor *= 1.0 - 0.8 * gDecay; // decay is dull and soft`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       if (gFillMetal > 0.0) {
         metalnessFactor = mix(metalnessFactor, 0.85, gFillMetal);
       }`);
   };
-  mat.customProgramCacheKey = () => 'tooth-enamel-v5';
+  mat.customProgramCacheKey = () => 'tooth-enamel-v12';
   return mat;
 }
 
@@ -197,4 +222,8 @@ export function setTint(mat, hex, amount) {
   t.set(c.r, c.g, c.b, amount);
 }
 const _c = new THREE.Color();
+// The neck line in mm, by tooth position: how far it rises between the teeth,
+// how far it dips on the cheek and tongue sides, and how much higher it sits
+// on the mesial side. Deepest on the central incisors, nearly flat on molars.
+const NECK = [null, [2.6, 0.7, 0.17], [2.0, 0.7, 0.3], [1.4, 0.7, 0.45], [0.55, 0.4, 0.35], [0.55, 0.4, 0.35], [0.4, 0.35, 0.3], [0.4, 0.35, 0.3], [0.4, 0.35, 0.3]];
 export { NEUTRAL_LIGHT };

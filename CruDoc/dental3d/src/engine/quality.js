@@ -55,9 +55,9 @@ export function createQuality(stage) {
     if (preset.ao) {
       gtao = new GTAOPass(scene, camera, Math.round((w * pr) / 2), Math.round((h * pr) / 2));
       gtao.output = GTAOPass.OUTPUT.Default;
-      gtao.updateGtaoMaterial({ radius: 3.2, distanceExponent: 1.4, thickness: 2, scale: 1.1, samples: 8, distanceFallOff: 1, screenSpaceRadius: false });
-      gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
-      gtao.blendIntensity = 0.9;
+      gtao.updateGtaoMaterial({ radius: 3.2, distanceExponent: 1.4, thickness: 2, scale: 1.1, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
+      gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 8, radiusExponent: 1.4, rings: 2, samples: 16 });
+      gtao.blendIntensity = 0.6;
       composer.addPass(gtao);
       // keep the AO buffers at half resolution when the composer resizes
       const origSize = gtao.setSize.bind(gtao);
@@ -65,7 +65,7 @@ export function createQuality(stage) {
       gtao.setSize(w * pr, h * pr);
     }
     if (preset.bloom) {
-      bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.45, 0.55, 1.7);
+      bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.12, 0.4, 4);
       composer.addPass(bloom);
     }
     // Soft-edged (alpha) surfaces leave premultiplied colour in the transparent target: undo it

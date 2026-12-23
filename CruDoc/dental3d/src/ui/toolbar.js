@@ -59,10 +59,7 @@ export function createToolbar({ store, actions }) {
     }, label);
     gumSeg.append(b); return b;
   });
-  // Inside the app (?app=1) gums are always glass: no gum toggle.
-  const appMode = new URLSearchParams(window.location.search).get('app') === '1';
-  if (appMode) { actions.setGumStyle('glass'); actions.setLayer('gums', true); }
-  const layers = popBtn('layers', 'Layers', [...(appMode ? [] : [h('div', { class: 'pop-title' }, 'Gums'), gumSeg]), h('div', { class: appMode ? 'pop-title' : 'pop-title gum-gap' }, 'Layers'), layerList]);
+  const layers = popBtn('layers', 'Layers', [h('div', { class: 'pop-title' }, 'Gums'), gumSeg, h('div', { class: 'pop-title gum-gap' }, 'Layers'), layerList]);
 
   // views
   const views = popBtn('view', 'View', [

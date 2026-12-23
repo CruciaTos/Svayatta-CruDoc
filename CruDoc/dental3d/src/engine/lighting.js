@@ -10,21 +10,21 @@ export function setupLighting(stage) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = env;
-  scene.environmentIntensity = 0.75;
+  scene.environmentIntensity = 0.5;
   pmrem.dispose();
 
-  scene.add(new THREE.HemisphereLight('#FFFFFF', '#8E97A6', 0.78));
+  scene.add(new THREE.HemisphereLight('#FFFFFF', '#D9C4BE', 0.7));
 
   const rig = new THREE.Group();
   scene.add(rig);
   const aim = new THREE.Object3D();
   rig.add(aim);
 
-  const key = new THREE.DirectionalLight('#FFF2E2', 1.55); // warm, ~45 deg up-right
+  const key = new THREE.DirectionalLight('#FFF2E2', 1.35); // warm, ~45 deg up-right
   key.position.set(70, 75, 100);
-  const fill = new THREE.DirectionalLight('#E4ECFF', 0.55); // soft, from the left
+  const fill = new THREE.DirectionalLight('#E4ECFF', 0.45); // soft, from the left
   fill.position.set(-100, 5, 80);
-  const rim = new THREE.DirectionalLight('#C8DCFF', 0.9); // cool, from behind
+  const rim = new THREE.DirectionalLight('#C8DCFF', 0.7); // cool, from behind
   rim.position.set(-20, 55, -130);
   for (const l of [key, fill, rim]) { l.target = aim; rig.add(l); }
 
@@ -33,15 +33,15 @@ export function setupLighting(stage) {
   c.width = c.height = 128;
   const g = c.getContext('2d');
   const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(15,23,42,0.42)');
-  grad.addColorStop(0.55, 'rgba(15,23,42,0.2)');
+  grad.addColorStop(0, 'rgba(15,23,42,0.17)');
+  grad.addColorStop(0.5, 'rgba(15,23,42,0.07)');
   grad.addColorStop(1, 'rgba(15,23,42,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(170, 170),
+    new THREE.PlaneGeometry(120, 96),
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }),
   );
   shadow.rotation.x = -Math.PI / 2;

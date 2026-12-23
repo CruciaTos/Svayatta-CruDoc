@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { sampleArch, buildGeometry } from './gumGeometry.js';
+import { sampleArch, buildGeometry, neckPoints } from './gumGeometry.js';
 import { createGumMaterial, createBoneMaterial } from './materials.js';
 import { effectiveTooth } from '../treatments/effective.js';
 
 const _ax = new THREE.Vector3();
+const _mx = new THREE.Matrix4();
 
 export const ARCH_ORDER = {
   upper: [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28],
@@ -29,6 +30,8 @@ export function createGums(registry, store, onChange) {
     }
   }
   const timings = { upper: 0, lower: 0 };
+  const necks = new Map(); // tooth surface near the neck, read once per tooth
+  for (const [fdi, obj] of registry.teeth) necks.set(fdi, neckPoints(obj.userData.meshes));
 
   function toothData(arch) {
     const st = store.get();
@@ -37,8 +40,9 @@ export function createGums(registry, store, onChange) {
       const part = obj.userData.part;
       const s = effectiveTooth(st, fdi);
       _ax.set(0, 1, 0).applyQuaternion(obj.userData.rest.q);
+      _mx.compose(obj.userData.rest.p, obj.userData.rest.q, obj.scale);
       return {
-        fdi, C: obj.userData.rest.p, cervBl: part.dims.cervBl, md: part.dims.md, cls: part.toothClass,
+        fdi, neck: necks.get(fdi), m: [..._mx.elements], C: obj.userData.rest.p, cervBl: part.dims.cervBl, md: part.dims.md, cls: part.toothClass,
         present: s.present, rec: s.recession, infl: s.inflammation, bl: s.boneLoss,
         ax: _ax.x, ay: _ax.y, az: _ax.z, rl: (part.dims.rootLength || 12) * (obj.scale?.y || 1),
       };

@@ -38,7 +38,8 @@ class BodyController extends ChangeNotifier {
   ValueChanged<BodyPart?>? onPick;
 
   /// The full-screen page changed something, or asks for the app: `findings`,
-  /// `exercises` or `treatments` with the whole new list, `back`, `sessions`.
+  /// `exercises` or `treatments` with the whole new list, `back`,
+  /// `sessions`, `send`.
   void Function(String type, List<Map<String, dynamic>> list)? onPage;
 
   /// Runs `body.[fn]([arg])` in the viewer, now or once it is ready.
@@ -100,7 +101,12 @@ class BodyController extends ChangeNotifier {
       case 'treat':
         treatment = BodyTreatment.fromJson(m);
         notifyListeners();
-      case 'findings' || 'exercises' || 'treatments' || 'back' || 'sessions':
+      case 'findings' ||
+          'exercises' ||
+          'treatments' ||
+          'back' ||
+          'sessions' ||
+          'send':
         onPage?.call(m['type'] as String, [
           for (final e in (m['list'] as List? ?? const []))
             Map<String, dynamic>.from(e as Map),

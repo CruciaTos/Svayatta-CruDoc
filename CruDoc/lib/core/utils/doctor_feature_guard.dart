@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_access.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/services/demo_session_service.dart';
 
 /// Helper utility for real-time doctor feature locking and subscription expiry.
 class DoctorFeatureGuard {
@@ -36,6 +38,21 @@ class DoctorFeatureGuard {
     return baseModules.contains(moduleKey.toLowerCase());
   }
 
+  /// What to allow when the server has not answered: offline, refused, or
+  /// still loading.
+  ///
+  /// Never [defaultModules]. That is the full paid list, so handing it out
+  /// for want of an answer let an expired doctor unlock the app by turning
+  /// off their wifi - the app asks who may use what, hears nothing, and
+  /// used to read the silence as a yes.
+  ///
+  /// A doctor whose connection drops keeps the plan we last saw from the
+  /// server, so paying for the app does not mean needing a signal. Past
+  /// [PlanCache.maxAge] that answer is too old to trust and the base
+  /// modules are all that is left.
+  static List<String> get offlineFallback =>
+      PlanCache.fresh ?? List<String>.from(baseModules);
+
   /// Listens to real-time updates for enabled modules of current logged-in doctor.
   /// Strictly reflects what the Super Admin sets in Firestore `users/{uid}.enabledModules`.
   ///
@@ -46,7 +63,11 @@ class DoctorFeatureGuard {
   static Stream<List<String>> watchEnabledModules([User? user]) {
     final currentUser = user ?? FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
-      return Stream.value(defaultModules);
+      // The demo has no Firebase user and is meant to show the whole app.
+      // Nobody else gets the full list for want of a signed-in account.
+      return Stream.value(
+        DemoSessionService.isDemoMode ? defaultModules : offlineFallback,
+      );
     }
 
     StreamSubscription<ClinicAccess?>? accessSub;
@@ -65,8 +86,16 @@ class DoctorFeatureGuard {
       followedPath = doc.path;
       docSub?.cancel();
       docSub = doc.snapshots().listen(
-        (snap) => controller.add(_modulesFrom(snap.data())),
-        onError: (_) => controller.add(defaultModules),
+        (snap) {
+          final modules = _modulesFrom(snap.data());
+          // The last answer from the server, kept so a later offline start
+          // has something true to go on instead of a guess.
+          if (snap.data() != null) PlanCache.save(modules);
+          controller.add(modules);
+        },
+        // No answer is not a yes. Offline, or refused: the plan we last
+        // saw, and failing that the base modules.
+        onError: (_) => controller.add(offlineFallback),
       );
     }
 
@@ -86,7 +115,8 @@ class DoctorFeatureGuard {
   /// The plan's modules from a `users` or `clinics` document: everything
   /// configured, or only the base modules once the plan has expired.
   static List<String> _modulesFrom(Map<String, dynamic>? data) {
-    if (data == null) return defaultModules;
+    // No document for a signed-in doctor is not something to unlock on.
+    if (data == null) return offlineFallback;
     final status = (data['status'] as String? ?? 'active').toLowerCase();
 
     DateTime? expiresDate;
@@ -227,5 +257,98 @@ class DoctorFeatureGuard {
           enabledModules.contains('omnichannel_messaging');
     }
     return enabledModules.contains(key);
+  }
+}
+
+/// The last module list the server gave us, on this device, for this
+/// doctor. Read when there is no answer to be had - see
+/// [DoctorFeatureGuard.offlineFallback].
+///
+/// Not a security boundary: anything on the device can be edited by
+/// someone determined enough. It is here so a network drop does not take
+/// a paying doctor's features away, and so an expired one gains nothing
+/// by pulling the plug. What actually costs money - AI, messaging,
+/// reminders - is checked again on the server by `requirePlanModule`.
+class PlanCache {
+  PlanCache._();
+
+  static const _base = 'plan.modules.v1';
+  static const _savedAtSuffix = '.savedAt';
+
+  /// How long a saved answer is worth trusting with no contact at all.
+  static const maxAge = Duration(days: 7);
+
+  static List<String>? _modules;
+  static DateTime? _savedAt;
+  static String? _forKey;
+
+  static String get _key {
+    String? uid;
+    try {
+      uid = FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {}
+    return uid == null || uid.isEmpty ? _base : '$_base.$uid';
+  }
+
+  /// Reads this device's saved answer into memory. Called at start-up, so
+  /// the first frame after an offline launch already has it.
+  static Future<void> load() async {
+    final key = _key;
+    try {
+      final p = await SharedPreferences.getInstance();
+      final list = p.getStringList(key);
+      final at = p.getInt('$key$_savedAtSuffix');
+      _forKey = key;
+      _modules = list;
+      _savedAt = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+    } catch (_) {
+      // A device that cannot read its own preferences gets the base
+      // modules, which is what no answer means anyway.
+      _forKey = key;
+      _modules = null;
+      _savedAt = null;
+    }
+  }
+
+  /// Keeps [modules] as the answer for this doctor.
+  static Future<void> save(List<String> modules) async {
+    final key = _key;
+    final now = DateTime.now();
+    _forKey = key;
+    _modules = List<String>.from(modules);
+    _savedAt = now;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList(key, modules);
+      await p.setInt('$key$_savedAtSuffix', now.millisecondsSinceEpoch);
+    } catch (_) {
+      // In memory for this run is better than nothing; the next start
+      // falls back to the base modules.
+    }
+  }
+
+  /// The saved answer if it is this doctor's and still young enough,
+  /// otherwise null.
+  static List<String>? get fresh {
+    // Someone else signed in on this device: their plan is not this one's.
+    if (_forKey != _key) return null;
+    final modules = _modules;
+    final at = _savedAt;
+    if (modules == null || at == null) return null;
+    if (DateTime.now().difference(at) > maxAge) return null;
+    return List<String>.from(modules);
+  }
+
+  /// Forgets what is held for the signed-in doctor, on sign-out.
+  static Future<void> clear() async {
+    final key = _key;
+    _modules = null;
+    _savedAt = null;
+    _forKey = null;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.remove(key);
+      await p.remove('$key$_savedAtSuffix');
+    } catch (_) {}
   }
 }

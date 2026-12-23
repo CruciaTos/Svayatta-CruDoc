@@ -34,7 +34,7 @@ final doctorEnabledModulesStreamProvider = StreamProvider<List<String>>((ref) {
 final isQueueFeatureEnabledProvider = Provider<bool>((ref) {
   final modules =
       ref.watch(doctorEnabledModulesStreamProvider).value ??
-      DoctorFeatureGuard.defaultModules;
+      DoctorFeatureGuard.offlineFallback;
   return DoctorFeatureGuard.isEnabled(modules, 'queue');
 });
 
@@ -42,7 +42,7 @@ final isQueueFeatureEnabledProvider = Provider<bool>((ref) {
 final isAppointmentsFeatureEnabledProvider = Provider<bool>((ref) {
   final modules =
       ref.watch(doctorEnabledModulesStreamProvider).value ??
-      DoctorFeatureGuard.defaultModules;
+      DoctorFeatureGuard.offlineFallback;
   return DoctorFeatureGuard.isEnabled(modules, 'appointments');
 });
 
@@ -51,7 +51,7 @@ final isAppointmentsFeatureEnabledProvider = Provider<bool>((ref) {
 final isHomeVisitsFeatureEnabledProvider = Provider<bool>((ref) {
   final modules =
       ref.watch(doctorEnabledModulesStreamProvider).value ??
-      DoctorFeatureGuard.defaultModules;
+      DoctorFeatureGuard.offlineFallback;
   return DoctorFeatureGuard.isEnabled(modules, 'home_visits');
 });
 

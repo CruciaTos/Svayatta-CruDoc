@@ -20,6 +20,11 @@ void main() {
           isQueueFeatureEnabledProvider.overrideWithValue(true),
           isAppointmentsFeatureEnabledProvider.overrideWithValue(true),
           isPhysiotherapyProvider.overrideWithValue(true),
+          // Said out loud now. It used to come free: with no plan loaded
+          // the app handed out every module, so Visits turned up without
+          // anyone asking for home visits. A plan we have not heard is no
+          // longer read as every feature.
+          isHomeVisitsFeatureEnabledProvider.overrideWithValue(true),
         ],
       );
       addTearDown(container.dispose);

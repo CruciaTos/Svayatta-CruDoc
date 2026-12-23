@@ -6,6 +6,7 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/denta
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/data/modality_catalog.dart';
+import 'package:doctor_management_app/features/therapy/data/session_machines.dart';
 import 'package:doctor_management_app/features/therapy/domain/modality_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/treatment_demo_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -111,7 +112,7 @@ class ModalityCard extends ConsumerWidget {
               DentalFormat.date(day.day),
               style: CruType.groupLabel.tabular.tint(c.label3),
             ),
-            for (final a in day.applications)
+            for (final a in day.applications) ...[
               InkWell(
                 borderRadius: BorderRadius.circular(CruRadius.control),
                 onTap: () =>
@@ -158,6 +159,8 @@ class ModalityCard extends ConsumerWidget {
                   ),
                 ),
               ),
+              LastSettingsButton(application: a, all: apps),
+            ],
           ],
           if (days.length > _maxDays)
             Padding(
@@ -169,6 +172,90 @@ class ModalityCard extends ConsumerWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Offers the settings [application] had last time, while it has none. One
+/// tap writes them down; nothing is ever filled in without it.
+class LastSettingsButton extends ConsumerWidget {
+  const LastSettingsButton({
+    super.key,
+    required this.application,
+    required this.all,
+  });
+
+  final ModalityApplication application;
+  final List<ModalityApplication> all;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final a = application;
+    if (a.settingsLine.isNotEmpty || a.minutes != null) {
+      return const SizedBox.shrink();
+    }
+    final last = lastSettings(
+      all,
+      modalityId: a.modalityId,
+      site: a.site,
+      except: a.id,
+      before: a.givenAt,
+    );
+    if (last == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: CruSpace.s6),
+      child: _LastTime(
+        last: last,
+        onTap: () => saveDentalRecord(
+          ref,
+          a.record.copyWith(
+            data: {
+              ...a.record.data,
+              'params': last.params,
+              'minutes': ?last.minutes,
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Same as 16 Dec: 80 Hz · 200 µs · 20 min", as one button.
+class _LastTime extends StatelessWidget {
+  const _LastTime({required this.last, required this.onTap});
+
+  final ModalityApplication last;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Material(
+      color: c.inset,
+      borderRadius: BorderRadius.circular(CruRadius.control),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(CruRadius.control),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: CruSpace.s12,
+            vertical: CruSpace.s10,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${DentalFormat.date(last.givenAt)}: ${settingsText(last)}',
+                  style: CruType.caption.tabular.tint(c.label2),
+                ),
+              ),
+              const SizedBox(width: CruSpace.s8),
+              Text('Use', style: CruType.caption.w600.tint(c.accentText)),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -248,6 +335,33 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
           }),
       );
 
+  /// Last time's settings, until something has been set.
+  ModalityApplication? _suggestion(ModalityDef m) {
+    if (_values.isNotEmpty || _minutes.text.trim().isNotEmpty) return null;
+    final recs = ref.watch(
+      patientRecordsProvider((
+        patientId: widget.patient.id,
+        kind: RecKind.physioModality,
+      )),
+    );
+    return lastSettings(
+      modalityApplications(recs.value ?? const <DentalRecord>[]),
+      modalityId: m.id,
+      site: _site.text,
+      except: widget.existing?.id,
+      before: widget.existing?.givenAt,
+    );
+  }
+
+  void _use(ModalityApplication last) => setState(() {
+    _values.addAll(last.params);
+    for (final p in last.def?.params ?? const <ModalityParam>[]) {
+      if (!p.isChoice) _controllerFor(p).text = last.params[p.id] ?? '';
+    }
+    _minutes.text = last.minutes?.toString() ?? '';
+    if (_site.text.trim().isEmpty) _site.text = last.site;
+  });
+
   Future<void> _save() async {
     final m = _modality;
     if (m == null) return;
@@ -263,7 +377,13 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
     await saveDentalRecord(
       ref,
       old != null
-          ? old.record.copyWith(data: data)
+          ? old.record.copyWith(
+              data: {
+                // Which session it belongs to stays with it.
+                ...{...old.record.data}..remove('minutes'),
+                ...data,
+              },
+            )
           : DentalRecord.create(
               widget.patient.id,
               RecKind.physioModality,
@@ -337,6 +457,10 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
                     if (m != null) ...[
                       const SizedBox(height: CruSpace.s16),
                       _Cautions(modality: m),
+                      if (_suggestion(m) case final last?) ...[
+                        const SizedBox(height: CruSpace.s16),
+                        _LastTime(last: last, onTap: () => _use(last)),
+                      ],
                       const SizedBox(height: CruSpace.s16),
                       CruTextField(
                         label: 'Site',

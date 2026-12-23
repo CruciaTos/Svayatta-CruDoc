@@ -12,7 +12,11 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/features/therapy/body/body_view.dart';
 import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
+import 'package:doctor_management_app/features/therapy/data/session_machines.dart';
+import 'package:doctor_management_app/features/therapy/data/session_supplies.dart';
+import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/send_session_dialog.dart';
+import 'package:doctor_management_app/features/therapy/presentation/supplies_dialog.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens the full-screen 3D body, on [visitId]'s session or today's.
@@ -44,6 +48,7 @@ class BodyStudioScreen extends ConsumerStatefulWidget {
 class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
   final _body = BodyController();
   late final BodySessionBook _book;
+  late final SupplyStore _supplies = ref.read(supplyStoreProvider);
   late String? _key = widget.visitId;
   bool _loaded = false;
   (bool, EdgeInsets)? _frame;
@@ -56,6 +61,12 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       doctorId: ref.read(dentalDoctorIdProvider),
       patientId: widget.patient.id,
       clock: DateTime.now,
+      supplies: _supplies,
+      machines: SessionMachineLog(
+        repo: ref.read(dentalRecordsRepoProvider),
+        doctorId: ref.read(dentalDoctorIdProvider),
+        patientId: widget.patient.id,
+      ),
       onError: (_) {
         if (mounted) recToast(context, 'Could not save. Try again.');
       },
@@ -94,6 +105,39 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
   void _show() {
     setState(() {});
     _body.call('session', _payload(_session));
+    _suggest();
+    _showSupplies();
+  }
+
+  /// Offers what the patient had last time, to be taken one by one.
+  void _suggest() {
+    final last = _canEdit ? _book.lastTime(_session) : null;
+    _body.call('suggest', {
+      'title': last?.label ?? '',
+      'exercises': [
+        for (final e in last?.exercises ?? const <HepItem>[])
+          {...e.toJson(), 'text': e.doseText},
+      ],
+      'treatments': [
+        for (final t in last?.treatments ?? const <SessionTreatment>[]) t.data,
+      ],
+    });
+  }
+
+  void _showSupplies() {
+    final s = _session;
+    _body.call('supplies', {
+      for (final e in s.supplies.entries)
+        if (suppliesLine(e.value) case final line when line.isNotEmpty)
+          e.key: [
+            line,
+            // Needs one tap, once, before it can come off the stock.
+            if (_canEdit &&
+                _supplies.canCount &&
+                e.value.any((x) => x.itemId.isEmpty))
+              'tap to count stock',
+          ].join(' · '),
+    });
   }
 
   void _onPage(String type, List<Map<String, dynamic>> list) {
@@ -111,6 +155,10 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       unawaited(_send());
       return;
     }
+    if (type == 'supplies') {
+      unawaited(_editSupplies(list.firstOrNull));
+      return;
+    }
     final s = _session;
     // From here on it is this session, even if today gains a visit.
     _key = s.key;
@@ -123,6 +171,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
         _book.setTreatments(s, list);
     }
     _body.keep('session', _payload(_session));
+    if (type == 'treatments') _showSupplies();
     setState(() {});
   }
 
@@ -135,6 +184,20 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       session: s,
       onSent: (at) => _book.setSent(s, at),
     );
+  }
+
+  Future<void> _editSupplies(Map<String, dynamic>? t) async {
+    if (t == null) return;
+    final s = _session, key = treatmentKey(t);
+    final next = await showSuppliesDialog(
+      context,
+      store: _supplies,
+      treatment: SessionTreatment(t),
+      supplies: s.supplies[key] ?? const [],
+    );
+    if (next == null || !mounted) return;
+    _book.setSupplies(s, key, next);
+    _showSupplies();
   }
 
   void _choose(BodySession s) {

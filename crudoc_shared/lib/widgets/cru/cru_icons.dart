@@ -46,6 +46,7 @@ abstract final class CruIcons {
   // Phosphor icons (regular weight). Names stay the app's own, so a
   // swap only touches this list.
   static const plus = CruIconData.glyph(PhosphorIconsRegular.plus);
+  static const minus = CruIconData.glyph(PhosphorIconsRegular.minus);
   static const copy = CruIconData.glyph(PhosphorIconsRegular.copy);
   static const chevronsUpDown = CruIconData.glyph(PhosphorIconsRegular.caretUpDown);
   static const chevronDown = CruIconData.glyph(PhosphorIconsRegular.caretDown);

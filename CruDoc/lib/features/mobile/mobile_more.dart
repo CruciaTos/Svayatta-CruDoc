@@ -205,7 +205,7 @@ class MobileMoreScreen extends ConsumerWidget {
     final revenueOpen = ref.watch(mobileRevenueOpenProvider);
     void showRevenue(bool open) =>
         ref.read(mobileRevenueOpenProvider.notifier).state = open;
-    final modules = enabledModules ?? DoctorFeatureGuard.defaultModules;
+    final modules = enabledModules ?? DoctorFeatureGuard.offlineFallback;
     bool on(String m) => DoctorFeatureGuard.isEnabled(modules, m);
     final specialty = [
       for (final t in sidebarTabs(

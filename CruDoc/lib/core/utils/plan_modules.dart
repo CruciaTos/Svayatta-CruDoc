@@ -23,11 +23,14 @@ class PlanModules {
 
   /// Follows whoever is signed in. Called once at app start.
   void start() {
-    _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
+    _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) async {
       _planSub?.cancel();
       _planSub = null;
       modules.value = null;
       if (user == null) return;
+      // This doctor's last known plan, off the device, before the first
+      // frame asks. An offline start has it to fall back on.
+      await PlanCache.load();
       _planSub = DoctorFeatureGuard.watchEnabledModules(user).listen(
         (list) => modules.value = list,
       );

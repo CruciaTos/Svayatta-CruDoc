@@ -393,7 +393,8 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     final day = ref.watch(mobileScheduleDayProvider);
     final now = ref.watch(apptsNowProvider);
     final isToday = ApptsBuilder.sameDay(day, now);
-    final modules = widget.enabledModules ?? DoctorFeatureGuard.defaultModules;
+    final modules =
+        widget.enabledModules ?? DoctorFeatureGuard.offlineFallback;
     // Schedule opens with either module; each shows only its own part:
     // booked visits need Appointments, walk-ins need the Queue.
     final apptsOn = DoctorFeatureGuard.isEnabled(modules, 'appointments');

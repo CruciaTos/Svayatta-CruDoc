@@ -1722,6 +1722,10 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
   ImageProvider? _optimisticPhoto;
   bool _optimisticRemoved = false;
 
+  /// Puts the thumbnail up if the sharp copy is slow. Cancelled the moment
+  /// the sharp one lands, so a quick download never shows a soft picture.
+  Timer? _thumbFallback;
+
   @override
   void initState() {
     super.initState();
@@ -1734,9 +1738,18 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
   }
 
   @override
+  void dispose() {
+    _thumbFallback?.cancel();
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant _PatientPosterSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.summary.id != widget.summary.id) {
+      // The pending one is for the patient we just left.
+      _thumbFallback?.cancel();
+      _thumbFallback = null;
       _lastFile = null;
       _resolvedForId = null;
       _downloadingFileId = null;
@@ -1784,16 +1797,40 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
       return;
     }
 
+    // The record carries a tiny inline thumbnail. Blown up to the poster it
+    // reads as a blurred photo, so it only goes on screen when nothing
+    // sharper is coming: the patient's face should never sharpen up in
+    // front of whoever opened the page.
+    final fullCopyComing = file.storagePath.isNotEmpty;
     if (_resolvedForId != file.id || _resolvedPhoto == null) {
-      final thumb = fileThumbBytes(file);
+      final thumb = fullCopyComing ? null : fileThumbBytes(file);
       setState(() {
         _resolvedPhoto = thumb != null ? MemoryImage(thumb) : null;
         _resolvedForId = file.id;
       });
     }
 
-    if (file.storagePath.isEmpty || _downloadingFileId == file.id) return;
+    if (!fullCopyComing || _downloadingFileId == file.id) return;
     _downloadingFileId = file.id;
+    // An empty poster is only better than a soft one for as long as the
+    // sharp copy is actually coming. Past this, show what we have: a slow
+    // network should not leave the page with no face on it at all.
+    _thumbFallback?.cancel();
+    _thumbFallback = Timer(const Duration(milliseconds: 600), () {
+      final thumb = fileThumbBytes(file);
+      if (thumb == null ||
+          !mounted ||
+          _resolvedPhoto != null ||
+          _optimisticRemoved ||
+          widget.summary.id != patientId ||
+          _lastFile?.id != file.id) {
+        return;
+      }
+      setState(() {
+        _resolvedPhoto = MemoryImage(thumb);
+        _resolvedForId = file.id;
+      });
+    });
     try {
       final downloaded = await repo.localCopy(file);
       if (!mounted ||
@@ -1802,13 +1839,46 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
           _optimisticRemoved) {
         return;
       }
+      final image = FileImage(downloaded);
+      // Decoded before it is shown. Handed straight to the poster, a
+      // FileImage paints one empty frame while it decodes, which is the
+      // flicker this whole path is here to avoid.
+      try {
+        await precacheImage(image, context);
+      } catch (_) {
+        // A picture that will not decode is the download's problem, not
+        // this one: fall through and let the poster report it.
+      }
+      if (!mounted ||
+          widget.summary.id != patientId ||
+          _lastFile?.id != file.id ||
+          _optimisticRemoved) {
+        return;
+      }
       setState(() {
-        _resolvedPhoto = FileImage(downloaded);
+        _resolvedPhoto = image;
         _resolvedForId = file.id;
       });
     } catch (e) {
       debugPrint('[PatientPhoto] download failed for ${file.id}: $e');
+      // The download was the only way to a sharp picture, and it is gone.
+      // A soft thumbnail now beats an empty poster: there is nothing
+      // better coming for it to sharpen up in front of.
+      final thumb = fileThumbBytes(file);
+      if (thumb != null &&
+          mounted &&
+          widget.summary.id == patientId &&
+          _lastFile?.id == file.id &&
+          !_optimisticRemoved &&
+          _resolvedPhoto == null) {
+        setState(() {
+          _resolvedPhoto = MemoryImage(thumb);
+          _resolvedForId = file.id;
+        });
+      }
     } finally {
+      _thumbFallback?.cancel();
+      _thumbFallback = null;
       if (_downloadingFileId == file.id) _downloadingFileId = null;
     }
   }

@@ -89,11 +89,13 @@ class DoctorSubscriptionService {
   /// Parses subscription details from a `users/{uid}` document map.
   static DoctorSubscriptionInfo infoFromMap(Map<String, dynamic>? data) {
     if (data == null) {
-      return const DoctorSubscriptionInfo(
+      // Not const any more: the modules are whatever this device last
+      // heard, which is not known until it is asked.
+      return DoctorSubscriptionInfo(
         planName: 'Starter',
         doctorStatus: 'active',
         isExpired: false,
-        enabledModules: DoctorFeatureGuard.defaultModules,
+        enabledModules: DoctorFeatureGuard.offlineFallback,
       );
     }
 
@@ -110,7 +112,7 @@ class DoctorSubscriptionService {
         (data['enabledModules'] as List<dynamic>?)
             ?.map((e) => e.toString().toLowerCase())
             .toList() ??
-        DoctorFeatureGuard.defaultModules;
+        DoctorFeatureGuard.offlineFallback;
 
     DateTime? expiresDate;
     final rawExpires = data['expiresDate'];

@@ -208,7 +208,7 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                 stream: _enabledModules,
                 builder: (context, snapshot) {
                   final modules =
-                      snapshot.data ?? DoctorFeatureGuard.defaultModules;
+                      snapshot.data ?? DoctorFeatureGuard.offlineFallback;
                   // Touches feed the Day dots (a tap's shockwave, a
                   // hold's halo, a drag's trail); they only listen.
                   final fx = MobileDotsFx.instance;

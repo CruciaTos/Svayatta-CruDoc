@@ -533,7 +533,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       stream: _enabledModules,
       builder: (context, snapshot) {
         final enabledModules =
-            snapshot.data ?? DoctorFeatureGuard.defaultModules;
+            snapshot.data ?? DoctorFeatureGuard.offlineFallback;
         final dentist = ref.watch(isDentalProvider);
         final access = ref.watch(clinicAccessProvider).value;
         final shown =

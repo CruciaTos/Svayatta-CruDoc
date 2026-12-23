@@ -20,7 +20,7 @@ class AiAssistanceSection extends ConsumerWidget {
     final c = context.cru;
     final modules =
         ref.watch(doctorEnabledModulesStreamProvider).value ??
-        DoctorFeatureGuard.defaultModules;
+        DoctorFeatureGuard.offlineFallback;
     final isScribeEnabled = DoctorFeatureGuard.isEnabled(
       modules,
       'ai_assistant',

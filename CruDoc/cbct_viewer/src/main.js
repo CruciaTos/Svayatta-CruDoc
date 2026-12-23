@@ -9,6 +9,7 @@ import { init3d, tuning, stillMs, debug3d } from './view3d.js';
 import { meshStats } from './surface.js';
 import { initOverlays } from './overlays.js';
 import { initPlanning } from './planning.js';
+import { initTeeth } from './teeth.js';
 import { initFindings, foundBoxes } from './findings.js';
 import { initPano, panoState, panoSelect, panoLocate, panoSetSlab } from './pano.js';
 import { installSession, fail } from './session.js';
@@ -48,6 +49,7 @@ post({ type: 'boot', version });
 const engineStarted = initEngine(ui.hosts).then(() => {
   init3d(ui);
   initOverlays(ui);
+  initTeeth(ui);
   initPlanning(ui);
   initFindings(ui);
   initPano(ui);

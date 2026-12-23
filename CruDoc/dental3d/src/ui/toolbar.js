@@ -7,7 +7,7 @@ const VIEWS = [['front', 'Front'], ['upper', 'Upper'], ['lower', 'Lower'], ['lef
 const LAYERS = [['bone', 'Bone'], ['upper', 'Upper arch'], ['lower', 'Lower arch']];
 const GUM_STYLES = [['solid', 'Solid'], ['glass', 'Glass'], ['off', 'Off']];
 
-export function createToolbar({ store, actions }) {
+export function createToolbar({ store, actions, openFit }) {
   const pops = [];
   const closeAll = (except) => pops.forEach((p) => { if (p !== except) p.classList.remove('open'); });
   const popBtn = (name, label, content, extra) => {
@@ -73,6 +73,9 @@ export function createToolbar({ store, actions }) {
     h('button', { type: 'button', class: 'pill-btn wide', onclick: () => { actions.resetCamera(); closeAll(); } }, 'Reset view'),
   ]);
 
+  // the patient's own mouth, from a scan or photos
+  const fitBtn = h('button', { class: 'tb-btn', type: 'button', title: 'Fit to patient', 'aria-label': 'Fit to patient', 'data-fit': true, onclick: () => { closeAll(); openFit(); } }, icon('fit'));
+
   // quality
   const qBtns = QUALITY_LEVELS.map((q) => h('button', {
     type: 'button', class: 'pill-btn', 'data-quality': q, onclick: () => { actions.setQuality(q); closeAll(); },
@@ -91,7 +94,7 @@ export function createToolbar({ store, actions }) {
   // patient's chart and be saved over it.
   const inApp = new URLSearchParams(window.location.search).get('app') === '1';
   const el = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Viewer controls' },
-    seg, h('div', { class: 'tb-sep' }), h('div', { class: 'pop-wrap' }, adjustBtn, sliders), ...(inApp ? [] : [wrap(patients)]), wrap(layers), wrap(views), wrap(quality));
+    seg, h('div', { class: 'tb-sep' }), h('div', { class: 'pop-wrap' }, adjustBtn, sliders), ...(inApp ? [] : [wrap(patients)]), wrap(layers), wrap(views), wrap(quality), fitBtn);
   document.addEventListener('click', (e) => { if (!el.contains(e.target)) closeAll(); });
   // keyboard: + / - zoom, 0 resets the view (not while typing)
   window.addEventListener('keydown', (e) => {

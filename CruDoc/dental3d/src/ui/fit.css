@@ -1,0 +1,33 @@
+.fit-panel { position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--canvas); }
+.fit-head { display: flex; align-items: center; gap: 12px; padding: max(8px, env(safe-area-inset-top)) 12px 8px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.fit-title { font-weight: 600; font-size: 15px; flex: 1; white-space: nowrap; }
+.fit-tabs button { min-width: 60px; }
+.fit-work { position: relative; flex: 1; min-height: 0; overflow: hidden; background: linear-gradient(180deg, var(--bg-top), var(--bg-bot)); }
+.fit-canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+.fit-canvas > canvas { display: block; touch-action: none; }
+.fit-photo { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.fit-marks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.fit-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(15, 23, 42, 0.5); font: 600 11px var(--font); color: #fff; text-indent: 13px; line-height: 10px; text-shadow: 0 0 2px #0F172A, 0 0 2px #0F172A, 0 0 3px #0F172A, 0 0 4px #0F172A; }
+.fit-choose { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; text-align: center; }
+.fit-choose p { margin: 4px 0 0; max-width: 420px; font-size: 13px; color: var(--text-2); }
+html.dark .fit-choose p:not(.fit-bad) { color: #C3CBD7; }
+.fit-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 4px; padding: 16px; text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.fit-card b { font-size: 15px; font-weight: 600; }
+.fit-card span { font-size: 13px; color: var(--text-2); }
+.fit-card:hover, .fit-card:focus-visible { border-color: var(--accent); outline: none; }
+.fit-foot { padding: 10px 12px max(12px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--border); }
+.fit-say { min-height: 20px; font-weight: 500; text-align: center; }
+.fit-say.fit-bad, .fit-choose .fit-bad { color: var(--bad); }
+.fit-strip { display: flex; gap: 4px; margin: 8px 0; overflow-x: auto; scrollbar-width: none; }
+.fit-strip::before, .fit-strip::after { content: ''; margin: auto; }
+.fit-tooth { flex: 0 0 40px; height: 40px; border-radius: var(--radius-ctl); border: 1px solid var(--border); background: var(--panel); font-size: 13px; font-weight: 500; }
+.fit-tooth.done { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); border-color: transparent; }
+.fit-tooth.gone { color: var(--text-2); text-decoration: line-through; opacity: 0.6; }
+.fit-tooth.now { border: 2px solid var(--accent); }
+.fit-btns { display: flex; gap: 8px; justify-content: center; }
+.fit-btns .pill-btn { padding: 0 14px; }
+.fit-btns button:disabled { opacity: 0.45; cursor: default; }
+.fit-go { min-height: 44px; padding: 0 22px; border: 0; border-radius: var(--radius-ctl); background: var(--accent); color: #fff; font-weight: 600; }
+.fit-btns .fit-go { min-height: 40px; }
+.fit-chip { position: absolute; left: 12px; top: 12px; z-index: 3; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-panel); font-size: 12px; color: var(--text-2); }
+.fit-chip button { min-height: 32px; padding: 0 10px; border: 0; background: transparent; color: color-mix(in srgb, var(--accent) 70%, var(--text)); font-weight: 600; }

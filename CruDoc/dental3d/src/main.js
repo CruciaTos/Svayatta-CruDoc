@@ -12,6 +12,7 @@ import { createAppearance } from './engine/modes.js';
 import { createExplode } from './engine/explode.js';
 import { applyShape } from './engine/shape.js';
 import { createVisuals } from './treatments/visuals.js';
+import { createFitPanel } from './ui/fitPanel.js';
 import { createPlayer } from './treatments/player.js';
 import { createTimeline } from './ui/timeline.js';
 import { createCameraRig } from './engine/camera.js';
@@ -97,7 +98,7 @@ async function boot() {
     stage.invalidate();
   });
 
-  const toolbar = createToolbar({ store, actions });
+  const toolbar = createToolbar({ store, actions, openFit: () => fitPanel.open() });
   const inspector = createInspector({ store, actions, registry, player });
   // Bottom stack (first child = lowest): toolbar, timeline, explainer.
   const dock = h('div', { class: 'dock' }, toolbar.el, timeline.el, player.el);
@@ -109,7 +110,10 @@ async function boot() {
   app.append(inspector.el);
 
   const { bridge, markReady } = createBridge({ store, actions, registry });
+  const fitPanel = createFitPanel({ store, bridge, host: app });
+  stageEl.append(fitPanel.chip);
   window.__dental3d = {
+    fitPanel,
     stats: () => stage.stats(),
     store, registry, stage, gums, explode, cameraRig, actions, quality, appearance,
     placeholder,

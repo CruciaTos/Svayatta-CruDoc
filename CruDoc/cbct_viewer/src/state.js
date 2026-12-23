@@ -2,6 +2,8 @@
 // writes back what it learns (window/level drags, hovered position...).
 // set() merges one level deep for object values and notifies once, synchronously.
 
+import { emptyTeeth } from './teethmarks.js';
+
 export const state = {
   meta: null,
   display: null, // { title, chip, badge }
@@ -14,9 +16,10 @@ export const state = {
   panelOpen: true,
   helpOpen: false,
   overlays: true,
-  tool: 'crosshair', // crosshair pan zoom wl length angle ellipse nerve
+  tool: 'crosshair', // crosshair pan zoom wl length angle ellipse nerve teeth
   // Implant plan (planning.js): nerve canal points per side and implants, world mm.
   plan: { nerves: { right: [], left: [] }, side: 'right', implants: [], selected: -1, follow: true },
+  teeth: emptyTeeth(), // tooth marks for the 3D mouth (teeth.js)
   contrast: { preset: 'bone', low: -600, high: 3000, invert: false },
   slab: { mode: 'thin', thickness: 0 }, // thin mip mean minip
   view3d: { preset: 'bone', threshold: 0, opacity: 100, soft: 40, cut: 'off', cutFlip: false }, // soft: 0 crisp .. 100 smooth

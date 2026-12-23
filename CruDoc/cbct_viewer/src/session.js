@@ -9,6 +9,8 @@ import { refresh3D, aim3d, solidify, prepareSolidify, close3d } from './view3d.j
 import { initLod, evaluateLod } from './lod.js';
 import { validPreset } from './presets3d.js';
 import { scheduleUpdate } from './overlays.js';
+import { restoreTeeth } from './teethmarks.js';
+import { chartMissing } from './teeth.js';
 
 const POSTER_FILE = { axial: 'poster_axial.png', coronal: 'poster_coronal.png', sagittal: 'poster_sagittal.png', threeD: 'poster_3d.png' };
 const STAGGER_ORDER = ['axial', 'coronal', 'sagittal', 'threeD'];
@@ -154,7 +156,8 @@ function applySavedUi(saved, meta) {
     selected: -1,
     follow: true,
   };
-  if (patch.tool === 'nerve') patch.tool = 'crosshair'; // tracing is never left on between visits
+  patch.teeth = restoreTeeth(saved && saved.teeth, chartMissing);
+  if (patch.tool === 'nerve' || patch.tool === 'teeth') patch.tool = 'crosshair'; // tracing is never left on between visits
   // A look this kind of scan does not have (an older save, or the default "bone" on an MR).
   patch.view3d = { ...(patch.view3d || {}), preset: validPreset(meta, (patch.view3d && patch.view3d.preset) || state.view3d.preset) };
   if (window.innerWidth < 1100 && !(saved && saved.panelOpen !== undefined)) patch.panelOpen = false;
@@ -223,9 +226,9 @@ async function swapToFull(voxels, geo, hadPreview, onlyFull, saved, first, split
 // ───────────────────────── Saving ─────────────────────────
 
 function snapshotState() {
-  const { layout, focus, panelOpen, tool, overlays, contrast, slab, view3d, plan } = state;
+  const { layout, focus, panelOpen, tool, overlays, contrast, slab, view3d, plan, teeth } = state;
   const v = core.volumeId ? captureView() : { cameras: null, centre: null };
-  return { version: 1, layout, focus, panelOpen, tool, overlays, contrast: { ...contrast }, slab: { ...slab }, view3d: { ...view3d }, plan: { nerves: plan.nerves, implants: plan.implants }, cameras: v.cameras, centre: v.centre, posters: savedPosters, savedAt: new Date().toISOString() };
+  return { version: 1, layout, focus, panelOpen, tool, overlays, contrast: { ...contrast }, slab: { ...slab }, view3d: { ...view3d }, plan: { nerves: plan.nerves, implants: plan.implants }, teeth: { marks: teeth.marks, missing: teeth.missing, sides: teeth.sides }, cameras: v.cameras, centre: v.centre, posters: savedPosters, savedAt: new Date().toISOString() };
 }
 
 async function put(name, body) {
@@ -248,7 +251,7 @@ function wireAutosave() {
     saveTimer = setTimeout(saveState, 2000);
   };
   subscribe((s, changed) => {
-    if (['layout', 'focus', 'panelOpen', 'tool', 'overlays', 'contrast', 'slab', 'view3d', 'plan'].some((k) => changed.has(k))) later();
+    if (['layout', 'focus', 'panelOpen', 'tool', 'overlays', 'contrast', 'slab', 'view3d', 'plan', 'teeth'].some((k) => changed.has(k))) later();
   });
 }
 

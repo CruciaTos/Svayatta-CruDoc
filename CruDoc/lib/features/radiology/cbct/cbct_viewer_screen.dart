@@ -10,6 +10,10 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/features/dental/explain3d/dental3d_screen.dart';
+import 'package:doctor_management_app/features/dental/explain3d/dental3d_snapshot.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_device.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_pack.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_poster_layer.dart';
@@ -52,6 +56,12 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
   Color? _background;
   InAppWebViewController? _web;
   bool _saved = false;
+  String _patientId = '';
+  String _patientName = '';
+
+  /// The 3D mouth is open on top: the scan is closed meanwhile (a tablet
+  /// cannot hold both) and comes back as it was left.
+  bool _away = false;
 
   /// Asks the page to save fresh posters and its view state (it answers within
   /// 300 ms), then leaves. System back, Esc and the page's back button all end here.
@@ -149,11 +159,14 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
       final device = CbctDevice.deviceClass(context);
       final reduced = MediaQuery.disableAnimationsOf(context);
       final badge = await _badge(study, dir);
+      final fit = await _fitParams(study);
       if (!mounted) return;
       setState(() {
         _token = opened.token;
         _packDir = dir;
         _meta = meta;
+        _patientId = study.patientId;
+        _patientName = study.patientName;
         _url = opened.page.replace(
           queryParameters: {
             'base': opened.base,
@@ -165,6 +178,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
             'device': device.name,
             'first': hasState ? '0' : '1',
             'reduced': reduced ? '1' : '0',
+            ...fit,
           },
         );
       });
@@ -174,6 +188,75 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
         setState(() => _error = 'The 3D viewer could not read this scan.');
       }
     }
+  }
+
+  /// Marking teeth for the 3D mouth, for dentists who chart: `fit=1`, or `link`
+  /// while the scan has no patient; `gone` = teeth the chart says are missing.
+  Future<Map<String, String>> _fitParams(RadStudy study) async {
+    if (!ref.read(isDentistProvider)) return const {};
+    if (study.patientId.isEmpty) return const {'fit': 'link'};
+    var gone = const <String>[];
+    try {
+      final chart = buildDental3dSnapshot(
+        await ref.read(patientToothChartProvider(study.patientId).future),
+      );
+      gone = [
+        for (final e in (chart['teeth'] as Map<String, dynamic>).entries)
+          if ((e.value as Map)['present'] == false) e.key,
+      ];
+    } on Object {
+      // Without the chart the dentist marks the missing teeth on the scan.
+    }
+    return {'fit': '1', if (gone.isNotEmpty) 'gone': gone.join(',')};
+  }
+
+  /// "Fit 3D mouth": saves and closes the scan, opens the patient's 3D mouth
+  /// with the marked positions, and brings the scan back afterwards (with the
+  /// reason, when the marks were refused).
+  Future<void> _fitMouth(Map<dynamic, dynamic> msg) async {
+    final url = _url;
+    if (_away || url == null || _patientId.isEmpty) return;
+    _away = true;
+    final request = (jsonDecode(jsonEncode(msg)) as Map<String, dynamic>)
+      ..remove('type');
+    try {
+      await _web
+          ?.callAsyncJavaScript(
+            functionBody:
+                'if (window.CbctViewer) await window.CbctViewer.prepareClose();',
+          )
+          .timeout(const Duration(milliseconds: 1500));
+    } on Object {
+      // The marks were also saved while they were made.
+    }
+    if (!mounted) return;
+    setState(() => _web = null);
+    final theme = Theme.of(context);
+    final refused = await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<String>(
+        builder: (_) => Theme(
+          data: theme,
+          child: Dental3dScreen(
+            patientId: _patientId,
+            patientName: _patientName,
+            fitRequest: request,
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _away = false;
+      _shown = false;
+      _url = url.replace(
+        queryParameters: {
+          for (final e in url.queryParameters.entries)
+            if (e.key != 'note') e.key: e.value,
+          'first': '0',
+          'note': ?refused,
+        },
+      );
+    });
   }
 
   /// "CBCT · Maker Model · 22 Jul 2026 · 40 × 40 × 40 mm"
@@ -231,6 +314,8 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
             ),
           );
         }
+      case 'fit-teeth':
+        unawaited(_fitMouth(msg));
       case 'error':
         debugPrint('[cbct] viewer error: ${msg['message']}');
         _hidePosters();
@@ -294,6 +379,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
         ),
       );
     }
+    if (_away && _web == null) return Scaffold(backgroundColor: c.canvas);
     final url = _url;
     if (url == null) {
       final packing =

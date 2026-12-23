@@ -474,7 +474,7 @@ export function mountChrome(root) {
   // ---- status bar, help, messages ----
   const readout = h('span', { class: 'readout' });
   const status = h('footer', { class: 'status' }, readout, h('span', { class: 'net', text: 'No network access' }));
-  const sheet = h('div', { class: 'sheet' }, h('h2', { text: 'Shortcuts' }), SHORTCUTS.map(([k, d]) => h('div', { class: 'row' }, h('kbd', { text: k }), h('span', { text: d }))));
+  const sheet = h('div', { class: 'sheet' }, h('h2', { text: 'Shortcuts' }), [...SHORTCUTS, ...(/[?&]fit=1/.test(location.search) ? [['T', 'Mark teeth for the 3D mouth']] : [])].map(([k, d]) => h('div', { class: 'row' }, h('kbd', { text: k }), h('span', { text: d }))));
   const help = h('div', { class: 'help', onclick: (e) => e.target === help && set({ helpOpen: false }) }, sheet);
   const msg = h('div', { class: 'msg', text: 'Loading scan…' });
   root.append(bar, progress, main, status, help, msg);

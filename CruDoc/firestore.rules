@@ -826,6 +826,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // The exercises sent to a patient, behind their private link
+    // (functions/src/care). Server only: the page reads it through carePage.
+    match /care_pages/{patientId} {
+      allow read, write: if false;
+    }
+
     // Which uid holds each @handle; the function's uniqueness check only.
     match /doctor_handles/{handle} {
       allow read, write: if false;

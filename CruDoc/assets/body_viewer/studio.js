@@ -12,7 +12,7 @@ const {Q,where}=T,$=s=>document.querySelector(s),$$=s=>[...document.querySelecto
 const label=p=>app.sideOf(p)+(p.side==='M'?app.nice(p):low(app.nice(p)));
 const STATUS={affected:'Affected',improving:'Improving',resolved:'Resolved'};
 /* kept: what this model does not know stays in the record. quiet: the app has just sent this, so it is not told about it again */
-let edit=true,title='',choose=false,quiet=true,kept=[],keptE=[],keptT=[];
+let edit=true,title='',choose=false,send=false,quiet=true,kept=[],keptE=[],keptT=[];
 
 /* ---------- what goes back to the app ---------- */
 const saveFindings=()=>quiet||say({type:'findings',list:[...app.find.map(f=>({id:f.id,status:f.status,condition:f.issue||'',pain:f.pain||0,treatment:f.treat||'',at:f.saved===null?null:f.at.toArray().map(v=>+v.toFixed(4))})),...kept]});
@@ -28,11 +28,11 @@ const make=f=>{if(app.find.includes(f))return f;f.status??='affected';f.issue??=
 hook.card=()=>{const K=$('#card');if(!K)return;const f=app.sel;K.scrollTop=0;
  if(!f){const F=app.find,line=(k,i,b,s,e='')=>`<button class="line" data-${k}="${i}"><span><b>${b}</b>${s?`<small>${s}</small>`:''}</span>${e}</button>`;
   const n=(l,w)=>l.length?`${l.length} ${w}${l.length>1?'s':''}`:'',sum=[n(F,'finding'),n(P.list,'exercise'),n(Q.list,'treatment')].filter(Boolean).join(', ');
-  K.innerHTML=`<div class="top"><h2>${title||'This session'}</h2><button class="nm"><b>${title||'This session'}${CH}</b><small>${sum||(edit?'Tap the body to add a finding':'Nothing recorded')}</small></button>${choose?'<button class="go" id="other">Change</button>':''}</div>
+  K.innerHTML=`<div class="top"><h2>${title||'This session'}</h2><button class="nm"><b>${title||'This session'}${CH}</b><small>${sum||(edit?'Tap the body to add a finding':'Nothing recorded')}</small></button>${send&&sum.match(/exer|treat/)?'<button class="go" id="send">Send</button>':''}${choose?'<button class="go" id="other">Change</button>':''}</div>
   <div class="sec"><h3>Findings</h3></div>${F.map((f,i)=>line('f',i,label(S.byId.get(f.id)),[f.issue,f.pain?`Pain ${f.pain} of 10`:'',f.treat].filter(Boolean).join(' · '),`<em class="${f.status==='resolved'?'ok':f.status==='improving'?'':'bad'}">${STATUS[f.status]}</em>`)).join('')}${edit||!F.length?`<p class="note">${edit?'Tap a muscle, bone, ligament or nerve to add one.':'Nothing recorded.'}</p>`:''}
   <div class="sec"><h3>Exercises</h3>${edit?'<button data-go="exercise">Add</button>':''}</div>${P.list.map((id,i)=>line('e',i,ALL.find(x=>x.id===id).name,dose(ALL.find(x=>x.id===id)))).join('')||'<p class="note">None yet.</p>'}
   <div class="sec"><h3>Treatments</h3>${edit?'<button data-go="treat">Add</button>':''}</div>${Q.list.map((t,i)=>line('t',i,TREATS.find(x=>x.id===t.id).name,where(t))).join('')||'<p class="note">None yet.</p>'}`;
-  const oth=$('#other');if(oth)oth.onclick=()=>say({type:'sessions'});K.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>app.choose(F[+b.dataset.f]));
+  const snd=$('#send');if(snd)snd.onclick=()=>say({type:'send'});const oth=$('#other');if(oth)oth.onclick=()=>say({type:'sessions'});K.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>app.choose(F[+b.dataset.f]));
   K.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const id=P.list[+b.dataset.e];P.tab='plan';setMode('exercise');rows();open(id)});
   K.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{const t=Q.list[+b.dataset.t];Q.tab='plan';setMode('treat');T.openGiven(t)});
   K.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{P.tab=Q.tab='all';setMode(b.dataset.go);if(b.dataset.go==='exercise')rows();openList(true)});return}
@@ -80,7 +80,7 @@ const spot=p=>{const c=V(...p.c),q=V();let b=null,d=1e9;for(let i=0;i<p.vc;i+=Ma
 window.body={
  theme(t){const r=document.documentElement.style;for(const k in t)if(k!=='top'&&k!=='bottom')r.setProperty('--'+k,t[k]);r.colorScheme=col(t.panel)[0]<.5?'dark':'light';r.setProperty('--veil',t.panel+'99');setGround([col(t.top),col(t.bottom)])},
  /* full screen on a phone: room for the status bar, and its own back and session buttons */
- frame(o){const r=document.documentElement.style;r.setProperty('--st',(o.top||0)+'px');r.setProperty('--sb',(o.bottom||0)+'px');choose=!!o.own;$('#out').hidden=!o.own;hook.card();fitted()},
+ frame(o){const r=document.documentElement.style;r.setProperty('--st',(o.top||0)+'px');r.setProperty('--sb',(o.bottom||0)+'px');choose=!!o.own;send=!!o.send;$('#out').hidden=!o.own;hook.card();fitted()},
  /* one session: its findings, exercises and treatments */
  session(o){quiet=true;edit=P.edit=Q.edit=o.edit!==false;title=o.title||'';
   app.find.length=0;kept=[];keptE=[];keptT=(o.treatments||[]).filter(t=>!TREATS.some(x=>x.id===t.id));

@@ -54,6 +54,11 @@ class BodySession {
     for (final t in _list('treatments')) SessionTreatment(t),
   ];
 
+  /// When it last went to the patient, if it did.
+  DateTime? get sentAt => DateTime.tryParse(record?.str('sentAt') ?? '');
+
+  bool get isEmpty => exercises.isEmpty && treatments.isEmpty;
+
   /// "2 exercises, 1 treatment", or empty.
   String get summary {
     String n(int c, String w) => c == 0 ? '' : '$c $w${c == 1 ? '' : 's'}';
@@ -253,6 +258,21 @@ class BodySessionBook {
 
   void setTreatments(BodySession s, List<Map<String, dynamic>> list) =>
       _put(s, 'treatments', list);
+
+  /// Notes when [s] went to the patient; null when their link was closed.
+  void setSent(BodySession s, DateTime? at) {
+    final old = sessions.where((e) => e.key == s.key).firstOrNull?.record;
+    if (old == null) return;
+    final next = old.copyWith(
+      data: {...old.data, 'sentAt': at?.toIso8601String() ?? ''},
+    );
+    _records = [
+      next,
+      for (final r in _records)
+        if (r.id != next.id) r,
+    ];
+    _store(next);
+  }
 
   void _put(BodySession s, String key, List<Map<String, dynamic>> list) {
     final old = sessions.where((e) => e.key == s.key).firstOrNull?.record;

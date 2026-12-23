@@ -15,7 +15,39 @@ ToothModelShape? toothModelShapeFor(String tooth) {
   final q = adult.codeUnitAt(0) - 48;
   final p = adult.codeUnitAt(1) - 48;
   final fdiRight = (q == 1 || q == 2) ? 10 + p : 40 + p;
-  return toothModelShapes[fdiRight];
+  final shape = toothModelShapes[fdiRight];
+  if (shape == null || adult == tooth) return shape;
+  return _milkShapes.putIfAbsent(tooth, () => _milkShape(shape, tooth));
+}
+
+final Map<String, ToothModelShape> _milkShapes = {};
+
+/// The adult shape standing in for milk [tooth], brought to that tooth's own
+/// width, length and depth. The picture follows, as it is drawn in the same box.
+ToothModelShape _milkShape(ToothModelShape m, String tooth) {
+  final spec = ToothSpec.of(tooth);
+  final crown = _pathFromOffsets(m.buccalCrown).getBounds();
+  final roots = _pathFromOffsets(m.buccalRoots).getBounds();
+  final bite = _pathFromOffsets(m.occlusalOutline).getBounds();
+  final x = spec.md / crown.width;
+  final y = (spec.crown + spec.root) / roots.bottom;
+  final z = spec.bl / bite.height;
+  List<Offset> pts(List<Offset> l, double v) => [
+    for (final p in l) p.scale(x, v),
+  ];
+  Rect box(Rect r, double v) =>
+      Rect.fromLTRB(r.left * x, r.top * v, r.right * x, r.bottom * v);
+  return ToothModelShape(
+    fdi: m.fdi,
+    buccalCrown: pts(m.buccalCrown, y),
+    buccalRoots: pts(m.buccalRoots, y),
+    buccalPulp: pts(m.buccalPulp, y),
+    buccalNeck: pts(m.buccalNeck, y),
+    buccalCanals: [for (final c in m.buccalCanals) pts(c, y)],
+    buccalImageBox: box(m.buccalImageBox, y),
+    occlusalOutline: pts(m.occlusalOutline, z),
+    occlusalImageBox: box(m.occlusalImageBox, z),
+  );
 }
 
 Path _pathFromOffsets(List<Offset> pts) {
@@ -1290,17 +1322,7 @@ class BuccalShape {
 
   /// The neck line, distal to mesial.
   late final List<Offset> neck = model != null
-      ? () {
-          final nl = model!.buccalNeckLeft;
-          final nr = model!.buccalNeckRight;
-          final xMid = (nl.dx + nr.dx) / 2;
-          final wHalf = (nr.dx - nl.dx).abs() / 2;
-          final yBase = (nl.dy + nr.dy) / 2;
-          return [
-            for (final u in const [-1.0, -0.66, -0.33, 0.0, 0.33, 0.66, 1.0])
-              at(xMid + u * wHalf, yBase + 1.0 * (1.0 - u * u)),
-          ];
-        }()
+      ? [for (final p in model!.buccalNeck) at(p.dx, p.dy)]
       : [
           for (final u in const [-1.0, -0.66, -0.33, 0.0, 0.33, 0.66, 1.0])
             at(u * _cervix * _w, cejY(u * _cervix * _w)),

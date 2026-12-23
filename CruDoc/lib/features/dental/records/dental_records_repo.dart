@@ -147,6 +147,11 @@ abstract final class RecKind {
   /// and a log that averaged them could not answer what was actually given.
   static const physioModality = 'physioModality';
 
+  /// The supplies each physio treatment usually takes, and the stock items
+  /// they come from `{kits: {treatmentId: [supply]}, links: {name: itemId}}`
+  /// (patientId = '', clinic-wide).
+  static const physioKits = 'physioKits';
+
   /// Homeopathy dose plan `{remedy, potency, pattern, days?, reviewOn, note,
   /// recallId?}` (patientId = patient).
   static const homeoDosePlan = 'homeoDosePlan';

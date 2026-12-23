@@ -39,7 +39,7 @@ class BodyController extends ChangeNotifier {
 
   /// The full-screen page changed something, or asks for the app: `findings`,
   /// `exercises` or `treatments` with the whole new list, `back`,
-  /// `sessions`, `send`.
+  /// `sessions`, `send`, or `supplies` with the treatment it is about.
   void Function(String type, List<Map<String, dynamic>> list)? onPage;
 
   /// Runs `body.[fn]([arg])` in the viewer, now or once it is ready.
@@ -106,7 +106,8 @@ class BodyController extends ChangeNotifier {
           'treatments' ||
           'back' ||
           'sessions' ||
-          'send':
+          'send' ||
+          'supplies':
         onPage?.call(m['type'] as String, [
           for (final e in (m['list'] as List? ?? const []))
             Map<String, dynamic>.from(e as Map),

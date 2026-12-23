@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/therapy/body/body_models.dart';
+import 'package:doctor_management_app/features/therapy/data/session_machines.dart';
+import 'package:doctor_management_app/features/therapy/data/session_supplies.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 
 /// A treatment given in a session: which one, and where on the body.
@@ -12,6 +14,8 @@ class SessionTreatment {
   /// `{id, name, area, side, place, at?, n?, part?}`, as the 3D page made it.
   final Map<String, dynamic> data;
 
+  String get id => data['id'] as String? ?? '';
+  String get key => treatmentKey(data);
   String get name => data['name'] as String? ?? '';
 
   /// "Shoulder, right".
@@ -54,6 +58,9 @@ class BodySession {
     for (final t in _list('treatments')) SessionTreatment(t),
   ];
 
+  /// What each treatment used up, by [SessionTreatment.key].
+  Map<String, List<Supply>> get supplies => suppliesOf(record?.data);
+
   /// When it last went to the patient, if it did.
   DateTime? get sentAt => DateTime.tryParse(record?.str('sentAt') ?? '');
 
@@ -83,6 +90,8 @@ class BodySessionBook {
     required this.patientId,
     required this.clock,
     this.visits = const [],
+    this.supplies,
+    this.machines,
     this.onError,
   });
 
@@ -91,6 +100,12 @@ class BodySessionBook {
   final String patientId;
   final DateTime Function() clock;
   final void Function(Object error)? onError;
+
+  /// Fills in what each treatment uses and takes it off the stock.
+  final SupplyStore? supplies;
+
+  /// Keeps the electrotherapy log in step with the treatments.
+  final SessionMachineLog? machines;
 
   /// The patient's visits; may arrive after the records do.
   List<Visit> visits;
@@ -103,6 +118,7 @@ class BodySessionBook {
   Future<void> get saved => _saving;
 
   Future<void> load() async {
+    await supplies?.load();
     final chart = await repo.forPatient(
       doctorId,
       patientId,
@@ -226,7 +242,7 @@ class BodySessionBook {
   /// Changing findings from today on changes the live chart, and today's
   /// session keeps a copy. In a past session only that session changes.
   void setFindings(BodySession s, List<Map<String, dynamic>> list) {
-    if (_past(s)) return _put(s, 'findings', list);
+    if (_past(s)) return _put(s, {'findings': list});
     _keepOldChart();
     final data = {'findings': list};
     final chart =
@@ -234,7 +250,7 @@ class BodySessionBook {
         DentalRecord.create(patientId, RecKind.muscleChart, data);
     _chart = chart;
     _store(chart);
-    _put(today, 'findings', list);
+    _put(today, {'findings': list});
   }
 
   /// A chart made before sessions kept copies: file it under the day it was
@@ -247,17 +263,86 @@ class BodySessionBook {
     final session =
         sessions.where((s) => _day(s.at) == day).firstOrNull ??
         BodySession(visitId: '', at: old.updatedAt, label: '');
-    _put(session, 'findings', [
-      for (final f in (old.data['findings'] as List? ?? const []))
-        Map<String, dynamic>.from(f as Map),
-    ]);
+    _put(session, {
+      'findings': [
+        for (final f in (old.data['findings'] as List? ?? const []))
+          Map<String, dynamic>.from(f as Map),
+      ],
+    });
+  }
+
+  /// What the patient had the time before [s] and does not have in it yet:
+  /// suggestions, for the physio to take one by one. None for a past day.
+  ({String label, List<HepItem> exercises, List<SessionTreatment> treatments})?
+  lastTime(BodySession s) {
+    if (_past(s)) return null;
+    final last = sessions
+        .where((e) => _day(e.at).isBefore(_day(s.at)) && !e.isEmpty)
+        .firstOrNull;
+    if (last == null) return null;
+    final has = {for (final e in s.exercises) e.exerciseId};
+    final had = {for (final t in s.treatments) t.key};
+    return (
+      label: last.label,
+      exercises: [
+        for (final e in last.exercises)
+          if (!has.contains(e.exerciseId)) e,
+      ],
+      treatments: [
+        for (final t in last.treatments)
+          if (!had.contains(t.key)) t,
+      ],
+    );
   }
 
   void setExercises(BodySession s, List<Map<String, dynamic>> list) =>
-      _put(s, 'exercises', list);
+      _put(s, {'exercises': list});
 
-  void setTreatments(BodySession s, List<Map<String, dynamic>> list) =>
-      _put(s, 'treatments', list);
+  void setTreatments(BodySession s, List<Map<String, dynamic>> list) {
+    final old = sessions.where((e) => e.key == s.key).firstOrNull;
+    final had = {for (final t in old?.treatments ?? const []) t.key};
+    final used = old?.supplies ?? const {};
+    _put(s, {
+      'treatments': list,
+      if (supplies != null)
+        'supplies': _json({
+          for (final t in list)
+            // One from before supplies were kept stays without them.
+            treatmentKey(t):
+                ?(used[treatmentKey(t)] ??
+                (had.contains(treatmentKey(t)) ? null : _usual(t))),
+        }),
+    });
+  }
+
+  /// What treatment [t] used the last time this patient had it, else what
+  /// the clinic usually takes.
+  List<Supply> _usual(Map<String, dynamic> t) {
+    final kits = supplies!.kits, id = t['id'] as String? ?? '';
+    final past = [..._records]
+      ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+    for (final r in past) {
+      for (final e in suppliesOf(r.data).entries) {
+        if (e.key.split('|').first != id) continue;
+        return kits.linked([
+          for (final s in e.value) s.open ? s.copyWith(qty: 0) : s,
+        ]);
+      }
+    }
+    return kits.linked(kits.usual(id));
+  }
+
+  void setSupplies(BodySession s, String key, List<Supply> list) {
+    final old = sessions.where((e) => e.key == s.key).firstOrNull;
+    if (old?.record == null) return;
+    _put(s, {
+      'supplies': _json({...old!.supplies, key: list}),
+    });
+  }
+
+  static Map<String, dynamic> _json(Map<String, List<Supply>> m) => {
+    for (final e in m.entries) e.key: [for (final s in e.value) s.toJson()],
+  };
 
   /// Notes when [s] went to the patient; null when their link was closed.
   void setSent(BodySession s, DateTime? at) {
@@ -271,14 +356,19 @@ class BodySessionBook {
       for (final r in _records)
         if (r.id != next.id) r,
     ];
-    _store(next);
+    _store(next, was: old);
   }
 
-  void _put(BodySession s, String key, List<Map<String, dynamic>> list) {
+  void _put(BodySession s, Map<String, dynamic> change) {
     final old = sessions.where((e) => e.key == s.key).firstOrNull?.record;
     // Nothing to write down about a session nothing was given in.
-    if (old == null && list.isEmpty) return;
-    final data = {...?old?.data, 'visitId': s.visitId, key: list};
+    if (old == null &&
+        change.values.every(
+          (v) => v is List ? v.isEmpty : (v as Map).isEmpty,
+        )) {
+      return;
+    }
+    final data = {...?old?.data, 'visitId': s.visitId, ...change};
     final next =
         old?.copyWith(data: data, recordedAt: s.at) ??
         DentalRecord.create(patientId, RecKind.physioSession, data, at: s.at);
@@ -287,14 +377,18 @@ class BodySessionBook {
       for (final r in _records)
         if (r.id != next.id) r,
     ];
-    _store(next);
+    _store(next, was: old);
   }
 
   /// One after the other, so an older copy never lands on a newer one.
-  void _store(DentalRecord r) {
+  void _store(DentalRecord r, {DentalRecord? was}) {
     _saving = _saving.then((_) async {
       try {
         await repo.save(doctorId, r);
+        if (r.kind == RecKind.physioSession) {
+          await supplies?.take(was, r);
+          await machines?.follow(was, r);
+        }
       } catch (e) {
         onError?.call(e);
       }

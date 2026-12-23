@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:doctor_management_app/core/database/local_database.dart';
 import 'package:doctor_management_app/core/errors/inventory_exceptions.dart';
@@ -261,6 +262,67 @@ class InventoryLocalService {
     return recorded;
   }
 
+  /// Sets how much one use took, as a single `dispense` row that is changed
+  /// in place: [use]'s id names the use, so saying the same thing twice takes
+  /// nothing twice, and a use of 0 gives everything back.
+  ///
+  /// Never goes below zero: when the count was wrong it takes what is there,
+  /// and remembers only that. Nothing happens for a deleted item.
+  Future<void> setUsage(StockTransactionModel use) async {
+    final db = await _databaseService.localDatabase;
+    await db.transaction((txn) async {
+      final medicine = (await txn.query(
+        'medicines',
+        where: 'id = ? AND doctorId = ? AND isActive = 1',
+        whereArgs: [use.medicineId, _currentDoctorId()],
+        limit: 1,
+      )).firstOrNull;
+      if (medicine == null) return;
+      final row = (await txn.query(
+        'stock_transactions',
+        where: 'id = ? AND doctorId = ?',
+        whereArgs: [use.id, _currentDoctorId()],
+        limit: 1,
+      )).firstOrNull;
+      final had = row != null && row['isActive'] == 1
+          ? (row['quantity'] as num?)?.toInt() ?? 0
+          : 0;
+      final stock = (medicine['currentStock'] as num?)?.toInt() ?? 0;
+      final take = math.min(use.quantity - had, math.max(stock, 0));
+      if (take == 0) return;
+      final now = _dateTimeToMillis(DateTime.now());
+      final next = {
+        ..._transactionToRow(use),
+        'quantity': had + take,
+        'resultingStock': stock - take,
+        'isActive': had + take > 0 ? 1 : 0,
+        'updatedAt': now,
+      };
+      if (row == null) {
+        await txn.insert('stock_transactions', next);
+      } else {
+        await txn.update(
+          'stock_transactions',
+          next,
+          where: 'id = ?',
+          whereArgs: [use.id],
+        );
+      }
+      await txn.update(
+        'medicines',
+        {
+          'currentStock': stock - take,
+          'syncStatus': 'pending',
+          'updatedAt': now,
+        },
+        where: 'id = ? AND doctorId = ?',
+        whereArgs: [use.medicineId, _currentDoctorId()],
+      );
+    });
+    await _emitMedicines();
+    await _emitRecentTransactions();
+  }
+
   Future<List<StockTransactionModel>> getTransactionsForMedicine(
     String medicineId,
   ) async {
@@ -341,7 +403,9 @@ class InventoryLocalService {
         limit: kRecentTransactionsLimit,
       );
       if (!_recentTransactionsController.isClosed) {
-        _recentTransactionsController.add(rows.map(_transactionFromRow).toList());
+        _recentTransactionsController.add(
+          rows.map(_transactionFromRow).toList(),
+        );
       }
     } catch (_) {
       // Non-fatal if database is closed or transitioning

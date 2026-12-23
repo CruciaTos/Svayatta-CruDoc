@@ -305,6 +305,34 @@ class InventoryRepository {
     return recorded;
   }
 
+  /// Sets how much of a medicine one use took (see
+  /// [InventoryLocalService.setUsage]). Not on web, where sessions, which
+  /// use it, are not kept.
+  Future<void> setUsage({
+    required String usageId,
+    required String medicineId,
+    required int quantity,
+    required DateTime at,
+    String? visitId,
+    String? note,
+  }) async {
+    final now = DateTime.now();
+    await _localService.setUsage(
+      StockTransactionModel(
+        id: usageId,
+        medicineId: medicineId,
+        doctorId: _currentDoctorId,
+        type: StockTransactionType.dispense,
+        quantity: quantity,
+        resultingStock: 0, // worked out by the local service
+        note: note,
+        linkedVisitId: visitId == null || visitId.isEmpty ? null : visitId,
+        createdAt: at.isAfter(now) ? now : at,
+      ),
+    );
+    unawaited(_syncService.triggerPostWriteSync());
+  }
+
   /// Purchases of the active medicines (restocks carrying a bill, batch or
   /// cost), oldest first: the batches received. Only [billKey]'s when
   /// given, to tell whether a bill is already in the inventory.

@@ -47,6 +47,11 @@ import 'package:doctor_management_app/features/dental/presentation/providers/den
     show dentalDoctorIdProvider;
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
+import 'package:doctor_management_app/features/therapy/data/session_machines.dart';
+import 'package:doctor_management_app/features/therapy/data/session_note_draft.dart';
+import 'package:doctor_management_app/features/therapy/data/session_supplies.dart';
+import 'package:doctor_management_app/features/therapy/domain/modality_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/modality_card.dart';
 import 'package:doctor_management_app/features/therapy/data/physio_providers.dart';
 import 'package:doctor_management_app/features/therapy/presentation/body_studio_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/send_session_dialog.dart';
@@ -561,6 +566,14 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
               )
         : const <PatientFile>[];
 
+    final draft = isPhysio && canWrite
+        ? sessionNoteDraft(
+            _givenIn(ref, widget.patient.id, visit.id),
+            machines: _machines(ref, widget.patient.id),
+            note: _note.text,
+          )
+        : '';
+
     final t = visit.scheduledStart;
     final upcoming = t.isAfter(now);
     final status = PatientsBuilder.visitStatus(visit, now);
@@ -750,6 +763,15 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
                     ),
                   ),
                 ),
+              if (canWrite && draft.isNotEmpty)
+                _NoteDraft(
+                  text: draft,
+                  onAdd: () {
+                    final had = _note.text.trimRight();
+                    _note.text = had.isEmpty ? draft : '$had\n\n$draft';
+                    _noteChanged(_note.text);
+                  },
+                ),
               _NoteField(
                 controller: _note,
                 readOnly: !canWrite,
@@ -874,6 +896,77 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
 /// then its content. Content lines up with the dialog title; [rows] lets
 /// pressable rows run 8 px wider so their hover fill has room and their
 /// text still lines up.
+/// What the 3D body recorded for a visit; empty when nothing was.
+BodySession _givenIn(WidgetRef ref, String patientId, String visitId) =>
+    BodySession(
+      visitId: visitId,
+      at: DateTime.now(),
+      label: '',
+      record:
+          (ref
+                      .watch(
+                        patientRecordsProvider((
+                          patientId: patientId,
+                          kind: RecKind.physioSession,
+                        )),
+                      )
+                      .value ??
+                  const <DentalRecord>[])
+              .where((r) => r.str('visitId') == visitId)
+              .fold<DentalRecord?>(
+                null,
+                (a, b) => a == null || b.updatedAt.isAfter(a.updatedAt) ? b : a,
+              ),
+    );
+
+List<ModalityApplication> _machines(WidgetRef ref, String patientId) =>
+    modalityApplications(
+      ref
+              .watch(
+                patientRecordsProvider((
+                  patientId: patientId,
+                  kind: RecKind.physioModality,
+                )),
+              )
+              .value ??
+          const <DentalRecord>[],
+    );
+
+/// What the session would add to the note, ready to read and add.
+class _NoteDraft extends StatelessWidget {
+  const _NoteDraft({required this.text, required this.onAdd});
+
+  final String text;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Container(
+      margin: const EdgeInsets.only(bottom: CruSpace.s12),
+      padding: const EdgeInsets.all(CruSpace.s12),
+      decoration: BoxDecoration(
+        color: c.inset,
+        borderRadius: BorderRadius.circular(CruRadius.control),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('From this session', style: CruType.groupLabel.tint(c.label3)),
+          const SizedBox(height: CruSpace.s6),
+          Text(text, style: CruType.subhead.tint(c.label2)),
+          const SizedBox(height: CruSpace.s8),
+          CruCapsuleButton(
+            label: 'Add to note',
+            semanticLabel: 'Add what was done in this session to the note',
+            onPressed: onAdd,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The exercises and treatments given in this session, from the 3D body.
 class _GivenInSession extends ConsumerWidget {
   const _GivenInSession({
@@ -911,30 +1004,25 @@ class _GivenInSession extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
-    final record =
-        (ref
-                    .watch(
-                      patientRecordsProvider((
-                        patientId: patient.id,
-                        kind: RecKind.physioSession,
-                      )),
-                    )
-                    .value ??
-                const <DentalRecord>[])
-            .where((r) => r.str('visitId') == visitId)
-            .fold<DentalRecord?>(
-              null,
-              (a, b) => a == null || b.updatedAt.isAfter(a.updatedAt) ? b : a,
-            );
-    final session = BodySession(
-      visitId: visitId,
-      at: DateTime.now(),
-      label: '',
-      record: record,
-    );
+    final session = _givenIn(ref, patient.id, visitId);
+    final machines = _machines(ref, patient.id);
     final rows = [
-      for (final e in session.exercises) (e.name, e.doseText),
-      for (final t in session.treatments) (t.name, t.where),
+      for (final e in session.exercises) (e.name, e.doseText, null),
+      for (final t in session.treatments)
+        (
+          t.name,
+          [
+            t.where,
+            suppliesLine(session.supplies[t.key] ?? const []),
+          ].where((s) => s.isNotEmpty).join('\n'),
+          machines
+              .where(
+                (a) =>
+                    a.record.str('sessionId') == session.record?.id &&
+                    a.record.str('treatmentKey') == t.key,
+              )
+              .firstOrNull,
+        ),
     ];
     if (rows.isEmpty && !canEdit) return const SizedBox.shrink();
     return _Section(
@@ -962,7 +1050,7 @@ class _GivenInSession extends ConsumerWidget {
         children: [
           if (rows.isEmpty)
             Text('None yet.', style: CruType.subhead.tint(c.label2)),
-          for (final (name, detail) in rows)
+          for (final (name, detail, machine) in rows)
             Padding(
               padding: const EdgeInsets.only(bottom: CruSpace.s8),
               child: Column(
@@ -970,6 +1058,12 @@ class _GivenInSession extends ConsumerWidget {
                 children: [
                   Text(name, style: CruType.text.w600.tint(c.label)),
                   Text(detail, style: CruType.caption.tint(c.label2)),
+                  if (machine != null) ...[
+                    if (settingsText(machine) case final s when s.isNotEmpty)
+                      Text(s, style: CruType.caption.tabular.tint(c.label2)),
+                    if (canEdit)
+                      LastSettingsButton(application: machine, all: machines),
+                  ],
                 ],
               ),
             ),

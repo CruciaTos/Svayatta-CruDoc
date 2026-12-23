@@ -345,7 +345,7 @@ class _PhysioPhotosDialogState extends ConsumerState<PhysioPhotosDialog> {
                               style: CruType.micro.w600.tint(c.label2),
                             ),
                             CruCapsuleButton(
-                              label: '+ Session',
+                              label: 'Session',
                               icon: CruIcons.plus,
                               onPressed: () => _createSession(nextNum),
                             ),

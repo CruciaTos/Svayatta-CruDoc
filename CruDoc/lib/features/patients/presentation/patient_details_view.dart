@@ -853,6 +853,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                       ],
                       if (canPhysio)
                         _PhysioButton(patient: p, compact: compact),
+                      if (isPhysio)
+                        _RecallButton(patient: p, compact: compact),
                     ],
                     tabs: tabsControl,
                   ),
@@ -1147,18 +1149,20 @@ class _PhysioButton extends ConsumerWidget {
       goToTab(DesktopTab.physio);
     }
 
-    final semantic = 'Open physio for ${patient.fullName}';
+    // For a physio this is their charting, named like a dentist's.
+    final label = ref.watch(isPhysiotherapyProvider) ? 'Charting' : 'Physio';
+    final semantic = 'Open ${label.toLowerCase()} for ${patient.fullName}';
     if (compact) {
       return CruSquareButton(
         icon: PhysioIcons.physio,
         secondary: true,
         semanticLabel: semantic,
-        tooltip: 'Physio',
+        tooltip: label,
         onPressed: open,
       );
     }
     return CruButton(
-      label: 'Physio',
+      label: label,
       kind: CruButtonKind.secondary,
       icon: PhysioIcons.physio,
       semanticLabel: semantic,

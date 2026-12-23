@@ -557,9 +557,9 @@ class PatientTableRow extends StatelessWidget {
                 )
               : onPhysio != null
               ? _ChartButton(
-                  label: 'Physio',
+                  label: 'Charting',
                   icon: PhysioIcons.physio,
-                  semantic: 'Open physio for ${s.name}',
+                  semantic: 'Open charting for ${s.name}',
                   onTap: onPhysio!,
                 )
               : null,

@@ -1,0 +1,372 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
+import 'package:doctor_management_app/features/therapy/body/body_view.dart';
+import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+
+/// Opens the full-screen 3D body, on [visitId]'s session or today's.
+Future<void> openBodyStudio(
+  BuildContext context,
+  Patient patient, {
+  String? visitId,
+}) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) => Theme(
+      data: Theme.of(context),
+      child: BodyStudioScreen(patient: patient, visitId: visitId),
+    ),
+  ),
+);
+
+/// The full-screen 3D body. The physio charts what is wrong, and gives the
+/// exercises and treatments of one session. Every change saves at once.
+class BodyStudioScreen extends ConsumerStatefulWidget {
+  const BodyStudioScreen({super.key, required this.patient, this.visitId});
+
+  final Patient patient;
+  final String? visitId;
+
+  @override
+  ConsumerState<BodyStudioScreen> createState() => _BodyStudioScreenState();
+}
+
+class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
+  final _body = BodyController();
+  late final BodySessionBook _book;
+  late String? _key = widget.visitId;
+  bool _loaded = false;
+  (bool, EdgeInsets)? _frame;
+
+  @override
+  void initState() {
+    super.initState();
+    _book = BodySessionBook(
+      repo: ref.read(dentalRecordsRepoProvider),
+      doctorId: ref.read(dentalDoctorIdProvider),
+      patientId: widget.patient.id,
+      clock: DateTime.now,
+      onError: (_) {
+        if (mounted) recToast(context, 'Could not save. Try again.');
+      },
+    );
+    _body.onPage = _onPage;
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _body.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    await _book.load();
+    if (!mounted) return;
+    _loaded = true;
+    _show();
+  }
+
+  bool get _canEdit =>
+      ref.read(clinicCanProvider(ClinicPermission.clinicalEdit));
+
+  BodySession get _session => _book.byKey(_key);
+
+  Map<String, dynamic> _payload(BodySession s) => {
+    'title': s.label,
+    'edit': _canEdit,
+    'findings': [for (final f in _book.findings(s)) f.toJson()],
+    'exercises': [for (final e in s.exercises) e.toJson()],
+    'treatments': [for (final t in s.treatments) t.data],
+  };
+
+  /// Puts the chosen session on the body.
+  void _show() {
+    setState(() {});
+    _body.call('session', _payload(_session));
+  }
+
+  void _onPage(String type, List<Map<String, dynamic>> list) {
+    if (!mounted) return;
+    if (type == 'back') {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    if (type == 'sessions') {
+      unawaited(_pickOnPhone());
+      return;
+    }
+    if (!_loaded || !_canEdit) return;
+    final s = _session;
+    // From here on it is this session, even if today gains a visit.
+    _key = s.key;
+    switch (type) {
+      case 'findings':
+        _book.setFindings(s, list);
+      case 'exercises':
+        _book.setExercises(s, list);
+      case 'treatments':
+        _book.setTreatments(s, list);
+    }
+    _body.keep('session', _payload(_session));
+    setState(() {});
+  }
+
+  void _choose(BodySession s) {
+    _key = s.key;
+    _show();
+  }
+
+  Future<void> _pickOnPhone() async {
+    final picked = await showModalBottomSheet<BodySession>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: context.cru.surface,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.6,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s8,
+              0,
+              CruSpace.s8,
+              CruSpace.s16,
+            ),
+            children: [
+              for (final s in _book.sessions)
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(CruRadius.control),
+                  ),
+                  title: Text(
+                    s.label,
+                    style: CruType.text.w600.tint(ctx.cru.label),
+                  ),
+                  subtitle: s.summary.isEmpty
+                      ? null
+                      : Text(
+                          s.summary,
+                          style: CruType.caption.tint(ctx.cru.label2),
+                        ),
+                  trailing: s.key == _session.key
+                      ? CruIcon(
+                          CruIcons.check,
+                          size: 18,
+                          color: ctx.cru.accentText,
+                        )
+                      : null,
+                  onTap: () => Navigator.pop(ctx, s),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && mounted) _choose(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    ref.listen(patientSummaryProvider(widget.patient.id), (_, next) {
+      final visits = next.value?.visits;
+      if (visits != null) _useVisits(visits);
+    });
+    if (_book.visits.isEmpty) {
+      _book.visits =
+          ref.read(patientSummaryProvider(widget.patient.id)).value?.visits ??
+          const [];
+    }
+    // The page's own phone layout starts at the same sizes (studio.css).
+    final size = MediaQuery.sizeOf(context);
+    final phone = size.width <= 820 || size.height <= 500;
+    final pad = MediaQuery.paddingOf(context);
+    if (_frame != (phone, pad)) {
+      _frame = (phone, pad);
+      _body.call('frame', {
+        'own': phone,
+        'top': phone ? pad.top : 0,
+        'bottom': phone ? pad.bottom : 0,
+      });
+    }
+
+    final view = _loaded
+        ? BodyView(controller: _body, studio: true)
+        : ColoredBox(color: c.inset);
+
+    if (phone) {
+      return Scaffold(
+        backgroundColor: c.inset,
+        // The page keeps its size; the search box is near the top.
+        resizeToAvoidBottomInset: false,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            view,
+            // Until the page is up it cannot show its own way back.
+            ListenableBuilder(
+              listenable: _body,
+              builder: (context, _) => _body.ready
+                  ? const SizedBox.shrink()
+                  : Align(
+                      alignment: Alignment.topLeft,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          left: CruSpace.s10,
+                          top: pad.top + CruSpace.s8,
+                        ),
+                        child: _back(context),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: c.canvas,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CruSpace.s8,
+                CruSpace.s4,
+                CruSpace.s16,
+                CruSpace.s4,
+              ),
+              child: Row(
+                children: [
+                  _back(context),
+                  const SizedBox(width: CruSpace.s8),
+                  Expanded(
+                    child: Text(
+                      '3D body · ${widget.patient.fullName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CruType.headline.tint(c.label),
+                    ),
+                  ),
+                  if (_loaded)
+                    _SessionMenu(
+                      sessions: _book.sessions,
+                      selected: _session,
+                      onSelected: _choose,
+                    ),
+                ],
+              ),
+            ),
+            Expanded(child: view),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Visits can arrive after the records, and today's may be booked while
+  /// the page is open.
+  void _useVisits(List<Visit> visits) {
+    final before = _loaded ? _session.key : null;
+    _book.visits = visits;
+    if (!_loaded) return;
+    if (_session.key != before) {
+      _show();
+    } else {
+      setState(() {});
+    }
+  }
+
+  Widget _back(BuildContext context) => CruIconButton(
+    icon: CruIcons.chevronLeft,
+    semanticLabel: 'Back',
+    tooltip: 'Back',
+    onPressed: () => Navigator.of(context).maybePop(),
+  );
+}
+
+class _SessionMenu extends StatelessWidget {
+  const _SessionMenu({
+    required this.sessions,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<BodySession> sessions;
+  final BodySession selected;
+  final ValueChanged<BodySession> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return MenuAnchor(
+      // The 3D page is a web view: taps on it do not reach Flutter's menu.
+      consumeOutsideTap: true,
+      alignmentOffset: const Offset(0, CruSpace.s6),
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(c.surface),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        maximumSize: const WidgetStatePropertyAll(Size(320, 420)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(CruSpace.s6)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CruRadius.control),
+            side: BorderSide(color: c.cardBorder),
+          ),
+        ),
+      ),
+      menuChildren: [
+        for (final s in sessions)
+          MenuItemButton(
+            style: ButtonStyle(
+              overlayColor: WidgetStatePropertyAll(c.hoverFill),
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(
+                  horizontal: CruSpace.s14,
+                  vertical: CruSpace.s8,
+                ),
+              ),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(CruRadius.keycap),
+                ),
+              ),
+            ),
+            onPressed: () => onSelected(s),
+            trailingIcon: s.key == selected.key
+                ? CruIcon(CruIcons.check, size: 16, color: c.accentText)
+                : null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(s.label, style: CruType.text.w600.tint(c.label)),
+                if (s.summary.isNotEmpty)
+                  Text(s.summary, style: CruType.caption.tint(c.label2)),
+              ],
+            ),
+          ),
+      ],
+      builder: (context, menu, _) => CruCapsuleButton(
+        label: selected.label,
+        semanticLabel: 'Session: ${selected.label}. Change session',
+        icon: CruIcons.chevronDown,
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+      ),
+    );
+  }
+}

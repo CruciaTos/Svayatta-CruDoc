@@ -32,7 +32,7 @@ const Duration _kMotion = Duration(milliseconds: 220);
 enum WorkMode {
   solo('On my own', LineArt.solo),
   clinicDoctor('I run a clinic and see patients', LineArt.clinic),
-  clinicManager('I manage a clinic', LineArt.manager),
+  clinicManager("I manage a clinic but don't see patients", LineArt.manager),
   invited('A clinic invited me', LineArt.invite);
 
   const WorkMode(this.label, this.art);

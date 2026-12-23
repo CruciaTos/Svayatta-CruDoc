@@ -1,0 +1,283 @@
+import 'package:intl/intl.dart';
+
+import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/therapy/body/body_models.dart';
+import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
+
+/// A treatment given in a session: which one, and where on the body.
+class SessionTreatment {
+  const SessionTreatment(this.data);
+
+  /// `{id, name, area, side, place, at?, n?, part?}`, as the 3D page made it.
+  final Map<String, dynamic> data;
+
+  String get name => data['name'] as String? ?? '';
+
+  /// "Shoulder, right".
+  String get where => [
+    data['place'] as String? ?? '',
+    if (data['side'] == 'L') 'left' else if (data['side'] == 'R') 'right',
+  ].where((s) => s.isNotEmpty).join(', ');
+}
+
+/// One session on the 3D body: a visit, or a day without one.
+class BodySession {
+  const BodySession({
+    required this.visitId,
+    required this.at,
+    required this.label,
+    this.record,
+  });
+
+  /// Empty when the day has no visit.
+  final String visitId;
+  final DateTime at;
+
+  /// "Today", "Fri 26 Dec".
+  final String label;
+  final DentalRecord? record;
+
+  /// The same session keeps its key when its record is saved.
+  String get key =>
+      visitId.isNotEmpty ? visitId : '${at.year}-${at.month}-${at.day}';
+
+  List<Map<String, dynamic>> _list(String k) => [
+    for (final e in (record?.data[k] as List? ?? const []))
+      Map<String, dynamic>.from(e as Map),
+  ];
+
+  List<HepItem> get exercises => [
+    for (final e in _list('exercises')) HepItem.fromJson(e),
+  ];
+  List<SessionTreatment> get treatments => [
+    for (final t in _list('treatments')) SessionTreatment(t),
+  ];
+
+  /// "2 exercises, 1 treatment", or empty.
+  String get summary {
+    String n(int c, String w) => c == 0 ? '' : '$c $w${c == 1 ? '' : 's'}';
+    return [
+      n(_list('exercises').length, 'exercise'),
+      n(_list('treatments').length, 'treatment'),
+    ].where((s) => s.isNotEmpty).join(', ');
+  }
+}
+
+DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+
+/// One patient's 3D body records: the live chart, and what each session held.
+///
+/// The chart (`muscleChart`) is how the patient is now. A session
+/// (`physioSession`) keeps its own exercises and treatments, and the findings
+/// as they stood that day, so changing one session never rewrites another.
+class BodySessionBook {
+  BodySessionBook({
+    required this.repo,
+    required this.doctorId,
+    required this.patientId,
+    required this.clock,
+    this.visits = const [],
+    this.onError,
+  });
+
+  final DentalRecordsRepository repo;
+  final String doctorId;
+  final String patientId;
+  final DateTime Function() clock;
+  final void Function(Object error)? onError;
+
+  /// The patient's visits; may arrive after the records do.
+  List<Visit> visits;
+
+  DentalRecord? _chart;
+  List<DentalRecord> _records = [];
+  Future<void> _saving = Future.value();
+
+  /// Done when everything changed so far is stored.
+  Future<void> get saved => _saving;
+
+  Future<void> load() async {
+    final chart = await repo.forPatient(
+      doctorId,
+      patientId,
+      RecKind.muscleChart,
+    );
+    chart.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    _chart = chart.firstOrNull;
+    _records = await repo.forPatient(
+      doctorId,
+      patientId,
+      RecKind.physioSession,
+    );
+    // Two devices can each start a record for one visit: the newest wins.
+    _records.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  }
+
+  /// Every session, newest first. Today is always one, visit or not.
+  List<BodySession> get sessions {
+    final now = clock();
+    final today = _day(now);
+    final live = [
+      for (final v in visits)
+        if (v.status != VisitStatus.cancelled) v,
+    ]..sort((a, b) => a.scheduledStart.compareTo(b.scheduledStart));
+    final used = <String>{};
+    final perDay = <DateTime, int>{};
+    for (final v in live) {
+      perDay.update(_day(v.scheduledStart), (n) => n + 1, ifAbsent: () => 1);
+    }
+    final out = <BodySession>[];
+    for (final v in live) {
+      final day = _day(v.scheduledStart);
+      final record =
+          _records.where((r) => r.str('visitId') == v.id).firstOrNull ??
+          // Recorded that day before the visit was booked.
+          _records
+              .where(
+                (r) =>
+                    r.str('visitId').isEmpty &&
+                    _day(r.recordedAt) == day &&
+                    !used.contains(r.id),
+              )
+              .firstOrNull;
+      if (record != null) used.add(record.id);
+      out.add(
+        BodySession(
+          visitId: v.id,
+          at: v.scheduledStart,
+          label: _label(v.scheduledStart, now, time: perDay[day]! > 1),
+          record: record,
+        ),
+      );
+    }
+    // Days with a record and no visit, or whose visit was cancelled.
+    final claimed = {for (final v in live) v.id};
+    for (final r in _records) {
+      if (used.contains(r.id) || claimed.contains(r.str('visitId'))) continue;
+      final day = _day(r.recordedAt);
+      if (r.str('visitId').isEmpty &&
+          out.any((s) => s.visitId.isEmpty && _day(s.at) == day)) {
+        continue;
+      }
+      out.add(
+        BodySession(
+          visitId: r.str('visitId'),
+          at: r.recordedAt,
+          label: _label(r.recordedAt, now),
+          record: r,
+        ),
+      );
+    }
+    if (!out.any((s) => _day(s.at) == today)) {
+      out.add(BodySession(visitId: '', at: now, label: 'Today'));
+    }
+    return out..sort((a, b) => b.at.compareTo(a.at));
+  }
+
+  static String _label(DateTime d, DateTime now, {bool time = false}) {
+    final day = _day(d);
+    final text = day == _day(now)
+        ? 'Today'
+        : DateFormat(d.year == now.year ? 'EEE d MMM' : 'd MMM yyyy').format(d);
+    return time ? '$text, ${DateFormat('h:mm a').format(d)}' : text;
+  }
+
+  /// Today's session; with several, the one nearest to now.
+  BodySession get today {
+    final now = clock();
+    final all = sessions.where((s) => _day(s.at) == _day(now)).toList()
+      ..sort(
+        (a, b) =>
+            a.at.difference(now).abs().compareTo(b.at.difference(now).abs()),
+      );
+    return all.first;
+  }
+
+  BodySession byKey(String? key) =>
+      sessions.where((s) => s.key == key).firstOrNull ?? today;
+
+  bool _past(BodySession s) => _day(s.at).isBefore(_day(clock()));
+
+  /// The findings as they stood at [s]: the live chart from today on. For a
+  /// past session, its own copy, else the last one before it.
+  List<BodyFinding> findings(BodySession s) {
+    List<BodyFinding> read(DentalRecord? r) => [
+      for (final f in (r?.data['findings'] as List? ?? const []))
+        BodyFinding.fromJson(Map<String, dynamic>.from(f as Map)),
+    ];
+    if (!_past(s)) return read(_chart);
+    if (s.record?.data['findings'] != null) return read(s.record);
+    final end = _day(s.at).add(const Duration(days: 1));
+    // The chart has not changed since, so it is how it stood then.
+    if (_chart != null && _chart!.updatedAt.isBefore(end)) return read(_chart);
+    final earlier = [
+      for (final r in _records)
+        if (r.data['findings'] != null && r.recordedAt.isBefore(s.at)) r,
+    ]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+    return read(earlier.firstOrNull);
+  }
+
+  /// Changing findings from today on changes the live chart, and today's
+  /// session keeps a copy. In a past session only that session changes.
+  void setFindings(BodySession s, List<Map<String, dynamic>> list) {
+    if (_past(s)) return _put(s, 'findings', list);
+    _keepOldChart();
+    final data = {'findings': list};
+    final chart =
+        _chart?.copyWith(data: {..._chart!.data, ...data}) ??
+        DentalRecord.create(patientId, RecKind.muscleChart, data);
+    _chart = chart;
+    _store(chart);
+    _put(today, 'findings', list);
+  }
+
+  /// A chart made before sessions kept copies: file it under the day it was
+  /// made, once, before the first change replaces it.
+  void _keepOldChart() {
+    final old = _chart;
+    if (old == null || _records.any((r) => r.data['findings'] != null)) return;
+    final day = _day(old.updatedAt);
+    if (!day.isBefore(_day(clock()))) return;
+    final session =
+        sessions.where((s) => _day(s.at) == day).firstOrNull ??
+        BodySession(visitId: '', at: old.updatedAt, label: '');
+    _put(session, 'findings', [
+      for (final f in (old.data['findings'] as List? ?? const []))
+        Map<String, dynamic>.from(f as Map),
+    ]);
+  }
+
+  void setExercises(BodySession s, List<Map<String, dynamic>> list) =>
+      _put(s, 'exercises', list);
+
+  void setTreatments(BodySession s, List<Map<String, dynamic>> list) =>
+      _put(s, 'treatments', list);
+
+  void _put(BodySession s, String key, List<Map<String, dynamic>> list) {
+    final old = sessions.where((e) => e.key == s.key).firstOrNull?.record;
+    // Nothing to write down about a session nothing was given in.
+    if (old == null && list.isEmpty) return;
+    final data = {...?old?.data, 'visitId': s.visitId, key: list};
+    final next =
+        old?.copyWith(data: data, recordedAt: s.at) ??
+        DentalRecord.create(patientId, RecKind.physioSession, data, at: s.at);
+    _records = [
+      next,
+      for (final r in _records)
+        if (r.id != next.id) r,
+    ];
+    _store(next);
+  }
+
+  /// One after the other, so an older copy never lands on a newer one.
+  void _store(DentalRecord r) {
+    _saving = _saving.then((_) async {
+      try {
+        await repo.save(doctorId, r);
+      } catch (e) {
+        onError?.call(e);
+      }
+    });
+  }
+}

@@ -69,6 +69,12 @@ abstract final class RecKind {
   /// Physiotherapy 3D muscle chart findings (patientId = patient).
   static const muscleChart = 'muscleChart';
 
+  /// What one physiotherapy session held on the 3D body
+  /// `{visitId, exercises: [HepItem], treatments: [{id, name, area, side,
+  /// place, at?, n?, part?}], findings?}` (patientId = patient, one per
+  /// visit, updated in place). `visitId` is empty on a day with no visit.
+  static const physioSession = 'physioSession';
+
   /// Files added from a visit's session pop-up: one record per visit,
   /// `{visitId, fileIds}` (any specialty).
   static const visitFiles = 'visitFiles';

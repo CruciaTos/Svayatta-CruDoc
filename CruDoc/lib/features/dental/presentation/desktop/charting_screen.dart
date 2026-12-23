@@ -496,7 +496,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
                             SizedBox(width: 300, child: widget.picker),
                             const SizedBox(width: CruSpace.s10),
                           ],
-                          _RecallChip(patient: p),
+                          ChartRecallChip(patient: p),
                         ],
                       ),
                     ),
@@ -1074,8 +1074,9 @@ class _Chip extends StatelessWidget {
 
 /// The next recall in the header: "Recall · 12 Apr" (overdue says so);
 /// sets or changes it.
-class _RecallChip extends ConsumerWidget {
-  const _RecallChip({required this.patient});
+/// The patient's next recall in a chart header, set or changed from there.
+class ChartRecallChip extends ConsumerWidget {
+  const ChartRecallChip({super.key, required this.patient});
 
   final Patient patient;
 

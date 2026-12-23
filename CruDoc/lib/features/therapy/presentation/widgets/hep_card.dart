@@ -95,7 +95,7 @@ class HepCard extends ConsumerWidget {
                 const SizedBox(width: CruSpace.s8),
               ],
               CruCapsuleButton(
-                label: latest == null ? '+ Program' : 'Open',
+                label: latest == null ? 'Program' : 'Open',
                 icon: latest == null ? CruIcons.plus : null,
                 onPressed: () => _push(
                   context,

@@ -8,6 +8,7 @@ class BodyFinding {
     this.status = 'affected',
     this.condition = '',
     this.pain = 0,
+    this.treatment = '',
     this.at,
   });
 
@@ -16,6 +17,7 @@ class BodyFinding {
     status: (j['status'] as String?) ?? 'affected',
     condition: (j['condition'] as String?) ?? '',
     pain: (j['pain'] as num?)?.toInt() ?? 0,
+    treatment: (j['treatment'] as String?) ?? '',
     at: (j['at'] as List?)?.map((v) => (v as num).toDouble()).toList(),
   );
 
@@ -29,6 +31,9 @@ class BodyFinding {
   /// 0–10.
   final int pain;
 
+  /// What is being done for this part, e.g. "Dry needling"; may be empty.
+  final String treatment;
+
   /// The exact spot that was tapped, in the model's metres. Null on findings
   /// recorded before the body had one; the viewer then uses the part's middle.
   final List<double>? at;
@@ -39,6 +44,7 @@ class BodyFinding {
         status: status ?? this.status,
         condition: condition ?? this.condition,
         pain: pain ?? this.pain,
+        treatment: treatment,
         at: at,
       );
 
@@ -47,6 +53,7 @@ class BodyFinding {
     'status': status,
     'condition': condition,
     'pain': pain,
+    if (treatment.isNotEmpty) 'treatment': treatment,
     'at': ?at,
   };
 }

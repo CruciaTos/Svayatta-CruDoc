@@ -5,11 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
+import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/therapy/body/body_models.dart';
 import 'package:doctor_management_app/features/therapy/body/body_view.dart';
-import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
+import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
+import 'package:doctor_management_app/features/therapy/presentation/body_studio_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card for physiotherapists: the 3D body, with the findings
@@ -30,17 +34,12 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
   bool _unsaved = false;
 
   BodyPart? _picked;
-  int _layer = 0;
   bool _back = false;
-  bool _nerves = false;
   bool _seeThrough = false;
 
-  /// Off by default: the chart's job is the findings, and the programme
-  /// highlight is something the physio turns on to show the patient.
-  bool _showProgram = false;
-
-  List<BodyFinding> _sent = const [];
-  List<String> _lit = const [];
+  /// The full screen is open. One 3D page at a time: the card's own body is
+  /// closed until it comes back.
+  bool _fullScreen = false;
 
   @override
   void initState() {
@@ -133,11 +132,39 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
     _saveTimer = Timer(const Duration(milliseconds: 700), _save);
   }
 
+  /// Saves the chart, and a copy of it in today's session.
   Future<void> _save() async {
-    final rec = _record;
-    if (rec == null || !_unsaved) return;
+    if (_record == null || !_unsaved) return;
     _unsaved = false;
-    await saveDentalRecord(ref, rec);
+    final list = [for (final f in _findings) f.toJson()];
+    // Read before the first await: this also runs as the card goes away.
+    final book = BodySessionBook(
+      repo: ref.read(dentalRecordsRepoProvider),
+      doctorId: ref.read(dentalDoctorIdProvider),
+      patientId: widget.patient.id,
+      clock: DateTime.now,
+      visits:
+          ref.read(patientSummaryProvider(widget.patient.id)).value?.visits ??
+          const [],
+      onError: (_) {
+        if (mounted) recToast(context, 'Could not save. Try again.');
+      },
+    );
+    await book.load();
+    book.setFindings(book.today, list);
+    await book.saved;
+  }
+
+  Future<void> _openFullScreen() async {
+    _saveTimer?.cancel();
+    setState(() {
+      _fullScreen = true;
+      _picked = null;
+    });
+    await _save();
+    if (!mounted) return;
+    await openBodyStudio(context, widget.patient);
+    if (mounted) setState(() => _fullScreen = false);
   }
 
   void _select(BodyFinding f) {
@@ -148,16 +175,10 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
     if (!usesDesktopLayout(context)) _openSheet(_picked!);
   }
 
-  void _sync(List<BodyFinding> findings, List<String> lit) {
-    if (!identical(_record, _sentFor)) {
-      _sentFor = _record;
-      _sent = findings;
-      _body.call('findings', [for (final f in _sent) f.toJson()]);
-    }
-    if (lit.join() != _lit.join()) {
-      _lit = lit;
-      _body.call('highlight', lit);
-    }
+  void _sync(List<BodyFinding> findings) {
+    if (identical(_record, _sentFor)) return;
+    _sentFor = _record;
+    _body.call('findings', [for (final f in findings) f.toJson()]);
   }
 
   DentalRecord? _sentFor;
@@ -174,51 +195,21 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
     );
     final records = [...?recordsAsync.value]
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    _record ??= records.firstOrNull;
+    // The newest wins: the full screen, or another device, may have changed it.
+    final newest = records.firstOrNull;
+    if (newest != null &&
+        (_record == null || newest.updatedAt.isAfter(_record!.updatedAt))) {
+      _record = newest;
+    }
     final findings = _findings;
 
-    // The newest home exercise programme, and the muscles it works.
-    final hepAsync = ref.watch(
-      patientRecordsProvider((
-        patientId: widget.patient.id,
-        kind: RecKind.physioHep,
-      )),
-    );
-    final programs = [...?hepAsync.value]
-      ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
-    final programIds = programMuscles(
-      programs.isEmpty ? null : HepProgram.fromRecord(programs.first),
-      ref.watch(exerciseCatalogProvider),
-    );
-    _sync(findings, _showProgram ? programIds : const []);
+    _sync(findings);
 
     final controls = Wrap(
       spacing: CruSpace.s8,
       runSpacing: CruSpace.s8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        CruSegmentedControl<int>(
-          semanticLabel: 'Layer',
-          segments: const [
-            CruSegment(0, 'Surface'),
-            CruSegment(1, 'Deep'),
-            CruSegment(2, 'Joints'),
-          ],
-          selected: _layer,
-          onChanged: (v) {
-            setState(() => _layer = v);
-            _body.call('layer', v);
-          },
-        ),
-        DentalChoiceChip(
-          label: 'Nerves',
-          selected: _nerves,
-          onTap: () {
-            setState(() => _nerves = !_nerves);
-            // Null: only a nerve with a finding shows.
-            _body.call('nerves', _nerves ? true : null);
-          },
-        ),
         DentalChoiceChip(
           label: 'See through',
           selected: _seeThrough,
@@ -235,13 +226,6 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
             _body.call('view', _back ? 'back' : 'front');
           },
         ),
-        // The muscles the home exercises work; only when there are some.
-        if (programIds.isNotEmpty)
-          DentalChoiceChip(
-            label: 'Exercise muscles',
-            selected: _showProgram,
-            onTap: () => setState(() => _showProgram = !_showProgram),
-          ),
       ],
     );
 
@@ -249,7 +233,9 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
       height: desktop ? 640 : 460,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(CruRadius.control),
-        child: recordsAsync.isLoading && _record == null
+        child: _fullScreen
+            ? ColoredBox(color: c.inset)
+            : recordsAsync.isLoading && _record == null
             ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
             : BodyView(controller: _body, inPage: !desktop),
       ),
@@ -305,6 +291,14 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
                     ],
                   ],
                 ),
+              ),
+              const SizedBox(width: CruSpace.s8),
+              CruSquareButton(
+                icon: RadIcons.cube,
+                secondary: true,
+                semanticLabel: '3D body, full screen',
+                tooltip: '3D',
+                onPressed: _openFullScreen,
               ),
             ],
           ),

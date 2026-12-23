@@ -61,7 +61,8 @@ enum PhysioTab {
   assess('Assess'),
   progress('Progress'),
   treat('Treat'),
-  records('Records');
+  records('Records'),
+  wrapUp('Wrap-up');
 
   const PhysioTab(this.label);
   final String label;
@@ -80,7 +81,7 @@ enum _PhonePhysioTab {
     PhysioTab.assess => chart,
     PhysioTab.treat => plan,
     PhysioTab.records => records,
-    PhysioTab.progress => wrapUp,
+    PhysioTab.progress || PhysioTab.wrapUp => wrapUp,
   };
 }
 
@@ -98,7 +99,8 @@ Future<void> openPhysio(
   ),
 );
 
-/// Full-screen physiotherapy workspace (Assess, Progress, Treat, Records),
+/// Full-screen physiotherapy workspace (Assess, Progress, Treat, Records,
+/// Wrap-up),
 /// usable from any specialty with clinical view access.
 class PhysioScreen extends ConsumerStatefulWidget {
   const PhysioScreen({
@@ -125,8 +127,9 @@ class PhysioScreen extends ConsumerStatefulWidget {
 
 class _PhysioScreenState extends ConsumerState<PhysioScreen> {
   late PhysioTab _tab = widget.initialTab;
-  late _PhonePhysioTab _phoneTab =
-      _PhonePhysioTab.fromPhysioTab(widget.initialTab);
+  late _PhonePhysioTab _phoneTab = _PhonePhysioTab.fromPhysioTab(
+    widget.initialTab,
+  );
 
   void _go(PhysioTab tab) {
     if (_tab == tab) return;
@@ -240,7 +243,10 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 backLink,
-                physioTitle(context),
+                // Physios call it what dentists call theirs.
+                ref.watch(isPhysiotherapyProvider)
+                    ? chartingTitle(context)
+                    : physioTitle(context),
                 const SizedBox(height: CruSpace.s2),
                 Text.rich(
                   TextSpan(
@@ -276,8 +282,15 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
                 ],
                 if (widget.picker != null) ...[
                   const SizedBox(width: CruSpace.s12),
-                  SizedBox(width: 300, child: widget.picker),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 300),
+                      child: widget.picker,
+                    ),
+                  ),
                 ],
+                const SizedBox(width: CruSpace.s10),
+                ChartRecallChip(patient: p),
               ],
             ),
           ),
@@ -327,123 +340,120 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
       builder: (context, box) {
         final wide = !phone && box.maxWidth >= CruBreakpoint.detailsTwoColumn;
 
-        if (phone) {
-          final recordTiles = [
-            ActionTile(
-              'Photos',
-              RecIcons.camera,
-              'Posture and movement photos.',
-              () => showDialog<void>(
-                context: context,
-                builder: (_) => PhysioPhotosDialog(patient: p),
+        final recordTiles = [
+          ActionTile(
+            'Photos',
+            RecIcons.camera,
+            'Posture and movement photos.',
+            () => showDialog<void>(
+              context: context,
+              builder: (_) => PhysioPhotosDialog(patient: p),
+            ),
+          ).asRecord(),
+          ActionTile(
+            'ROM',
+            CruIcons.queue,
+            'Joint range and muscle grades.',
+            () => pickRomRegion(context, p),
+          ).asRecord(),
+          ActionTile(
+            'Neuro',
+            CruIcons.scan,
+            'Power, sensation and reflexes.',
+            () => pickNeuroRegion(context, ref, p),
+          ).asRecord(),
+          ActionTile(
+            'Tests',
+            CruIcons.check,
+            'Orthopaedic special tests.',
+            () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SpecialTestsScreen(patient: p),
               ),
-            ).asRecord(),
-            ActionTile(
-              'ROM',
-              CruIcons.queue,
-              'Joint range and muscle grades.',
-              () => pickRomRegion(context, p),
-            ).asRecord(),
-            ActionTile(
-              'Neuro',
-              CruIcons.scan,
-              'Power, sensation and reflexes.',
-              () => pickNeuroRegion(context, ref, p),
-            ).asRecord(),
-            ActionTile(
-              'Tests',
-              CruIcons.check,
-              'Orthopaedic special tests.',
-              () => Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => SpecialTestsScreen(patient: p),
-                ),
+            ),
+          ).asRecord(),
+          ActionTile(
+            'Measures',
+            CruIcons.arrowDown,
+            'Scored outcome measures.',
+            () => pickOutcomeScale(context, ref, p),
+          ).asRecord(),
+          ActionTile(
+            'Library',
+            CruIcons.search,
+            'Browse exercise library.',
+            () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ExerciseLibraryScreen(),
               ),
-            ).asRecord(),
-            ActionTile(
-              'Measures',
-              CruIcons.arrowDown,
-              'Scored outcome measures.',
-              () => pickOutcomeScale(context, ref, p),
-            ).asRecord(),
-            ActionTile(
-              'Library',
-              CruIcons.search,
-              'Browse exercise library.',
-              () => Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ExerciseLibraryScreen(),
-                ),
-              ),
-            ).asRecord(),
-            ActionTile(
-              'Scan',
-              CruIcons.scan,
-              'Scan a paper into records or files.',
-              () => startScanFlow(
-                context,
-                patient: p,
-                clinical: true,
-                inventory: false,
-                revenue: false,
-              ),
-            ).asRecord(),
-          ];
+            ),
+          ).asRecord(),
+          ActionTile(
+            'Scan',
+            CruIcons.scan,
+            'Scan a paper into records or files.',
+            () => startScanFlow(
+              context,
+              patient: p,
+              clinical: true,
+              inventory: false,
+              revenue: false,
+            ),
+          ).asRecord(),
+        ];
 
-          final wrapUpTiles = [
-            if (canEdit)
-              ActionTile(
-                'Prescription',
-                CruIcons.fileText,
-                'Write and print a prescription.',
-                () => sheet(
-                  PrescriptionGenerationSheet(
-                    letterheadConfig: letterhead(),
-                    initialPatient: p,
-                  ),
-                ),
-              ).asRecord(),
-            if (canBill)
-              ActionTile(
-                'Bill',
-                CruIcons.rupee,
-                'Bill today\'s work.',
-                () => showDesktopCreateInvoiceDialog(
-                  context,
+        final wrapUpTiles = [
+          if (canEdit)
+            ActionTile(
+              'Prescription',
+              CruIcons.fileText,
+              'Write and print a prescription.',
+              () => sheet(
+                PrescriptionGenerationSheet(
+                  letterheadConfig: letterhead(),
                   initialPatient: p,
                 ),
-              ).asRecord(),
-            if (canEdit) ...[
-              ActionTile(
-                'Certificate',
-                RecIcons.consent,
-                'Fitness or leave certificate.',
-                () => showCertificateDialog(context, patient: p),
-              ).asRecord(),
-              ActionTile(
-                'Report',
-                RecIcons.form,
-                'A report for the patient or another doctor.',
-                () => sheet(
-                  MedicalReportGenerationSheet(
-                    letterheadConfig: letterhead(),
-                    initialPatient: p,
-                  ),
-                ),
-              ).asRecord(),
-            ],
+              ),
+            ).asRecord(),
+          if (canBill)
             ActionTile(
-              'Progress',
-              CruIcons.arrowUpRight,
-              'Pain and daily function over time.',
-              () => Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ProgressScreen(patient: p),
+              'Bill',
+              CruIcons.rupee,
+              'Bill today\'s work.',
+              () => showDesktopCreateInvoiceDialog(context, initialPatient: p),
+            ).asRecord(),
+          if (canEdit) ...[
+            ActionTile(
+              'Certificate',
+              RecIcons.consent,
+              'Fitness or leave certificate.',
+              () => showCertificateDialog(context, patient: p),
+            ).asRecord(),
+            ActionTile(
+              'Report',
+              RecIcons.form,
+              'A report for the patient or another doctor.',
+              () => sheet(
+                MedicalReportGenerationSheet(
+                  letterheadConfig: letterhead(),
+                  initialPatient: p,
                 ),
               ),
             ).asRecord(),
-          ];
+          ],
+          ActionTile(
+            'Progress',
+            CruIcons.arrowUpRight,
+            'Pain and daily function over time.',
+            () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ProgressScreen(patient: p),
+              ),
+            ),
+          ).asRecord(),
+        ];
 
+        if (phone) {
           Widget phoneWorkspace(_PhonePhysioTab t) => switch (t) {
             _PhonePhysioTab.chart => scroll(
               DetailsStack([
@@ -480,11 +490,8 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
                   phonePad(
                     PatientPaymentsCard(
                       summary: summary,
-                      onRecordPayment: () => PatientActions.recordPayment(
-                        context,
-                        ref,
-                        summary,
-                      ),
+                      onRecordPayment: () =>
+                          PatientActions.recordPayment(context, ref, summary),
                       onNewBill: canBill
                           ? () => showDesktopCreateInvoiceDialog(
                               context,
@@ -582,7 +589,38 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             ]),
           ),
           PhysioTab.records => scroll(
-            DetailsStack([PhysioPhotosCard(patient: p)]),
+            DetailsStack([
+              // The rest have their own cards on Assess and Progress.
+              RecordIconGrid(
+                records: [
+                  for (final r in recordTiles)
+                    if (r.label == 'Library' || r.label == 'Scan') r,
+                ],
+              ),
+              PhysioPhotosCard(patient: p),
+            ]),
+          ),
+          PhysioTab.wrapUp => scroll(
+            DetailsStack([
+              if (summary != null)
+                VisitsList(
+                  summary: summary,
+                  now: now,
+                  showClinical: true,
+                  title: 'Visits',
+                  onNew: canBook ? newVisit : null,
+                  showFilter: false,
+                  onOpen: (v) =>
+                      showVisitSessionDialog(context, visit: v, patient: p),
+                ),
+              // Progress has its own tab here.
+              RecordIconGrid(
+                records: [
+                  for (final r in wrapUpTiles)
+                    if (r.label != 'Progress') r,
+                ],
+              ),
+            ]),
           ),
         };
 

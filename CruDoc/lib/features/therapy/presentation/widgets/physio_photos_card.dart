@@ -95,7 +95,7 @@ class PhysioPhotosCard extends ConsumerWidget {
                     const SizedBox(width: CruSpace.s8),
                   ],
                   CruCapsuleButton(
-                    label: sets.isEmpty ? '+ Session' : 'Manage',
+                    label: sets.isEmpty ? 'Session' : 'Manage',
                     icon: sets.isEmpty ? CruIcons.plus : CruIcons.search,
                     onPressed: () {
                       showDialog<void>(

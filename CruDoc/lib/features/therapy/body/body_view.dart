@@ -37,6 +37,10 @@ class BodyController extends ChangeNotifier {
   /// A part was tapped, or null when empty space was.
   ValueChanged<BodyPart?>? onPick;
 
+  /// The full-screen page changed something, or asks for the app: `findings`,
+  /// `exercises` or `treatments` with the whole new list, `back`, `sessions`.
+  void Function(String type, List<Map<String, dynamic>> list)? onPage;
+
   /// Runs `body.[fn]([arg])` in the viewer, now or once it is ready.
   void call(String fn, [Object? arg = const _None()]) {
     final js = 'body.$fn(${arg is _None ? '' : jsonEncode(arg)})';
@@ -46,6 +50,10 @@ class BodyController extends ChangeNotifier {
     }
     if (ready) _web?.evaluateJavascript(source: js);
   }
+
+  /// Remembers what the viewer already shows, for when it is rebuilt.
+  void keep(String fn, Object arg) =>
+      _state[fn] = 'body.$fn(${jsonEncode(arg)})';
 
   void togglePlay() => call('play', !play.value.playing);
 
@@ -92,6 +100,11 @@ class BodyController extends ChangeNotifier {
       case 'treat':
         treatment = BodyTreatment.fromJson(m);
         notifyListeners();
+      case 'findings' || 'exercises' || 'treatments' || 'back' || 'sessions':
+        onPage?.call(m['type'] as String, [
+          for (final e in (m['list'] as List? ?? const []))
+            Map<String, dynamic>.from(e as Map),
+        ]);
       case 'error':
         debugPrint('3D body: ${m['message']}');
         _fail();
@@ -129,9 +142,17 @@ class _None {
 
 /// The live 3D body: drag to turn, pinch or scroll to zoom.
 class BodyView extends StatefulWidget {
-  const BodyView({super.key, required this.controller, this.inPage = false});
+  const BodyView({
+    super.key,
+    required this.controller,
+    this.inPage = false,
+    this.studio = false,
+  });
 
   final BodyController controller;
+
+  /// The full-screen page with its own controls, instead of only the body.
+  final bool studio;
 
   /// Sits in a scrolling page: on touch, an up or down drag scrolls the page
   /// and a sideways drag or a pinch moves the body. Otherwise the body takes
@@ -163,8 +184,11 @@ class _BodyViewState extends State<BodyView> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final c = context.cru;
-    String hex(Color v) =>
-        '#${(v.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    String hex(Color v) {
+      final solid = Color.alphaBlend(v, c.surface);
+      return '#${(solid.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    }
+
     widget.controller.call('theme', {
       'ink': hex(c.label),
       'soft': hex(c.label2),
@@ -174,6 +198,14 @@ class _BodyViewState extends State<BodyView> {
       'ok': hex(c.greenText),
       'top': hex(c.inset),
       'bottom': hex(Color.lerp(c.inset, c.track, 0.6)!),
+      if (widget.studio) ...{
+        'inset': hex(c.inset),
+        'line': hex(c.track),
+        'sel': hex(c.segmentSelected),
+        'accent': hex(c.accent),
+        'accentText': hex(c.accentText),
+        'tint': hex(c.accentTint),
+      },
     });
   }
 
@@ -223,7 +255,11 @@ class _BodyViewState extends State<BodyView> {
                   InAppWebView(
                     key: ValueKey(_attempt),
                     initialUrlRequest: URLRequest(
-                      url: WebUri.uri(base.replace(path: '/index.html')),
+                      url: WebUri.uri(
+                        base.replace(
+                          path: widget.studio ? '/studio.html' : '/index.html',
+                        ),
+                      ),
                     ),
                     initialSettings: InAppWebViewSettings(
                       transparentBackground: true,

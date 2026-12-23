@@ -256,7 +256,9 @@ class _MobileNavBarState extends State<MobileNavBar> {
     // Past either end the pages follow with rubber-band resistance, so
     // they can be pulled a little off screen (the lens stays on the bar).
     final over = raw - p;
-    final stretch = over == 0 ? 0.0 : over.sign * 0.5 * (1 - 1 / (1 + over.abs()));
+    final stretch = over == 0
+        ? 0.0
+        : over.sign * 0.5 * (1 - 1 / (1 + over.abs()));
     pos.jumpTo((p + stretch) * pos.viewportDimension);
   }
 
@@ -279,85 +281,90 @@ class _MobileNavBarState extends State<MobileNavBar> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final slot = (constraints.maxWidth - _rim * 2) / _count;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (d) =>
-              _goTo((d.localPosition.dx / slot).floor().clamp(0, _count - 1)),
-          onHorizontalDragStart: (d) {
-            setState(() => _dragging = true);
-            _lastTick = _page.round();
-            _dragTo(d.localPosition.dx, slot);
-          },
-          onHorizontalDragUpdate: (d) => _dragTo(d.localPosition.dx, slot),
-          onHorizontalDragEnd: (_) => _settle(),
-          onHorizontalDragCancel: _settle,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: LowEndMode.enabled,
-            builder: (context, _, _) {
-              final glass = iosGlass;
-              return MobileNavPill(
-                child: _PageSource(
-                  controller: widget.controller,
-                  page: () => _page,
-                  builder: (context, page) {
-                    final inner = MobileMetrics.navHeight - _rim * 2;
-                    return Stack(
-                      children: [
-                        Positioned(
-                          left: page.clamp(0.0, _count - 1.0) * slot + 4,
-                          top: 4,
-                          width: slot - 8,
-                          height: inner - 8,
-                          child: AnimatedScale(
-                            scale: _dragging ? 1.12 : 1,
-                            duration: CruMotion.fast,
-                            curve: CruMotion.curve,
-                            child: _Lens(lifted: _dragging, glass: glass),
+    // Pages that float this bar outside a Scaffold have no Material above it,
+    // and its labels would get the yellow underline of unstyled text.
+    return Material(
+      type: MaterialType.transparency,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final slot = (constraints.maxWidth - _rim * 2) / _count;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) =>
+                _goTo((d.localPosition.dx / slot).floor().clamp(0, _count - 1)),
+            onHorizontalDragStart: (d) {
+              setState(() => _dragging = true);
+              _lastTick = _page.round();
+              _dragTo(d.localPosition.dx, slot);
+            },
+            onHorizontalDragUpdate: (d) => _dragTo(d.localPosition.dx, slot),
+            onHorizontalDragEnd: (_) => _settle(),
+            onHorizontalDragCancel: _settle,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: LowEndMode.enabled,
+              builder: (context, _, _) {
+                final glass = iosGlass;
+                return MobileNavPill(
+                  child: _PageSource(
+                    controller: widget.controller,
+                    page: () => _page,
+                    builder: (context, page) {
+                      final inner = MobileMetrics.navHeight - _rim * 2;
+                      return Stack(
+                        children: [
+                          Positioned(
+                            left: page.clamp(0.0, _count - 1.0) * slot + 4,
+                            top: 4,
+                            width: slot - 8,
+                            height: inner - 8,
+                            child: AnimatedScale(
+                              scale: _dragging ? 1.12 : 1,
+                              duration: CruMotion.fast,
+                              curve: CruMotion.curve,
+                              child: _Lens(lifted: _dragging, glass: glass),
+                            ),
                           ),
-                        ),
-                        Row(
-                          children: [
-                            for (var i = 0; i < _count; i++)
-                              SizedBox(
-                                width: slot,
-                                child: _cursorTarget(
-                                  i,
-                                  TutorialAnchor.maybe(
-                                    target: widget.items[i].tutorialTarget,
-                                    shape: TutorialShape.circle,
-                                    child: _Item(
-                                      item: widget.items[i],
-                                      // 1 on the tab, 0 one tab away or more.
-                                      focus:
-                                          (1 -
-                                                  (page.clamp(
-                                                            0.0,
-                                                            _count - 1.0,
-                                                          ) -
-                                                          i)
-                                                      .abs())
-                                              .clamp(0.0, 1.0),
-                                      badge: widget.badges[i] ?? 0,
-                                      showLabel: widget.showLabels,
-                                      glass: glass,
+                          Row(
+                            children: [
+                              for (var i = 0; i < _count; i++)
+                                SizedBox(
+                                  width: slot,
+                                  child: _cursorTarget(
+                                    i,
+                                    TutorialAnchor.maybe(
+                                      target: widget.items[i].tutorialTarget,
+                                      shape: TutorialShape.circle,
+                                      child: _Item(
+                                        item: widget.items[i],
+                                        // 1 on the tab, 0 one tab away or more.
+                                        focus:
+                                            (1 -
+                                                    (page.clamp(
+                                                              0.0,
+                                                              _count - 1.0,
+                                                            ) -
+                                                            i)
+                                                        .abs())
+                                                .clamp(0.0, 1.0),
+                                        badge: widget.badges[i] ?? 0,
+                                        showLabel: widget.showLabels,
+                                        glass: glass,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              );
-            },
-          ),
-        );
-      },
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -435,11 +442,7 @@ class _Item extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cru;
     final color = glass
-        ? Color.lerp(
-            c.label2,
-            c.accentText,
-            Curves.easeOut.transform(focus),
-          )!
+        ? Color.lerp(c.label2, c.accentText, Curves.easeOut.transform(focus))!
         : Color.lerp(
             Colors.white.withValues(alpha: 0.78),
             const Color(0xFF2B4BDB),

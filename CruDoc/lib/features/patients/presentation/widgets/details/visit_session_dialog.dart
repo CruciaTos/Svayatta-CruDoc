@@ -43,7 +43,10 @@ import 'package:doctor_management_app/features/patients/presentation/widgets/det
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
 import 'package:doctor_management_app/features/therapy/data/physio_providers.dart';
+import 'package:doctor_management_app/features/therapy/presentation/body_studio_screen.dart';
 import 'package:doctor_management_app/features/scribe/presentation/prescription_generation_sheet.dart';
 import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
 import 'package:doctor_management_app/features/scribe/presentation/session_note_screen.dart';
@@ -643,6 +646,12 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
             },
           ),
         ),
+      if (isPhysio)
+        _GivenInSession(
+          patient: widget.patient,
+          visitId: visit.id,
+          canEdit: canWrite,
+        ),
       if (canSchedule)
         _Section(
           label: 'How it went',
@@ -862,6 +871,76 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
 /// then its content. Content lines up with the dialog title; [rows] lets
 /// pressable rows run 8 px wider so their hover fill has room and their
 /// text still lines up.
+/// The exercises and treatments given in this session, from the 3D body.
+class _GivenInSession extends ConsumerWidget {
+  const _GivenInSession({
+    required this.patient,
+    required this.visitId,
+    required this.canEdit,
+  });
+
+  final Patient patient;
+  final String visitId;
+  final bool canEdit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.cru;
+    final record =
+        (ref
+                    .watch(
+                      patientRecordsProvider((
+                        patientId: patient.id,
+                        kind: RecKind.physioSession,
+                      )),
+                    )
+                    .value ??
+                const <DentalRecord>[])
+            .where((r) => r.str('visitId') == visitId)
+            .fold<DentalRecord?>(
+              null,
+              (a, b) => a == null || b.updatedAt.isAfter(a.updatedAt) ? b : a,
+            );
+    final session = BodySession(
+      visitId: visitId,
+      at: DateTime.now(),
+      label: '',
+      record: record,
+    );
+    final rows = [
+      for (final e in session.exercises) (e.name, e.doseText),
+      for (final t in session.treatments) (t.name, t.where),
+    ];
+    if (rows.isEmpty && !canEdit) return const SizedBox.shrink();
+    return _Section(
+      label: 'Exercises and treatments',
+      trailing: CruCapsuleButton(
+        label: rows.isEmpty ? 'Add' : 'Open',
+        semanticLabel: 'Open this session on the 3D body',
+        onPressed: () => openBodyStudio(context, patient, visitId: visitId),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (rows.isEmpty)
+            Text('None yet.', style: CruType.subhead.tint(c.label2)),
+          for (final (name, detail) in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: CruSpace.s8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: CruType.text.w600.tint(c.label)),
+                  Text(detail, style: CruType.caption.tint(c.label2)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Section extends StatelessWidget {
   const _Section({
     required this.label,

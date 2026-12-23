@@ -5,6 +5,7 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 const _perPatientPhysioKinds = [
   RecKind.physioPhotoSet,
   RecKind.muscleChart,
+  RecKind.physioSession,
   RecKind.physioHep,
   RecKind.physioGoal,
   RecKind.physioScreening,

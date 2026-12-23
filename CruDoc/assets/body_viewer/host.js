@@ -7,6 +7,7 @@ const {setMode,P,open,poseAt}=await import('./play.js');
 const {Q,openTreat,goArea,aim,step,shot,txt,plain,now}=await import('./treat.js');
 const {TREATS,GROUPS,AREAS}=await import('./treats.js');
 const {nerves}=await import('./nerves.js');
+const {sliceBox}=await import('./slice.js');
 const V=(...a)=>new S.THREE.Vector3(...a),$=s=>document.querySelector(s),cv=$('#gl');
 const kinds=['muscle','bone','ligament','cartilage','','nerve'];
 const label=p=>app.sideOf(p)+(p.side==='M'?app.nice(p):app.nice(p).replace(/^./,c=>c.toLowerCase()));
@@ -60,6 +61,7 @@ window.body={
  sleep(v){hook.asleep=v;S.redraw()},
  still(){window.chart.settle()},
 };
+sliceBox({open:innerWidth>=560,redraw:step,reframe:()=>{if(hook.mode==='treat'&&Q.site)shot(300)}});
 /* taps play or pause in a movement; a treatment tap moves the applicator to that point */
 new ResizeObserver(()=>{if(hook.mode!=='chart')hook.size?.()}).observe($('#stage'));
 document.addEventListener('contextmenu',e=>e.preventDefault());

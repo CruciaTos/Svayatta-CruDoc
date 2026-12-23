@@ -161,7 +161,7 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
           ),
         if (_can(ClinicPermission.clinicalView))
           MobileSheetAction(
-            label: 'Physio',
+            label: ref.read(isPhysiotherapyProvider) ? 'Body chart' : 'Physio',
             icon: PhysioIcons.physio,
             tone: MobileTone.teal,
             onTap: () => openPhysio(mobileRoot(context), p),
@@ -212,7 +212,7 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
     }
     if (physio) {
       return MobileSwipeAction(
-        label: 'Physio',
+        label: 'Body chart',
         icon: PhysioIcons.physio,
         tone: MobileTone.teal,
         onCommit: () => openPhysio(mobileRoot(context), s.patient),

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>3D body</title>
+<link rel="stylesheet" href="studio.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<main id="stage">
+  <canvas id="gl" aria-label="3D body"></canvas>
+  <svg id="lines" aria-hidden="true"></svg>
+  <div id="tags"></div>
+  <header>
+    <button id="out" class="pill" aria-label="Back" hidden><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="seg" id="modes" role="group" aria-label="Section"><button data-mode="chart">Chart</button><button data-mode="exercise">Exercises</button><button data-mode="treat">Treatments</button></div>
+    <div class="seg" id="looks" role="group" aria-label="Visual style"><button data-look="atlas">Muscle</button><button data-look="focus">See through</button></div>
+    <button id="viewB" class="pill" aria-expanded="false">View</button>
+  </header>
+  <div id="rail">
+    <div class="seg up" id="layers" role="group" aria-label="Layer"><button data-l="0">Surface</button><button data-l="1">Deep</button><button data-l="2">Joints</button></div>
+    <div class="seg up"><button id="skinB" class="on" aria-pressed="true">Skin</button><button id="nervB" aria-pressed="false">Nerves</button></div>
+    <div class="seg up" id="views" role="group" aria-label="View"><button data-v="front">Front</button><button data-v="back">Back</button><button data-v="side">Side</button></div>
+  </div>
+  <section id="list" aria-label="Exercises and treatments"></section>
+  <aside id="info"></aside>
+  <button id="layB" class="pill">Layers</button>
+  <figure id="sl"><canvas id="slice" role="img" aria-label="Slice through the tissue under the applicator"></canvas><button id="slX" aria-label="Hide layers"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></figure>
+  <div id="bar"></div>
+  <div id="show"></div>
+  <aside id="card" aria-live="polite"></aside>
+  <p id="credit">Z-Anatomy, BodyParts3D, CC BY-SA 4.0, modified</p>
+  <div id="load" hidden><i><s></s></i><span id="lp"></span></div>
+</main>
+<script type="module" src="studio.js"></script>
+</body>
+</html>

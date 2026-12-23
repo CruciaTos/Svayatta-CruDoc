@@ -584,7 +584,7 @@ class _TeethPainter extends CustomPainter {
     for (final s in layout.slots) {
       final v = data.of(s.number);
       final look = v.look(layer);
-      final texture = textures?.of(s.number);
+      final texture = textures?.of(s.number, variant: look.picture);
       if (s.buccal != null) {
         ToothArt.buccal(canvas, s.buccal!, look, c, texture: texture);
       }

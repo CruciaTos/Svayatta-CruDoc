@@ -116,6 +116,15 @@ class ToothLook {
 
   /// Stepped back (plan view, nothing planned here).
   final bool dim;
+
+  /// The picture that shows this state; null for a whole tooth.
+  String? get picture => implant
+      ? ToothTextures.implanted
+      : capped
+      ? ToothTextures.crowned
+      : fractured
+      ? ToothTextures.fractured
+      : null;
 }
 
 // ================================================================= forms
@@ -1847,7 +1856,22 @@ abstract final class ToothArt {
     _pose(canvas, s, look);
     if (look.missing) {
       _ghost(canvas, [s.roots, s.crown], c);
-      if (look.implant) _implant(canvas, s, c);
+      final fixture = texture?.margin;
+      if (look.implant && fixture != null) {
+        // No crown on it yet: only the part in the bone.
+        final b = s.screenBuccalImageBox;
+        final y = b.top + fixture.$1 * b.height;
+        canvas.save();
+        canvas.clipRect(
+          s.upper
+              ? Rect.fromLTRB(b.left, b.top, b.right, y)
+              : Rect.fromLTRB(b.left, y, b.right, b.bottom),
+        );
+        _picture(canvas, texture!.buccal, b, mirror: s.mirror);
+        canvas.restore();
+      } else if (look.implant) {
+        _implant(canvas, s, c);
+      }
       _plannedBuccal(canvas, s, look, c);
       canvas.restore();
       return;
@@ -1860,40 +1884,20 @@ abstract final class ToothArt {
       );
     }
 
-    if (texture != null && !look.implant) {
-      final img = texture.buccal;
+    final variant = texture?.variant;
+    if (texture != null && (!look.implant || variant != null)) {
       canvas.save();
-      canvas.clipPath(s.silhouette);
-      if (s.mirror) {
-        canvas.translate(s.cx, 0);
-        canvas.scale(-1, 1);
-        canvas.translate(-s.cx, 0);
-        final b = s.model?.buccalImageBox;
-        final unmirroredRect = b != null
-            ? Rect.fromLTWH(
-                s.cx + b.left * s.k,
-                s.upper ? s.edgeY - b.bottom * s.k : s.edgeY + b.top * s.k,
-                b.width * s.k,
-                b.height * s.k,
-              )
-            : s.bounds;
-        canvas.drawImageRect(
-          img,
-          Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-          unmirroredRect,
-          Paint()..filterQuality = FilterQuality.medium,
-        );
-      } else {
-        canvas.drawImageRect(
-          img,
-          Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-          s.screenBuccalImageBox,
-          Paint()..filterQuality = FilterQuality.medium,
-        );
-      }
+      // Other pictures bring their own edge.
+      if (variant == null) canvas.clipPath(s.silhouette);
+      _picture(
+        canvas,
+        texture.buccal,
+        s.screenBuccalImageBox,
+        mirror: s.mirror,
+      );
       canvas.restore();
 
-      if (look.rootCanal && !look.pulp) {
+      if (look.rootCanal && !look.pulp && !look.implant) {
         if (s.pulp != null) {
           canvas.drawPath(
             s.pulp!,
@@ -1906,21 +1910,23 @@ abstract final class ToothArt {
         }
       }
 
-      canvas.drawPath(
-        s.roots,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = _line(s.k) * 0.8
-          ..color = c.enamelEdge.withValues(alpha: 0.45),
-      );
+      if (variant == null) {
+        canvas.drawPath(
+          s.roots,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = _line(s.k) * 0.8
+            ..color = c.enamelEdge.withValues(alpha: 0.45),
+        );
 
-      canvas.drawPath(
-        s.crown,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = _line(s.k)
-          ..color = c.enamelEdge.withValues(alpha: 0.8),
-      );
+        canvas.drawPath(
+          s.crown,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = _line(s.k)
+            ..color = c.enamelEdge.withValues(alpha: 0.8),
+        );
+      }
     } else {
       // Roots, or the implant that replaced them.
       if (look.implant) {
@@ -1975,17 +1981,29 @@ abstract final class ToothArt {
     }
 
     // Found and done.
-    if (look.capped) {
+    final margin = texture?.margin;
+    if (margin != null && look.capped && !look.implant) {
+      _margin(canvas, s, margin, c);
+    } else if (look.capped && variant == null) {
       _cap(canvas, s.crown, s.crownRect, c, s.k, neck: s.neck);
-    } else {
-      final filled = _areas(look.filled.map(s.surfaceArea), s.crown);
-      if (filled != null) _restoration(canvas, filled, c, s.k);
+    } else if (!look.capped) {
+      _fillings(
+        canvas,
+        look.filled.map(s.surfaceArea),
+        s.crown,
+        texture,
+        s.spec,
+        c,
+        s.k,
+      );
     }
     for (final surface in look.decay) {
       final a = s.surfaceArea(surface);
-      if (a != null) _lesion(canvas, a, s.crown, c);
+      if (a != null) _decay(canvas, a, s.crown, texture, s.spec, c);
     }
-    if (look.fractured) _crack(canvas, s.crack, c, s.k);
+    if (look.fractured && variant != ToothTextures.fractured) {
+      _crack(canvas, s.crack, c, s.k);
+    }
 
     // Endo view: the pulp shows through.
     if (look.pulp) _pulp(canvas, s, look, c);
@@ -2296,11 +2314,12 @@ abstract final class ToothArt {
               a,
               r,
               [
-                c.amber.withValues(alpha: 0.55),
-                c.amber.withValues(alpha: 0.28),
+                c.caries.withValues(alpha: 0.85),
+                c.caries.withValues(alpha: 0.6),
+                c.amber.withValues(alpha: 0.4),
                 _clear(c.amber),
               ],
-              const [0, 0.55, 1],
+              const [0, 0.38, 0.62, 1],
             ),
         );
       }
@@ -2388,6 +2407,124 @@ abstract final class ToothArt {
           ..color = c.greenText,
       );
     }
+  }
+
+  /// [img] in [box], flipped for the patient's left side.
+  static void _picture(
+    Canvas canvas,
+    ui.Image img,
+    Rect box, {
+    bool mirror = false,
+    ColorFilter? tint,
+  }) {
+    canvas.save();
+    if (mirror) {
+      canvas.translate(box.center.dx * 2, 0);
+      canvas.scale(-1, 1);
+    }
+    canvas.drawImageRect(
+      img,
+      Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+      box,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..colorFilter = tint,
+    );
+    canvas.restore();
+  }
+
+  /// The green line where a prosthetic crown meets the root.
+  static void _margin(
+    Canvas canvas,
+    BuccalShape s,
+    (double, double, double) m,
+    CruColors c,
+  ) {
+    final b = s.screenBuccalImageBox;
+    final y = b.top + m.$1 * b.height;
+    final l = b.left + (s.mirror ? 1 - m.$3 : m.$2) * b.width;
+    final r = b.left + (s.mirror ? 1 - m.$2 : m.$3) * b.width;
+    canvas.drawLine(
+      Offset(l, y),
+      Offset(r, y),
+      Paint()
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = _line(s.k) * 2
+        ..color = c.greenText,
+    );
+  }
+
+  /// Where a patch goes on [area]: never too small to see, and never a sliver.
+  static Rect _patchBox(Object area, double grow) {
+    final r = switch (area) {
+      final Rect r => r,
+      final Path p => p.getBounds(),
+      _ => Rect.zero,
+    };
+    final h = math.max(r.height * grow, 7.0);
+    final w = math.max(r.width * grow, 7.0);
+    return Rect.fromCenter(
+      center: r.center,
+      width: math.min(w, h * 1.9),
+      height: math.min(h, w * 1.25),
+    );
+  }
+
+  /// Decay on one surface: a dark hole with a stained, chalky edge.
+  static void _decay(
+    Canvas canvas,
+    Object area,
+    Path clip,
+    ToothTexture? texture,
+    ToothSpec spec,
+    CruColors c,
+  ) {
+    if (texture == null || texture.decay.isEmpty) {
+      return _lesion(canvas, area, clip, c);
+    }
+    final p = spec.position;
+    canvas.save();
+    canvas.clipPath(clip);
+    _picture(
+      canvas,
+      texture.decay[p % texture.decay.length],
+      _patchBox(area, 1.2),
+      mirror: spec.patientRight,
+    );
+    canvas.restore();
+  }
+
+  /// Fillings: polished metal packed into the surface, ringed in green.
+  static void _fillings(
+    Canvas canvas,
+    Iterable<Object?> areas,
+    Path clip,
+    ToothTexture? texture,
+    ToothSpec spec,
+    CruColors c,
+    double k,
+  ) {
+    if (texture == null || texture.filling.isEmpty) {
+      final all = _areas(areas, clip);
+      if (all != null) _restoration(canvas, all, c, k);
+      return;
+    }
+    final img = texture.filling[spec.position % texture.filling.length];
+    canvas.save();
+    canvas.clipPath(clip);
+    for (final a in areas) {
+      if (a == null) continue;
+      final box = _patchBox(a, 1.15);
+      _picture(
+        canvas,
+        img,
+        box.inflate((k * 0.28).clamp(1.0, 2.0)),
+        mirror: spec.patientRight,
+        tint: ColorFilter.mode(c.greenText, BlendMode.srcIn),
+      );
+      _picture(canvas, img, box, mirror: spec.patientRight);
+    }
+    canvas.restore();
   }
 
   /// The union of [areas], cut to [outline]; null when there are none.
@@ -2592,69 +2729,69 @@ abstract final class ToothArt {
         Paint()..color = Color.fromRGBO(0, 0, 0, look.dim ? 0.42 : 0.45),
       );
     }
+    final variant = texture?.variant;
     if (texture != null) {
-      final img = texture.occlusal;
       canvas.save();
-      canvas.clipPath(s.outline);
-      if (s.mirror) {
-        canvas.translate(s.center.dx, 0);
-        canvas.scale(-1, 1);
-        canvas.translate(-s.center.dx, 0);
-        final b = s.model?.occlusalImageBox;
-        final unmirroredRect = b != null
-            ? Rect.fromLTWH(
-                s.center.dx + b.left * s.k,
-                s.upper ? s.center.dy + b.top * s.k : s.center.dy - b.bottom * s.k,
-                b.width * s.k,
-                b.height * s.k,
-              )
-            : s.rect;
-        canvas.drawImageRect(
-          img,
-          Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-          unmirroredRect,
-          Paint()..filterQuality = FilterQuality.medium,
-        );
-      } else {
-        canvas.drawImageRect(
-          img,
-          Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-          s.screenOcclusalImageBox,
-          Paint()..filterQuality = FilterQuality.medium,
-        );
-      }
+      if (variant == null) canvas.clipPath(s.outline);
+      _picture(
+        canvas,
+        texture.occlusal,
+        s.screenOcclusalImageBox,
+        mirror: s.mirror,
+      );
       canvas.restore();
 
-      canvas.drawPath(
-        s.outline,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = _line(s.k)
-          ..color = c.enamelEdge.withValues(alpha: 0.8),
-      );
+      if (variant == null) {
+        canvas.drawPath(
+          s.outline,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = _line(s.k)
+            ..color = c.enamelEdge.withValues(alpha: 0.8),
+        );
+      }
     } else {
       _biting(canvas, s, c);
     }
     if (look.capped) {
-      _cap(canvas, s.outline, s.rect, c, s.k);
+      if (variant == null) {
+        _cap(canvas, s.outline, s.rect, c, s.k);
+      } else {
+        canvas.drawPath(
+          s.outline,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = _line(s.k) * 1.4
+            ..color = c.greenText,
+        );
+      }
     } else {
-      final filled = _areas(look.filled.map(s.surfaceArea), s.outline);
-      if (filled != null) _restoration(canvas, filled, c, s.k);
+      _fillings(
+        canvas,
+        look.filled.map(s.surfaceArea),
+        s.outline,
+        texture,
+        s.spec,
+        c,
+        s.k,
+      );
     }
     for (final surface in look.decay) {
       if (surface == ToothSurface.occlusal && !s.front) {
         if (s.model != null) {
           final a = s.surfaceArea(surface);
-          if (a != null) _lesion(canvas, a, s.outline, c);
+          if (a != null) _decay(canvas, a, s.outline, texture, s.spec, c);
         } else {
           _fissureDecay(canvas, s, c);
         }
       } else {
         final a = s.surfaceArea(surface);
-        if (a != null) _lesion(canvas, a, s.outline, c);
+        if (a != null) _decay(canvas, a, s.outline, texture, s.spec, c);
       }
     }
-    if (look.fractured) _crack(canvas, s.crack, c, s.k);
+    if (look.fractured && variant != ToothTextures.fractured) {
+      _crack(canvas, s.crack, c, s.k);
+    }
     if (look.rootCanal && look.pulp) {
       canvas.drawCircle(
         s.rect.center,

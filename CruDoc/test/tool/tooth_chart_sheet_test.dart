@@ -44,6 +44,14 @@ void main() {
 
     await tester.runAsync(() async {
       await ToothTextures.instance.ensureLoaded();
+      for (final q in ['1', '4']) {
+        for (var n = 1; n <= 8; n++) {
+          for (final v in ['fractured', 'crown', 'implant']) {
+            ToothTextures.instance.of('$q$n', variant: v);
+          }
+        }
+      }
+      await ToothTextures.instance.settled;
     });
     expect(
       ToothTextures.instance.of('48'),
@@ -820,7 +828,7 @@ Future<void> _renderSheetC(
           buccal,
           look,
           colors,
-          texture: textures.of(toothNum),
+          texture: textures.of(toothNum, variant: look.picture),
         );
 
         final occlusal = OcclusalShape.of(
@@ -833,7 +841,7 @@ Future<void> _renderSheetC(
           occlusal,
           look,
           colors,
-          texture: textures.of(toothNum),
+          texture: textures.of(toothNum, variant: look.picture),
         );
       } else {
         final occCenterY = cellTop + 50.0;
@@ -849,7 +857,7 @@ Future<void> _renderSheetC(
           occlusal,
           look,
           colors,
-          texture: textures.of(toothNum),
+          texture: textures.of(toothNum, variant: look.picture),
         );
 
         final buccal = BuccalShape.of(spec, k: k, cx: cx, edgeY: edgeY);
@@ -858,7 +866,7 @@ Future<void> _renderSheetC(
           buccal,
           look,
           colors,
-          texture: textures.of(toothNum),
+          texture: textures.of(toothNum, variant: look.picture),
         );
       }
     }

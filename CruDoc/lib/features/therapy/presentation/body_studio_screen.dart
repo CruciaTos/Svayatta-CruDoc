@@ -12,6 +12,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/features/therapy/body/body_view.dart';
 import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
+import 'package:doctor_management_app/features/therapy/presentation/send_session_dialog.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens the full-screen 3D body, on [visitId]'s session or today's.
@@ -106,6 +107,10 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       return;
     }
     if (!_loaded || !_canEdit) return;
+    if (type == 'send') {
+      unawaited(_send());
+      return;
+    }
     final s = _session;
     // From here on it is this session, even if today gains a visit.
     _key = s.key;
@@ -119,6 +124,17 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
     }
     _body.keep('session', _payload(_session));
     setState(() {});
+  }
+
+  Future<void> _send() async {
+    final s = _session;
+    if (s.isEmpty) return;
+    await showSendSession(
+      context,
+      patient: widget.patient,
+      session: s,
+      onSent: (at) => _book.setSent(s, at),
+    );
   }
 
   void _choose(BodySession s) {
@@ -198,6 +214,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       _frame = (phone, pad);
       _body.call('frame', {
         'own': phone,
+        'send': phone && _canEdit,
         'top': phone ? pad.top : 0,
         'bottom': phone ? pad.bottom : 0,
       });
@@ -262,6 +279,15 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
                       style: CruType.headline.tint(c.label),
                     ),
                   ),
+                  if (_loaded && _canEdit && !_session.isEmpty) ...[
+                    CruCapsuleButton(
+                      label: 'Send',
+                      semanticLabel: 'Send this session to the patient',
+                      icon: CruIcons.send,
+                      onPressed: _send,
+                    ),
+                    const SizedBox(width: CruSpace.s8),
+                  ],
                   if (_loaded)
                     _SessionMenu(
                       sessions: _book.sessions,

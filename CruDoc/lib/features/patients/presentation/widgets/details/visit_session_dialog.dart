@@ -43,10 +43,13 @@ import 'package:doctor_management_app/features/patients/presentation/widgets/det
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart'
+    show dentalDoctorIdProvider;
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
 import 'package:doctor_management_app/features/therapy/data/physio_providers.dart';
 import 'package:doctor_management_app/features/therapy/presentation/body_studio_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/send_session_dialog.dart';
 import 'package:doctor_management_app/features/scribe/presentation/prescription_generation_sheet.dart';
 import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
 import 'package:doctor_management_app/features/scribe/presentation/session_note_screen.dart';
@@ -883,6 +886,28 @@ class _GivenInSession extends ConsumerWidget {
   final String visitId;
   final bool canEdit;
 
+  /// Reads the session afresh, so what goes out is what is saved.
+  Future<void> _send(BuildContext context, WidgetRef ref) async {
+    final book = BodySessionBook(
+      repo: ref.read(dentalRecordsRepoProvider),
+      doctorId: ref.read(dentalDoctorIdProvider),
+      patientId: patient.id,
+      clock: DateTime.now,
+      visits:
+          ref.read(patientSummaryProvider(patient.id)).value?.visits ??
+          const [],
+    );
+    await book.load();
+    final session = book.byKey(visitId);
+    if (!context.mounted || session.isEmpty) return;
+    await showSendSession(
+      context,
+      patient: patient,
+      session: session,
+      onSent: (at) => book.setSent(session, at),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
@@ -914,10 +939,23 @@ class _GivenInSession extends ConsumerWidget {
     if (rows.isEmpty && !canEdit) return const SizedBox.shrink();
     return _Section(
       label: 'Exercises and treatments',
-      trailing: CruCapsuleButton(
-        label: rows.isEmpty ? 'Add' : 'Open',
-        semanticLabel: 'Open this session on the 3D body',
-        onPressed: () => openBodyStudio(context, patient, visitId: visitId),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (rows.isNotEmpty && canEdit) ...[
+            CruCapsuleButton(
+              label: 'Send',
+              semanticLabel: 'Send this session to the patient',
+              onPressed: () => _send(context, ref),
+            ),
+            const SizedBox(width: CruSpace.s8),
+          ],
+          CruCapsuleButton(
+            label: rows.isEmpty ? 'Add' : 'Open',
+            semanticLabel: 'Open this session on the 3D body',
+            onPressed: () => openBodyStudio(context, patient, visitId: visitId),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

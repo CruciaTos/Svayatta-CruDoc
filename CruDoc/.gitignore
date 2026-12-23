@@ -170,3 +170,6 @@ app.*.map.json
 # Google "Desktop app" OAuth client for Google sign-in and Gmail on the PC.
 # Pass to Windows builds: --dart-define-from-file=google_desktop_oauth.json
 google_desktop_oauth.json
+
+# The patient page, made by care_web/build.mjs
+/care_web/dist/

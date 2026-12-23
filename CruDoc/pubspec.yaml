@@ -162,13 +162,11 @@ flutter:
     - assets/images/sarvam/
     # Odontogram artwork, used with the owner's permission.
     - assets/images/odontogram/
-    # Physio 3D muscle chart viewer and model (see tool/muscle_pipeline).
-    - assets/muscle_viewer/
-    - assets/muscle_viewer/vendor/
-    - assets/muscle_viewer/vendor/addons/controls/
-    - assets/muscle_viewer/vendor/addons/libs/
-    - assets/muscle_viewer/vendor/addons/loaders/
-    - assets/muscle_viewer/vendor/addons/utils/
+    # Physio 3D body: chart, moving exercises and treatment demos.
+    - assets/body_viewer/
+    - assets/body_viewer/ex/
+    - assets/body_viewer/fonts/
+    - assets/body_viewer/vendor/
     - assets/scan_viewer/
     # Physiotherapy outcome measures. Licensed third-party instruments, kept
     # as data so the clinic supplies its own authorised copy and the wording

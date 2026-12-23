@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en" data-host>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Body</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<main id="stage">
+  <canvas id="gl" aria-label="3D body"></canvas>
+  <svg id="lines" aria-hidden="true"></svg>
+  <div id="tags"></div>
+  <figure id="sl"><canvas id="slice" role="img" aria-label="Slice through the tissue under the applicator"></canvas></figure>
+  <p id="credit">Z-Anatomy, BodyParts3D, CC BY-SA 4.0, modified</p>
+</main>
+<!-- The app draws every control. These stay hidden: the modules still write to them. -->
+<div hidden>
+  <div id="modes"></div><div id="looks"></div><div id="layers"></div><div id="views"></div><button id="skinB"></button><button id="nervB"></button>
+  <div id="rail"></div><div id="list"></div><div id="info"></div><div id="bar"></div><div id="show"></div><div id="card"></div>
+  <div id="load"><i><s></s></i><span id="lp"></span></div>
+</div>
+<script type="module" src="host.js"></script>
+</body>
+</html>

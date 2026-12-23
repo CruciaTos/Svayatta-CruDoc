@@ -23,6 +23,8 @@ GoogleService-Info.plist
 !CruDoc/lifecycle.json
 # The muscle chart can't load without it.
 !CruDoc/assets/muscle_viewer/catalog.json
+# The physio 3D body can't load without these.
+!CruDoc/assets/body_viewer/*.json
 # The CBCT viewer web project (handoff/cbct_3d_viewer_build_guide.md).
 !CruDoc/cbct_viewer/package.json
 !CruDoc/cbct_viewer/package-lock.json

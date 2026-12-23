@@ -1,0 +1,24 @@
+/* Only what sits on the 3D picture. Colours come from the app's theme (host.js, theme()). */
+@font-face{font-family:Geist;font-weight:400;src:url(fonts/Geist-Regular.ttf)}
+@font-face{font-family:Geist;font-weight:500;src:url(fonts/Geist-Medium.ttf)}
+@font-face{font-family:Geist;font-weight:600;src:url(fonts/Geist-SemiBold.ttf)}
+:root{--ink:#16181d;--soft:#6b7078;--panel:#fff;--bad:#b45309;--ok:#15803d;--mid:#b45309;--l:0px;--t:0px;--r:0px;--b:0px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--ink);font:400 13px/1.3 Geist,sans-serif;user-select:none;-webkit-user-select:none}
+#stage{position:absolute;inset:0;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#lines path{fill:none;stroke:var(--ink);stroke-opacity:.35;stroke-width:1}
+#lines circle{fill:var(--panel);stroke:var(--c);stroke-width:2.5}
+#tags button{position:absolute;left:0;top:0;max-width:180px;padding:6px 10px;border:0;border-radius:12px;background:var(--panel);color:var(--ink);font:inherit;text-align:left;cursor:pointer;box-shadow:0 1px 6px #00000014}
+#tags b{display:block;font-weight:600}
+#tags span{color:var(--soft)}
+#tags button.on{box-shadow:0 0 0 2px var(--ink)}
+body[data-narrow] #tags button:not(.on):has(span:not(:empty)) b{display:none}
+body[data-narrow] #tags button{max-width:128px;padding:4px 8px;font-size:12px}
+#credit{position:absolute;left:calc(var(--l) + 10px);bottom:calc(var(--b) + 6px);margin:0;font-size:11px;color:var(--soft);pointer-events:none}
+#sl{display:none;position:absolute;margin:0;left:calc(var(--l) + 12px);top:calc(var(--t) + 12px);width:clamp(132px,30vw,280px);height:clamp(170px,42vh,360px);border-radius:12px;overflow:hidden;background:#fbf3ea}
+#slice{width:100%;height:100%;display:block}
+body[data-mode=treat] #sl{display:block}
+body:not([data-mode=chart]) :is(#tags,#lines){display:none}
+[hidden]{display:none!important}

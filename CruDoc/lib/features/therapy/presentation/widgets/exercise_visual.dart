@@ -10,16 +10,18 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/therapy/body/body_view.dart';
 import 'package:doctor_management_app/features/therapy/data/exercise_library.dart';
+import 'package:doctor_management_app/features/therapy/presentation/exercise_player_screen.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 bool get _isMobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
 /// The visual area of an exercise: the physio's own photo if attached, else
-/// the region icon, with play / link buttons for a video. When [editable] the
-/// physio can attach a photo, a video or a link. Bundled illustrations can
-/// later drop in here without touching the screens that use it.
+/// the movement on the 3D body, else (a clinic's own exercise) the region
+/// icon, with play / link buttons for a video. When [editable] the physio can
+/// attach a photo, a video or a link.
 class ExerciseVisual extends ConsumerWidget {
   const ExerciseVisual({
     super.key,
@@ -126,11 +128,17 @@ class ExerciseVisual extends ConsumerWidget {
     final c = context.cru;
     final photo = exercise.photoPath;
     final hasPhoto = photo != null && File(photo).existsSync();
-    final video = exercise.videoPath;
-    final link = exercise.videoLink;
 
-    Widget capsule(String label, VoidCallback onTap) =>
-        CruCapsuleButton(label: label, onPressed: onTap);
+    if (!hasPhoto && !exercise.isCustom && BodyView.supported) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Movement(exerciseId: exercise.id),
+          const SizedBox(height: CruSpace.s12),
+          _mediaButtons(context, ref, hasPhoto: false),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,42 +167,100 @@ class ExerciseVisual extends ConsumerWidget {
                 ),
         ),
         const SizedBox(height: CruSpace.s8),
-        Wrap(
-          spacing: CruSpace.s8,
-          runSpacing: CruSpace.s8,
-          children: [
-            if (video != null)
-              capsule('Play video', () => _playLocal(context, video)),
-            if (link != null) capsule('Open link', () => _openLink(link)),
-            if (editable) ...[
-              capsule(
-                hasPhoto ? 'Replace photo' : 'Add photo',
-                () => _attach(context, ref, 'photo'),
-              ),
-              capsule(
-                video != null ? 'Replace video' : 'Add video',
-                () => _attach(context, ref, 'video'),
-              ),
-              capsule(
-                link != null ? 'Edit link' : 'Add link',
-                () => _editLink(context, ref),
-              ),
-              if (hasPhoto)
-                capsule(
-                  'Remove photo',
-                  () => removeExerciseFile(ref, exercise, 'photo'),
-                ),
-              if (video != null)
-                capsule(
-                  'Remove video',
-                  () => removeExerciseFile(ref, exercise, 'video'),
-                ),
-            ],
-          ],
-        ),
+        _mediaButtons(context, ref, hasPhoto: hasPhoto),
       ],
     );
   }
+
+  Widget _mediaButtons(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool hasPhoto,
+  }) {
+    final video = exercise.videoPath;
+    final link = exercise.videoLink;
+
+    Widget capsule(String label, VoidCallback onTap) =>
+        CruCapsuleButton(label: label, onPressed: onTap);
+
+    return Wrap(
+      spacing: CruSpace.s8,
+      runSpacing: CruSpace.s8,
+      children: [
+        if (video != null)
+          capsule('Play video', () => _playLocal(context, video)),
+        if (link != null) capsule('Open link', () => _openLink(link)),
+        if (editable) ...[
+          capsule(
+            hasPhoto ? 'Replace photo' : 'Add photo',
+            () => _attach(context, ref, 'photo'),
+          ),
+          capsule(
+            video != null ? 'Replace video' : 'Add video',
+            () => _attach(context, ref, 'video'),
+          ),
+          capsule(
+            link != null ? 'Edit link' : 'Add link',
+            () => _editLink(context, ref),
+          ),
+          if (hasPhoto)
+            capsule(
+              'Remove photo',
+              () => removeExerciseFile(ref, exercise, 'photo'),
+            ),
+          if (video != null)
+            capsule(
+              'Remove video',
+              () => removeExerciseFile(ref, exercise, 'video'),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The exercise moving on the 3D body, in the page.
+class _Movement extends StatefulWidget {
+  const _Movement({required this.exerciseId});
+
+  final String exerciseId;
+
+  @override
+  State<_Movement> createState() => _MovementState();
+}
+
+class _MovementState extends State<_Movement> {
+  final _body = BodyController();
+
+  @override
+  void initState() {
+    super.initState();
+    _body.call('exercise', {'id': widget.exerciseId});
+  }
+
+  @override
+  void dispose() {
+    _body.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SizedBox(
+        height: 340,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(CruRadius.control),
+          child: BodyView(controller: _body, inPage: true),
+        ),
+      ),
+      const SizedBox(height: CruSpace.s8),
+      BodyPlayBar(controller: _body),
+      const SizedBox(height: CruSpace.s8),
+      const ExerciseColourKey(),
+    ],
+  );
 }
 
 class _VideoDialog extends StatefulWidget {

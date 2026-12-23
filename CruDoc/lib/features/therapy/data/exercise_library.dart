@@ -68,7 +68,7 @@ class ExerciseDef {
   final String goal;
 
   /// The muscles this exercise mainly works, as side-neutral ids from the
-  /// 3D viewer's catalogue (`assets/muscle_viewer/catalog.json`) with the
+  /// 3D viewer's catalogue (`assets/body_viewer/body.json`) with the
   /// `_l`/`_r` suffix left off: the chart highlights both sides.
   ///
   /// Primary targets only, not every synergist, so a highlighted chart stays
@@ -188,7 +188,7 @@ const List<ExerciseDef> kExerciseLibrary = [
       'm_sternocleidomastoid_muscle',
       'm_scalenus_anterior_muscle',
       'm_scalenus_medius_muscle',
-      'm_descending_part_of_trapezius_muscle',
+      'm_ascending_part_of_trapezius_muscle',
     ],
     name: 'Neck side stretch',
     region: ExerciseRegion.neck,
@@ -247,7 +247,7 @@ const List<ExerciseDef> kExerciseLibrary = [
     id: 'shoulder-wall-slide',
     muscles: [
       'm_serratus_anterior_muscle',
-      'm_ascending_part_of_trapezius_muscle',
+      'm_descending_part_of_trapezius_muscle',
       'm_transverse_part_of_trapezius_muscle',
     ],
     name: 'Wall slide',
@@ -1101,7 +1101,7 @@ const List<ExerciseDef> kExerciseLibrary = [
     id: 'neck-isometric-extension',
     muscles: [
       'm_splenius_capitis_muscle',
-      'm_descending_part_of_trapezius_muscle',
+      'm_ascending_part_of_trapezius_muscle',
     ],
     name: 'Neck isometric — backward',
     region: ExerciseRegion.neck,
@@ -1121,7 +1121,7 @@ const List<ExerciseDef> kExerciseLibrary = [
   ExerciseDef(
     id: 'neck-scapular-setting',
     muscles: [
-      'm_ascending_part_of_trapezius_muscle',
+      'm_descending_part_of_trapezius_muscle',
       'm_rhomboid_major_muscle',
     ],
     name: 'Shoulder blade setting',
@@ -1455,8 +1455,8 @@ const List<ExerciseDef> kExerciseLibrary = [
   ExerciseDef(
     id: 'back-prone-y-raise',
     muscles: [
-      'm_ascending_part_of_trapezius_muscle',
       'm_descending_part_of_trapezius_muscle',
+      'm_ascending_part_of_trapezius_muscle',
     ],
     name: 'Prone Y raise',
     region: ExerciseRegion.upperBack,
@@ -1693,7 +1693,7 @@ const List<ExerciseDef> kExerciseLibrary = [
     region: ExerciseRegion.knee,
     goal: 'Strengthens the last few degrees of straightening.',
     steps: [
-      'Anchor a band behind you and loop it just above the knee.',
+      'Anchor a band in front of you and loop it just behind the knee.',
       'Stand with that knee slightly bent, the band pulling it forward.',
       'Straighten the knee fully against the band.',
       'Let it bend slowly again.',
@@ -2216,7 +2216,7 @@ const List<ExerciseDef> kExerciseLibrary = [
   ),
   ExerciseDef(
     id: 'shoulder-shrug',
-    muscles: ['m_descending_part_of_trapezius_muscle', 'm_levator_scapulae'],
+    muscles: ['m_ascending_part_of_trapezius_muscle', 'm_levator_scapulae'],
     name: 'Shoulder shrug',
     region: ExerciseRegion.shoulder,
     goal: 'Strengthens the muscles that lift the shoulder blades.',
@@ -2955,7 +2955,7 @@ const List<ExerciseDef> kExerciseLibrary = [
   // The last of the upper back, and a few remaining variants.
   ExerciseDef(
     id: 'back-prone-w-raise',
-    muscles: ['m_ascending_part_of_trapezius_muscle', 'm_infraspinatus_muscle'],
+    muscles: ['m_descending_part_of_trapezius_muscle', 'm_infraspinatus_muscle'],
     name: 'Prone W raise',
     region: ExerciseRegion.upperBack,
     goal:

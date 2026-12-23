@@ -318,9 +318,12 @@ class ExerciseDetailScreen extends ConsumerWidget {
         body: ListView(
           padding: const EdgeInsets.all(CruSpace.s16),
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: ExerciseVisual(exercise: e, editable: true),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: ExerciseVisual(exercise: e, editable: true),
+              ),
             ),
             const SizedBox(height: CruSpace.s16),
             Text(

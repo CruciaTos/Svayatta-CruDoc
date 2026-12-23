@@ -2,16 +2,16 @@ import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
 
-/// Serves the bundled 3D muscle viewer (`assets/muscle_viewer/`) on
+/// Serves the bundled 3D body viewer (`assets/body_viewer/`) on
 /// 127.0.0.1 so the WebView loads it over plain HTTP. Loading from file://
 /// would block the ES modules and the model fetch.
 ///
 /// Binds to the loopback interface only (no firewall prompt, not reachable
 /// from the network) and serves nothing but those static, public files.
-class MuscleAssetServer {
-  MuscleAssetServer._();
+class BodyAssetServer {
+  BodyAssetServer._();
 
-  static const _root = 'assets/muscle_viewer/';
+  static const _root = 'assets/body_viewer/';
   static Future<Uri>? _ready;
 
   /// The viewer's base URL; starts the server on first use.

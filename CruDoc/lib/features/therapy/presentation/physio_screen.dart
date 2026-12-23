@@ -46,7 +46,7 @@ import 'package:doctor_management_app/features/therapy/presentation/widgets/goal
 import 'package:doctor_management_app/features/therapy/presentation/widgets/hep_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/modality_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/neuro_screen_card.dart';
-import 'package:doctor_management_app/features/therapy/presentation/widgets/muscle_chart_card.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/body_chart_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/outcome_scales_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_photos_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/progress_card.dart';
@@ -447,7 +447,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
           Widget phoneWorkspace(_PhonePhysioTab t) => switch (t) {
             _PhonePhysioTab.chart => scroll(
               DetailsStack([
-                phonePad(MuscleChartCard(patient: p)),
+                phonePad(BodyChartCard(patient: p)),
                 phonePad(ScreeningCard(patient: p)),
                 phonePad(RomCard(patient: p)),
                 phonePad(NeuroScreenCard(patient: p)),
@@ -549,7 +549,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
           PhysioTab.assess => scroll(
             DetailsColumns(
               wide: wide,
-              left: [MuscleChartCard(patient: p)],
+              left: [BodyChartCard(patient: p)],
               right: [
                 ScreeningCard(patient: p),
                 RomCard(patient: p),
@@ -560,7 +560,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
               ],
               narrow: [
                 ScreeningCard(patient: p),
-                MuscleChartCard(patient: p),
+                BodyChartCard(patient: p),
                 RomCard(patient: p),
                 NeuroScreenCard(patient: p),
                 SpecialTestsCard(patient: p),

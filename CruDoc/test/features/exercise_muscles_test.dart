@@ -16,9 +16,12 @@ void main() {
   // Read the asset from disk rather than through rootBundle: this is a plain
   // unit test, and the file is the same one the WebView is served.
   final catalog =
-      jsonDecode(File('assets/muscle_viewer/catalog.json').readAsStringSync())
+      jsonDecode(File('assets/body_viewer/body.json').readAsStringSync())
           as Map<String, dynamic>;
-  final muscles = (catalog['muscles'] as List).cast<Map<String, dynamic>>();
+  final muscles = [
+    for (final p in (catalog['parts'] as List).cast<Map<String, dynamic>>())
+      if (p['kind'] == 'muscle') p,
+  ];
 
   /// Catalogue ids with the side suffix removed, which is what an exercise
   /// stores. `m_diaphragm` and a few other midline muscles have no suffix.
@@ -42,7 +45,7 @@ void main() {
     expect(
       unknown,
       isEmpty,
-      reason: 'not in catalog.json:\n${unknown.join('\n')}',
+      reason: 'not in body.json:\n${unknown.join('\n')}',
     );
   });
 

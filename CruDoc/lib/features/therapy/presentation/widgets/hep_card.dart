@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/exercise_library_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/exercise_player_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/hep_builder_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -32,6 +34,7 @@ class HepCard extends ConsumerWidget {
         HepProgram.fromRecord(r),
     ]..sort((a, b) => b.date.compareTo(a.date));
     final latest = programs.firstOrNull;
+    final playable = ExercisePlayerScreen.playable(latest);
 
     return CruCard(
       child: Column(
@@ -71,12 +74,26 @@ class HepCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              CruCapsuleButton(
-                label: 'Library',
-                icon: CruIcons.search,
-                onPressed: () => _push(context, const ExerciseLibraryScreen()),
-              ),
-              const SizedBox(width: CruSpace.s8),
+              // A phone has no room for all three; Records there has a Library
+              // tile of its own.
+              if (playable.isEmpty || usesDesktopLayout(context)) ...[
+                CruCapsuleButton(
+                  label: 'Library',
+                  icon: CruIcons.search,
+                  onPressed: () =>
+                      _push(context, const ExerciseLibraryScreen()),
+                ),
+                const SizedBox(width: CruSpace.s8),
+              ],
+              if (playable.isNotEmpty) ...[
+                CruCapsuleButton(
+                  label: 'Show',
+                  semanticLabel: 'Show the patient these exercises',
+                  onPressed: () =>
+                      _push(context, ExercisePlayerScreen(items: playable)),
+                ),
+                const SizedBox(width: CruSpace.s8),
+              ],
               CruCapsuleButton(
                 label: latest == null ? '+ Program' : 'Open',
                 icon: latest == null ? CruIcons.plus : null,

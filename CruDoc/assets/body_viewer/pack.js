@@ -1,0 +1,4 @@
+/* Reads the packed files made by tools/lite2.mjs: gzip of a header line, then byte planes of differences. Gives back plain bytes. */
+export async function unpack(buf){const d=new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());let e=d.indexOf(10);const head=JSON.parse(new TextDecoder().decode(d.subarray(0,e++)));let size=0;for(const h of head){h.st=[...h[0]].reduce((q,c)=>q+(c==='H'?2:1),0);size+=h.st*h[1]}
+ const o=new Uint8Array(size);let b=0;for(const h of head){const[fmt,n]=h,st=h.st;let at=b;for(const c of fmt){let v=0;if(c==='H'){for(let i=0,k=at,q=e,r=e+n;i<n;i++,k+=st){const z=d[q++]|d[r++]<<8;v=v+((z>>1)^-(z&1))&65535;o[k]=v;o[k+1]=v>>8}e+=2*n;at+=2}else{for(let i=0,k=at;i<n;i++,k+=st)o[k]=v=v+d[e++]&255;at++}}b+=st*n}return o.buffer}
+export const load=async u=>{const r=await fetch(u);if(!r.ok)throw Error(u+' '+r.status);return unpack(await r.arrayBuffer())};

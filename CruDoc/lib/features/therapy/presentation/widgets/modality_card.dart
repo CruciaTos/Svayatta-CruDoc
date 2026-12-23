@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/data/modality_catalog.dart';
 import 'package:doctor_management_app/features/therapy/domain/modality_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/treatment_demo_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card: the electrotherapy and thermal treatments given,
@@ -81,6 +82,22 @@ class ModalityCard extends ConsumerWidget {
                   ],
                 ),
               ),
+              CruCapsuleButton(
+                label: 'Show',
+                semanticLabel: 'Show the patient a treatment',
+                onPressed: () =>
+                    Navigator.of(context, rootNavigator: true).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => days.isEmpty
+                            ? const TreatmentDemoScreen()
+                            : TreatmentDemoScreen.forModality(
+                                days.first.applications.first.modalityId,
+                                days.first.applications.first.site,
+                              ),
+                      ),
+                    ),
+              ),
+              const SizedBox(width: CruSpace.s8),
               CruCapsuleButton(
                 label: apps.isEmpty ? 'Log' : '+ Log',
                 icon: apps.isEmpty ? CruIcons.plus : null,

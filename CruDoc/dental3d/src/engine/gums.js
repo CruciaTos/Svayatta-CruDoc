@@ -35,6 +35,7 @@ export function createGums(registry, store, onChange) {
 
   function toothData(arch) {
     const st = store.get();
+    const wide = st.profile?.archWidth ?? 1, deep = st.profile?.archDepth ?? 1;
     return ARCH_ORDER[arch].map((fdi) => {
       const obj = registry.teeth.get(fdi);
       const part = obj.userData.part;
@@ -42,6 +43,7 @@ export function createGums(registry, store, onChange) {
       _ax.set(0, 1, 0).applyQuaternion(obj.userData.rest.q);
       _mx.compose(obj.userData.rest.p, obj.userData.rest.q, obj.scale);
       return {
+        home: { x: part.position[0] * wide, z: part.position[2] * deep },
         fdi, neck: necks.get(fdi), m: [..._mx.elements], C: obj.userData.rest.p, cervBl: part.dims.cervBl, md: part.dims.md, cls: part.toothClass,
         present: s.present, rec: s.recession, infl: s.inflammation, bl: s.boneLoss,
         ax: _ax.x, ay: _ax.y, az: _ax.z, rl: (part.dims.rootLength || 12) * (obj.scale?.y || 1),

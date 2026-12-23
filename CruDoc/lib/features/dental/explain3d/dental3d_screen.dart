@@ -27,6 +27,8 @@ class Dental3dView extends ConsumerStatefulWidget {
     this.onToothTapped,
     this.compact = false,
     this.selectedFdi,
+    this.fitRequest,
+    this.onFitRefused,
   });
 
   final String patientId;
@@ -38,6 +40,12 @@ class Dental3dView extends ConsumerStatefulWidget {
   final ValueChanged<int>? onToothTapped;
   final bool compact;
   final int? selectedFdi;
+
+  /// Tooth positions marked on this patient's CBCT (`{marks, missing}`): the
+  /// mouth takes them once the page is up. [onFitRefused] gets the reason
+  /// when they do not make a mouth.
+  final Map<String, dynamic>? fitRequest;
+  final ValueChanged<String>? onFitRefused;
 
   @override
   ConsumerState<Dental3dView> createState() => _Dental3dViewState();
@@ -60,6 +68,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
   // The tooth the page currently has selected (what it told us last, or what
   // we told it), so our own selection is not echoed back and flown to again.
   int? _webFdi;
+  bool _fitDone = false;
 
   String _key(String patientId) => 'dental3d.saved.$patientId';
 
@@ -258,6 +267,39 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     }
   }
 
+  /// The page is up: the patient's chart first, then the marked positions (once:
+  /// after that they are part of the saved view).
+  Future<void> _startPage() async {
+    final snapshot = _snapshot;
+    if (snapshot != null) {
+      await _callWeb('window.App3DBridge.applyStateSnapshot(snapshot);', {
+        'snapshot': snapshot,
+      });
+    }
+    final request = widget.fitRequest;
+    final web = _web;
+    if (request == null || _fitDone || web == null || !mounted) return;
+    _fitDone = true;
+    var refused = 'The 3D mouth could not be fitted. Try again.';
+    try {
+      final result = await web.callAsyncJavaScript(
+        functionBody: 'return await window.App3DBridge.fitPatient(from);',
+        arguments: {
+          'from': {...request, 'source': 'cbct'},
+        },
+      );
+      final value = result?.value;
+      if (value is Map) {
+        if (value['ok'] == true) return;
+        final error = value['error'];
+        if (error is String && error.isNotEmpty) refused = error;
+      }
+    } on Object catch (e) {
+      debugPrint('[dental3d] fit failed: $e');
+    }
+    if (mounted) widget.onFitRefused?.call(refused);
+  }
+
   void _onMessage(List<dynamic> args) {
     if (!mounted) return;
     final msg = args.isNotEmpty && args.first is Map
@@ -267,14 +309,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       case 'READY':
         _ready = true;
         _sendTheme();
-        final snapshot = _snapshot;
-        if (snapshot != null) {
-          unawaited(
-            _callWeb('window.App3DBridge.applyStateSnapshot(snapshot);', {
-              'snapshot': snapshot,
-            }),
-          );
-        }
+        unawaited(_startPage());
         if (widget.selectedFdi != null) {
           _selectToothInWeb(widget.selectedFdi);
         }
@@ -399,11 +434,16 @@ class Dental3dScreen extends StatefulWidget {
     this.showPlan = true,
     this.peekBuilder,
     this.onToothTapped,
+    this.fitRequest,
   });
 
   final String patientId;
   final String? patientName;
   final bool showPlan;
+
+  /// See [Dental3dView.fitRequest]. When refused, the screen closes and
+  /// returns the reason (a String).
+  final Map<String, dynamic>? fitRequest;
 
   /// A tap (not a drag) on a tooth: the host opens that tooth's form.
   final ValueChanged<int>? onToothTapped;
@@ -461,6 +501,8 @@ class _Dental3dScreenState extends State<Dental3dScreen> {
                 patientName: widget.patientName,
                 showPlan: widget.showPlan,
                 compact: false,
+                fitRequest: widget.fitRequest,
+                onFitRefused: (reason) => Navigator.of(context).pop(reason),
                 selectedFdi: _selected,
                 onToothTapped: widget.onToothTapped,
                 onToothSelected: peekBuilder == null

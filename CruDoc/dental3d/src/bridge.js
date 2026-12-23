@@ -1,6 +1,10 @@
 // window.App3DBridge: the contract with the Flutter host (and the test harness).
 // Inbound = methods below. Outbound = events sent three ways:
 //   flutter_inappwebview handler 'dental3d', parent.postMessage, window 'app3d' CustomEvent.
+import { ALL_FDI } from './state/schema.js';
+import { readModel, fitMarks, fitPhotos } from './fit/solve.js';
+import { readScan, fitSurface } from './fit/surface.js';
+
 export function createBridge({ store, actions, registry }) {
   let resolveReady;
   const ready = new Promise((r) => { resolveReady = r; });
@@ -64,6 +68,27 @@ export function createBridge({ store, actions, registry }) {
       for (const [k, v] of Object.entries(css)) if (/^#[0-9a-f]{6}$/i.test(t?.[k] || '')) document.documentElement.style.setProperty(v, t[k]);
       if (t?.top) document.documentElement.style.setProperty('--canvas', t.top);
     },
+    // Match the mouth to a patient. from: { source:'cbct', marks } | { source:'scan', marks, scan:{upper,lower}|{both} } |
+    // { source:'photos', photos }, plus missing:[fdi]. Scans are { positions, index? } in mm. Resolves to { ok, warnings, quality } or { ok:false, error }.
+    fitPatient: async (from) => {
+      try {
+        const model = readModel(registry), missing = (from?.missing || []).map(Number);
+        const scan = from?.scan && Object.fromEntries(Object.entries(from.scan).filter(([, v]) => v).map(([k, v]) => [k, readScan(v.geometry ? v : v.positions, v.index)]));
+        const r = from?.source === 'photos' ? fitPhotos(model, from.photos || {}, missing)
+          : scan ? await fitSurface(registry, model, from.marks || {}, scan, missing, { onStep: from.onStep })
+            : fitMarks(model, from?.marks || {}, missing);
+        if (r.error) return { ok: false, error: r.error };
+        const check = [...new Set(r.warnings.map((w) => w.fdi))];
+        r.snapshot.profile.fitted = { from: from.source, on: new Date().toISOString().slice(0, 10), ...(check.length ? { check } : {}) };
+        actions.applyStateSnapshot(r.snapshot);
+        return { ok: true, warnings: r.warnings, quality: r.quality || null, fitted: Object.keys(r.poses).map(Number) };
+      } catch (e) { return { ok: false, error: String(e?.message || e) }; }
+    },
+    // Back to the average mouth; findings and treatments stay.
+    clearFit: () => actions.applyStateSnapshot({
+      profile: { archWidth: 1, archDepth: 1, fitted: null },
+      teeth: Object.fromEntries(ALL_FDI.map((f) => [f, { shift: { md: 0, bl: 0, v: 0 }, rotate: { tip: 0, torque: 0, spin: 0 }, scale: { w: 1, h: 1 } }])),
+    }),
     setQuality: (q) => actions.setQuality(q),
     getState: () => store.snapshot(),
     getPersist: () => actions.getPersist(),

@@ -359,3 +359,14 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
 .pnote b { font-weight: 600; }
 .psec .chips + .pnote, .psec .chips + .prow { margin-top: 8px; }
 .plan-implant { margin-top: 10px; display: grid; gap: 8px; }
+
+/* 3D mouth: tooth marks */
+/* in view while marking, wherever the panel is scrolled: it says what to click next */
+.psec.marking { position: sticky; top: 0; bottom: 0; z-index: 2; background: var(--panel); border-top: 1px solid var(--line); }
+.teethstrip { margin: 8px 0; gap: 4px; }
+.teethstrip .chip { min-width: 32px; padding: 0 4px; justify-content: center; text-align: center; }
+.teethstrip .chip.done { color: var(--text); background: var(--raised); }
+.teethstrip .chip.done.on { background: var(--accent-fill); }
+.teethstrip .chip.gone { text-decoration: line-through; opacity: 0.55; }
+.chip:disabled { opacity: 0.45; cursor: default; }
+.pnote.bad { color: #F2B45A; }

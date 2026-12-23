@@ -36,7 +36,10 @@ for (let m = 0; m <= FN; m++) SROW[m] = 0.5 - 0.5 * Math.cos(Math.PI * m / FN);
 
 // ---- shared sampling of the arch ---------------------------------------
 export function sampleArch(teeth, upper) {
-  const pts = teeth.map((t) => new THREE.Vector3(t.C.x, 0, t.C.z));
+  // The jaw keeps a smooth line of its own: teeth pushed out of it by crowding stand in front of or behind it.
+  const off = teeth.map((t) => (t.home ? [t.C.x - t.home.x, t.C.z - t.home.z] : [0, 0]));
+  const calm = (i, a) => { let s = 0, w = 0; for (let k = -2; k <= 2; k++) { const o = off[Math.min(off.length - 1, Math.max(0, i + k))], g = [0.36, 0.24, 0.08][Math.abs(k)]; s += o[a] * g; w += g; } return s / w; };
+  const pts = teeth.map((t, i) => (t.home ? new THREE.Vector3(t.home.x + calm(i, 0), 0, t.home.z + calm(i, 1)) : new THREE.Vector3(t.C.x, 0, t.C.z)));
   const d0 = pts[0].clone().sub(pts[1]).setY(0).normalize();
   const d1 = pts[pts.length - 1].clone().sub(pts[pts.length - 2]).setY(0).normalize();
   const ctrl = [pts[0].clone().addScaledVector(d0, EXT), ...pts, pts[pts.length - 1].clone().addScaledVector(d1, EXT)];

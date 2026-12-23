@@ -3,6 +3,7 @@ import { QUALITY_LEVELS } from './quality.js';
 import { PRESET_NAMES } from './camera.js';
 import { FDI_LIST } from '../state/store.js';
 import { TREATMENTS } from '../data/treatments.js';
+import { LIMITS } from '../fit/solve.js';
 import { PRESETS } from '../data/presets.js';
 
 export const STATUSES = ['normal', 'flagged', 'planned', 'inProgress', 'completed'];
@@ -13,9 +14,9 @@ const clamp = (v, min, max, def = 0) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
 };
 const clamp01 = (v) => clamp(v, 0, 1, 0);
-const clampShift = (v) => clamp(v, -6, 6, 0);
-const clampRotate = (v) => clamp(v, -45, 45, 0);
-const clampScale = (v, def = 1) => clamp(v, 0.7, 1.3, def);
+const clampShift = (v) => clamp(v, -LIMITS.shift, LIMITS.shift, 0);
+const clampRotate = (v) => clamp(v, -LIMITS.rotate, LIMITS.rotate, 0);
+const clampScale = (v, def = 1) => clamp(v, LIMITS.min, LIMITS.max, def);
 const clampWear = (v) => clamp(v, 0, 4, 0);
 const clampRecession = (v) => clamp(v, 0, 8, 0);
 

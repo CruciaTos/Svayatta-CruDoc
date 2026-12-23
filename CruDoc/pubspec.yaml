@@ -152,6 +152,9 @@ flutter:
     - assets/images/default_map.png
     # The Revenue period cards' patterns (made once, see mobile_revenue.dart).
     - assets/images/revenue_cards/
+    # Tooth cards and tooth-page views, made from our own 3D teeth: one set for
+    # the left side, mirrored for the right (see chart/tooth_pictures.dart).
+    - assets/images/tooth_cards/
     # Tooth renders from BoneBox™ Dental by iso-form, used with permission
     # (credit BoneBox when presenting). {FDI}_{view}.webp: turn000–turn315
     # (45° steps), occlusal, apical. Source PNGs: assets/images/bonebox_teeth/

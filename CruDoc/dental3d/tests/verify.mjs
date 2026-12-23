@@ -233,8 +233,8 @@ for (const m of ['pbr', 'xray', 'heatmap']) {
     };
   });
   if (m === 'pbr') check('mode pbr: nothing ghosted, pulps hidden', r.mode === 'pbr' && !r.selGhost && !r.otherGhost && !r.gumGhost && !r.pulpVisible);
-  // X-ray sees through the gums only: with no nerve on show every tooth stays solid and opaque.
-  if (m === 'xray') check('mode xray: teeth stay solid and opaque, only the gum is ghosted, pulps hidden (no endo)', r.mode === 'xray' && !r.selGhost && !r.otherGhost && r.selOpaque && r.otherOpaque && r.gumGhost && !r.pulpVisible && !r.pulpOther);
+  // X-ray sees through the gums only: every tooth stays solid; the picked one also shows its nerve.
+  if (m === 'xray') check('mode xray: teeth stay solid and opaque, only the gum is ghosted, nerve only in the picked tooth', r.mode === 'xray' && !r.selGhost && !r.otherGhost && r.selOpaque && r.otherOpaque && r.gumGhost && r.pulpVisible && !r.pulpOther);
   if (m === 'heatmap') check('mode heatmap: teeth tinted by status', r.mode === 'heatmap' && r.tint > 0.9 && !r.otherGhost);
 }
 // A tooth with a root canal shows its nerve in x-ray, and its crown STILL stays

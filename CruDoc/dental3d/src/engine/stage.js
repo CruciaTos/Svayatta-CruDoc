@@ -15,8 +15,8 @@ export function createStage(container) {
     canvas, antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance',
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 0.95;
   renderer.localClippingEnabled = true;
   renderer.setClearColor(0x000000, 0);
 
@@ -58,6 +58,7 @@ export function createStage(container) {
     beforeRender: new Set(),
     afterRender: new Set(),
     pixelRatioCap: 3,
+    covered: () => 0, // px at the bottom hidden by controls
     size: { w: 1, h: 1 },
   };
 
@@ -98,6 +99,8 @@ export function createStage(container) {
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    const lift = Math.round(stage.covered(h) / 2);
+    if (lift > 0) camera.setViewOffset(w, h, 0, lift, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     stage.size = { w, h };
     for (const fn of stage.onResize) fn(w, h, pr);

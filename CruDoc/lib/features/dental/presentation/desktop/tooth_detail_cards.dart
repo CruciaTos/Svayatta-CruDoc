@@ -55,7 +55,7 @@ class _Header extends StatelessWidget {
       children: [
         Text(
           DentalChart.name(tooth),
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: CruType.title2.tint(c.label),
         ),
@@ -411,7 +411,7 @@ class _FindingTiles extends StatelessWidget {
             for (final o in const [null, ...ToothCondition.values])
               _Tile(
                 spec: spec,
-                visual: _visual(tooth, o, null),
+                picture: ToothPictures.card(spec, condition: o),
                 label: o == null ? 'Healthy' : DentalChart.conditionLabel(o),
                 selected: o == condition,
                 onTap: () => onCondition(o),
@@ -421,7 +421,7 @@ class _FindingTiles extends StatelessWidget {
             for (final o in const [null, ...ToothTreatment.values])
               _Tile(
                 spec: spec,
-                visual: _visual(tooth, null, o),
+                picture: ToothPictures.card(spec, treatment: o),
                 label: o == null
                     ? 'Nothing done'
                     : DentalChart.treatmentLabel(o),
@@ -475,14 +475,14 @@ class _FindingTiles extends StatelessWidget {
 class _Tile extends StatelessWidget {
   const _Tile({
     required this.spec,
-    required this.visual,
+    required this.picture,
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
   final ToothSpec spec;
-  final ToothVisual visual;
+  final String picture;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -498,35 +498,45 @@ class _Tile extends StatelessWidget {
         builder: (context, hovered) => AnimatedContainer(
           duration: CruMotion.of(context, CruMotion.fast),
           curve: CruMotion.curve,
-          height: 116,
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+          padding: const EdgeInsets.all(CruSpace.s6),
           decoration: ShapeDecoration(
-            color: selected
-                ? c.accent
-                : (hovered
-                      ? Color.alphaBlend(c.hoverFill, c.surface)
-                      : c.surface),
+            color: hovered && !selected
+                ? Color.alphaBlend(c.hoverFill, c.surface)
+                : c.surface,
             shape: cruShape(
               CruRadius.largeTile,
-              side: selected ? BorderSide.none : BorderSide(color: c.hairline),
+              side: selected
+                  ? BorderSide(color: c.accent, width: 2)
+                  : BorderSide(color: c.hairline),
             ),
-            shadows: const [],
           ),
           child: Column(
             children: [
-              Expanded(
-                child: CachedPaint(
-                  painter: _MiniTooth(spec: spec, visual: visual, colors: c),
+              AspectRatio(
+                aspectRatio: 1,
+                child: ClipPath(
+                  clipper: ShapeBorderClipper(
+                    shape: cruShape(CruRadius.largeTile - CruSpace.s6),
+                  ),
+                  child: ToothPicture(
+                    picture,
+                    mirrored: ToothPictures.source(spec).$2,
+                  ),
                 ),
               ),
-              const SizedBox(height: CruSpace.s6),
-              Text(
-                label,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: CruType.subhead.w600.tint(
-                  selected ? c.onAccent : c.label,
+              // Room for two lines, so every tile in a row is one height.
+              SizedBox(
+                height: 40,
+                child: Center(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: CruType.subhead.w600
+                        .copyWith(height: 1.15)
+                        .tint(selected ? c.accentText : c.label),
+                  ),
                 ),
               ),
             ],
@@ -535,38 +545,6 @@ class _Tile extends StatelessWidget {
       ),
     );
   }
-}
-
-class _MiniTooth extends CustomPainter {
-  _MiniTooth({required this.spec, required this.visual, required this.colors});
-
-  final ToothSpec spec;
-  final ToothVisual visual;
-  final CruColors colors;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const shown = 0.5;
-    final len = spec.crown + spec.root * shown;
-    final k = math.min((size.height - 4) / len, size.width * 0.46 / spec.md);
-    canvas.save();
-    canvas.translate(size.width / 2, (size.height - len * k) / 2);
-    paintTooth(
-      canvas,
-      ToothShape(spec, k),
-      visual,
-      colors,
-      look: const ToothLook(rootShown: shown, fadeRoots: true),
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_MiniTooth old) =>
-      old.spec != spec ||
-      old.colors != colors ||
-      old.visual.condition != visual.condition ||
-      old.visual.treatment != visual.treatment;
 }
 
 // ============================================================ endo, perio

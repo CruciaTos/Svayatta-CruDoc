@@ -132,6 +132,7 @@ class Dental3dServer {
       'jpg' || 'jpeg' => ContentType('image', 'jpeg'),
       'svg' => ContentType('image', 'svg+xml'),
       'woff2' => ContentType('font', 'woff2'),
+      'woff' => ContentType('font', 'woff'),
       'ttf' => ContentType('font', 'ttf'),
       _ => ContentType.binary,
     };

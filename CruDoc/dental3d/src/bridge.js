@@ -58,6 +58,12 @@ export function createBridge({ store, actions, registry }) {
     setJawOpen: (f) => actions.setJawOpen(f),
     setLayer: (n, b) => actions.setLayer(n, b),
     setGumStyle: (n) => actions.setGumStyle(n),
+    // the app's own colours, so the 3D view belongs to the screen around it
+    setTheme: (t) => {
+      const css = { ink: '--text', soft: '--text-2', panel: '--panel', inset: '--panel-2', line: '--border', bad: '--bad', mid: '--mid', ok: '--ok', top: '--bg-top', bottom: '--bg-bot' };
+      for (const [k, v] of Object.entries(css)) if (/^#[0-9a-f]{6}$/i.test(t?.[k] || '')) document.documentElement.style.setProperty(v, t[k]);
+      if (t?.top) document.documentElement.style.setProperty('--canvas', t.top);
+    },
     setQuality: (q) => actions.setQuality(q),
     getState: () => store.snapshot(),
     getPersist: () => actions.getPersist(),

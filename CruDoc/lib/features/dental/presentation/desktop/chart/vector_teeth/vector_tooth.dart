@@ -785,8 +785,11 @@ class VectorTooth {
       buccalCrown: vtFlatten(b.crown),
       buccalRoots: vtFlatten(b.roots),
       buccalPulp: vtFlatten(b.pulp),
-      buccalNeckLeft: b.neckLeft,
-      buccalNeckRight: b.neckRight,
+      buccalNeck: [
+        for (final u in const [-1.0, -0.66, -0.33, 0.0, 0.33, 0.66, 1.0])
+          Offset.lerp(b.neckLeft, b.neckRight, (u + 1) / 2)! +
+              Offset(0, 1.0 - u * u),
+      ],
       buccalCanals: b.canals,
       buccalImageBox: b.bounds,
       occlusalOutline: vtFlatten(occlusal.outline),

@@ -20,6 +20,7 @@ import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart'
 import 'package:doctor_management_app/features/revenue/presentation/online_collect_view.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payment_guard.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/share_invoice_button.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -360,8 +361,17 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
               ),
             ),
             const SizedBox(height: CruSpace.s24),
+            // Only a saved bill has a receipt to give; loose pending rows
+            // have none.
+            if (invoiceId != null) ...[
+              ShareInvoiceButton(invoiceId: invoiceId),
+              const SizedBox(height: CruSpace.s8),
+            ],
             CruButton(
               label: 'Done',
+              kind: invoiceId != null
+                  ? CruButtonKind.inset
+                  : CruButtonKind.primary,
               expand: true,
               onPressed: () => Navigator.of(context).pop(),
             ),

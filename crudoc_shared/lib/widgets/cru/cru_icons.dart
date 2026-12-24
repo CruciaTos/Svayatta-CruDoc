@@ -96,6 +96,7 @@ abstract final class CruIcons {
   static const play = CruIconData.glyph(PhosphorIconsRegular.play);
   static const fileText = CruIconData.glyph(PhosphorIconsRegular.fileText);
   static const userCheck = CruIconData.glyph(PhosphorIconsRegular.userCheck);
+  static const share = CruIconData.glyph(PhosphorIconsRegular.shareNetwork);
   static const scan = CruIconData.glyph(PhosphorIconsRegular.scan);
 }
 

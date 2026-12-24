@@ -9,7 +9,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
-import 'package:doctor_management_app/features/revenue/presentation/widgets/share_invoice_button.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// What to say when a payment callable fails: the server's own words when it
@@ -251,11 +250,8 @@ class _OnlineCollectViewState extends ConsumerState<OnlineCollectView> {
           ),
         ),
         const SizedBox(height: CruSpace.s24),
-        ShareInvoiceButton(invoiceId: widget.invoiceId),
-        const SizedBox(height: CruSpace.s8),
         CruButton(
           label: 'Done',
-          kind: CruButtonKind.inset,
           expand: true,
           onPressed: () => Navigator.of(context).pop(),
         ),

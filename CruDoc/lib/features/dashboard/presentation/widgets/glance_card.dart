@@ -160,7 +160,7 @@ class GlanceLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: CruType.subhead.w500.tint(color ?? context.cru.accentText),
+    style: CruType.subhead.w500.tint(color ?? context.cru.label2),
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
   );
@@ -231,9 +231,7 @@ class _SeenCell extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
-                    child: GlanceLabel('Seen today', color: c.accentText),
-                  ),
+                  Flexible(child: GlanceLabel('Seen today')),
                   const SizedBox(width: CruSpace.s6),
                   Container(
                     padding: const EdgeInsets.symmetric(

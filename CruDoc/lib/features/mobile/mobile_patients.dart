@@ -558,6 +558,7 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
                 target: TutorialTarget.mobileAddPatient,
                 shape: TutorialShape.circle,
                 child: MobileCircleButton(
+                  primary: true,
                   icon: CruIcons.userPlus,
                   semanticLabel: 'Add patient',
                   onPressed: () => DashboardActions.addPatient(context),

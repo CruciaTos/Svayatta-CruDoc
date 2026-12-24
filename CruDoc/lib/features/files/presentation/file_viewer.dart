@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:io';
@@ -54,20 +55,29 @@ class FileViewerPage extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    CruSpace.s12,
+                    CruSpace.s16,
                     CruSpace.s12,
                     CruSpace.s16,
                     CruSpace.s12,
                   ),
                   child: Row(
                     children: [
-                      CruIconButton(
-                        icon: CruIcons.chevronLeft,
-                        semanticLabel: 'Back',
-                        tooltip: 'Back (Esc)',
-                        onPressed: () => Navigator.of(context).maybePop(),
-                      ),
-                      const SizedBox(width: CruSpace.s8),
+                      if (cruIsPhone(context)) ...[
+                        FloatingRound(
+                          icon: CruIcons.chevronLeft,
+                          label: 'Back',
+                          onTap: () => Navigator.of(context).maybePop(),
+                        ),
+                        const SizedBox(width: CruSpace.s12),
+                      ] else ...[
+                        CruIconButton(
+                          icon: CruIcons.chevronLeft,
+                          semanticLabel: 'Back',
+                          tooltip: 'Back (Esc)',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        const SizedBox(width: CruSpace.s8),
+                      ],
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

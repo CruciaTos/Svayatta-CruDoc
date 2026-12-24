@@ -204,7 +204,7 @@ class _FeatureUpgradeSheetState extends State<FeatureUpgradeSheet> {
                       children: [
                         Expanded(
                           child: Text(
-                            'MODULES',
+                            'Modules',
                             style: CruType.groupLabel.tint(c.label3),
                           ),
                         ),
@@ -338,10 +338,7 @@ class _FeatureUpgradeSheetState extends State<FeatureUpgradeSheet> {
           ),
           child: Row(
             children: [
-              CruIconTile(
-                icon: _iconFor(item.iconName),
-                tone: CruTileTone.neutral,
-              ),
+              ToneTile(icon: _iconFor(item.iconName), tone: TileTone.opinion),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(
@@ -429,7 +426,7 @@ class _FeatureUpgradeSheetState extends State<FeatureUpgradeSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('PER MONTH', style: CruType.groupLabel.tint(c.label3)),
+                Text('Per month', style: CruType.groupLabel.tint(c.label3)),
                 const SizedBox(height: CruSpace.s2),
                 Text(
                   _rupees.format(_calculatedTotal),

@@ -62,6 +62,7 @@ class _MobileCampaignsPageState extends ConsumerState<MobileCampaignsPage> {
               title: 'Campaigns',
               subtitle: 'Health notes to your patients by email',
               trailing: MobileCircleButton(
+                primary: true,
                 icon: CruIcons.plus,
                 semanticLabel: 'Post a campaign',
                 onPressed: _post,

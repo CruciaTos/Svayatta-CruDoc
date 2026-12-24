@@ -97,6 +97,7 @@ class _MobileInvoicesScreenState extends State<MobileInvoicesScreen> {
                   ? '${DashFormat.rupees(owed)} still to collect'
                   : 'Everything is paid',
               trailing: MobileCircleButton(
+                primary: true,
                 icon: CruIcons.plus,
                 semanticLabel: 'New invoice',
                 onPressed: _new,
@@ -395,9 +396,7 @@ class _InvoiceRow extends ConsumerWidget {
           ),
           if (due >= 100)
             MobileSheetAction(
-              label: waiting
-                  ? 'Waiting for online payment'
-                  : 'Collect online',
+              label: waiting ? 'Waiting for online payment' : 'Collect online',
               icon: waiting ? CruIcons.clock : CruIcons.rupee,
               tone: waiting ? MobileTone.amber : MobileTone.blue,
               onTap: () => showCollectPaymentSheet(

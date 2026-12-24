@@ -252,7 +252,7 @@ class _Group extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title.toUpperCase(), style: CruType.groupLabel.tint(c.label3)),
+        Text(title, style: CruType.groupLabel.tint(c.label3)),
         const SizedBox(height: CruSpace.s8),
         Row(
           mainAxisSize: MainAxisSize.min,

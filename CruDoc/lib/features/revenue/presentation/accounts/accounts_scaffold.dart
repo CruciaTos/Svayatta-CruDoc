@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/revenue/domain/accounts.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -54,10 +55,10 @@ class AccountsScaffold extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        CruSquareButton(
+                        FloatingRound(
                           icon: CruIcons.chevronLeft,
-                          semanticLabel: 'Back',
-                          onPressed: () => Navigator.pop(context),
+                          label: 'Back',
+                          onTap: () => Navigator.pop(context),
                         ),
                         const SizedBox(width: CruSpace.s12),
                         Expanded(

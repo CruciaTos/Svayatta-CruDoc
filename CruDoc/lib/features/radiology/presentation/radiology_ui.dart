@@ -40,7 +40,9 @@ abstract final class RadIcons {
   static const dose = CruIconData.glyph(PhosphorIconsRegular.radioactive);
 
   /// Audit log: history.
-  static const history = CruIconData.glyph(PhosphorIconsRegular.clockCounterClockwise);
+  static const history = CruIconData.glyph(
+    PhosphorIconsRegular.clockCounterClockwise,
+  );
 
   static const template = CruIconData.glyph(PhosphorIconsRegular.layout);
 
@@ -286,7 +288,7 @@ class RadNotConnected extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CruIcon(icon, size: 18, strokeWidth: 1.8, color: c.label2),
+          ToneTile(icon: icon, tone: TileTone.tests, size: 32),
           const SizedBox(width: CruSpace.s10),
           Expanded(
             child: Column(

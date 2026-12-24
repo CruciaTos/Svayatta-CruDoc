@@ -320,7 +320,11 @@ class _MedicalReportGenerationSheetState
           const SizedBox(height: 12),
           _buildDatePicker(),
           const SizedBox(height: 12),
-          _buildInput(_reportTitleCtrl, 'Report Title', PhosphorIconsRegular.textT),
+          _buildInput(
+            _reportTitleCtrl,
+            'Report Title',
+            PhosphorIconsRegular.textT,
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -354,7 +358,11 @@ class _MedicalReportGenerationSheetState
             label: 'Report number',
             open: _reportNumberCtrl.text != _autoNumber,
             children: [
-              _buildInput(_reportNumberCtrl, 'Report #', PhosphorIconsRegular.hash),
+              _buildInput(
+                _reportNumberCtrl,
+                'Report #',
+                PhosphorIconsRegular.hash,
+              ),
             ],
           ),
         ],
@@ -382,7 +390,11 @@ class _MedicalReportGenerationSheetState
         ),
         child: Row(
           children: [
-            Icon(PhosphorIconsRegular.calendarBlank, size: 16, color: _c.accent),
+            Icon(
+              PhosphorIconsRegular.calendarBlank,
+              size: 16,
+              color: _c.accent,
+            ),
             const SizedBox(width: 8),
             Text(
               DateFormat('dd MMM yyyy').format(_reportDate),
@@ -497,21 +509,12 @@ class _MedicalReportGenerationSheetState
         color: _c.surface,
         border: Border(top: BorderSide(color: _c.separator)),
       ),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          onPressed: _generateReportPreview,
-          icon: const Icon(PhosphorIconsRegular.filePdf, size: 16),
-          label: const Text('Preview & Print Report'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _c.accent,
-            foregroundColor: _c.onAccent,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-        ),
+      child: CruButton(
+        label: 'Preview & Print Report',
+        icon: const CruIconData.glyph(PhosphorIconsRegular.filePdf),
+        large: true,
+        expand: true,
+        onPressed: _generateReportPreview,
       ),
     );
   }

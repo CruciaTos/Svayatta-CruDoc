@@ -56,10 +56,7 @@ class _SessionScanCardState extends State<SessionScanCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'SCANNED PAGES',
-                style: CruType.groupLabel.tint(c.label2),
-              ),
+              Text('Scanned pages', style: CruType.groupLabel.tint(c.label2)),
               const SizedBox(height: CruSpace.s12),
               Wrap(
                 spacing: CruSpace.s10,

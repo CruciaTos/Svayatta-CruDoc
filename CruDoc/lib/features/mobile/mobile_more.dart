@@ -77,7 +77,11 @@ void openMobilePatient(BuildContext context, Patient patient) => pushMobile(
 void openMobileInvoices(BuildContext context, {String backLabel = 'Revenue'}) =>
     pushMobile(
       context,
-      MobileHostPage(backLabel: backLabel, child: const MobileInvoicesScreen()),
+      MobileHostPage(
+        backLabel: backLabel,
+        tone: TileTone.treat,
+        child: const MobileInvoicesScreen(),
+      ),
     );
 
 /// One Settings section on its own page.
@@ -107,8 +111,24 @@ void openMobileDestination(
 }) {
   final screen = mobileDestinationScreen(tab);
   if (screen == null) return;
-  pushMobile(context, MobileHostPage(backLabel: backLabel, child: screen));
+  pushMobile(
+    context,
+    MobileHostPage(backLabel: backLabel, tone: toneOfTab(tab), child: screen),
+  );
 }
+
+/// A place's own colour: its tile in More and the tiles on its page.
+TileTone toneOfTab(int tab) => switch (tab) {
+  DesktopTab.inventory || DesktopTab.sterilization => TileTone.range,
+  DesktopTab.campaigns || DesktopTab.emergency => TileTone.safety,
+  DesktopTab.scribe => TileTone.ai,
+  DesktopTab.treatmentPlans || DesktopTab.recalls => TileTone.treat,
+  DesktopTab.procedures || DesktopTab.oralMedForms => TileTone.opinion,
+  DesktopTab.perioPatients || DesktopTab.referrers => TileTone.health,
+  DesktopTab.labCases || DesktopTab.files => TileTone.nerves,
+  DesktopTab.documents => TileTone.opinion,
+  _ => TileTone.story,
+};
 
 Widget? mobileDestinationScreen(int tab) => switch (tab) {
   DesktopTab.inventory => const InventoryScreen(),
@@ -225,7 +245,7 @@ class MobileMoreScreen extends ConsumerWidget {
     Widget tile(
       String label,
       CruIconData icon,
-      MobileTone tone,
+      TileTone tone,
       VoidCallback onTap,
     ) => _MoreTile(label: label, icon: icon, tone: tone, onTap: onTap);
 
@@ -293,7 +313,7 @@ class MobileMoreScreen extends ConsumerWidget {
             tile(
               'Inventory',
               CruIcons.box,
-              MobileTone.teal,
+              toneOfTab(DesktopTab.inventory),
               () => on('inventory')
                   ? _open(context, DesktopTab.inventory)
                   : _locked(context, 'Inventory'),
@@ -301,7 +321,7 @@ class MobileMoreScreen extends ConsumerWidget {
             tile(
               'Invoices',
               CruIcons.fileText,
-              MobileTone.indigo,
+              TileTone.treat,
               () => on('revenue')
                   ? openMobileInvoices(context, backLabel: 'More')
                   : _locked(context, 'Invoices'),
@@ -309,7 +329,7 @@ class MobileMoreScreen extends ConsumerWidget {
             tile(
               'Campaigns',
               CruIcons.megaphone,
-              MobileTone.amber,
+              toneOfTab(DesktopTab.campaigns),
               () => on('campaigns')
                   ? _open(context, DesktopTab.campaigns)
                   : _locked(context, 'Campaigns'),
@@ -322,7 +342,7 @@ class MobileMoreScreen extends ConsumerWidget {
                       ? 'Consults'
                       : t.label,
                   _iconFor(t.tab),
-                  MobileTone.blue,
+                  toneOfTab(t.tab),
                   () => bothReferrals && t.tab == DesktopTab.dentalReferrals
                       ? pushMobile(
                           context,
@@ -406,7 +426,7 @@ class _MoreTile extends StatelessWidget {
 
   final String label;
   final CruIconData icon;
-  final MobileTone tone;
+  final TileTone tone;
   final VoidCallback onTap;
 
   /// A modest icon tile with a light glyph: the label is what you read.
@@ -433,7 +453,7 @@ class _MoreTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            MobileIconTile(icon: icon, tone: tone, size: _iconTile),
+            ToneTile(icon: icon, tone: tone, size: _iconTile),
             const SizedBox(height: CruSpace.s8),
             // Two lines at most; the box (and its row-mate) grows with
             // larger system text instead of clipping.

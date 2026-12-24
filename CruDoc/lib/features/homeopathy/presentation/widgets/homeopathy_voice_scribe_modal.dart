@@ -140,17 +140,18 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
       _amplitudeTimer = LifecyclePeriodicTimer(
         const Duration(milliseconds: 100),
         (_) async {
-        if (!mounted || !_isRecording) return;
-        final amp = await _transcriptionService.getAmplitude();
-        final normalized = ((amp.current + 60) / 60).clamp(0.12, 1.0);
+          if (!mounted || !_isRecording) return;
+          final amp = await _transcriptionService.getAmplitude();
+          final normalized = ((amp.current + 60) / 60).clamp(0.12, 1.0);
 
-        setState(() {
-          _amplitudeBars = List.generate(9, (i) {
-            final variance = (i - 4).abs() * 0.08;
-            return (normalized - variance).clamp(0.15, 1.0);
+          setState(() {
+            _amplitudeBars = List.generate(9, (i) {
+              final variance = (i - 4).abs() * 0.08;
+              return (normalized - variance).clamp(0.15, 1.0);
+            });
           });
-        });
-      });
+        },
+      );
     } on VoiceTranscriptionException catch (e) {
       _stopTimers();
       _pulseController.stop();
@@ -278,15 +279,7 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
           const SizedBox(height: CruSpace.s16),
           Row(
             children: [
-              Container(
-                width: CruSize.iconTile,
-                height: CruSize.iconTile,
-                decoration: BoxDecoration(
-                  color: c.aiTint,
-                  borderRadius: BorderRadius.circular(CruRadius.iconTile),
-                ),
-                child: Center(child: CruIcon(CruIcons.sparkle, color: c.ai)),
-              ),
+              const ToneTile(icon: CruIcons.sparkle, tone: TileTone.ai),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

@@ -272,8 +272,8 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
                             SessionTranscriptCard(
                               transcript: _note.transcript,
                               title: _note.scanFileIds.isEmpty
-                                  ? 'CONVERSATION TRANSCRIPT'
-                                  : 'AS WRITTEN',
+                                  ? 'Conversation transcript'
+                                  : 'As written',
                             ),
                           ],
                         ] else
@@ -568,7 +568,7 @@ class SessionNoteBody extends StatelessWidget {
               Semantics(
                 header: true,
                 child: Text(
-                  first.replaceFirst(RegExp(r':$'), '').toUpperCase(),
+                  first.replaceFirst(RegExp(r':$'), ''),
                   style: CruType.groupLabel.tint(c.label2),
                 ),
               ),
@@ -602,7 +602,7 @@ class SessionNoteBody extends StatelessWidget {
         Semantics(
           header: true,
           child: Text(
-            groups[i].section.title.toUpperCase(),
+            groups[i].section.title,
             style: CruType.groupLabel.tint(c.label2),
           ),
         ),
@@ -628,7 +628,7 @@ class SessionTranscriptCard extends StatefulWidget {
   const SessionTranscriptCard({
     super.key,
     required this.transcript,
-    this.title = 'CONVERSATION TRANSCRIPT',
+    this.title = 'Conversation transcript',
   });
 
   final String transcript;

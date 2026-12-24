@@ -1058,7 +1058,7 @@ class _Action {
   const _Action(this.label, this.icon, this.tone, this.run);
   final String label;
   final CruIconData icon;
-  final MobileTone tone;
+  final TileTone tone;
   final Future<void> Function(BuildContext context, WidgetRef ref) run;
 }
 
@@ -1117,7 +1117,7 @@ class _QuickActions extends ConsumerWidget {
         _Action(
           'Check in',
           CruIcons.userCheck,
-          MobileTone.amber,
+          TileTone.safety,
           (ctx, _) => DashboardActions.newVisit(ctx),
         ),
       // Paper in: handwritten notes, reports, supplier bills.
@@ -1125,7 +1125,7 @@ class _QuickActions extends ConsumerWidget {
         _Action(
           'Scan',
           CruIcons.scan,
-          MobileTone.sky,
+          TileTone.nerves,
           (ctx, r) => startScanFlow(
             ctx,
             clinical: r.read(clinicCanProvider(ClinicPermission.clinicalEdit)),
@@ -1138,11 +1138,11 @@ class _QuickActions extends ConsumerWidget {
           ),
         ),
       if (on('appointments'))
-        _Action('Book visit', CruIcons.calendar, MobileTone.blue, _bookVisit),
+        _Action('Book visit', CruIcons.calendar, TileTone.story, _bookVisit),
       _Action(
         'New patient',
         CruIcons.userPlus,
-        MobileTone.sky,
+        TileTone.opinion,
         (ctx, _) => DashboardActions.addPatient(ctx),
       ),
       if (on('revenue')) ...[
@@ -1150,23 +1150,23 @@ class _QuickActions extends ConsumerWidget {
           _Action(
             'Payment',
             CruIcons.rupee,
-            MobileTone.green,
+            TileTone.treat,
             (ctx, _) => openSessionCollect(ctx),
           ),
         _Action(
           'Invoice',
           CruIcons.fileText,
-          MobileTone.indigo,
+          TileTone.tests,
           (ctx, _) => showDesktopCreateInvoiceDialog(mobileRoot(ctx)),
         ),
       ],
       if (on('ai_assistant'))
-        _Action('Dictate', CruIcons.mic, MobileTone.violet, _dictate),
+        _Action('Dictate', CruIcons.mic, TileTone.ai, _dictate),
       if (on('inventory'))
         _Action(
           'Medicine',
           CruIcons.box,
-          MobileTone.teal,
+          TileTone.range,
           (ctx, _) => showDesktopAddEditMedicineDialog(mobileRoot(ctx)),
         ),
     ];
@@ -1191,7 +1191,7 @@ class _QuickActions extends ConsumerWidget {
                     for (var i = 0; i < actions.length; i++)
                       SizedBox(
                         width: width,
-                        child: _ActionTile(action: actions[i], index: i),
+                        child: _ActionTile(action: actions[i]),
                       ),
                   ],
                 );
@@ -1204,16 +1204,12 @@ class _QuickActions extends ConsumerWidget {
   }
 }
 
-/// One quick action: a rounded square in the unified payment button
-/// gradient (royal blue) with a white glyph, its label underneath straight on
-/// the background.
+/// One quick action: a tile in its own colour, its label underneath straight
+/// on the background.
 class _ActionTile extends ConsumerWidget {
-  const _ActionTile({required this.action, required this.index});
+  const _ActionTile({required this.action});
 
   final _Action action;
-
-  /// Position in the grid.
-  final int index;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1226,28 +1222,9 @@ class _ActionTile extends ConsumerWidget {
       builder: (context, _) => LayoutBuilder(
         builder: (context, box) {
           final side = box.maxWidth * 0.84;
-          final (top, bottom) = mobileQuickActionGradient(index);
           return Column(
             children: [
-              Container(
-                width: side,
-                height: side,
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [top, bottom],
-                  ),
-                  shape: cruShape(side * 0.3),
-                ),
-                child: CruIcon(
-                  action.icon,
-                  size: side * 0.4,
-                  strokeWidth: 1.8,
-                  color: Colors.white,
-                ),
-              ),
+              ToneTile(icon: action.icon, tone: action.tone, size: side),
               const SizedBox(height: CruSpace.s8),
               Text(
                 action.label,

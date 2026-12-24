@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -323,21 +324,21 @@ class _HomeopathyCaseTakingSheetState
             child: _centred(
               Padding(
                 padding: const EdgeInsets.fromLTRB(
-                  CruSpace.s12,
+                  CruSpace.s16,
                   CruSpace.s8,
-                  CruSpace.s12,
+                  CruSpace.s16,
                   0,
                 ),
                 child: Column(
                   children: [
                     Row(
                       children: [
-                        CruIconButton(
+                        FloatingRound(
                           icon: CruIcons.chevronLeft,
-                          onPressed: () => Navigator.pop(context),
-                          semanticLabel: 'Back',
+                          label: 'Back',
+                          onTap: () => Navigator.pop(context),
                         ),
-                        const SizedBox(width: CruSpace.s4),
+                        const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,7 +363,7 @@ class _HomeopathyCaseTakingSheetState
                     const SizedBox(height: CruSpace.s12),
                     Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: CruSpace.s8,
+                        horizontal: CruSpace.s4,
                       ),
                       child: Row(
                         children: [

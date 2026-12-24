@@ -1,3 +1,5 @@
+import 'package:doctor_management_app/core/ui/tone_tile.dart';
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
@@ -560,17 +562,17 @@ class _MedicalPdfPreviewScreenState
           // Header Bar
           Padding(
             padding: const EdgeInsets.symmetric(
-              horizontal: CruSpace.s12,
+              horizontal: CruSpace.s16,
               vertical: CruSpace.s8,
             ),
             child: Row(
               children: [
-                CruIconButton(
+                FloatingRound(
                   icon: CruIcons.chevronLeft,
-                  semanticLabel: 'Back',
-                  onPressed: () => Navigator.of(context).pop(),
+                  label: 'Back',
+                  onTap: () => Navigator.of(context).pop(),
                 ),
-                const SizedBox(width: CruSpace.s8),
+                const SizedBox(width: CruSpace.s12),
                 Expanded(
                   child: Text(
                     widget.documentData.previewTitle,
@@ -630,12 +632,15 @@ class _MedicalPdfPreviewScreenState
                   ),
                 Row(
                   children: [
-                    CruCapsuleButton(
-                      label: selected.name,
-                      onPressed: () => _openMobileTemplateSheet(
-                        context,
-                        visibleTemplates: visibleTemplates,
-                        selected: selected,
+                    // A long template name gives way on narrow phones.
+                    Flexible(
+                      child: CruCapsuleButton(
+                        label: selected.name,
+                        onPressed: () => _openMobileTemplateSheet(
+                          context,
+                          visibleTemplates: visibleTemplates,
+                          selected: selected,
+                        ),
                       ),
                     ),
                     const SizedBox(width: CruSpace.s8),
@@ -699,7 +704,9 @@ class _MedicalPdfPreviewScreenState
         child: Row(
           children: [
             Icon(
-              isSelected ? PhosphorIconsFill.radioButton : PhosphorIconsRegular.circle,
+              isSelected
+                  ? PhosphorIconsFill.radioButton
+                  : PhosphorIconsRegular.circle,
               size: 16,
               color: isSelected ? c.accent : c.label2,
             ),
@@ -875,7 +882,9 @@ class _MedicalPdfPreviewScreenState
     showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CruRadius.card),
+        ),
       ),
       builder: (_) => SafeArea(
         child: Padding(
@@ -916,7 +925,9 @@ class _MedicalPdfPreviewScreenState
     showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CruRadius.card),
+        ),
       ),
       builder: (_) => SafeArea(
         child: Padding(
@@ -997,7 +1008,7 @@ class _MedicalPdfPreviewScreenState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(PhosphorIconsRegular.filePdf, size: 42, color: c.amberText),
+            const EmptyTile(CruIconData.glyph(PhosphorIconsRegular.filePdf)),
             const SizedBox(height: CruSpace.s12),
             Text(
               'Unable to generate PDF preview',

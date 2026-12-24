@@ -1619,9 +1619,9 @@ class ChartPhoneHeader extends StatelessWidget {
       child: Padding(
         // The status bar's height: none where a SafeArea already took it.
         padding: EdgeInsets.fromLTRB(
-          CruSpace.s4,
+          CruSpace.s16,
           MediaQuery.paddingOf(context).top + CruSpace.s8,
-          CruSpace.s4,
+          CruSpace.s16,
           CruSpace.s8,
         ),
         child: Column(
@@ -1630,12 +1630,12 @@ class ChartPhoneHeader extends StatelessWidget {
           children: [
             Row(
               children: [
-                CruIconButton(
+                FloatingRound(
                   icon: CruIcons.chevronLeft,
-                  iconSize: 26,
-                  semanticLabel: 'Back',
-                  onPressed: onBack,
+                  label: 'Back',
+                  onTap: onBack,
                 ),
+                const SizedBox(width: CruSpace.s12),
                 PatientAvatar(
                   name: patient.fullName,
                   size: 40,
@@ -1669,13 +1669,10 @@ class ChartPhoneHeader extends StatelessWidget {
             ),
             if (pills.isNotEmpty) ...[
               const SizedBox(height: CruSpace.s8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
-                child: Wrap(
-                  spacing: CruSpace.s8,
-                  runSpacing: CruSpace.s8,
-                  children: pills,
-                ),
+              Wrap(
+                spacing: CruSpace.s8,
+                runSpacing: CruSpace.s8,
+                children: pills,
               ),
             ],
           ],
@@ -2013,20 +2010,11 @@ class _FollowUpRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: c.inset,
-                ),
-                child: CruIcon(
-                  icon,
-                  size: 18,
-                  strokeWidth: 1.8,
-                  color: c.label,
-                ),
+              ToneTile(
+                icon: icon,
+                // Referral or lab case.
+                tone: icon == CruIcons.box ? TileTone.range : TileTone.opinion,
+                size: 38,
               ),
               const SizedBox(width: CruSpace.s12),
               Expanded(

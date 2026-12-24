@@ -502,7 +502,7 @@ class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
           ),
           child: Row(
             children: [
-              CruIcon(method.icon, color: c.label2),
+              ToneTile(icon: method.icon, tone: TileTone.treat),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

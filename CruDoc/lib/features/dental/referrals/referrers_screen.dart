@@ -1037,6 +1037,31 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
     final c = context.cru;
     final from = widget.request.from;
     final d = from.doctor;
+    // On a phone the buttons sit under the words, not beside them.
+    final phone = cruIsPhone(context);
+    final actions = <Widget>[
+      if (_busy)
+        const SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        )
+      else ...[
+        CruCapsuleButton(label: 'Decline', onPressed: () => _answer(false)),
+        const SizedBox(width: CruSpace.s8),
+        CruCapsuleButton(
+          label: 'Accept',
+          icon: CruIcons.check,
+          onPressed: () => _answer(true),
+        ),
+        ReferrerMoreMenu(
+          uid: widget.request.fromUid,
+          name: d.name,
+          isBlocked:
+              (ref.watch(blockedReferrerUidsProvider).value ?? const <String>{})
+                  .contains(widget.request.fromUid),
+        ),
+      ],
+    ];
     return Padding(
       padding: const EdgeInsets.only(bottom: CruSpace.s8),
       child: CruCard(
@@ -1063,35 +1088,14 @@ class _RequestRowState extends ConsumerState<_RequestRow> {
                     ].join(' · '),
                     style: CruType.caption.tint(c.label2),
                   ),
+                  if (phone) ...[
+                    const SizedBox(height: CruSpace.s8),
+                    Row(children: actions),
+                  ],
                 ],
               ),
             ),
-            const SizedBox(width: CruSpace.s12),
-            if (_busy)
-              const SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            else ...[
-              CruCapsuleButton(
-                label: 'Decline',
-                onPressed: () => _answer(false),
-              ),
-              const SizedBox(width: CruSpace.s8),
-              CruCapsuleButton(
-                label: 'Accept',
-                icon: CruIcons.check,
-                onPressed: () => _answer(true),
-              ),
-              ReferrerMoreMenu(
-                uid: widget.request.fromUid,
-                name: d.name,
-                isBlocked:
-                    (ref.watch(blockedReferrerUidsProvider).value ??
-                            const <String>{})
-                        .contains(widget.request.fromUid),
-              ),
-            ],
+            if (!phone) ...[const SizedBox(width: CruSpace.s12), ...actions],
           ],
         ),
       ),

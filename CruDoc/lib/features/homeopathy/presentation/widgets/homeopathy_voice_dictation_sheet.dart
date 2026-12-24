@@ -126,17 +126,18 @@ class _HomeopathyVoiceDictationSheetState
       _amplitudeTimer = LifecyclePeriodicTimer(
         const Duration(milliseconds: 100),
         (_) async {
-        if (!mounted || !_isListening) return;
-        final amp = await _transcriptionService.getAmplitude();
-        final normalized = ((amp.current + 60) / 60).clamp(0.12, 1.0);
+          if (!mounted || !_isListening) return;
+          final amp = await _transcriptionService.getAmplitude();
+          final normalized = ((amp.current + 60) / 60).clamp(0.12, 1.0);
 
-        setState(() {
-          _amplitudeBars = List.generate(7, (i) {
-            final variance = (i - 3).abs() * 0.1;
-            return (normalized - variance).clamp(0.15, 1.0);
+          setState(() {
+            _amplitudeBars = List.generate(7, (i) {
+              final variance = (i - 3).abs() * 0.1;
+              return (normalized - variance).clamp(0.15, 1.0);
+            });
           });
-        });
-      });
+        },
+      );
     } on VoiceTranscriptionException catch (e) {
       _stopTimers();
       _pulseController.stop();
@@ -248,15 +249,7 @@ class _HomeopathyVoiceDictationSheetState
           const SizedBox(height: CruSpace.s16),
           Row(
             children: [
-              Container(
-                width: CruSize.iconTile,
-                height: CruSize.iconTile,
-                decoration: BoxDecoration(
-                  color: c.inset,
-                  borderRadius: BorderRadius.circular(CruRadius.iconTile),
-                ),
-                child: Center(child: CruIcon(CruIcons.mic, color: c.label2)),
-              ),
+              const ToneTile(icon: CruIcons.mic, tone: TileTone.story),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

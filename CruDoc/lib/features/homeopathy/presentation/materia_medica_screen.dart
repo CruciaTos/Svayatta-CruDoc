@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/homeopathy/data/materia_medica_data.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/tissue_salts_screen.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_form_helpers.dart';
@@ -79,17 +80,17 @@ class _MateriaMedicaScreenState extends State<MateriaMedicaScreen> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s12,
+                      horizontal: CruSpace.s16,
                       vertical: CruSpace.s8,
                     ),
                     child: Row(
                       children: [
-                        CruIconButton(
+                        FloatingRound(
                           icon: CruIcons.chevronLeft,
-                          onPressed: () => Navigator.pop(context),
-                          semanticLabel: 'Back',
+                          label: 'Back',
+                          onTap: () => Navigator.pop(context),
                         ),
-                        const SizedBox(width: CruSpace.s4),
+                        const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Text(
                             'Materia medica',
@@ -108,9 +109,9 @@ class _MateriaMedicaScreenState extends State<MateriaMedicaScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
-                      CruSpace.s20,
+                      CruSpace.s16,
                       CruSpace.s4,
-                      CruSpace.s20,
+                      CruSpace.s16,
                       CruSpace.s12,
                     ),
                     child: TextField(
@@ -145,7 +146,7 @@ class _MateriaMedicaScreenState extends State<MateriaMedicaScreen> {
                     alignment: Alignment.centerLeft,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: CruSpace.s20,
+                        horizontal: CruSpace.s16,
                       ),
                       child: Wrap(
                         spacing: 6,
@@ -171,9 +172,9 @@ class _MateriaMedicaScreenState extends State<MateriaMedicaScreen> {
                   Expanded(
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(
-                        CruSpace.s20,
+                        CruSpace.s16,
                         0,
-                        CruSpace.s20,
+                        CruSpace.s16,
                         CruSpace.s32,
                       ),
                       children: [
@@ -213,9 +214,9 @@ class _MateriaMedicaScreenState extends State<MateriaMedicaScreen> {
                   if (_compare.isNotEmpty)
                     Container(
                       padding: EdgeInsets.fromLTRB(
-                        CruSpace.s20,
+                        CruSpace.s16,
                         CruSpace.s12,
-                        CruSpace.s20,
+                        CruSpace.s16,
                         CruSpace.s12 + MediaQuery.paddingOf(context).bottom,
                       ),
                       decoration: BoxDecoration(
@@ -439,17 +440,17 @@ class MateriaMedicaDetailScreen extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s12,
+                      horizontal: CruSpace.s16,
                       vertical: CruSpace.s8,
                     ),
                     child: Row(
                       children: [
-                        CruIconButton(
+                        FloatingRound(
                           icon: CruIcons.chevronLeft,
-                          onPressed: () => Navigator.pop(context),
-                          semanticLabel: 'Back',
+                          label: 'Back',
+                          onTap: () => Navigator.pop(context),
                         ),
-                        const SizedBox(width: CruSpace.s4),
+                        const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Text(
                             entry.name,
@@ -463,9 +464,9 @@ class MateriaMedicaDetailScreen extends StatelessWidget {
                   Expanded(
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(
-                        CruSpace.s20,
+                        CruSpace.s16,
                         CruSpace.s4,
-                        CruSpace.s20,
+                        CruSpace.s16,
                         CruSpace.s32,
                       ),
                       children: [

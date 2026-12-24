@@ -270,7 +270,11 @@ class _MobilePostCampaignSheetState
                   color: c.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(CruRadius.control),
                 ),
-                child: Icon(PhosphorIconsRegular.megaphone, color: c.accent, size: 20),
+                child: Icon(
+                  PhosphorIconsRegular.megaphone,
+                  color: c.accent,
+                  size: 20,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1049,7 +1053,11 @@ class _MobilePostCampaignSheetState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(PhosphorIconsRegular.warningCircle, color: c.redText, size: 48),
+              Icon(
+                PhosphorIconsRegular.warningCircle,
+                color: c.redText,
+                size: 48,
+              ),
               const SizedBox(height: 14),
               Text(
                 _dispatchError!,
@@ -1057,16 +1065,9 @@ class _MobilePostCampaignSheetState
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 20),
-              FilledButton(
+              CruButton(
+                label: 'Back to Review',
                 onPressed: () => setState(() => _currentStep = 2),
-                style: FilledButton.styleFrom(
-                  backgroundColor: c.accent,
-                  foregroundColor: c.onAccent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(CruRadius.control),
-                  ),
-                ),
-                child: const Text('Back to Review'),
               ),
             ],
           ),
@@ -1109,26 +1110,13 @@ class _MobilePostCampaignSheetState
               ),
             ],
             const SizedBox(height: 24),
-            FilledButton(
+            CruButton(
+              label: 'Done',
+              large: true,
               onPressed: () {
                 widget.onCampaignPublished?.call();
                 Navigator.pop(context, true);
               },
-              style: FilledButton.styleFrom(
-                backgroundColor: c.accent,
-                foregroundColor: c.onAccent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 28,
-                  vertical: 13,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                ),
-              ),
-              child: const Text(
-                'Done',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
             ),
           ],
         ),
@@ -1147,16 +1135,17 @@ class _MobilePostCampaignSheetState
       child: Row(
         children: [
           if (_currentStep > 0)
-            TextButton(
+            CruButton(
+              label: 'Back',
+              kind: CruButtonKind.inset,
+              large: true,
               onPressed: () => setState(() => _currentStep--),
-              child: Text(
-                'Back',
-                style: TextStyle(color: c.accent, fontWeight: FontWeight.w600),
-              ),
             ),
           const Spacer(),
           if (_currentStep < 2)
-            FilledButton(
+            CruButton(
+              label: 'Next Step',
+              large: true,
               onPressed: () {
                 // Title and message are both needed; the fields say so. The
                 // form isn't built while patients load, so that blocks too.
@@ -1166,41 +1155,15 @@ class _MobilePostCampaignSheetState
                 }
                 setState(() => _currentStep++);
               },
-              style: FilledButton.styleFrom(
-                backgroundColor: c.accent,
-                foregroundColor: c.onAccent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 13,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                ),
-              ),
-              child: const Text(
-                'Next Step',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
             )
           else
-            FilledButton.icon(
+            CruButton(
+              label: 'Publish & Send',
+              icon: const CruIconData.glyph(
+                PhosphorIconsRegular.paperPlaneRight,
+              ),
+              large: true,
               onPressed: _handlePublish,
-              icon: const Icon(PhosphorIconsRegular.paperPlaneRight, size: 16),
-              label: const Text(
-                'Publish & Send',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: c.accent,
-                foregroundColor: c.onAccent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 13,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                ),
-              ),
             ),
         ],
       ),

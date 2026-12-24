@@ -164,9 +164,9 @@ void main() {
           ),
         ),
       );
-      expect(find.text('PRESENTING COMPLAINT'), findsOneWidget);
+      expect(find.text('Presenting complaint'), findsOneWidget);
       expect(find.text('Right knee pain for 3 weeks.'), findsOneWidget);
-      expect(find.text('ADVICE'), findsOneWidget);
+      expect(find.text('Advice'), findsOneWidget);
       expect(find.text('- Avoid squatting\n- Ice twice a day'), findsOneWidget);
       // A one-line block is a paragraph, not a heading.
       expect(find.text('Patient was anxious about surgery.'), findsOneWidget);
@@ -180,8 +180,8 @@ void main() {
           note: _session(chiefComplaint: 'Migraine', advice: 'Avoid coffee'),
         ),
       );
-      expect(find.text('SUBJECTIVE'), findsOneWidget);
-      expect(find.text('PLAN'), findsOneWidget);
+      expect(find.text('Subjective'), findsOneWidget);
+      expect(find.text('Plan'), findsOneWidget);
       expect(find.text('Chief complaint: Migraine'), findsOneWidget);
       expect(find.text('Advice: Avoid coffee'), findsOneWidget);
     });

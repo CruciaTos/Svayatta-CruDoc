@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -313,17 +314,17 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s12,
+                      horizontal: CruSpace.s16,
                       vertical: CruSpace.s8,
                     ),
                     child: Row(
                       children: [
-                        CruIconButton(
+                        FloatingRound(
                           icon: CruIcons.chevronLeft,
-                          onPressed: () => Navigator.pop(context),
-                          semanticLabel: 'Back',
+                          label: 'Back',
+                          onTap: () => Navigator.pop(context),
                         ),
-                        const SizedBox(width: CruSpace.s4),
+                        const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Text(
                             'Repertory',
@@ -335,7 +336,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s20,
+                      horizontal: CruSpace.s16,
                     ),
                     child: Align(
                       alignment: Alignment.centerLeft,
@@ -348,7 +349,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
                   const SizedBox(height: CruSpace.s12),
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s20,
+                      horizontal: CruSpace.s16,
                     ),
                     child: CruSegmentedControl<_Tab>(
                       expand: true,
@@ -370,9 +371,9 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
                   if (_editing != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
-                        CruSpace.s20,
+                        CruSpace.s16,
                         CruSpace.s8,
-                        CruSpace.s20,
+                        CruSpace.s16,
                         0,
                       ),
                       child: Row(
@@ -399,9 +400,9 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
                   if (showBar)
                     Container(
                       padding: EdgeInsets.fromLTRB(
-                        CruSpace.s20,
+                        CruSpace.s16,
                         CruSpace.s12,
-                        CruSpace.s20,
+                        CruSpace.s16,
                         CruSpace.s12 + MediaQuery.paddingOf(context).bottom,
                       ),
                       decoration: BoxDecoration(
@@ -455,9 +456,9 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
-        CruSpace.s20,
+        CruSpace.s16,
         0,
-        CruSpace.s20,
+        CruSpace.s16,
         CruSpace.s24,
       ),
       children: [
@@ -625,7 +626,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
     final c = context.cru;
     if (_selected.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
+        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
         child: Text(
           'Pick rubrics first to see which remedies cover them.',
           style: CruType.text.tint(c.label2),
@@ -638,9 +639,9 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
-        CruSpace.s20,
+        CruSpace.s16,
         0,
-        CruSpace.s20,
+        CruSpace.s16,
         CruSpace.s24,
       ),
       children: [
@@ -739,9 +740,9 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
-        CruSpace.s20,
+        CruSpace.s16,
         0,
-        CruSpace.s20,
+        CruSpace.s16,
         CruSpace.s24,
       ),
       children: [

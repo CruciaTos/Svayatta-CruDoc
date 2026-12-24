@@ -19,7 +19,6 @@ import 'package:doctor_management_app/features/dental/specialties/ortho/ortho_ph
 import 'package:doctor_management_app/features/dental/specialties/pedo/eruption_chart.dart';
 import 'package:doctor_management_app/features/dental/specialties/prostho/lab_case_dialog.dart';
 import 'package:doctor_management_app/features/dental/specialties/prostho/lab_case_models.dart';
-import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
@@ -895,9 +894,28 @@ class _RecordCard extends StatelessWidget {
   }
 }
 
+/// Each kind of record keeps its own colour, so the dock is found by eye.
+TileTone _recordTone(CruIconData icon) {
+  if (icon == RecIcons.perio) return TileTone.health;
+  if (icon == RecIcons.endo) return TileTone.nerves;
+  if (icon == RecIcons.pain) return TileTone.safety;
+  if (icon == RecIcons.camera) return TileTone.range;
+  if (icon == RecIcons.srp) return TileTone.treat;
+  if (icon == RecIcons.checklist) return TileTone.tests;
+  if (icon == RecIcons.consent) return TileTone.story;
+  if (icon == RecIcons.form) return TileTone.opinion;
+  if (icon == RecIcons.frankl) return TileTone.nerves;
+  if (icon == CruIcons.moon) return TileTone.opinion;
+  if (icon == CruIcons.flask) return TileTone.safety;
+  if (icon == CruIcons.box) return TileTone.nerves;
+  if (icon == CruIcons.arrowUpRight) return TileTone.health;
+  if (icon == CruIcons.scan) return TileTone.range;
+  return TileTone.story;
+}
+
 /// One tool tile for phone and tablet, as Home's Quick actions: a rounded
-/// square (blue by day, black in the dark) with a white glyph and the name
-/// inside it, the status under it on the background, and an amber dot when the
+/// square in the record's colour with a white glyph, the name and then the
+/// status under it on the background, and an amber dot when the
 /// record is waiting. With [dock] the short [ChartRecord.dockLabel] is the name and an
 /// empty record reads "New".
 class RecordIconCell extends StatelessWidget {
@@ -915,9 +933,6 @@ class RecordIconCell extends StatelessWidget {
     final name = dock ? (r.dockLabel ?? r.label) : r.label;
     final status = r.action ? null : r.status ?? (dock ? 'New' : null);
     final statusInk = r.status == null ? c.label2 : _toneColor(c, r.tone);
-    final (top, bottom) = c.isEvening
-        ? (Colors.black, Colors.black)
-        : mobileQuickActionGradient(0);
 
     return Tooltip(
       message: r.detail,
@@ -927,76 +942,38 @@ class RecordIconCell extends StatelessWidget {
         semanticLabel: '$name. ${r.status ?? 'Nothing recorded yet'}',
         builder: (context, hovered) => LayoutBuilder(
           builder: (context, box) {
-            final side = box.maxWidth.clamp(0.0, 96.0);
+            final side = box.maxWidth.clamp(0.0, 60.0);
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(
-                  width: side,
-                  height: side,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [top, bottom],
-                            ),
-                            // A rim keeps black apart from the dark page.
-                            shape: cruShape(
-                              side * 0.3,
-                              side: c.isEvening
-                                  ? BorderSide(color: c.cardBorder)
-                                  : BorderSide.none,
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(CruSpace.s4),
-                            // Shrinks together if large text won't fit.
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: SizedBox(
-                                width: side - CruSpace.s8,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    CruIcon(
-                                      r.icon,
-                                      size: side * 0.34,
-                                      strokeWidth: 1.8,
-                                      color: Colors.white,
-                                    ),
-                                    const SizedBox(height: CruSpace.s6),
-                                    _TileName(name),
-                                  ],
-                                ),
-                              ),
-                            ),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    ToneTile(
+                      icon: r.icon,
+                      tone: _recordTone(r.icon),
+                      size: side,
+                    ),
+                    if (r.tone == RecordTone.warn && r.status != null)
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: c.amberText,
+                            border: Border.all(color: c.surface, width: 1.5),
                           ),
                         ),
                       ),
-                      if (r.tone == RecordTone.warn && r.status != null)
-                        Positioned(
-                          top: 0,
-                          right: 0,
-                          child: Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: c.amberText,
-                              border: Border.all(color: c.surface, width: 1.5),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
+                const SizedBox(height: CruSpace.s6),
+                _TileName(name),
                 if (status != null) ...[
-                  const SizedBox(height: CruSpace.s8),
+                  const SizedBox(height: CruSpace.s2),
                   Text(
                     status,
                     maxLines: 1,
@@ -1029,7 +1006,7 @@ class _TileName extends StatelessWidget {
       maxLines: oneWord ? 1 : 2,
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.center,
-      style: CruType.caption.w600.tint(Colors.white),
+      style: CruType.caption.w600.tint(context.cru.label),
     );
     return oneWord ? FittedBox(fit: BoxFit.scaleDown, child: text) : text;
   }

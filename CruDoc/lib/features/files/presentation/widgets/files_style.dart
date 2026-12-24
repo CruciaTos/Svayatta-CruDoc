@@ -35,6 +35,15 @@ CruIconData fileKindIcon(FileKind kind) => switch (kind) {
   FileKind.pdf || FileKind.document => CruIcons.fileText,
 };
 
+/// Its colour, so a page of files can be scanned by kind.
+TileTone fileKindTone(FileKind kind) => switch (kind) {
+  FileKind.image => TileTone.range,
+  FileKind.scan => TileTone.opinion,
+  FileKind.video => TileTone.health,
+  FileKind.audio => TileTone.treat,
+  FileKind.pdf || FileKind.document => TileTone.story,
+};
+
 /// Sizes from the Inventory layout the Files screen follows.
 abstract final class FilesSize {
   /// List columns: Patient, Folder (or Added by), Added. Name flexes.

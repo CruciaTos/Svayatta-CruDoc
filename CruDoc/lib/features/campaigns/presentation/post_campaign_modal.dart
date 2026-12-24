@@ -690,7 +690,10 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
                       hintText: 'e.g. Diabetes, Hypertension, Asthma, Thyroid',
-                      prefixIcon: const Icon(PhosphorIconsRegular.magnifyingGlass, size: 18),
+                      prefixIcon: const Icon(
+                        PhosphorIconsRegular.magnifyingGlass,
+                        size: 18,
+                      ),
                       filled: true,
                       fillColor: context.cru.surface,
                       border: OutlineInputBorder(
@@ -838,7 +841,10 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                     ),
                     decoration: InputDecoration(
                       hintText: 'Search patients by name or phone...',
-                      prefixIcon: const Icon(PhosphorIconsRegular.magnifyingGlass, size: 18),
+                      prefixIcon: const Icon(
+                        PhosphorIconsRegular.magnifyingGlass,
+                        size: 18,
+                      ),
                       filled: true,
                       fillColor: context.cru.surface,
                       contentPadding: const EdgeInsets.symmetric(
@@ -1062,7 +1068,11 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(PhosphorIconsRegular.usersThree, size: 48, color: context.cru.label3),
+              Icon(
+                PhosphorIconsRegular.usersThree,
+                size: 48,
+                color: context.cru.label3,
+              ),
               SizedBox(height: 14),
               Text(
                 'No recipients to preview',
@@ -1432,9 +1442,9 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                 style: TextStyle(color: context.cru.label2),
               ),
               const SizedBox(height: 24),
-              ElevatedButton(
+              CruButton(
+                label: 'Back to Review',
                 onPressed: () => setState(() => _currentStep = 2),
-                child: const Text('Back to Review'),
               ),
             ],
           ),
@@ -1499,21 +1509,11 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
               ],
             ),
             const SizedBox(height: 32),
-            ElevatedButton.icon(
+            CruButton(
+              label: 'Done & Return to Dashboard',
+              icon: const CruIconData.glyph(PhosphorIconsRegular.checks),
+              large: true,
               onPressed: () => Navigator.of(context).pop(true),
-              icon: const Icon(PhosphorIconsRegular.checks, size: 18),
-              label: const Text('Done & Return to Dashboard'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: context.cru.accent,
-                foregroundColor: context.cru.onAccent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                ),
-              ),
             ),
           ],
         ),
@@ -1550,28 +1550,26 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
       child: Row(
         children: [
           if (_currentStep > 0)
-            OutlinedButton.icon(
+            CruButton(
+              label: 'Previous',
+              icon: const CruIconData.glyph(PhosphorIconsRegular.arrowLeft),
+              kind: CruButtonKind.inset,
+              large: true,
               onPressed: () => setState(() => _currentStep--),
-              icon: const Icon(PhosphorIconsRegular.arrowLeft, size: 16),
-              label: const Text('Previous'),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                ),
-              ),
             ),
           const Spacer(),
-          TextButton(
+          CruButton(
+            label: 'Cancel',
+            kind: CruButtonKind.inset,
+            large: true,
             onPressed: () => Navigator.of(context).pop(),
-            child: Text('Cancel', style: TextStyle(color: context.cru.label2)),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: CruSpace.s12),
           if (_currentStep < 2)
-            ElevatedButton.icon(
+            CruButton(
+              label: 'Next Step',
+              icon: const CruIconData.glyph(PhosphorIconsRegular.arrowRight),
+              large: true,
               onPressed: () {
                 // Title and message are both needed; the fields say so. The
                 // form isn't built while patients load, so that blocks too.
@@ -1581,36 +1579,15 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                 }
                 setState(() => _currentStep++);
               },
-              icon: const Icon(PhosphorIconsRegular.arrowRight, size: 16),
-              label: const Text('Next Step'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: context.cru.accent,
-                foregroundColor: context.cru.onAccent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                ),
-              ),
             )
           else
-            ElevatedButton.icon(
-              onPressed: _handlePublish,
-              icon: const Icon(PhosphorIconsRegular.paperPlaneRight, size: 16),
-              label: const Text('Publish & Send Campaign'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: context.cru.accent,
-                foregroundColor: context.cru.onAccent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                ),
+            CruButton(
+              label: 'Publish & Send Campaign',
+              icon: const CruIconData.glyph(
+                PhosphorIconsRegular.paperPlaneRight,
               ),
+              large: true,
+              onPressed: _handlePublish,
             ),
         ],
       ),

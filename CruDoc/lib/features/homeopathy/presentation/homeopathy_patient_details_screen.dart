@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
@@ -68,10 +69,10 @@ class _HomeopathyPatientDetailsScreenState
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(
-          left: CruSpace.s20,
-          right: CruSpace.s20,
+          left: CruSpace.s16,
+          right: CruSpace.s16,
           top: CruSpace.s14,
-          bottom: MediaQuery.viewInsetsOf(ctx).bottom + CruSpace.s20,
+          bottom: MediaQuery.viewInsetsOf(ctx).bottom + CruSpace.s16,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -218,9 +219,9 @@ class _HomeopathyPatientDetailsScreenState
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(
-                    CruSpace.s20,
+                    CruSpace.s16,
                     CruSpace.s8,
-                    CruSpace.s20,
+                    CruSpace.s16,
                     CruSpace.s32,
                   ),
                   physics: const ClampingScrollPhysics(),
@@ -311,14 +312,14 @@ class _HomeopathyPatientDetailsScreenState
                           const SizedBox(height: CruSpace.cardGap),
                           // Every file and report added for this patient.
                           PatientFilesCard(patient: patient),
-                          const SizedBox(height: CruSpace.s20),
+                          const SizedBox(height: CruSpace.s16),
                           const _SectionHeading(title: 'Contact'),
                           const SizedBox(height: CruSpace.s10),
                           _ContactCard(
                             phone: patient.phone,
                             email: patient.email,
                           ),
-                          const SizedBox(height: CruSpace.s20),
+                          const SizedBox(height: CruSpace.s16),
                           const _SectionHeading(title: 'Consultations'),
                           const SizedBox(height: CruSpace.s10),
                           visitsAsync.when(
@@ -455,26 +456,20 @@ class _HomeopathyTopBar extends StatelessWidget {
     final c = context.cru;
     return Padding(
       padding: const EdgeInsets.symmetric(
-        horizontal: CruSpace.s12,
+        horizontal: CruSpace.s16,
         vertical: CruSpace.s8,
       ),
       child: Row(
         children: [
-          CruIconButton(
+          FloatingRound(
             icon: CruIcons.chevronLeft,
-            onPressed: () => Navigator.pop(context),
-            semanticLabel: 'Back',
+            label: 'Back',
+            onTap: () => Navigator.pop(context),
           ),
-          const SizedBox(width: CruSpace.s4),
+          const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Text('Case sheet', style: CruType.title2.tint(c.label)),
           ),
-          CruPill(
-            text: 'Homeopathy',
-            background: c.inset,
-            foreground: c.label2,
-          ),
-          const SizedBox(width: CruSpace.s6),
           CruIconButton(
             icon: HomeopathyIcons.flask,
             onPressed: onMateriaMedica,
@@ -713,7 +708,7 @@ class _ContactCard extends StatelessWidget {
             ],
           ),
           if (email.isNotEmpty) ...[
-            Divider(height: CruSpace.s20, color: c.separator),
+            Divider(height: CruSpace.s16, color: c.separator),
             Row(
               children: [
                 CruIcon(

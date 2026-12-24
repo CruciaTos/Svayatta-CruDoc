@@ -325,7 +325,10 @@ class _CampaignAnalyticsDialogState
                 decoration: InputDecoration(
                   hintText:
                       'Search recipients by patient name, phone, or email...',
-                  prefixIcon: const Icon(PhosphorIconsRegular.magnifyingGlass, size: 16),
+                  prefixIcon: const Icon(
+                    PhosphorIconsRegular.magnifyingGlass,
+                    size: 16,
+                  ),
                   filled: true,
                   fillColor: context.cru.surface,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10),
@@ -354,21 +357,12 @@ class _CampaignAnalyticsDialogState
 
   Widget _buildFilterChip(String label, String value) {
     final isSelected = _filter == value;
-    return ChoiceChip(
-      label: Text(label),
+    return Semantics(
       selected: isSelected,
-      onSelected: (_) => setState(() => _filter = value),
-      showCheckmark: false,
-      selectedColor: context.cru.accentTint,
-      labelStyle: CruType.micro.w600.tint(
-        isSelected ? context.cru.accentText : context.cru.label,
-      ),
-      backgroundColor: context.cru.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(CruRadius.control),
-        side: BorderSide(
-          color: isSelected ? context.cru.accent : context.cru.cardBorder,
-        ),
+      child: CruCapsuleButton(
+        label: label,
+        kind: isSelected ? CruCapsuleKind.tinted : CruCapsuleKind.inset,
+        onPressed: () => setState(() => _filter = value),
       ),
     );
   }
@@ -542,7 +536,7 @@ class _CampaignAnalyticsDialogState
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
-              'SIMULATED',
+              'Simulated',
               style: CruType.micro.w700
                   .tint(context.cru.amberText)
                   .copyWith(letterSpacing: 0.4),
@@ -557,7 +551,11 @@ class _CampaignAnalyticsDialogState
       children.add(
         Tooltip(
           message: 'Reason: $error',
-          child: Icon(PhosphorIconsRegular.info, size: 14, color: context.cru.label2),
+          child: Icon(
+            PhosphorIconsRegular.info,
+            size: 14,
+            color: context.cru.label2,
+          ),
         ),
       );
     }
@@ -573,37 +571,25 @@ class _CampaignAnalyticsDialogState
       child: Row(
         children: [
           if (hasFailures) ...[
-            ElevatedButton.icon(
-              onPressed: _isRetrying ? null : _handleRetry,
-              icon: _isRetrying
-                  ? SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: context.cru.label,
-                      ),
-                    )
-                  : const Icon(PhosphorIconsRegular.arrowCounterClockwise, size: 16),
-              label: Text(
-                _isRetrying
+            Opacity(
+              opacity: _isRetrying ? 0.5 : 1,
+              child: CruButton(
+                label: _isRetrying
                     ? 'Retrying...'
                     : 'Retry Failed Dispatches (${_currentCampaign.totalFailed})',
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: context.cru.inset,
-                foregroundColor: context.cru.label,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
+                icon: const CruIconData.glyph(
+                  PhosphorIconsRegular.arrowCounterClockwise,
                 ),
+                kind: CruButtonKind.inset,
+                onPressed: _isRetrying ? null : _handleRetry,
               ),
             ),
           ],
           const Spacer(),
-          TextButton(
+          CruButton(
+            label: 'Close',
+            kind: CruButtonKind.inset,
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
           ),
         ],
       ),

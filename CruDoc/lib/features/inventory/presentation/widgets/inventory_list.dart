@@ -121,7 +121,7 @@ class InventoryList extends StatelessWidget {
 
   Widget _headerText(BuildContext context, String text) => Text(
     text,
-    style: CruType.caption.w600.tint(context.cru.accentText),
+    style: CruType.caption.w600.tint(context.cru.label2),
     maxLines: 1,
   );
 }

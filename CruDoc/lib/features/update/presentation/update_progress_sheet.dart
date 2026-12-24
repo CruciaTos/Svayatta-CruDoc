@@ -3,13 +3,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:doctor_management_app/core/theme/cru_theme.dart';
-import 'package:crudoc_shared/theme/app_colors.dart';
 import 'package:doctor_management_app/core/update/models/app_release.dart';
 import 'package:doctor_management_app/core/update/models/update_progress.dart';
 import 'package:doctor_management_app/features/update/controllers/update_controller.dart';
 import 'package:doctor_management_app/features/update/providers/update_providers.dart';
-import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens [UpdateProgressSheet] and starts downloading + installing
 /// [release]. This is the only call site for `UpdateController.startUpdate`
@@ -94,20 +92,10 @@ class _UpdateProgressSheetState extends ConsumerState<UpdateProgressSheet> {
                 const SizedBox(height: 20),
                 Text(
                   'Version ${widget.release.version}',
-                  style: AppColors.sectionHeading.copyWith(
-                    fontSize: 18,
-                    color: c.label,
-                  ),
+                  style: CruType.title2.tint(c.label),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  _labelFor(state),
-                  style: TextStyle(
-                    fontFamily: AppColors.bodyFontFamily,
-                    color: c.label2,
-                    fontSize: 14,
-                  ),
-                ),
+                Text(_labelFor(state), style: CruType.text.tint(c.label2)),
                 const SizedBox(height: 20),
                 switch (state) {
                   UpdateProgressState.downloading => _DownloadingBody(
@@ -178,11 +166,7 @@ class _DownloadingBody extends StatelessWidget {
               ? '${_formatBytes(downloaded)} of ${_formatBytes(total)} · '
                     '${(percent * 100).toStringAsFixed(0)}%'
               : _formatBytes(downloaded),
-          style: TextStyle(
-            fontFamily: AppColors.bodyFontFamily,
-            color: c.label2,
-            fontSize: 12,
-          ),
+          style: CruType.caption.tint(c.label2),
         ),
       ],
     );
@@ -202,20 +186,10 @@ class _SpinnerRow extends StatelessWidget {
         SizedBox(
           width: 18,
           height: 18,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: c.accent,
-          ),
+          child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
         ),
         const SizedBox(width: 12),
-        Text(
-          label,
-          style: TextStyle(
-            fontFamily: AppColors.bodyFontFamily,
-            color: c.label,
-            fontSize: 14,
-          ),
-        ),
+        Text(label, style: CruType.text.tint(c.label)),
       ],
     );
   }
@@ -238,27 +212,14 @@ class _AllowInstallBody extends StatelessWidget {
         Text(
           'Allow CruDoc to install updates, then come back — the update '
           'continues by itself.',
-          style: TextStyle(
-            fontFamily: AppColors.bodyFontFamily,
-            color: c.label2,
-            fontSize: 12,
-          ),
+          style: CruType.caption.tint(c.label2),
         ),
         const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: onAllow,
-            style: FilledButton.styleFrom(
-              backgroundColor: c.accent,
-              foregroundColor: c.onAccent,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            child: const Text('Allow install'),
-          ),
+        CruButton(
+          label: 'Allow install',
+          large: true,
+          expand: true,
+          onPressed: onAllow,
         ),
       ],
     );
@@ -279,36 +240,23 @@ class _FailedBody extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(PhosphorIconsRegular.warningCircle, color: Colors.redAccent, size: 18),
+            CruIcon(CruIcons.warning, size: 18, color: c.redText),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 'Something went wrong. You can try again, or check for '
                 'updates later from Profile.',
-                style: TextStyle(
-                  fontFamily: AppColors.bodyFontFamily,
-                  color: c.label2,
-                  fontSize: 12,
-                ),
+                style: CruType.caption.tint(c.label2),
               ),
             ),
           ],
         ),
         const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: onRetry,
-            style: FilledButton.styleFrom(
-              backgroundColor: c.accent,
-              foregroundColor: c.onAccent,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            child: const Text('Retry'),
-          ),
+        CruButton(
+          label: 'Retry',
+          large: true,
+          expand: true,
+          onPressed: onRetry,
         ),
       ],
     );

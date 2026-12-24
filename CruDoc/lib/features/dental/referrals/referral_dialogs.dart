@@ -1080,28 +1080,27 @@ class _ContactDirectoryDialogState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: CruSpace.s8,
+                            runSpacing: CruSpace.s4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 cnt.name,
                                 style: CruType.callout.w600.tint(c.label),
                               ),
-                              if (cnt.onCruDoc) ...[
-                                const SizedBox(width: CruSpace.s8),
+                              if (cnt.onCruDoc)
                                 CruPill(
                                   text: 'On CruDoc',
                                   background: c.accentTint,
                                   foreground: c.accent,
                                 ),
-                              ],
-                              if (cnt.turnaroundDays != null) ...[
-                                const SizedBox(width: CruSpace.s8),
+                              if (cnt.turnaroundDays != null)
                                 CruPill(
                                   text: '${cnt.turnaroundDays}d turnaround',
                                   background: c.inset,
                                   foreground: c.label2,
                                 ),
-                              ],
                             ],
                           ),
                           Text(
@@ -1112,10 +1111,16 @@ class _ContactDirectoryDialogState
                             ].join(' · '),
                             style: CruType.caption.tint(c.label2),
                           ),
+                          // On a phone the number sits under the details.
+                          if (cruIsPhone(context) && cnt.phone.isNotEmpty)
+                            Text(
+                              cnt.phone,
+                              style: CruType.caption.tabular.tint(c.label2),
+                            ),
                         ],
                       ),
                     ),
-                    if (cnt.phone.isNotEmpty)
+                    if (!cruIsPhone(context) && cnt.phone.isNotEmpty)
                       Text(
                         cnt.phone,
                         style: CruType.caption.tabular.tint(c.label2),

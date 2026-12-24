@@ -113,7 +113,11 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
             title: 'AI Scribe',
             subtitle: count == null
                 ? today
-                : '$today · ${count == 0 ? 'No visits' : count == 1 ? '1 visit' : '$count visits'}',
+                : '$today · ${count == 0
+                      ? 'No visits'
+                      : count == 1
+                      ? '1 visit'
+                      : '$count visits'}',
           ),
           const SizedBox(height: CruSpace.cardGap),
           Expanded(child: _body()),
@@ -446,7 +450,7 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
       children: [
         const ScribeStepsStrip(),
         const SizedBox(height: CruSpace.s24),
-        Text('PATIENT CONSENT', style: CruType.groupLabel.tint(c.label3)),
+        Text('Patient consent', style: CruType.groupLabel.tint(c.label3)),
         const SizedBox(height: CruSpace.s8),
         ScribeConsentCard(
           value: session.consentGiven,
@@ -487,7 +491,7 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
               'notes, marked Needs review.',
         ),
         const SizedBox(height: CruSpace.s20),
-        Text('SESSION NOTE', style: CruType.groupLabel.tint(c.label3)),
+        Text('Session note', style: CruType.groupLabel.tint(c.label3)),
         const SizedBox(height: CruSpace.s8),
         Text(sessionTitle(note), style: CruType.headline.tint(c.label)),
         if (unsure.isNotEmpty) ...[
@@ -505,10 +509,7 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
             color: c.inset,
             shape: cruShape(CruRadius.control),
           ),
-          child: SelectableText(
-            note.notes,
-            style: CruType.body.tint(c.label),
-          ),
+          child: SelectableText(note.notes, style: CruType.body.tint(c.label)),
         ),
         const SizedBox(height: CruSpace.s20),
         Row(
@@ -596,7 +597,8 @@ class _VisitRow extends StatelessWidget {
       child: CruPressable(
         onTap: enabled ? onTap : null,
         scaleOnPress: false,
-        semanticLabel: '$name, ${DateFormat('h:mm a').format(visit.scheduledStart)}',
+        semanticLabel:
+            '$name, ${DateFormat('h:mm a').format(visit.scheduledStart)}',
         builder: (context, hovered) => AnimatedContainer(
           duration: CruMotion.of(context, CruMotion.fast),
           curve: CruMotion.curve,

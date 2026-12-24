@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
@@ -797,12 +798,10 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
         Positioned(
           left: CruSpace.s16,
           top: CruSpace.s12 + MediaQuery.paddingOf(context).top,
-          child: CruIconButton(
+          child: FloatingRound(
             icon: CruIcons.chevronLeft,
-            size: CruSize.control,
-            semanticLabel: 'Back',
-            tooltip: 'Back',
-            onPressed: () => Navigator.of(context).pop(),
+            label: 'Back',
+            onTap: () => Navigator.of(context).pop(),
           ),
         ),
       ],
@@ -816,6 +815,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     // Clear the phone's status bar / camera cutout (zero on desktop).
     final inset = MediaQuery.paddingOf(context).top;
     final line = [
+      if (cruIsPhone(context)) s.modality.short,
       RadFormat.patientLine(s, DateTime.now()),
       RadFormat.date(s.studyDate),
       if (referrer != null) 'from ${referrer.name}',
@@ -834,13 +834,22 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
       ),
       child: Row(
         children: [
-          CruIconButton(
-            icon: CruIcons.chevronLeft,
-            size: CruSize.control,
-            semanticLabel: 'Back',
-            tooltip: 'Back',
-            onPressed: _leave,
-          ),
+          if (cruIsPhone(context)) ...[
+            FloatingRound(
+              icon: CruIcons.chevronLeft,
+              label: 'Back',
+              onTap: _leave,
+              size: CruSize.control,
+            ),
+            const SizedBox(width: CruSpace.s4),
+          ] else
+            CruIconButton(
+              icon: CruIcons.chevronLeft,
+              size: CruSize.control,
+              semanticLabel: 'Back',
+              tooltip: 'Back',
+              onPressed: _leave,
+            ),
           if (!compact) const SizedBox(width: CruSpace.s4),
           CruIconButton(
             icon: CruIcons.sidebar,
@@ -868,8 +877,11 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
                         style: CruType.headline.tint(c.label),
                       ),
                     ),
-                    const SizedBox(width: CruSpace.s8),
-                    RadModalityBadge(s.modality),
+                    // The name needs the room on a phone.
+                    if (!cruIsPhone(context)) ...[
+                      const SizedBox(width: CruSpace.s8),
+                      RadModalityBadge(s.modality),
+                    ],
                   ],
                 ),
                 if (line.isNotEmpty)

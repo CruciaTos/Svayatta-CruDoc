@@ -8,7 +8,7 @@ import 'package:doctor_management_app/features/inventory/data/providers/inventor
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 void main() {
-  testWidgets('Phone inventory header renders whole-width Add item button above screen switch', (tester) async {
+  testWidgets('Phone inventory header has a round Add item button beside the title', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -54,21 +54,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Verify Add item button exists
-    final addItemFinder = find.widgetWithText(CruButton, 'Add item');
+    // One round button, on the title's line, above the screen switch.
+    final addItemFinder = find.bySemanticsLabel('Add item');
     expect(addItemFinder, findsOneWidget);
-
-    // Verify it is whole-width (expand: true, so its RenderBox matches parent width)
-    final renderBox = tester.renderObject<RenderBox>(addItemFinder);
-    expect(renderBox.size.width, equals(390 - 32)); // 390 width - 16*2 padding
-
-    // Verify the Add item button sits vertically ABOVE the screen switch (CruSegmentedControl)
+    final add = tester.getRect(addItemFinder);
+    expect(add.width, add.height);
+    final title = tester.getRect(find.text('Inventory'));
+    expect(add.left, greaterThan(title.right));
+    expect(add.top, lessThan(title.bottom));
     final segmentedFinder = find.byType(CruSegmentedControl<InventoryTab>);
-    expect(segmentedFinder, findsOneWidget);
-
-    final addItemBottom = tester.getBottomLeft(addItemFinder).dy;
-    final segmentedTop = tester.getTopLeft(segmentedFinder).dy;
-    expect(addItemBottom, lessThan(segmentedTop));
+    expect(add.bottom, lessThan(tester.getTopLeft(segmentedFinder).dy));
 
     // Verify tap triggers onAddItem
     await tester.tap(addItemFinder);

@@ -147,8 +147,8 @@ abstract final class MobileType {
 
   static const largeTitle = TextStyle(
     fontFamily: _f,
-    fontSize: 26,
-    height: 32 / 26,
+    fontSize: 28,
+    height: 34 / 28,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.5,
   );
@@ -275,9 +275,10 @@ abstract final class MobileType {
   /// Card headings ("Quick actions").
   static const groupLabel = TextStyle(
     fontFamily: _f,
-    fontSize: 15.5,
-    height: 21 / 15.5,
-    fontWeight: FontWeight.w500,
+    fontSize: 16,
+    height: 22 / 16,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.1,
   );
   static const input = TextStyle(
     fontFamily: _f,
@@ -289,10 +290,9 @@ abstract final class MobileType {
   /// The blue capsule's label, in capitals like the reference.
   static const button = TextStyle(
     fontFamily: _f,
-    fontSize: 14.5,
-    height: 20 / 14.5,
-    fontWeight: FontWeight.w500,
-    letterSpacing: 0.5,
+    fontSize: 15.5,
+    height: 21 / 15.5,
+    fontWeight: FontWeight.w600,
   );
 }
 
@@ -351,18 +351,6 @@ enum MobileTone {
   };
 }
 
-/// Quick-action tile gradients (top-left, bottom-right):
-/// All tiles match the Payment button theme: deep royal blue gradient.
-/// The glyph on them is white. Same in Day and Evening.
-const (Color, Color) _paymentQuickActionGradient = (
-  Color(0xFF2563EB),
-  Color(0xFF1E3A8A),
-);
-
-(Color, Color) mobileQuickActionGradient(int index) {
-  return _paymentQuickActionGradient;
-}
-
 /// Marks the tabs (not pushed pages) as sitting on the tab background,
 /// so their headers can follow the Day look's ink.
 class MobileTabSurface extends InheritedWidget {
@@ -400,11 +388,9 @@ bool mobileOnDark(BuildContext context) =>
 Color mobileInk(BuildContext context) =>
     mobileOnDark(context) ? Colors.white : context.cru.label;
 
-/// The edge on cards, fields and chips: a darker, slightly thicker grey in
-/// light mode, the quiet hairline in dark mode.
-BorderSide mobileBorder(CruColors c) => c.isEvening
-    ? BorderSide(color: c.cardBorder)
-    : const BorderSide(color: Color(0xFFB4BFCE), width: 1.5);
+/// The edge on cards, fields and chips: a hairline; the soft lift under a
+/// card does the rest.
+BorderSide mobileBorder(CruColors c) => BorderSide(color: c.cardBorder);
 
 /// Light taps that confirm what a gesture did.
 abstract final class MobileHaptics {
@@ -462,8 +448,8 @@ class MobileHeader extends StatelessWidget {
     final soft = ink.withValues(alpha: 0.62);
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        MobileMetrics.gutter + CruSpace.s2,
-        pushed ? CruSpace.s4 : MobileMetrics.top(context),
+        pushed ? MobileMetrics.gutter : MobileMetrics.gutter + CruSpace.s2,
+        pushed ? CruSpace.s8 : MobileMetrics.top(context),
         MobileMetrics.gutter,
         0,
       ),
@@ -511,13 +497,12 @@ class MobileHeader extends StatelessWidget {
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: CruSpace.s2),
-                  // Blue, like every page's summary line.
                   Text(
                     subtitle!,
-                    style: MobileType.subhead.tint(
+                    style: MobileType.subhead.tabular.tint(
                       MobileOnDarkScope.on(context)
                           ? Colors.white.withValues(alpha: 0.75)
-                          : context.cru.accentText,
+                          : context.cru.label2,
                     ),
                   ),
                 ],
@@ -534,8 +519,8 @@ class MobileHeader extends StatelessWidget {
   }
 }
 
-/// A 44 px round button on the canvas: Neon Blue with a white glyph
-/// for the tab's one "add", or white with a blue glyph.
+/// A 44 px round button on the canvas: white, or blue with a white glyph
+/// for the page's one "add" ([primary]).
 class MobileCircleButton extends StatelessWidget {
   const MobileCircleButton({
     super.key,
@@ -543,6 +528,7 @@ class MobileCircleButton extends StatelessWidget {
     required this.onPressed,
     required this.semanticLabel,
     this.filled = true,
+    this.primary = false,
     this.size = 44,
   });
 
@@ -550,8 +536,11 @@ class MobileCircleButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final String semanticLabel;
 
-  /// A little stronger: the tab's one "add".
+  /// Solid rather than see-through.
   final bool filled;
+
+  /// The page's one "add".
+  final bool primary;
   final double size;
 
   @override
@@ -571,11 +560,15 @@ class MobileCircleButton extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: filled
+          color: primary
+              ? MobileBlue.neon
+              : filled
               ? c.surface
               : (mobileOnDark(context) ? Colors.white : MobileBlue.neon)
                     .withValues(alpha: 0.18),
-          border: filled && c.isEvening ? Border.all(color: c.separator) : null,
+          border: filled && !primary && c.isEvening
+              ? Border.all(color: c.separator)
+              : null,
           boxShadow: [
             BoxShadow(
               color: MobileBlue.neon.withValues(alpha: filled ? 0.25 : 0.08),
@@ -586,10 +579,12 @@ class MobileCircleButton extends StatelessWidget {
         ),
         child: CruIcon(
           icon,
-          size: 20,
+          size: 21,
           strokeWidth: 2,
-          color: filled
-              ? (c.isEvening ? c.label : MobileBlue.neon)
+          color: primary
+              ? CruBrand.white
+              : filled
+              ? (MobileOnDarkScope.on(context) ? MobileBlue.neon : c.label)
               : mobileInk(context),
         ),
       ),
@@ -597,8 +592,7 @@ class MobileCircleButton extends StatelessWidget {
   }
 }
 
-/// The phone's filled action: a solid Neon Blue capsule with a label in
-/// capitals, like the reference's "SEARCH FLIGHT".
+/// The phone's filled action: a solid blue capsule.
 class MobilePrimaryButton extends StatelessWidget {
   const MobilePrimaryButton({
     super.key,
@@ -645,7 +639,7 @@ class MobilePrimaryButton extends StatelessWidget {
             ],
             Flexible(
               child: Text(
-                label.toUpperCase(),
+                label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: MobileType.button.tint(Colors.white),
@@ -1613,6 +1607,7 @@ class MobileHostPage extends StatelessWidget {
     required this.child,
     this.backLabel = 'Back',
     this.wash,
+    this.tone,
   });
 
   final Widget child;
@@ -1624,12 +1619,17 @@ class MobileHostPage extends StatelessWidget {
   /// background.
   final TileTone? wash;
 
+  /// The colour of the page's own tiles, on the usual background.
+  final TileTone? tone;
+
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final wash = this.wash;
     Widget lit(Widget page) => wash == null
-        ? MobileBackdropPage(child: page)
+        ? MobileBackdropPage(
+            child: PageTone(tone: tone ?? TileTone.story, child: page),
+          )
         : ToneWashPage(tone: wash, child: page);
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -1934,15 +1934,9 @@ class MobileEmpty extends StatelessWidget {
   final Widget? below;
   final bool gutter;
 
-  static const double _tileSize = 56;
-  static const double _tileIconSize = 26;
-  static const double _tileRadius = 18;
-
   @override
   Widget build(BuildContext context) {
-    final c = context.cru;
     final ink = mobileInk(context);
-    final (tileFill, tileGlyph) = mobileTone(c, MobileTone.blue);
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: gutter ? MobileMetrics.gutter + CruSpace.s8 : CruSpace.s8,
@@ -1954,21 +1948,7 @@ class MobileEmpty extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: _tileSize,
-              height: _tileSize,
-              alignment: Alignment.center,
-              decoration: ShapeDecoration(
-                color: tileFill,
-                shape: cruShape(_tileRadius),
-              ),
-              child: CruIcon(
-                icon,
-                size: _tileIconSize,
-                strokeWidth: 1.8,
-                color: tileGlyph,
-              ),
-            ),
+            EmptyTile(icon),
             const SizedBox(height: CruSpace.s16),
             Text(
               title,

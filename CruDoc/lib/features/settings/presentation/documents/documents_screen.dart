@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/phone_page_header.dart';
 import 'package:doctor_management_app/features/settings/presentation/documents/documents_settings_section.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -12,6 +13,9 @@ class DocumentsScreen extends StatelessWidget {
 
   /// Wide enough for three template cards side by side.
   static const double _maxWidth = 1080;
+
+  static const _about =
+      'Templates, letterhead and signatures for everything you print.';
 
   @override
   Widget build(BuildContext context) {
@@ -33,23 +37,19 @@ class DocumentsScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  'Documents',
-                  style:
-                      (phone
-                              ? CruType.largeTitle.copyWith(fontSize: 28)
-                              : CruType.largeTitle)
-                          .tint(c.label),
+              if (phone)
+                const PhonePageHeader(title: 'Documents', subtitle: _about)
+              else ...[
+                Semantics(
+                  header: true,
+                  child: Text(
+                    'Documents',
+                    style: CruType.largeTitle.tint(c.label),
+                  ),
                 ),
-              ),
-              const SizedBox(height: CruSpace.s2),
-              Text(
-                'Templates, letterhead and signatures for bills, '
-                'prescriptions, referrals, reports and certificates.',
-                style: CruType.text.tint(c.label2),
-              ),
+                const SizedBox(height: CruSpace.s2),
+                Text(_about, style: CruType.text.tint(c.label2)),
+              ],
               const SizedBox(height: CruSpace.cardGap),
               const DocumentsSettingsSection(),
             ],

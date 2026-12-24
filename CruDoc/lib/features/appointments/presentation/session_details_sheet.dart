@@ -187,21 +187,12 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
           style: CruType.text.tint(c.label),
         ),
         actions: [
-          TextButton(
+          CruButton(
+            label: 'Cancel',
+            kind: CruButtonKind.secondary,
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: c.primaryButtonFill,
-              foregroundColor: c.primaryButtonText,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(CruRadius.control),
-              ),
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
+          CruButton(label: 'Delete', onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -399,7 +390,7 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
 
             if (_isVisitation) ...[
               const SizedBox(height: CruSpace.s20),
-              const _SectionLabel(text: 'LOCATION'),
+              const _SectionLabel(text: 'Location'),
               const SizedBox(height: CruSpace.s10),
               _LocationInfo(
                 address: _visit.address,
@@ -413,7 +404,7 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const _SectionLabel(text: 'SESSION NOTE'),
+                const _SectionLabel(text: 'Session note'),
                 CruCapsuleButton(
                   label: 'AI Voice Scribe',
                   icon: CruIcons.mic,
@@ -425,7 +416,7 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
             const SizedBox(height: CruSpace.s10),
             _buildNoteField(),
             const SizedBox(height: CruSpace.s24),
-            const _SectionLabel(text: 'DOCUMENTS'),
+            const _SectionLabel(text: 'Documents'),
             const SizedBox(height: CruSpace.s10),
             Row(
               children: [

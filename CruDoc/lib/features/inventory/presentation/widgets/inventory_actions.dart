@@ -86,11 +86,12 @@ abstract final class InventoryActions {
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: CruSpace.s8,
                     ),
-                    leading: const CruSquareButton(
-                      icon: InventoryIcons.camera,
-                      secondary: true,
-                      onPressed: null,
-                      semanticLabel: 'Camera',
+                    leading: Semantics(
+                      label: 'Camera',
+                      child: const ToneTile(
+                        icon: InventoryIcons.camera,
+                        tone: TileTone.story,
+                      ),
                     ),
                     title: Text(
                       'Take a photo',
@@ -111,11 +112,12 @@ abstract final class InventoryActions {
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: CruSpace.s8,
                   ),
-                  leading: const CruSquareButton(
-                    icon: CruIcons.box,
-                    secondary: true,
-                    onPressed: null,
-                    semanticLabel: 'Gallery',
+                  leading: Semantics(
+                    label: 'Gallery',
+                    child: const ToneTile(
+                      icon: CruIcons.box,
+                      tone: TileTone.range,
+                    ),
                   ),
                   title: Text(
                     'Choose from gallery',

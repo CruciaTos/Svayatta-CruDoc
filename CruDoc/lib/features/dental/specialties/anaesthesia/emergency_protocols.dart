@@ -76,7 +76,9 @@ class _EmergencyProtocolsScreenState
               .toLowerCase()
               .compareTo(b.str('name').toLowerCase()),
         );
-    final padding = MediaQuery.sizeOf(context).width < CruBreakpoint.compact
+    final padding = cruIsPhone(context)
+        ? CruSpace.mainPaddingPhone
+        : MediaQuery.sizeOf(context).width < CruBreakpoint.compact
         ? CruSpace.mainPaddingCompact
         : CruSpace.mainPadding;
     final running = _started != null;

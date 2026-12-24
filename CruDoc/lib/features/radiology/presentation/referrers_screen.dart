@@ -538,26 +538,41 @@ class _ReferrerDetailState extends ConsumerState<_ReferrerDetail> {
                   },
                   child: Row(
                     children: [
-                      SizedBox(
-                        width: 64,
-                        child: Text(
-                          RadFormat.shortDate(s.receivedAt),
-                          style: CruType.subhead.tabular.tint(c.label2),
+                      if (!cruIsPhone(context)) ...[
+                        SizedBox(
+                          width: 64,
+                          child: Text(
+                            RadFormat.shortDate(s.receivedAt),
+                            style: CruType.subhead.tabular.tint(c.label2),
+                          ),
                         ),
-                      ),
-                      RadModalityBadge(s.modality),
-                      const SizedBox(width: CruSpace.s12),
+                        RadModalityBadge(s.modality),
+                        const SizedBox(width: CruSpace.s12),
+                      ],
                       Expanded(
-                        child: Text(
-                          s.patientName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: CruType.subhead.tint(c.label),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.patientName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: CruType.subhead.tint(c.label),
+                            ),
+                            // Phone: date and modality go under the name.
+                            if (cruIsPhone(context))
+                              Text(
+                                '${RadFormat.shortDate(s.receivedAt)} · ${s.modality.short}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: CruType.caption.tabular.tint(c.label2),
+                              ),
+                          ],
                         ),
                       ),
                       radStatusPill(c, s.status),
                       SizedBox(
-                        width: 90,
+                        width: cruIsPhone(context) ? 72 : 90,
                         child: Text(
                           s.fee == null ? '—' : RadFormat.rupees(s.fee!),
                           textAlign: TextAlign.right,

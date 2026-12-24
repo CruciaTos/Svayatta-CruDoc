@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -293,7 +294,8 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
     ];
 
     final count = _shots.length + (isNew ? 1 : 0);
-    final desc = 'Full-mouth series (${_template.name}) · $count/${_slots.length}';
+    final desc =
+        'Full-mouth series (${_template.name}) · $count/${_slots.length}';
     final now = DateTime.now();
     _startedAt ??= saved?.studyDate ?? now;
     final study = RadStudy(
@@ -376,47 +378,72 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
       },
       child: Scaffold(
         backgroundColor: c.surface,
-        appBar: AppBar(
-          backgroundColor: c.surface,
-          title: Text(
-            'Full-mouth series · ${_shots.length}/${_slots.length}',
-            style: CruType.headline.w600.tint(c.label),
-          ),
-          leading: IconButton(
-            icon: const Icon(PhosphorIconsRegular.arrowLeft),
-            onPressed: _leave,
-          ),
-        ),
-        body: Padding(
-          padding: const EdgeInsets.all(CruSpace.s16),
+        body: SafeArea(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _header(),
-              const SizedBox(height: CruSpace.s12),
-              Expanded(
-                child: FmxMount(
-                  template: _template,
-                  current: _slots[_current],
-                  onTap: _busy
-                      ? null
-                      : (s) => setState(() => _current = _slots.indexOf(s)),
-                  imageFor: (s) {
-                    final shot = _shots[s.label];
-                    return shot == null
-                        ? null
-                        : Image.memory(
-                            shot.bytes,
-                            fit: BoxFit.cover,
-                            gaplessPlayback: true,
-                          );
-                  },
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CruSpace.s16,
+                  CruSpace.s12,
+                  CruSpace.s16,
+                  0,
+                ),
+                child: Row(
+                  children: [
+                    FloatingRound(
+                      icon: CruIcons.chevronLeft,
+                      label: 'Back',
+                      onTap: _leave,
+                    ),
+                    const SizedBox(width: CruSpace.s12),
+                    Expanded(
+                      child: Text(
+                        'Full-mouth series · ${_shots.length}/${_slots.length}',
+                        style: CruType.headline.w600.tint(c.label),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: CruSpace.s12),
-              _controls(),
-              const SizedBox(height: CruSpace.s12),
-              _doseLog(),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(CruSpace.s16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _header(),
+                      const SizedBox(height: CruSpace.s12),
+                      Expanded(
+                        child: FmxMount(
+                          template: _template,
+                          current: _slots[_current],
+                          onTap: _busy
+                              ? null
+                              : (s) => setState(
+                                  () => _current = _slots.indexOf(s),
+                                ),
+                          imageFor: (s) {
+                            final shot = _shots[s.label];
+                            return shot == null
+                                ? null
+                                : Image.memory(
+                                    shot.bytes,
+                                    fit: BoxFit.cover,
+                                    gaplessPlayback: true,
+                                  );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: CruSpace.s12),
+                      _controls(),
+                      const SizedBox(height: CruSpace.s12),
+                      _doseLog(),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -435,7 +462,9 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
           ChoiceChip(
             label: Text(t.name),
             selected: t == _template,
-            onSelected: _busy || _shots.isNotEmpty ? null : (_) => _setTemplate(t),
+            onSelected: _busy || _shots.isNotEmpty
+                ? null
+                : (_) => _setTemplate(t),
           ),
         Text(
           _patient?.fullName ?? 'Patient chosen at first capture',
@@ -443,10 +472,14 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
         ),
         if (_devices.length > 1)
           DropdownButton<RvgDevice>(
+            isExpanded: true,
             value: _device,
             items: [
               for (final d in _devices)
-                DropdownMenuItem(value: d, child: Text(d.name)),
+                DropdownMenuItem(
+                  value: d,
+                  child: Text(d.name, overflow: TextOverflow.ellipsis),
+                ),
             ],
             onChanged: _busy ? null : (d) => setState(() => _device = d),
           ),
@@ -507,8 +540,10 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
           border: Border.all(color: c.hairline),
         ),
         child: _log.isEmpty
-            ? Text('Dose log · no exposures yet',
-                style: CruType.caption.tint(c.label2))
+            ? Text(
+                'Dose log · no exposures yet',
+                style: CruType.caption.tint(c.label2),
+              )
             : ListView(
                 shrinkWrap: true,
                 children: [
@@ -623,7 +658,11 @@ class FmxMount extends StatelessWidget {
                 Positioned(
                   top: CruSpace.s8,
                   right: CruSpace.s8,
-                  child: Icon(PhosphorIconsFill.checkCircle, size: 18, color: c.green),
+                  child: Icon(
+                    PhosphorIconsFill.checkCircle,
+                    size: 18,
+                    color: c.green,
+                  ),
                 ),
             ],
           ),

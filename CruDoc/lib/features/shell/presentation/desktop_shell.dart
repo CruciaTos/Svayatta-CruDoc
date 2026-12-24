@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/tone_tile.dart';
+import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -648,7 +650,12 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
               child: child,
             ),
           ),
-          child: KeyedSubtree(key: ValueKey(_pageOf(shown)), child: content),
+          // An empty page's tile takes the page's own colour.
+          child: PageTone(
+            key: ValueKey(_pageOf(shown)),
+            tone: toneOfTab(shown),
+            child: content,
+          ),
         );
 
         // Day or Evening for the shell chrome, the dashboard and the

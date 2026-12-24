@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_voice_dictation_sheet.dart';
@@ -22,6 +23,32 @@ class HomeopathyAccordionCard extends StatelessWidget {
     required this.children,
     this.initiallyExpanded = false,
   });
+
+  /// Sections are told apart by the kind of thing they ask about.
+  TileTone get _tone {
+    if (icon == HomeopathyIcons.heart ||
+        icon == HomeopathyIcons.female ||
+        icon == HomeopathyIcons.lock) {
+      return TileTone.health;
+    }
+    if (icon == HomeopathyIcons.moon || icon == HomeopathyIcons.person) {
+      return TileTone.opinion;
+    }
+    if (icon == HomeopathyIcons.pill || icon == HomeopathyIcons.refresh) {
+      return TileTone.treat;
+    }
+    if (icon == HomeopathyIcons.flask ||
+        icon == HomeopathyIcons.stethoscope ||
+        icon == HomeopathyIcons.history) {
+      return TileTone.tests;
+    }
+    if (icon == HomeopathyIcons.thermometer ||
+        icon == HomeopathyIcons.pulse ||
+        icon == HomeopathyIcons.sliders) {
+      return TileTone.range;
+    }
+    return TileTone.story;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,18 +79,7 @@ class HomeopathyAccordionCard extends StatelessWidget {
               horizontal: CruSpace.s20,
               vertical: CruSpace.s8,
             ),
-            leading: Container(
-              width: CruSize.iconTile,
-              height: CruSize.iconTile,
-              alignment: Alignment.center,
-              decoration: ShapeDecoration(
-                color: c.inset,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.iconTile),
-                ),
-              ),
-              child: CruIcon(icon, size: 18, color: c.label2),
-            ),
+            leading: ToneTile(icon: icon, tone: _tone),
             title: Text(title, style: CruType.headline.tint(c.label)),
             subtitle: subtitle == null
                 ? null

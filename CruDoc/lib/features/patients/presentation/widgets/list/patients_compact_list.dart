@@ -37,7 +37,7 @@ class PatientsCompactList extends StatelessWidget {
       PatientFilter.followUpOverdue => 'Overdue',
       _ => 'Last visit',
     };
-    final header = CruType.caption.w600.tint(c.accentText);
+    final header = CruType.caption.w600.tint(c.label2);
 
     final children = <Widget>[
       Container(

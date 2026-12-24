@@ -149,7 +149,7 @@ class TransactionsCard extends StatelessWidget {
                         const TextSpan(text: ' in · '),
                         TextSpan(
                           text: DashFormat.rupees(todayOut),
-                          style: TextStyle(color: c.redText),
+                          style: TextStyle(color: c.label),
                         ),
                         const TextSpan(text: ' out'),
                       ],

@@ -1020,8 +1020,9 @@ class _RecallsScreenState extends ConsumerState<RecallsScreen> {
                   : ListView.separated(
                       padding: const EdgeInsets.only(top: CruSpace.s8),
                       itemCount: shown.length,
-                      separatorBuilder: (_, _) =>
-                          const CruSeparator(indent: 12 + 76 + 12),
+                      separatorBuilder: (context, _) => CruSeparator(
+                        indent: cruIsPhone(context) ? 12 : 12 + 76 + 12,
+                      ),
                       itemBuilder: (context, i) => _RecallRow(
                         recall: shown[i],
                         patient: patients[shown[i].patientId],

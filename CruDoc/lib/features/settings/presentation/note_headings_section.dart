@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/patients/data/note_headings.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings → Note headings: the user's own headings for the patient note,
@@ -62,30 +63,17 @@ class _NoteHeadingsSectionState extends ConsumerState<NoteHeadingsSection> {
       ref.watch(activeDoctorSpecialtyProvider).value?.type,
     );
 
-    Widget row(String name, {Widget? action}) => ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: CruSize.control),
-      child: Row(
-        children: [
-          Expanded(child: Text(name, style: CruType.text.tint(c.label))),
-          ?action,
-        ],
-      ),
-    );
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CruCard(
-          semanticLabel: 'Your headings',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        if (custom.isNotEmpty) ...[
+          SettingsGroup(
+            title: 'Your headings',
             children: [
-              Text('Your headings', style: CruType.headline.tint(c.label)),
-              const SizedBox(height: CruSpace.s12),
               for (final h in custom)
-                row(
-                  h,
-                  action: CruLink(
+                SettingsRow(
+                  title: h,
+                  trailing: CruLink(
                     label: 'Remove',
                     onPressed: () => _save([
                       for (final other in custom)
@@ -93,7 +81,17 @@ class _NoteHeadingsSectionState extends ConsumerState<NoteHeadingsSection> {
                     ]),
                   ),
                 ),
-              if (custom.isNotEmpty) const SizedBox(height: CruSpace.s12),
+            ],
+          ),
+          const SizedBox(height: CruSpace.cardGap),
+        ],
+        SettingsCard(
+          icon: CruIcons.plus,
+          tone: TileTone.nerves,
+          title: 'Add a heading',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               CruTextField(
                 label: 'New heading',
                 controller: _name,
@@ -116,19 +114,9 @@ class _NoteHeadingsSectionState extends ConsumerState<NoteHeadingsSection> {
           ),
         ),
         const SizedBox(height: CruSpace.cardGap),
-        CruCard(
-          semanticLabel: 'Included headings',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Included with your speciality',
-                style: CruType.headline.tint(c.label),
-              ),
-              const SizedBox(height: CruSpace.s12),
-              for (final h in builtIn) row(h),
-            ],
-          ),
+        SettingsGroup(
+          title: 'Included with your speciality',
+          children: [for (final h in builtIn) SettingsRow(title: h)],
         ),
       ],
     );

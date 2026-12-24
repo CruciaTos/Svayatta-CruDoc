@@ -36,10 +36,12 @@ import 'package:doctor_management_app/features/patients/presentation/widgets/det
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_pinned_bar.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/poster_hero.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/charting_records.dart';
-import 'package:doctor_management_app/features/mobile/mobile_nav_bar.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/medical_history_card.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_note_tab.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart'
+    show PhysioRoundButton, PhysioTile, PhysioTone;
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/payments_block.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/session_history_card.dart';
@@ -222,6 +224,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
   final ScrollController _overviewScroll = ScrollController();
   final ValueNotifier<double> _identity = ValueNotifier<double>(0);
   final GlobalKey _posterKey = GlobalKey(debugLabel: 'poster hero');
+  final _photoSection = GlobalKey<_PatientPosterSectionState>();
 
   /// The poster's picture, for the glow behind the pinned bar.
   final ValueNotifier<ImageProvider?> _photo = ValueNotifier(null);
@@ -450,11 +453,14 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
 
     final menu = DetailsMoreMenu(
       patientName: p.fullName,
+      floating: MediaQuery.sizeOf(context).width < _phoneWidth,
       create: [
-        if (canBill) (label: 'New bill', onPressed: newBill),
+        if (canBill)
+          (label: 'New bill', icon: CruIcons.rupee, onPressed: newBill),
         if (canClinicalEdit) ...[
           (
             label: 'Prescription',
+            icon: const CruIconData.glyph(PhosphorIconsRegular.prescription),
             onPressed: () => sheet(
               PrescriptionGenerationSheet(
                 letterheadConfig: letterhead(),
@@ -464,6 +470,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
           ),
           (
             label: 'Medical report',
+            icon: CruIcons.fileText,
             onPressed: () => sheet(
               MedicalReportGenerationSheet(
                 letterheadConfig: letterhead(),
@@ -473,15 +480,17 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
           ),
           (
             label: 'Medical certificate',
+            icon: const CruIconData.glyph(PhosphorIconsRegular.certificate),
             onPressed: () => showCertificateDialog(context, patient: p),
           ),
         ],
       ],
       manage: [
         if (canEdit) ...[
-          (label: 'Edit details', onPressed: edit),
+          (label: 'Edit details', icon: CruIcons.pen, onPressed: edit),
           (
             label: 'Delete patient',
+            icon: const CruIconData.glyph(PhosphorIconsRegular.trash),
             onPressed: () async {
               final deleted = await PatientActions.delete(context, ref, p);
               if (deleted) widget.onBack();
@@ -623,6 +632,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
             if (s.condition != null)
               (
                 label: 'Condition',
+                icon: const CruIconData.glyph(PhosphorIconsRegular.heartbeat),
+                tone: PhysioTone.health,
                 value: s.condition!,
                 onTap: canClinicalEdit
                     ? () => _editConditionSheet(context, ref, p)
@@ -631,6 +642,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
             if (allergies != null)
               (
                 label: 'Allergies',
+                icon: allergies.none ? CruIcons.check : CruIcons.warning,
+                tone: allergies.none ? PhysioTone.treat : PhysioTone.allergy,
                 value: allergies.none ? 'None known' : allergies.text,
                 onTap: canClinicalEdit && isDentist
                     ? () => showDentalAllergiesSheet(
@@ -643,12 +656,16 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
             if (medical != null && medical.pastMedications.trim().isNotEmpty)
               (
                 label: 'Medications',
+                icon: const CruIconData.glyph(PhosphorIconsRegular.pill),
+                tone: PhysioTone.range,
                 value: medical.pastMedications.trim(),
                 onTap: editCaseSheet,
               ),
             if (medical != null && medical.pastIllnesses.trim().isNotEmpty)
               (
                 label: 'Past illnesses',
+                icon: CruIcons.clock,
+                tone: PhysioTone.tests,
                 value: medical.pastIllnesses.trim(),
                 onTap: editCaseSheet,
               ),
@@ -657,6 +674,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
             if (isDentist && p.notes.trim().isNotEmpty)
               (
                 label: 'Notes',
+                icon: CruIcons.fileText,
+                tone: PhysioTone.story,
                 value: p.notes.trim(),
                 onTap: canClinicalEdit
                     ? () => _editNotesSheet(context, ref, p)
@@ -717,6 +736,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               KeyedSubtree(
                 key: _posterKey,
                 child: _PatientPosterSection(
+                  key: _photoSection,
                   top: topChrome,
                   onPhoto: (photo) => _photo.value = photo,
                   summary: s,
@@ -856,8 +876,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                       ],
                       if (canPhysio)
                         _PhysioButton(patient: p, compact: compact),
-                      if (isPhysio)
-                        _RecallButton(patient: p, compact: compact),
+                      if (isPhysio) _RecallButton(patient: p, compact: compact),
                     ],
                     tabs: tabsControl,
                   ),
@@ -880,42 +899,44 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                                 ? const AlwaysStoppedAnimation<double>(1)
                                 : Tween<double>(begin: 1, end: 0)
                                       .chain(
-                                        CurveTween(curve: const Interval(0, 0.5)),
+                                        CurveTween(
+                                          curve: const Interval(0, 0.5),
+                                        ),
                                       )
                                       .animate(_t),
                             child: SwipePages<_Tab>(
-                            values: tabs,
-                            value: tab,
-                            onChanged: _go,
-                            builder: (context, t) => SingleChildScrollView(
-                              key: PageStorageKey<String>(
-                                'patient-${s.id}-${t.name}',
+                              values: tabs,
+                              value: tab,
+                              onChanged: _go,
+                              builder: (context, t) => SingleChildScrollView(
+                                key: PageStorageKey<String>(
+                                  'patient-${s.id}-${t.name}',
+                                ),
+                                // Only the phone's Overview drives the pinned
+                                // bar's mini identity.
+                                controller: phone && t == _Tab.overview
+                                    ? _overviewScroll
+                                    : null,
+                                padding: padding.copyWith(
+                                  left: phone && t == _Tab.overview ? 0 : null,
+                                  right: phone && t == _Tab.overview ? 0 : null,
+                                  top: phone && t == _Tab.clinical
+                                      ? topChrome
+                                      : 0,
+                                  // bar: large button + 2 x 12 padding, plus
+                                  // the phone's gesture/nav bar inset
+                                  // clears the floating action bar, like
+                                  // the main screens clear their nav bar
+                                  bottom: showNote && t == _Tab.overview
+                                      ? noteClosed + CruSpace.cardGap
+                                      : showBottomBar
+                                      ? MobileMetrics.bottom(context)
+                                      : padding.bottom,
+                                ),
+                                child: t == _Tab.overview
+                                    ? (phone ? phoneOverview : overview)
+                                    : clinicalScreen(),
                               ),
-                              // Only the phone's Overview drives the pinned
-                              // bar's mini identity.
-                              controller: phone && t == _Tab.overview
-                                  ? _overviewScroll
-                                  : null,
-                              padding: padding.copyWith(
-                                left: phone && t == _Tab.overview ? 0 : null,
-                                right: phone && t == _Tab.overview ? 0 : null,
-                                top: phone && t == _Tab.clinical
-                                    ? topChrome
-                                    : 0,
-                                // bar: large button + 2 x 12 padding, plus
-                                // the phone's gesture/nav bar inset
-                                // clears the floating action bar, like
-                                // the main screens clear their nav bar
-                                bottom: showNote && t == _Tab.overview
-                                    ? noteClosed + CruSpace.cardGap
-                                    : showBottomBar
-                                    ? MobileMetrics.bottom(context)
-                                    : padding.bottom,
-                              ),
-                              child: t == _Tab.overview
-                                  ? (phone ? phoneOverview : overview)
-                                  : clinicalScreen(),
-                            ),
                             ),
                           ),
                         ),
@@ -1008,8 +1029,20 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                             summary: s,
                             allergic: allergies != null && !allergies.none,
                             onBack: open == null ? widget.onBack : _close,
-                            backLabel: open == null ? null : 'Overview',
+                            backLabel: open == null
+                                ? DesktopTab.label(
+                                    ref.watch(
+                                          patientDetailsReturnTabProvider,
+                                        ) ??
+                                        DesktopTab.patients,
+                                  )
+                                : 'Overview',
                             menu: menu,
+                            onPhoto:
+                                canEdit && open == null && tab == _Tab.overview
+                                ? () => _photoSection.currentState
+                                      ?.openPhotoSheet()
+                                : null,
                             identity: _identity,
                             identityShown:
                                 _tab == _Tab.clinical || open != null,
@@ -1218,8 +1251,8 @@ class _RecallButton extends ConsumerWidget {
   }
 }
 
-/// Floating bar on phone, in the nav bar's place and look (the blue
-/// pill): dentists get a round New visit button and the Open chart capsule;
+/// Floating on phone, in the nav bar's place: the one thing to do next as a
+/// blue capsule, and a round New visit beside it. Dentists get a round New visit button and the Open chart capsule;
 /// physio logins get a round New visit button and the Open chart (body-figure)
 /// capsule; other logins get a single New visit capsule.
 class _PatientDetailsBottomBar extends StatelessWidget {
@@ -1241,20 +1274,23 @@ class _PatientDetailsBottomBar extends StatelessWidget {
   final VoidCallback onOpenChart;
   final VoidCallback onOpenPhysio;
 
-  /// Height of the buttons inside the pill.
-  static const double _button = 48;
+  static const double _button = 56;
 
   @override
   Widget build(BuildContext context) {
-    final newVisitCircle = _PillCircle(
+    final newVisitCircle = FloatingRound(
       icon: CruIcons.plus,
       label: 'New visit',
-      onTap: onNewVisit,
+      size: _button,
+      onTap: () {
+        MobileHaptics.tap();
+        onNewVisit();
+      },
     );
 
     final Widget content;
     if (isDentist) {
-      final chart = _PillCapsule(
+      final chart = _MainCapsule(
         label: 'Open chart',
         icon: DentalIcons.tooth,
         onTap: onOpenChart,
@@ -1263,13 +1299,13 @@ class _PatientDetailsBottomBar extends StatelessWidget {
           ? Row(
               children: [
                 Expanded(child: chart),
-                const SizedBox(width: CruSpace.s8),
+                const SizedBox(width: CruSpace.s12),
                 newVisitCircle,
               ],
             )
           : chart;
     } else if (isPhysio) {
-      final chart = _PillCapsule(
+      final chart = _MainCapsule(
         label: 'Open chart',
         icon: PhysioIcons.physio,
         onTap: onOpenPhysio,
@@ -1278,65 +1314,29 @@ class _PatientDetailsBottomBar extends StatelessWidget {
           ? Row(
               children: [
                 Expanded(child: chart),
-                const SizedBox(width: CruSpace.s8),
+                const SizedBox(width: CruSpace.s12),
                 newVisitCircle,
               ],
             )
           : chart;
     } else {
-      content = _PillCapsule(
+      content = _MainCapsule(
         label: 'New visit',
         icon: CruIcons.plus,
         onTap: onNewVisit,
       );
     }
-    return MobileNavPill(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s6),
-        child: Center(child: content),
-      ),
+    // Held down, it listens, as the nav bar does.
+    return SizedBox(
+      height: _button,
+      child: VoiceHoldBar(child: content),
     );
   }
 }
 
-/// The pill's secondary action: a translucent white circle, icon only.
-class _PillCircle extends StatelessWidget {
-  const _PillCircle({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final CruIconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return CruPressable(
-      onTap: () {
-        MobileHaptics.tap();
-        onTap();
-      },
-      semanticLabel: label,
-      tooltip: label,
-      builder: (context, hovered) => Container(
-        width: _PatientDetailsBottomBar._button,
-        height: _PatientDetailsBottomBar._button,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withValues(alpha: hovered ? 0.3 : 0.2),
-        ),
-        child: CruIcon(icon, size: 24, strokeWidth: 2, color: Colors.white),
-      ),
-    );
-  }
-}
-
-/// The pill's one primary action: a white capsule, Neon Blue ink.
-class _PillCapsule extends StatelessWidget {
-  const _PillCapsule({
+/// The page's one primary action.
+class _MainCapsule extends StatelessWidget {
+  const _MainCapsule({
     required this.label,
     required this.icon,
     required this.onTap,
@@ -1358,15 +1358,26 @@ class _PillCapsule extends StatelessWidget {
         height: _PatientDetailsBottomBar._button,
         alignment: Alignment.center,
         decoration: ShapeDecoration(
-          color: Colors.white.withValues(alpha: hovered ? 0.94 : 1),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [CruBrand.ink500, CruBrand.ink600],
+          ),
           shape: const StadiumBorder(),
+          shadows: [
+            BoxShadow(
+              color: CruBrand.ink600.withValues(alpha: 0.32),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CruIcon(icon, size: 22, strokeWidth: 2, color: MobileBlue.neon),
+            CruIcon(icon, size: 22, strokeWidth: 2, color: CruBrand.white),
             const SizedBox(width: CruSpace.s8),
-            Text(label, style: MobileType.button.tint(MobileBlue.neon)),
+            Text(label, style: CruType.headline.tint(CruBrand.white)),
           ],
         ),
       ),
@@ -1418,7 +1429,14 @@ class _DetailsSkeleton extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [DetailsBackLink(onBack: onBack)]),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FloatingRound(
+                icon: CruIcons.chevronLeft,
+                label: 'Back',
+                onTap: onBack,
+              ),
+            ),
             const SizedBox(height: CruSpace.s12),
             const SkeletonBox(width: double.infinity, height: 320),
             const SizedBox(height: CruSpace.s16),
@@ -1535,10 +1553,10 @@ Future<void> _showFieldSheet(
                     Expanded(
                       child: Text(title, style: CruType.title2.tint(c.label)),
                     ),
-                    CruIconButton(
+                    PhysioRoundButton(
                       icon: CruIcons.close,
-                      semanticLabel: 'Close',
-                      onPressed: () => Navigator.of(ctx).pop(),
+                      label: 'Close',
+                      onTap: () => Navigator.of(ctx).pop(),
                     ),
                   ],
                 ),
@@ -1690,6 +1708,7 @@ enum _PhotoAction { camera, gallery, remove }
 
 class _PatientPosterSection extends ConsumerStatefulWidget {
   const _PatientPosterSection({
+    super.key,
     required this.summary,
     required this.allergies,
     required this.canEdit,
@@ -1897,8 +1916,11 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
     );
   }
 
-  Future<void> _openPhotoSheet(bool hasPhoto) async {
+  Future<void> openPhotoSheet() async {
     if (!widget.canEdit) return;
+    final hasPhoto =
+        !_optimisticRemoved &&
+        (_optimisticPhoto != null || _resolvedPhoto != null);
     _PhotoAction? chosen;
     await _showFieldSheet(
       context,
@@ -1908,6 +1930,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _PhotoSheetOption(
+            tone: PhysioTone.story,
             icon: _cameraIcon,
             label: 'Take photo',
             onTap: () {
@@ -1916,6 +1939,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
             },
           ),
           _PhotoSheetOption(
+            tone: PhysioTone.treat,
             icon: _galleryIcon,
             label: 'Choose from gallery',
             onTap: () {
@@ -1925,6 +1949,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
           ),
           if (hasPhoto)
             _PhotoSheetOption(
+              tone: PhysioTone.tests,
               icon: _trashIcon,
               label: 'Remove photo',
               onTap: () {
@@ -2056,7 +2081,6 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
       summary: widget.summary,
       allergies: widget.allergies,
       photo: photo,
-      onPickPhoto: widget.canEdit ? () => _openPhotoSheet(photo != null) : null,
       onEditPending: widget.onEditPending,
       glance: widget.glance,
       onEditName: widget.onEditDetails,
@@ -2071,11 +2095,13 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
 
 class _PhotoSheetOption extends StatelessWidget {
   const _PhotoSheetOption({
+    required this.tone,
     required this.icon,
     required this.label,
     required this.onTap,
   });
 
+  final PhysioTone tone;
   final CruIconData icon;
   final String label;
   final VoidCallback onTap;
@@ -2096,7 +2122,7 @@ class _PhotoSheetOption extends StatelessWidget {
         ),
         child: Row(
           children: [
-            CruIcon(icon, size: 20, color: c.label2),
+            PhysioTile(icon: icon, tone: tone),
             const SizedBox(width: CruSpace.s12),
             Expanded(child: Text(label, style: CruType.body.tint(c.label))),
           ],

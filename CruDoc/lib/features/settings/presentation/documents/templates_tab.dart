@@ -264,13 +264,15 @@ class _TemplatesTabState extends ConsumerState<TemplatesTab> {
       ],
     );
   }
-
 }
 
 /// Default templates card (Mine / Clinic segmented switch and per-document-kind
 /// dropdowns). Shown in Documents on desktop and in Settings on phone.
 class DefaultTemplatesCard extends ConsumerStatefulWidget {
-  const DefaultTemplatesCard({super.key});
+  const DefaultTemplatesCard({super.key, this.titled = true});
+
+  /// Off where the page already carries the name.
+  final bool titled;
 
   @override
   ConsumerState<DefaultTemplatesCard> createState() =>
@@ -306,21 +308,22 @@ class _DefaultTemplatesCardState extends ConsumerState<DefaultTemplatesCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DocCardHeader(
-            title: 'Default templates',
-            trailing: both
-                ? CruSegmentedControl<bool>(
-                    semanticLabel: 'Whose defaults',
-                    segments: const [
-                      CruSegment(false, 'Mine'),
-                      CruSegment(true, 'Clinic'),
-                    ],
-                    selected: _clinicDefaults,
-                    onChanged: (v) => setState(() => _clinicDefaults = v),
-                  )
-                : null,
-          ),
-          const SizedBox(height: CruSpace.s20),
+          if (widget.titled || both)
+            DocCardHeader(
+              title: widget.titled ? 'Default templates' : 'Whose defaults',
+              trailing: both
+                  ? CruSegmentedControl<bool>(
+                      semanticLabel: 'Whose defaults',
+                      segments: const [
+                        CruSegment(false, 'Mine'),
+                        CruSegment(true, 'Clinic'),
+                      ],
+                      selected: _clinicDefaults,
+                      onChanged: (v) => setState(() => _clinicDefaults = v),
+                    )
+                  : null,
+            ),
+          if (widget.titled || both) const SizedBox(height: CruSpace.s20),
           DocFieldGrid(
             children: [
               for (final kind in DocKind.values)

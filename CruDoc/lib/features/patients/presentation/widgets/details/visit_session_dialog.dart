@@ -61,6 +61,8 @@ import 'package:doctor_management_app/features/scribe/presentation/prescription_
 import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
 import 'package:doctor_management_app/features/scribe/presentation/session_note_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart'
+    show PhysioRoundButton;
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/therapy/presentation/package_no_show.dart';
 
@@ -742,11 +744,11 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
                   onRetry: _saveNote,
                 ),
               const SizedBox(width: CruSpace.s8),
-              CruIconButton(
+              PhysioRoundButton(
                 icon: noteCopyIcon,
-                semanticLabel: 'Copy note',
-                tooltip: 'Copy',
-                onPressed: _copyNote,
+                label: 'Copy note',
+                size: CruSize.control,
+                onTap: _copyNote,
               ),
               if (canWrite) ...[
                 const SizedBox(width: CruSpace.s8),

@@ -11,6 +11,7 @@ import 'package:doctor_management_app/features/radiology/presentation/pacs_dialo
 import 'package:doctor_management_app/features/radiology/presentation/radiology_dialogs.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings → Radiology (radiologists only): the report signature,
@@ -28,202 +29,98 @@ class RadSettingsSection extends ConsumerWidget {
     final receiver = ref.watch(radReceiverProvider);
     if (settings == null) return const SizedBox(height: 200);
 
-    final gap = const SizedBox(height: CruSpace.cardGap);
+    const gap = SizedBox(height: CruSpace.cardGap);
+    final viewer = RadViewerPrefs.from(settings.viewer);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _SignatureCard(settings: settings),
         gap,
-        _Card(
+        SettingsGroup(
           title: 'Work',
-          child: Column(
-            children: [
-              _ActionRow(
-                title: 'Reading fees',
-                detail: fees.isEmpty
-                    ? 'None set'
-                    : '${fees.length} study types · from ${RadFormat.rupees(fees.map((f) => f.amount).reduce((a, b) => a < b ? a : b))}',
-                action: 'Edit fees',
-                onTap: () => showRadFeesDialog(context),
-              ),
-              const CruSeparator(),
-              _ActionRow(
-                title: 'PACS',
-                detail: servers.isEmpty
-                    ? 'None added'
-                    : servers.map((s) => s.name).join(', '),
-                action: 'Manage',
-                onTap: () => showRadPacsServersDialog(context),
-              ),
-              const CruSeparator(),
-              _ActionRow(
-                title: 'Receive from scanners',
-                detail: !settings.dicomReceiverOn
-                    ? 'Off'
-                    : receiver.error != null
-                    ? 'Not listening'
-                    : receiver.listening
-                    ? 'Listening'
-                    : 'Starting',
-                action: 'Set up',
-                onTap: () => showRadDicomReceiverDialog(context),
-              ),
-              const CruSeparator(),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Always open scans at full quality',
-                            style: CruType.callout.tint(context.cru.label),
-                          ),
-                          const SizedBox(height: CruSpace.s2),
-                          Text(
-                            'Off: scans open as a quick preview and sharpen when you zoom or measure.',
-                            style: CruType.caption.tint(context.cru.label2),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s16),
-                    _SettingToggle(
-                      label: 'Always open scans at full quality',
-                      value: RadViewerPrefs.from(settings.viewer).fullQuality,
-                      onChanged: (value) => ref
-                          .read(radiologyProvider)
-                          .saveViewerPrefs({
-                        RadViewerPrefs.fullQualityKey: value,
-                      }),
-                    ),
-                  ],
-                ),
-              ),
-              const CruSeparator(),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Cursor offset on touch screens',
-                            style: CruType.callout.tint(context.cru.label),
-                          ),
-                          const SizedBox(height: CruSpace.s2),
-                          Text(
-                            'Offset the cursor 48 px above your finger so drawing and measuring are not blocked.',
-                            style: CruType.caption.tint(context.cru.label2),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s16),
-                    _SettingToggle(
-                      label: 'Cursor offset on touch screens',
-                      value: RadViewerPrefs.from(settings.viewer).cursorOffset,
-                      onChanged: (value) => ref
-                          .read(radiologyProvider)
-                          .saveViewerPrefs({
-                        RadViewerPrefs.cursorOffsetKey: value,
-                      }),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          children: [
+            SettingsRow(
+              icon: CruIcons.rupee,
+              tone: TileTone.treat,
+              title: 'Reading fees',
+              detail: fees.isEmpty
+                  ? 'None set'
+                  : '${fees.length} study types · from ${RadFormat.rupees(fees.map((f) => f.amount).reduce((a, b) => a < b ? a : b))}',
+              chevron: true,
+              onTap: () => showRadFeesDialog(context),
+            ),
+            SettingsRow(
+              icon: const CruIconData.glyph(PhosphorIconsRegular.hardDrives),
+              tone: TileTone.opinion,
+              title: 'PACS',
+              detail: servers.isEmpty
+                  ? 'None added'
+                  : servers.map((s) => s.name).join(', '),
+              chevron: true,
+              onTap: () => showRadPacsServersDialog(context),
+            ),
+            SettingsRow(
+              icon: const CruIconData.glyph(PhosphorIconsRegular.scan),
+              tone: TileTone.range,
+              title: 'Receive from scanners',
+              detail: !settings.dicomReceiverOn
+                  ? 'Off'
+                  : receiver.error != null
+                  ? 'Not listening'
+                  : receiver.listening
+                  ? 'Listening'
+                  : 'Starting',
+              chevron: true,
+              onTap: () => showRadDicomReceiverDialog(context),
+            ),
+            SettingsRow(
+              icon: CruIcons.sparkle,
+              tone: TileTone.ai,
+              title: 'AI assistance',
+              chevron: true,
+              onTap: () {
+                ref.read(settingsSectionProvider.notifier).state =
+                    SettingsSection.aiAssistance;
+                if (cruIsPhone(context)) {
+                  openMobileSettings(
+                    context,
+                    ref,
+                    SettingsSection.aiAssistance,
+                  );
+                }
+              },
+            ),
+          ],
         ),
         gap,
-        _Card(
-          title: 'AI assistance',
-          child: _ActionRow(
-            title: 'AI assistance settings',
-            action: 'Configure',
-            onTap: () {
-              ref.read(settingsSectionProvider.notifier).state =
-                  SettingsSection.aiAssistance;
-              if (cruIsPhone(context)) {
-                openMobileSettings(context, ref, SettingsSection.aiAssistance);
-              }
-            },
-          ),
+        SettingsGroup(
+          title: 'Viewer',
+          children: [
+            SettingsRow(
+              title: 'Always open scans at full quality',
+              detail:
+                  'Off: scans open as a quick preview and sharpen when you '
+                  'zoom or measure.',
+              on: viewer.fullQuality,
+              onTap: () => ref.read(radiologyProvider).saveViewerPrefs({
+                RadViewerPrefs.fullQualityKey: !viewer.fullQuality,
+              }),
+            ),
+            SettingsRow(
+              title: 'Cursor offset on touch screens',
+              detail:
+                  'Offset the cursor 48 px above your finger so drawing and '
+                  'measuring are not blocked.',
+              on: viewer.cursorOffset,
+              onTap: () => ref.read(radiologyProvider).saveViewerPrefs({
+                RadViewerPrefs.cursorOffsetKey: !viewer.cursorOffset,
+              }),
+            ),
+          ],
         ),
         gap,
         const _StorageCard(),
       ],
-    );
-  }
-}
-
-class _Card extends StatelessWidget {
-  const _Card({required this.title, required this.child});
-
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return CruCard(
-      semanticLabel: title,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(title, style: CruType.headline.tint(c.label)),
-          const SizedBox(height: CruSpace.s20),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
-    required this.title,
-    this.detail,
-    required this.action,
-    required this.onTap,
-  });
-
-  final String title;
-  final String? detail;
-  final String action;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: CruType.callout.tint(c.label)),
-                if (detail != null)
-                  Text(
-                    detail!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: CruType.subhead.tabular.tint(c.label2),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: CruSpace.s16),
-          CruButton(label: action, kind: CruButtonKind.inset, onPressed: onTap),
-        ],
-      ),
     );
   }
 }
@@ -280,7 +177,9 @@ class _SignatureCardState extends ConsumerState<_SignatureCard> {
       if (!_dirty) setState(() => _dirty = true);
     }
 
-    return _Card(
+    return SettingsCard(
+      icon: const CruIconData.glyph(PhosphorIconsRegular.signature),
+      tone: TileTone.opinion,
       title: 'Report signature',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -347,82 +246,37 @@ class _StorageCardState extends ConsumerState<_StorageCard> {
   @override
   Widget build(BuildContext context) {
     final studies = ref.watch(radStudiesProvider).value ?? const <RadStudy>[];
-    return _Card(
+    return SettingsGroup(
       title: 'Storage and records',
-      child: Column(
-        children: [
-          _ActionRow(
-            title: 'Scans on this computer',
-            detail: _bytes == null
-                ? 'Adding up…'
-                : '${RadFormat.bytes(_bytes!)} · ${studies.length} studies',
-            action: 'Open folder',
-            onTap: () async {
-              final studyDir = await ref.read(radiologyProvider).studyDir('_');
-              await launchUrl(Uri.directory(studyDir.parent.path));
-            },
-          ),
-          const CruSeparator(),
-          _ActionRow(
-            title: 'Radiation dose log',
-            action: 'View',
-            onTap: () => showRadDoseLogDialog(context),
-          ),
-          const CruSeparator(),
-          _ActionRow(
-            title: 'Audit log',
-            action: 'View',
-            onTap: () => showRadAuditDialog(context),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SettingToggle extends StatelessWidget {
-  const _SettingToggle({
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String label;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return Semantics(
-      toggled: value,
-      child: CruPressable(
-        onTap: () => onChanged(!value),
-        semanticLabel: label,
-        builder: (context, hovered) => AnimatedContainer(
-          duration: CruMotion.of(context, CruMotion.fast),
-          curve: CruMotion.curve,
-          width: CruSpace.s32 + CruSpace.s8,
-          height: CruSpace.s24,
-          padding: const EdgeInsets.all(CruSpace.s2),
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          decoration: ShapeDecoration(
-            color: value
-                ? c.accent
-                : (hovered ? cruHoverShade(c.track, c) : c.track),
-            shape: const StadiumBorder(),
-          ),
-          child: Container(
-            width: CruSpace.s20,
-            height: CruSpace.s20,
-            decoration: ShapeDecoration(
-              color: c.surface,
-              shape: const CircleBorder(),
-              shadows: const [],
-            ),
-          ),
+      children: [
+        SettingsRow(
+          icon: const CruIconData.glyph(PhosphorIconsRegular.folder),
+          tone: TileTone.tests,
+          title: 'Scans on this device',
+          detail: _bytes == null
+              ? 'Adding up…'
+              : '${RadFormat.bytes(_bytes!)} · ${studies.length} studies',
+          chevron: true,
+          onTap: () async {
+            final studyDir = await ref.read(radiologyProvider).studyDir('_');
+            await launchUrl(Uri.directory(studyDir.parent.path));
+          },
         ),
-      ),
+        SettingsRow(
+          icon: CruIcons.warning,
+          tone: TileTone.safety,
+          title: 'Radiation dose log',
+          chevron: true,
+          onTap: () => showRadDoseLogDialog(context),
+        ),
+        SettingsRow(
+          icon: CruIcons.clock,
+          tone: TileTone.tests,
+          title: 'Audit log',
+          chevron: true,
+          onTap: () => showRadAuditDialog(context),
+        ),
+      ],
     );
   }
 }

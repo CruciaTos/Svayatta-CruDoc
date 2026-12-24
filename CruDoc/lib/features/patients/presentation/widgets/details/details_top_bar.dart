@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 
 /// "‹ Patients" (15/500 accentText, 40 px tall); "‹ Schedule" etc. when
 /// details were opened from another screen.
@@ -55,10 +56,14 @@ class DetailsBackLink extends ConsumerWidget {
 }
 
 /// One item in the ••• menu.
-typedef DetailsMenuItem = ({String label, VoidCallback onPressed});
+typedef DetailsMenuItem = ({
+  String label,
+  CruIconData icon,
+  VoidCallback onPressed,
+});
 
-/// The ••• menu on Patient details: "Create" (bill, prescription, report,
-/// certificate) and "Patient" (edit, delete). Only what the person's role
+/// The ••• menu on Patient details: what can be made (bill, prescription,
+/// report, certificate), then the patient (edit, delete). Only what the person's role
 /// allows is passed in; with nothing to show the button is left out.
 class DetailsMoreMenu extends StatelessWidget {
   const DetailsMoreMenu({
@@ -66,81 +71,102 @@ class DetailsMoreMenu extends StatelessWidget {
     required this.patientName,
     required this.create,
     required this.manage,
+    this.floating = false,
   });
 
   final String patientName;
   final List<DetailsMenuItem> create;
   final List<DetailsMenuItem> manage;
 
+  /// The phone's round button over the photo.
+  final bool floating;
+
+  static const double _itemWidth = 240;
+
   @override
   Widget build(BuildContext context) {
     if (create.isEmpty && manage.isEmpty) return const SizedBox.shrink();
     final c = context.cru;
     final itemStyle = ButtonStyle(
-      textStyle: WidgetStatePropertyAll(CruType.text.w500),
+      textStyle: WidgetStatePropertyAll(CruType.input.w500),
       foregroundColor: WidgetStatePropertyAll(c.label),
       overlayColor: WidgetStatePropertyAll(c.hoverFill),
-      minimumSize: const WidgetStatePropertyAll(Size(220, CruSize.control)),
+      minimumSize: const WidgetStatePropertyAll(
+        Size(_itemWidth, CruSize.actionButton),
+      ),
       padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: CruSpace.s14),
+        EdgeInsets.symmetric(horizontal: CruSpace.s12),
       ),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(CruRadius.keycap),
+          borderRadius: BorderRadius.circular(CruRadius.control),
         ),
       ),
-    );
-    Widget label(String text) => Padding(
-      padding: const EdgeInsets.fromLTRB(
-        CruSpace.s14,
-        CruSpace.s8,
-        CruSpace.s14,
-        CruSpace.s4,
-      ),
-      child: Text(text, style: CruType.groupLabel.tint(c.label3)),
     );
     List<Widget> items(List<DetailsMenuItem> list) => [
       for (final i in list)
         MenuItemButton(
           style: itemStyle,
           onPressed: i.onPressed,
+          leadingIcon: Padding(
+            padding: const EdgeInsets.only(right: CruSpace.s4),
+            child: CruIcon(i.icon, size: 20, color: c.label2),
+          ),
           child: Text(i.label),
         ),
     ];
     return MenuAnchor(
-      alignmentOffset: const Offset(0, CruSpace.s6),
+      // Tapping away only closes it, never what is underneath.
+      consumeOutsideTap: true,
+      // The phone's ends in line with its button, off the screen's edge.
+      alignmentOffset: Offset(
+        floating ? CruSize.actionButton - _itemWidth - 2 * CruSpace.s6 : 0,
+        CruSpace.s6,
+      ),
       style: MenuStyle(
         backgroundColor: WidgetStatePropertyAll(c.surface),
         surfaceTintColor: WidgetStatePropertyAll(
           c.surface.withValues(alpha: 0),
         ),
-        elevation: const WidgetStatePropertyAll(0),
-        shadowColor: WidgetStatePropertyAll(c.label.withValues(alpha: 0.12)),
+        elevation: const WidgetStatePropertyAll(12),
+        shadowColor: WidgetStatePropertyAll(
+          CruBrand.ink900.withValues(alpha: c.isEvening ? 0.6 : 0.28),
+        ),
         padding: const WidgetStatePropertyAll(EdgeInsets.all(CruSpace.s6)),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(CruRadius.control),
+            borderRadius: BorderRadius.circular(CruRadius.card - CruSpace.s6),
             side: BorderSide(color: c.hairline),
           ),
         ),
       ),
       menuChildren: [
-        if (create.isNotEmpty) ...[label('Create'), ...items(create)],
+        ...items(create),
         if (create.isNotEmpty && manage.isNotEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: CruSpace.s4),
             child: CruSeparator(),
           ),
-        if (manage.isNotEmpty) ...[label('Patient'), ...items(manage)],
+        ...items(manage),
       ],
-      builder: (context, controller, _) => CruSquareButton(
-        icon: CruIcons.more,
-        secondary: true,
-        semanticLabel: 'More actions for $patientName',
-        tooltip: 'More',
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
-      ),
+      builder: (context, controller, _) {
+        void toggle() =>
+            controller.isOpen ? controller.close() : controller.open();
+        return floating
+            ? FloatingRound(
+                icon: CruIcons.more,
+                iconSize: 28,
+                label: 'More actions for $patientName',
+                onTap: toggle,
+              )
+            : CruSquareButton(
+                icon: CruIcons.more,
+                secondary: true,
+                semanticLabel: 'More actions for $patientName',
+                tooltip: 'More',
+                onPressed: toggle,
+              );
+      },
     );
   }
 }

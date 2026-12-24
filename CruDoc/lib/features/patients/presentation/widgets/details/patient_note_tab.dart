@@ -13,6 +13,8 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/data/note_headings.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart'
+    show PhysioRoundButton, PhysioTile, PhysioTone;
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The copy button's icon, shared by every note.
@@ -99,7 +101,13 @@ Future<Future<void> Function()?> appendToPatientNote(
 }
 
 /// A line above the note: condition, allergies and the like.
-typedef NoteFact = ({String label, String value, VoidCallback? onTap});
+typedef NoteFact = ({
+  String label,
+  String value,
+  CruIconData icon,
+  PhysioTone tone,
+  VoidCallback? onTap,
+});
 
 /// The phone's patient note: a tab resting at the bottom of the patient
 /// screen that pulls up to full height and is written in right there.
@@ -412,7 +420,7 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
             onVerticalDragEnd: widget.startOpen ? null : _dragEnd,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
-                CruSpace.s24,
+                CruSpace.s20,
                 CruSpace.s8,
                 CruSpace.s16,
                 CruSpace.s8,
@@ -423,34 +431,56 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                     width: CruSpace.s32 + CruSpace.s4,
                     height: CruSpace.s4,
                     decoration: ShapeDecoration(
-                      color: c.separator,
+                      color: c.label3.withValues(alpha: 0.4),
                       shape: const StadiumBorder(),
                     ),
                   ),
-                  const SizedBox(height: CruSpace.s8),
+                  const SizedBox(height: CruSpace.s12),
                   Row(
                     children: [
                       Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            'Patient note',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: CruType.headline.tint(c.label),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                'Patient note',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: CruType.title2.tint(c.label),
+                              ),
+                            ),
+                            if (_updated != null)
+                              Text(
+                                'Updated '
+                                '${PatientFormat.weekdayDate(_updated!)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: CruType.subhead.tabular.tint(c.label2),
+                              ),
+                          ],
                         ),
                       ),
-                      CruIconButton(
-                        icon: noteCopyIcon,
-                        semanticLabel: 'Copy note',
-                        tooltip: 'Copy',
-                        onPressed: _copy,
-                      ),
+                      if (ctrl != null)
+                        // Only once there is something to copy.
+                        ListenableBuilder(
+                          listenable: ctrl,
+                          builder: (context, _) => ctrl.text.trim().isEmpty
+                              ? const SizedBox.shrink()
+                              : PhysioRoundButton(
+                                  icon: noteCopyIcon,
+                                  label: 'Copy note',
+                                  size: CruSize.control,
+                                  floating: true,
+                                  onTap: _copy,
+                                ),
+                        ),
                       if (widget.canEdit && ctrl != null) ...[
                         const SizedBox(width: CruSpace.s8),
                         NoteMenu(
                           label: 'Headings',
+                          floating: true,
                           icon: CruIcons.queue,
                           items: () => [
                             (
@@ -469,6 +499,7 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                         const SizedBox(width: CruSpace.s8),
                         NoteMenu(
                           label: 'Format',
+                          floating: true,
                           text: 'Aa',
                           items: () => [
                             for (final (label, flag) in const [
@@ -489,16 +520,6 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                       ],
                     ],
                   ),
-                  if (_updated != null) ...[
-                    const SizedBox(height: CruSpace.s4),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        'Updated ${PatientFormat.weekdayDate(_updated!)}',
-                        style: CruType.caption.tabular.tint(c.label3),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -514,16 +535,16 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                   )
                 : const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(
-              CruSpace.s24,
+              CruSpace.s20,
               0,
-              CruSpace.s24,
+              CruSpace.s20,
               CruSpace.s24,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final f in widget.facts) _Fact(f),
-                const SizedBox(height: CruSpace.s12),
+                const SizedBox(height: CruSpace.s16),
                 if (ctrl != null)
                   TextField(
                     controller: ctrl,
@@ -551,39 +572,49 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
             child: Material(
               color: c.surface,
               clipBehavior: Clip.antiAlias,
-              elevation: widget.startOpen ? 0 : CruSpace.s8,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(CruRadius.card),
               ),
-              child: Padding(
-                padding: EdgeInsets.only(bottom: _open ? keyboard : 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    header,
-                    Expanded(
-                      // Closed, the whole tab is a handle: tap to write,
-                      // swipe up to read.
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _open
-                            ? () => _focus.requestFocus()
-                            : () => _setOpen(true, focus: true),
-                        onVerticalDragUpdate: _open
-                            ? null
-                            : (d) => _drag(d, travel),
-                        onVerticalDragEnd: _open ? null : _dragEnd,
-                        child: AbsorbPointer(
-                          // Fact rows stay tappable when open.
-                          absorbing: !_open,
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: (n) => _onScroll(n, travel),
-                            child: content,
+              child: Ink(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const [0, 0.42],
+                    colors: [PhysioTone.story.wash(c), c.surface],
+                  ),
+                ),
+                padding: EdgeInsets.zero,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: _open ? keyboard : 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      header,
+                      Expanded(
+                        // Closed, the whole tab is a handle: tap to write,
+                        // swipe up to read.
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _open
+                              ? () => _focus.requestFocus()
+                              : () => _setOpen(true, focus: true),
+                          onVerticalDragUpdate: _open
+                              ? null
+                              : (d) => _drag(d, travel),
+                          onVerticalDragEnd: _open ? null : _dragEnd,
+                          child: AbsorbPointer(
+                            // Fact rows stay tappable when open.
+                            absorbing: !_open,
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: (n) => _onScroll(n, travel),
+                              child: content,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -616,25 +647,24 @@ class _Fact extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cru;
     final tap = fact.onTap;
-    Widget body(bool hovered) => Container(
-      padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: c.separator)),
-      ),
+    Widget body(bool hovered) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: CruSize.historyKeyColumn,
-            child: Text(fact.label, style: CruType.text.tint(c.label2)),
-          ),
+          PhysioTile(icon: fact.icon, tone: fact.tone),
           const SizedBox(width: CruSpace.s12),
           Expanded(
-            child: Text(
-              fact.value,
-              style: CruType.text.tabular.tint(
-                hovered ? c.accentText : c.label,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(fact.label, style: CruType.subhead.tint(c.label2)),
+                Text(
+                  fact.value,
+                  style: CruType.body.w600.tabular.tint(
+                    hovered ? c.accentText : c.label,
+                  ),
+                ),
+              ],
             ),
           ),
           if (tap != null) ...[
@@ -654,7 +684,7 @@ class _Fact extends StatelessWidget {
   }
 }
 
-/// A capsule button with a drop-down list.
+/// A round button with a drop-down list.
 class NoteMenu extends StatelessWidget {
   const NoteMenu({
     super.key,
@@ -662,7 +692,11 @@ class NoteMenu extends StatelessWidget {
     required this.items,
     this.icon,
     this.text,
+    this.floating = false,
   });
+
+  /// White, for a tinted background.
+  final bool floating;
 
   /// Spoken name; the button shows [icon] or [text].
   final String label;
@@ -675,6 +709,8 @@ class NoteMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    final fill = floating ? c.surface : c.inset;
+    final ink = floating ? c.label : c.label2;
     return CruPressable(
       onTap: () async {
         final box = context.findRenderObject()! as RenderBox;
@@ -684,6 +720,12 @@ class NoteMenu extends StatelessWidget {
           context: context,
           requestFocus: false,
           color: c.surface,
+          elevation: 12,
+          shadowColor: CruBrand.ink900.withValues(alpha: 0.28),
+          shape: cruShape(
+            CruRadius.card - CruSpace.s6,
+            side: BorderSide(color: c.hairline),
+          ),
           position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, 0),
           items: [
             for (var i = 0; i < list.length; i++)
@@ -712,16 +754,13 @@ class NoteMenu extends StatelessWidget {
         width: CruSize.control,
         height: CruSize.control,
         alignment: Alignment.center,
-        decoration: ShapeDecoration(
-          color: hovered ? c.hoverFill : c.surface,
-          shape: cruShape(
-            CruRadius.control,
-            side: BorderSide(color: c.hairline),
-          ),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: hovered ? cruHoverShade(fill, c) : fill,
         ),
         child: icon != null
-            ? CruIcon(icon!, size: 18, color: c.label2)
-            : Text(text!, style: CruType.body.w600.tint(c.label2)),
+            ? CruIcon(icon!, size: 18, color: ink)
+            : Text(text!, style: CruType.input.w600.tint(ink)),
       ),
     );
   }

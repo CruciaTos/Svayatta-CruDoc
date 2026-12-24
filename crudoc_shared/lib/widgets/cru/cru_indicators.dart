@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:crudoc_shared/theme/cru_theme.dart';
 import 'package:crudoc_shared/widgets/cru/cru_card.dart';
 import 'package:crudoc_shared/widgets/cru/cru_icons.dart';
+import 'package:crudoc_shared/widgets/cru/cru_tone_tile.dart';
 
 /// What a status dot means. Colour always carries meaning.
 enum CruDotKind {
@@ -337,10 +338,20 @@ class CruPill extends StatelessWidget {
   }
 }
 
-/// Category tint for [CruIconTile].
-enum CruTileTone { teal, amber, neutral, accent, green, red }
+/// Category colour for [CruIconTile].
+enum CruTileTone {
+  teal(TileTone.range),
+  amber(TileTone.safety),
+  neutral(TileTone.tests),
+  accent(TileTone.story),
+  green(TileTone.treat),
+  red(TileTone.allergy);
 
-/// 36 px icon tile (radius 10) tinted by category.
+  const CruTileTone(this.tile);
+  final TileTone tile;
+}
+
+/// 36 px icon tile (radius 10) coloured by category.
 class CruIconTile extends StatelessWidget {
   const CruIconTile({super.key, required this.icon, required this.tone});
 
@@ -348,27 +359,7 @@ class CruIconTile extends StatelessWidget {
   final CruTileTone tone;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    final (bg, fg) = switch (tone) {
-      CruTileTone.teal => (c.tealTint, c.tealText),
-      CruTileTone.amber => (c.amberTint, c.amberText),
-      CruTileTone.neutral => (c.inset, c.label2),
-      CruTileTone.accent => (c.accentTint, c.accentText),
-      CruTileTone.green => (c.greenTint, c.greenText),
-      CruTileTone.red => (c.redTint, c.redText),
-    };
-    return Container(
-      width: CruSize.iconTile,
-      height: CruSize.iconTile,
-      alignment: Alignment.center,
-      decoration: ShapeDecoration(
-        color: bg,
-        shape: cruShape(CruRadius.iconTile),
-      ),
-      child: CruIcon(icon, size: 18, strokeWidth: 1.8, color: fg),
-    );
-  }
+  Widget build(BuildContext context) => ToneTile(icon: icon, tone: tone.tile);
 }
 
 /// Progress ring: track + accent arc, round caps, starting at 12 o'clock.

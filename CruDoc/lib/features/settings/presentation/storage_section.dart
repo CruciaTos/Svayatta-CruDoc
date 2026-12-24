@@ -2,6 +2,7 @@ import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/core/services/local_storage_manager.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings → Storage: how much space CruDoc may use on this device.
@@ -92,22 +93,18 @@ class _StorageSectionState extends State<StorageSection> {
     final report = _report;
     final index = _dragging ?? _indexOf(_limit).toDouble();
     final shown = _choices[index.round()];
-    final over =
-        report != null && _limit > 0 && report.totalBytes > _limit;
+    final over = report != null && _limit > 0 && report.totalBytes > _limit;
 
-    return CruCard(
-      semanticLabel: 'Storage on this device',
+    return SettingsCard(
+      icon: const CruIconData.glyph(PhosphorIconsRegular.hardDrives),
+      tone: TileTone.range,
+      title: 'Storage on this device',
+      description:
+          'How much space CruDoc may use here. This applies to this device '
+          'only: your other phones and computers keep their own limit.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Storage on this device', style: CruType.headline.tint(c.label)),
-          const SizedBox(height: CruSpace.s4),
-          Text(
-            'How much space CruDoc may use here. This applies to this device '
-            'only: your other phones and computers keep their own limit.',
-            style: CruType.text.tint(c.label2),
-          ),
-          const SizedBox(height: CruSpace.s20),
           Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
@@ -138,7 +135,7 @@ class _StorageSectionState extends State<StorageSection> {
             ),
           ],
           const SizedBox(height: CruSpace.s20),
-          Text('LIMIT', style: CruType.groupLabel.tint(c.label3)),
+          Text('Limit', style: CruType.row.tint(c.label)),
           Row(
             children: [
               Expanded(
@@ -196,7 +193,7 @@ class _StorageSectionState extends State<StorageSection> {
             children: [
               CruButton(
                 label: _freeing ? 'Freeing space…' : 'Free up space now',
-                kind: CruButtonKind.secondary,
+                kind: CruButtonKind.inset,
                 onPressed: _freeing || !over ? null : _freeUp,
               ),
               if (_limit > 0)
@@ -211,7 +208,8 @@ class _StorageSectionState extends State<StorageSection> {
     );
   }
 
-  static String _label(int limit) => limit <= 0 ? 'No limit' : formatBytes(limit);
+  static String _label(int limit) =>
+      limit <= 0 ? 'No limit' : formatBytes(limit);
 }
 
 class _Row extends StatelessWidget {
@@ -231,9 +229,7 @@ class _Row extends StatelessWidget {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: CruType.row.tint(c.label)),
-              ],
+              children: [Text(title, style: CruType.row.tint(c.label))],
             ),
           ),
           const SizedBox(width: CruSpace.s16),

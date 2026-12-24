@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 // CruDoc IDs ("K7Q9-2XMB"): every account's permanent ID, so people find
@@ -376,7 +377,6 @@ class CrudocIdCard extends ConsumerWidget {
     if (id.hasError && !id.isLoading) {
       action = CruCapsuleButton(
         label: 'Retry',
-        kind: CruCapsuleKind.surface,
         height: CruSize.control,
         onPressed: () => ref.invalidate(myCrudocIdProvider),
       );
@@ -385,7 +385,6 @@ class CrudocIdCard extends ConsumerWidget {
     } else {
       action = CruCapsuleButton(
         label: 'Copy',
-        kind: CruCapsuleKind.surface,
         height: CruSize.control,
         onPressed: () {
           Clipboard.setData(ClipboardData(text: value));
@@ -393,46 +392,28 @@ class CrudocIdCard extends ConsumerWidget {
         },
       );
     }
-    return CruCard(
-      semanticLabel: 'Your CruDoc ID',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
+    final loaded = value.isNotEmpty && !id.isLoading && !id.hasError;
+    return SettingsCard(
+      icon: const CruIconData.glyph(PhosphorIconsRegular.identificationCard),
+      tone: TileTone.opinion,
+      title: 'Your CruDoc ID',
+      description: description,
+      child: Row(
         children: [
-          Text('Your CruDoc ID', style: CruType.headline.tint(c.label)),
-          if (description != null) ...[
-            const SizedBox(height: CruSpace.s4),
-            Text(description!, style: CruType.text.tint(c.label2)),
-          ],
-          SizedBox(height: description != null ? CruSpace.s20 : CruSpace.s12),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      id.isLoading
-                          ? 'Loading…'
-                          : id.hasError
-                          ? "Couldn't load it. Check the connection."
-                          : value,
-                      style: CruType.callout.tabular.tint(c.label),
-                    ),
-                    if (value.isNotEmpty && !id.isLoading && !id.hasError) ...[
-                      const SizedBox(height: CruSpace.s2),
-                      Text(
-                        'Only this exact ID finds you.',
-                        style: CruType.caption.tint(c.label2),
-                      ),
-                    ],
-                  ],
-                ),
+          Expanded(
+            child: Text(
+              id.isLoading
+                  ? 'Loading…'
+                  : id.hasError
+                  ? "Couldn't load it. Check the connection."
+                  : value,
+              style: (loaded ? CruType.title2 : CruType.text).tabular.tint(
+                loaded ? c.label : c.label2,
               ),
-              const SizedBox(width: CruSpace.s16),
-              action,
-            ],
+            ),
           ),
+          const SizedBox(width: CruSpace.s16),
+          action,
         ],
       ),
     );

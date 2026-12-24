@@ -10,6 +10,7 @@ import 'package:doctor_management_app/core/people/crudoc_id.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/team/presentation/clinic_invite_watcher.dart';
 import 'package:doctor_management_app/features/team/presentation/team_widgets.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings → Clinic invites: the CruDoc ID and number clinics invite,
@@ -89,44 +90,29 @@ class _ClinicInvitesSectionState extends ConsumerState<ClinicInvitesSection> {
       children: [
         const CrudocIdCard(description: null),
         const SizedBox(height: CruSpace.cardGap),
-        CruCard(
-          child: Row(
-            children: [
-              const CruIconTile(
-                icon: CruIcons.phone,
-                tone: CruTileTone.neutral,
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              icon: CruIcons.phone,
+              tone: TileTone.treat,
+              title: 'Phone number',
+              detail: phone ?? 'Not confirmed',
+              trailing: phone == null
+                  ? CruButton(
+                      label: 'Confirm',
+                      kind: CruButtonKind.inset,
+                      onPressed: _confirmPhone,
+                    )
+                  : null,
+            ),
+            SettingsRow(
+              icon: const CruIconData.glyph(
+                PhosphorIconsRegular.magnifyingGlass,
               ),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Phone number', style: CruType.row.tint(c.label)),
-                    const SizedBox(height: CruSpace.s2),
-                    Text(
-                      phone ?? 'Not confirmed',
-                      style: CruType.text.tabular.tint(c.label2),
-                    ),
-                  ],
-                ),
-              ),
-              if (phone == null)
-                CruButton(
-                  label: 'Confirm',
-                  kind: CruButtonKind.inset,
-                  onPressed: _confirmPhone,
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: CruSpace.cardGap),
-        CheckListCard(
-          items: [
-            CheckItem(
-              label: 'Let clinics find me by my phone number',
-              checked: findable,
-              enabled: !_savingFindable,
-              onToggle: _savingFindable ? null : () => _setFindable(!findable),
+              tone: TileTone.tests,
+              title: 'Let clinics find me by my phone number',
+              on: findable,
+              onTap: _savingFindable ? null : () => _setFindable(!findable),
             ),
           ],
         ),

@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/files/data/files_repository.dart'
 import 'package:doctor_management_app/features/files/lan/device_identity.dart';
 import 'package:doctor_management_app/features/files/lan/device_registry_service.dart';
 import 'package:doctor_management_app/features/files/lan/lan_device_model.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings UI for Nearby Sharing (Task K4).
@@ -116,158 +117,83 @@ class _NearbySharingSettingsCardState
     final myUid = FilesRepository.instance.uid;
     final myDeviceId = DeviceIdentity.instance.deviceId;
 
-    return CruCard(
-      semanticLabel: 'Nearby Sharing Settings',
-      padding: const EdgeInsets.all(CruSpace.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Nearby Sharing (Wi-Fi)', style: CruType.title),
-                  ],
-                ),
-              ),
-              Switch.adaptive(
-                value: _nearbyEnabled,
-                onChanged: _toggleNearby,
-                activeTrackColor: c.accent,
-              ),
-            ],
-          ),
-          const SizedBox(height: CruSpace.s16),
-          const CruSeparator(),
-          const SizedBox(height: CruSpace.s16),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('This Device Name', style: CruType.subhead.w600),
-                    const SizedBox(height: 2),
-                    Text(
-                      _deviceName.isEmpty ? 'Loading…' : _deviceName,
-                      style: CruType.text.tint(c.label),
-                    ),
-                  ],
-                ),
-              ),
-              CruButton(
-                label: 'Rename',
-                kind: CruButtonKind.inset,
-                onPressed: _renameDevice,
-              ),
-            ],
-          ),
-          const SizedBox(height: CruSpace.s16),
-          const CruSeparator(),
-          const SizedBox(height: CruSpace.s16),
-          Text('Clinic Trusted Devices', style: CruType.subhead.w600),
-          const SizedBox(height: CruSpace.s8),
-          StreamBuilder<List<LanDevice>>(
-            stream: DeviceRegistryService.instance.watchDevices(clinicId),
-            builder: (context, snapshot) {
-              final devices = snapshot.data ?? const [];
-              if (devices.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
-                  child: Text(
-                    'No other devices registered in this clinic yet.',
-                    style: CruType.caption.tint(c.label3),
-                  ),
-                );
-              }
-
-              return ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: devices.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, i) {
-                  final dev = devices[i];
-                  final isMe = dev.id == myDeviceId;
-                  final isMine = dev.uid == myUid;
-
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
+    return SettingsGroup(
+      title: 'Sharing on this Wi-Fi',
+      children: [
+        SettingsRow(
+          icon: const CruIconData.glyph(PhosphorIconsRegular.wifiHigh),
+          title: 'Nearby sharing',
+          on: _nearbyEnabled,
+          onTap: () => _toggleNearby(!_nearbyEnabled),
+        ),
+        SettingsRow(
+          icon: CruIcons.pen,
+          tone: TileTone.nerves,
+          title: 'Name of this device',
+          detail: _deviceName.isEmpty ? 'Loading…' : _deviceName,
+          chevron: true,
+          onTap: _renameDevice,
+        ),
+        StreamBuilder<List<LanDevice>>(
+          stream: DeviceRegistryService.instance.watchDevices(clinicId),
+          builder: (context, snapshot) {
+            final devices = snapshot.data ?? const <LanDevice>[];
+            if (devices.isEmpty) {
+              return SettingsRow(
+                title: 'No other devices in this clinic yet',
+                titleColor: c.label2,
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, dev) in devices.indexed) ...[
+                  if (i > 0) const CruSeparator(indent: 64),
+                  SettingsRow(
+                    icon: CruIconData.glyph(
                       (dev.platform == 'android' || dev.platform == 'ios')
                           ? PhosphorIconsRegular.deviceMobile
                           : PhosphorIconsRegular.desktop,
-                      color: isMe ? c.accent : c.label2,
                     ),
-                    title: Row(
-                      children: [
-                        Text(dev.name, style: CruType.body.w600.tint(c.label)),
-                        if (isMe) ...[
-                          const SizedBox(width: CruSpace.s8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: c.accentWash,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'This device',
-                              style: CruType.caption.tint(c.accentText),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    subtitle: Text(
-                      dev.hasLanEndpoint
-                          ? 'Available on Wi-Fi (${dev.ips.first}:${dev.port})'
-                          : 'Offline',
-                      style: CruType.caption.tint(
-                        dev.hasLanEndpoint ? Colors.green : c.label3,
-                      ),
-                    ),
-                    trailing: (isMine && !isMe)
-                        ? IconButton(
-                            icon: const Icon(PhosphorIconsRegular.trash, size: 20),
-                            tooltip: 'Remove',
+                    tone: dev.id == myDeviceId
+                        ? TileTone.story
+                        : TileTone.tests,
+                    title: dev.name,
+                    detail: dev.hasLanEndpoint
+                        ? 'Available on Wi-Fi (${dev.ips.first}:${dev.port})'
+                        : 'Offline',
+                    trailing: dev.id == myDeviceId
+                        ? CruPill(
+                            text: 'This device',
+                            background: c.accentTint,
+                            foreground: c.accentText,
+                          )
+                        : dev.uid == myUid
+                        ? CruCapsuleButton(
+                            label: 'Remove',
+                            semanticLabel: 'Remove ${dev.name}',
                             onPressed: () => _removeDevice(dev),
                           )
                         : null,
-                  );
-                },
-              );
-            },
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+        if (Platform.isIOS || Platform.isMacOS)
+          SettingsRow(
+            icon: CruIcons.settings,
+            tone: TileTone.tests,
+            title: 'Colleagues not showing up?',
+            detail:
+                'Turn on Local Network for CruDoc in Settings. Both devices '
+                "must be on the same Wi-Fi, and the clinic's Wi-Fi must let "
+                'devices see each other (guest Wi-Fi often does not).',
+            chevron: true,
+            onTap: () => launchUrl(Uri.parse('app-settings:')),
           ),
-          if (Platform.isIOS || Platform.isMacOS) ...[
-            const SizedBox(height: CruSpace.s16),
-            const CruSeparator(),
-            const SizedBox(height: CruSpace.s16),
-            Text(
-              'Colleagues not showing up? On this device open Settings, then '
-              'CruDoc, and turn on Local Network. Both devices must be on the '
-              'same Wi-Fi, and the clinic\'s Wi-Fi must allow devices to see '
-              'each other (guest Wi-Fi often does not).',
-              style: CruType.caption.tint(c.label2),
-            ),
-            const SizedBox(height: CruSpace.s8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => launchUrl(Uri.parse('app-settings:')),
-                child: Text(
-                  'Open Settings',
-                  style: CruType.caption.tint(c.accentText),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+      ],
     );
   }
 }

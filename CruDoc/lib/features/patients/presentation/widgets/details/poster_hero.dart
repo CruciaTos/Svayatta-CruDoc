@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -71,37 +71,158 @@ class PatientAvatar extends StatelessWidget {
   }
 }
 
-class _PosterCameraButton extends StatelessWidget {
-  const _PosterCameraButton({required this.onTap});
+/// The photo melting away behind the name. The soft copy is made once, small,
+/// and stretched, so nothing is blurred while the page moves; how dark it
+/// gets depends on how bright this photo is there.
+class _PosterMelt extends StatefulWidget {
+  const _PosterMelt({required this.photo});
 
-  final VoidCallback onTap;
+  final ImageProvider photo;
 
-  static const _cameraIcon = CruIconData.glyph(PhosphorIconsRegular.camera);
+  @override
+  State<_PosterMelt> createState() => _PosterMeltState();
+}
+
+class _PosterMeltState extends State<_PosterMelt> {
+  static const _width = 64;
+
+  ImageStream? _stream;
+  late final _listener = ImageStreamListener(
+    (info, _) => _soften(info),
+    onError: (_, _) {},
+  );
+  ui.Image? _soft;
+
+  /// How dark behind the words, 0 to 1. Until the photo is measured, enough
+  /// for a white one.
+  double _dark = _darkest;
+  static const _lightest = 0.42;
+  static const _darkest = 0.66;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_PosterMelt old) {
+    super.didUpdateWidget(old);
+    if (old.photo != widget.photo) _resolve();
+  }
+
+  void _resolve() {
+    final next = ResizeImage(
+      widget.photo,
+      width: _width,
+    ).resolve(createLocalImageConfiguration(context));
+    if (next.key == _stream?.key) return;
+    _stream?.removeListener(_listener);
+    _stream = next..addListener(_listener);
+  }
+
+  Future<void> _soften(ImageInfo info) async {
+    final from = info.image;
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawImage(
+      from,
+      Offset.zero,
+      Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: 3,
+          sigmaY: 3,
+          tileMode: TileMode.clamp,
+        ),
+    );
+    final picture = recorder.endRecording();
+    final w = from.width, h = from.height;
+    info.dispose();
+    final soft = await picture.toImage(w, h);
+    picture.dispose();
+    final bytes = await soft.toByteData();
+    if (!mounted) {
+      soft.dispose();
+      return;
+    }
+    // The brighter patches behind the words decide, not the average.
+    var dark = _darkest;
+    if (bytes != null) {
+      final light = <double>[
+        for (var y = h ~/ 2; y < h; y += 2)
+          for (var x = 0; x < w * 0.7; x += 2)
+            0.299 * bytes.getUint8((y * w + x) * 4) +
+                0.587 * bytes.getUint8((y * w + x) * 4 + 1) +
+                0.114 * bytes.getUint8((y * w + x) * 4 + 2),
+      ]..sort();
+      if (light.isNotEmpty) {
+        final bright = light[(light.length * 0.85).floor()] / 255;
+        dark = ui.lerpDouble(_lightest, _darkest, bright)!;
+      }
+    }
+    setState(() {
+      _soft?.dispose();
+      _soft = soft;
+      _dark = dark;
+    });
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _soft?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.cru;
-    return CruPressable(
-      onTap: onTap,
-      semanticLabel: 'Patient photo',
-      tooltip: 'Photo',
-      builder: (context, hovered) => AnimatedContainer(
-        duration: CruMotion.of(context, CruMotion.fast),
-        curve: CruMotion.curve,
-        width: CruSize.squareButton,
-        height: CruSize.squareButton,
-        alignment: Alignment.center,
-        decoration: ShapeDecoration(
-          color: hovered ? cruHoverShade(c.surface, c) : c.surface,
-          shape: CircleBorder(side: BorderSide(color: c.cardBorder)),
-        ),
-        child: CruIcon(
-          _cameraIcon,
-          size: 18,
-          strokeWidth: 1.8,
-          color: c.label2,
-        ),
-      ),
+    // Eased, so there is no line where it starts.
+    const n = 8;
+    LinearGradient fade(double from, double to, double most) => LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        for (var i = 0; i <= n; i++)
+          Colors.black.withValues(
+            alpha: most * Curves.easeInOutSine.transform(i / n),
+          ),
+      ],
+      stops: [for (var i = 0; i <= n; i++) from + (to - from) * i / n],
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Measured from the words up, so a short screen is as readable.
+        double at(double above) =>
+            (1 - above / box.maxHeight).clamp(0.05, 0.95).toDouble();
+        final soft = _soft;
+        return IgnorePointer(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (soft != null)
+                ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: fade(at(270), at(170), 1).createShader,
+                  child: RawImage(
+                    image: soft,
+                    fit: BoxFit.cover,
+                    alignment: _PosterPhoto.framing,
+                    filterQuality: FilterQuality.high,
+                  ),
+                ),
+              TweenAnimationBuilder<double>(
+                tween: Tween(end: _dark),
+                duration: CruMotion.of(context),
+                curve: CruMotion.curve,
+                builder: (context, dark, _) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: fade(at(330), at(180), dark),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -125,6 +246,9 @@ class _PosterPhoto extends StatefulWidget {
   final ImageProvider? photo;
   final Widget? glance;
 
+  /// Faces sit a little above the middle.
+  static const framing = Alignment(0, -0.35);
+
   @override
   State<_PosterPhoto> createState() => _PosterPhotoState();
 }
@@ -138,11 +262,11 @@ class _PosterPhotoState extends State<_PosterPhoto> {
     final photo = widget.photo;
     final glance = widget.glance;
     final picture = photo == null
-        ? _PosterDoodle(seed: widget.seed)
+        ? _PosterDoodle(seed: widget.seed, top: widget.top)
         : Image(
             image: photo,
             fit: BoxFit.cover,
-            alignment: const Alignment(0, -0.35),
+            alignment: _PosterPhoto.framing,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => const SizedBox.shrink(),
           );
@@ -163,7 +287,7 @@ class _PosterPhotoState extends State<_PosterPhoto> {
             children: [
               ImageFiltered(
                 enabled: t > 0,
-                imageFilter: ImageFilter.blur(
+                imageFilter: ui.ImageFilter.blur(
                   sigmaX: 18 * t,
                   sigmaY: 18 * t,
                   tileMode: TileMode.clamp,
@@ -174,22 +298,19 @@ class _PosterPhotoState extends State<_PosterPhoto> {
                 Positioned(
                   left: CruSpace.s16,
                   right: CruSpace.s16,
-                  // Below the photo button, above the name.
-                  top:
-                      widget.top +
-                      CruSpace.s8 +
-                      CruSize.squareButton +
-                      CruSpace.s12,
+                  // Below the round buttons, above the name.
+                  top: widget.top + CruSpace.s12,
                   child: Opacity(
                     opacity: t,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: CruSpace.s12,
-                        vertical: CruSpace.s4,
+                        horizontal: CruSpace.s16,
+                        vertical: CruSpace.s8,
                       ),
                       decoration: ShapeDecoration(
-                        color: c.surface.withValues(alpha: 0.9),
-                        shape: cruShape(CruRadius.control),
+                        color: c.surface.withValues(alpha: 0.92),
+                        shape: cruShape(CruRadius.card),
+                        shadows: FloatingRound.lift(c),
                       ),
                       child: glance,
                     ),
@@ -215,7 +336,6 @@ class PatientPosterHero extends StatelessWidget {
     required this.allergies,
     required this.onEditPending,
     this.photo,
-    this.onPickPhoto,
     this.glance,
     this.onEditName,
     this.onEditAge,
@@ -245,9 +365,6 @@ class PatientPosterHero extends StatelessWidget {
 
   /// Optional patient portrait image.
   final ImageProvider? photo;
-
-  /// Opens the photo sheet (camera / gallery / remove). Null when editing is disallowed.
-  final VoidCallback? onPickPhoto;
 
   /// Last, next and due: tapping the photo blurs it and shows these.
   final Widget? glance;
@@ -304,7 +421,7 @@ class PatientPosterHero extends StatelessWidget {
       ],
     ];
 
-    final abhaPill = patientAbhaPill(context, p);
+    final abhaPill = patientAbhaPill(context, p, poster: (onPhoto: hasPhoto));
 
     // The photo takes the top half; the note card has the rest.
     final posterH = heightFor(MediaQuery.sizeOf(context).height);
@@ -317,8 +434,16 @@ class PatientPosterHero extends StatelessWidget {
         alignment: Alignment.topCenter,
         minHeight: posterH,
         maxHeight: posterH,
-        child: ColoredBox(
-          color: hasPhoto ? c.ink : c.inset,
+        child: DecoratedBox(
+          decoration: hasPhoto
+              ? BoxDecoration(color: c.ink)
+              : BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [c.accentTint, c.surface],
+                  ),
+                ),
           child: ClipRect(
             child: Stack(
               fit: StackFit.expand,
@@ -331,34 +456,7 @@ class PatientPosterHero extends StatelessWidget {
                     seed: summary.id,
                   ),
                 ),
-                if (hasPhoto)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: posterH * 0.48,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.35),
-                              Colors.black.withValues(alpha: 0.72),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (onPickPhoto != null)
-                  Positioned(
-                    top: top + CruSpace.s8,
-                    right: CruSpace.s16,
-                    child: _PosterCameraButton(onTap: onPickPhoto!),
-                  ),
+                if (hasPhoto) _PosterMelt(photo: photo!),
                 Positioned(
                   left: CruSpace.s20,
                   right: CruSpace.s20,
@@ -384,7 +482,7 @@ class PatientPosterHero extends StatelessWidget {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: MobileType.largeTitle
-                                      .copyWith(fontSize: 28, height: 34 / 28)
+                                      .copyWith(fontSize: 32, height: 38 / 32)
                                       .tint(
                                         hovered && !hasPhoto
                                             ? c.accentText
@@ -425,7 +523,7 @@ class PatientPosterHero extends StatelessWidget {
                           'Aadhaar digits',
                         ),
                       if (pending || a != null || abhaPill != null) ...[
-                        const SizedBox(height: CruSpace.s8),
+                        const SizedBox(height: CruSpace.s12),
                         Wrap(
                           spacing: CruSpace.s8,
                           runSpacing: CruSpace.s8,
@@ -435,15 +533,24 @@ class PatientPosterHero extends StatelessWidget {
                             ?abhaPill,
                             if (a != null)
                               a.none
-                                  ? const CruInfoPill(
+                                  ? PosterPill(
                                       text: 'No known allergies',
                                       icon: CruIcons.check,
-                                      tone: CruInfoPillTone.neutral,
+                                      onPhoto: hasPhoto,
                                     )
-                                  : CruInfoPill(
-                                      text: 'Allergic to ${a.text}',
-                                      icon: CruIcons.warning,
-                                      tone: CruInfoPillTone.allergy,
+                                  // Solid under its tint, so it reads on
+                                  // any photo.
+                                  : DecoratedBox(
+                                      decoration: ShapeDecoration(
+                                        color: c.surface,
+                                        shape: const StadiumBorder(),
+                                      ),
+                                      child: CruInfoPill(
+                                        text: 'Allergic to ${a.text}',
+                                        icon: CruIcons.warning,
+                                        tone: CruInfoPillTone.allergy,
+                                        tall: true,
+                                      ),
                                     ),
                           ],
                         ),
@@ -464,9 +571,15 @@ class PatientPosterHero extends StatelessWidget {
 /// photo. Nothing to do with medicine: a cat, a sailboat, a balloon, a sun
 /// and cloud or a fish, picked from the patient's id so it stays the same.
 class _PosterDoodle extends StatelessWidget {
-  const _PosterDoodle({required this.seed});
+  const _PosterDoodle({required this.seed, required this.top});
 
   final String seed;
+
+  /// What covers the poster's top.
+  final double top;
+
+  /// Room for the name, its lines and the pills.
+  static const double _nameBlock = 176;
 
   @override
   Widget build(BuildContext context) {
@@ -477,13 +590,20 @@ class _PosterDoodle extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, box) {
-        final side = (box.maxHeight * 0.42).clamp(0.0, box.maxWidth * 0.6);
+        // Between the round buttons and the name; none where it can't fit.
+        final room =
+            box.maxHeight - top - PatientPosterHero.overlap - _nameBlock;
+        if (room < 56) return const SizedBox.shrink();
+        final side = math.min(room, box.maxWidth * 0.5);
         return Align(
-          alignment: const Alignment(0, -0.2),
-          child: ExcludeSemantics(
-            child: CustomPaint(
-              size: Size.square(side),
-              painter: _DoodlePainter(kind: h % 5, color: c.label3),
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: EdgeInsets.only(top: top + (room - side) / 2),
+            child: ExcludeSemantics(
+              child: CustomPaint(
+                size: Size.square(side),
+                painter: _DoodlePainter(kind: h % 5, color: c.label3),
+              ),
             ),
           ),
         );

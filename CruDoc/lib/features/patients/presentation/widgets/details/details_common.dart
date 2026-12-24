@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
+export 'package:doctor_management_app/core/ui/floating_round.dart';
+
 /// A card heading: title (17/600) with an optional trailing widget
 /// ("2 notes", "See all", "Edit") on the same baseline.
 class DetailsCardHeader extends StatelessWidget {
@@ -184,5 +186,51 @@ class KnownAllergies {
       return const KnownAllergies._(true, '');
     }
     return KnownAllergies._(false, text);
+  }
+}
+
+/// A capsule under the patient's name: clear glass on their photo, white
+/// without one.
+class PosterPill extends StatelessWidget {
+  const PosterPill({
+    super.key,
+    required this.text,
+    this.icon,
+    required this.onPhoto,
+  });
+
+  final String text;
+  final CruIconData? icon;
+  final bool onPhoto;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final ink = onPhoto ? CruBrand.white : c.label;
+    return Container(
+      height: CruSize.chip,
+      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
+      decoration: ShapeDecoration(
+        color: onPhoto ? CruBrand.white.withValues(alpha: 0.2) : c.surface,
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            CruIcon(icon!, size: 14, strokeWidth: 2.2, color: ink),
+            const SizedBox(width: CruSpace.s6),
+          ],
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CruType.subhead.w500.tabular.tint(ink),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

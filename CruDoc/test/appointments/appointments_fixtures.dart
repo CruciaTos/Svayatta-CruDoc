@@ -198,6 +198,7 @@ QueueEntry _queue(
       queueDate: '2026-09-23',
       status: status,
       checkedInAt: checkedIn,
+      arrivedAt: checkedIn,
       consultationStartedAt:
           status == QueueStatus.inConsultation ? _today(11, 34) : null,
       linkedVisitId: visitId,

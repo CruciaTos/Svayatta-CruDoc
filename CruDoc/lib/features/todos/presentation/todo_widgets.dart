@@ -66,15 +66,12 @@ Future<void> toggleTodo(BuildContext context, WidgetRef ref, Todo todo) async {
   final repo = ref.read(todoRepositoryProvider);
   if (repo == null) return;
   final messenger = ScaffoldMessenger.maybeOf(context);
-  void say(String text, {VoidCallback? undo}) => messenger
+  void say(String text) => messenger
     ?..hideCurrentSnackBar()
     ..showIsland(
       SnackBar(
         content: Text(text),
         behavior: SnackBarBehavior.floating,
-        action: undo == null
-            ? null
-            : SnackBarAction(label: 'Undo', onPressed: undo),
       ),
     );
   try {
@@ -88,9 +85,13 @@ Future<void> toggleTodo(BuildContext context, WidgetRef ref, Todo todo) async {
       while (!next.isAfter(DateTime.now())) {
         next = todo.repeat.next(next);
       }
-      say('Done. Next one ${todoWhen(next, DateTime.now())}');
+      AppNotices.undo(
+        'Done. Next one ${todoWhen(next, DateTime.now())}',
+        () => repo.undoRepeat(todo),
+        messenger: messenger,
+      );
     } else {
-      say('Done', undo: () => repo.reopen(todo));
+      AppNotices.undo('Done', () => repo.reopen(todo), messenger: messenger);
     }
   } catch (_) {
     say("Couldn't update the task. Try again.");

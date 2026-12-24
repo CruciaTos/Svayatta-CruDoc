@@ -181,6 +181,7 @@ IslandContext _ctx(int tab, {bool patient = false}) => (
       detail: '34 F · Cleaning',
     ),
     up: (
+      entryId: 'e2',
       name: 'Ravi Kumar',
       details: 'Root canal',
       waitMinutes: 12,

@@ -253,7 +253,6 @@ List<AiTool> coreTools() => [
         // Same count as the dashboard's waiting: here, callable, not deleted.
         'waitingInQueue': callOrder(
           queue,
-          now,
           visitStatuses: {for (final v in visits) v.id: v.status},
         ).length,
         'inConsultation': queue

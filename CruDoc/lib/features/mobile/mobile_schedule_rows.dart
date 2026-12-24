@@ -1,5 +1,55 @@
 part of 'mobile_schedule.dart';
 
+/// Every other stage this patient can be moved to, forward or back.
+void _showStageSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required String name,
+  Visit? visit,
+  QueueEntry? entry,
+}) {
+  final now = ref.read(dashboardNowProvider);
+  final current = visitStageOf(visit, entry);
+  showMobileActionSheet(
+    context,
+    title: name,
+    subtitle: 'Now: ${current.label}',
+    actions: [
+      for (final s in visitStagesFor(
+        visit?.scheduledStart,
+        now,
+        queueOn: ref.read(isQueueFeatureEnabledProvider),
+      ))
+        if (s != current)
+          MobileSheetAction(
+            label: s.label,
+            icon: switch (s) {
+              VisitStage.booked => CruIcons.calendar,
+              VisitStage.waiting => CruIcons.clock,
+              VisitStage.inConsultation => CruIcons.userCheck,
+              VisitStage.done => CruIcons.check,
+              VisitStage.missed => CruIcons.warning,
+              VisitStage.cancelled => CruIcons.close,
+            },
+            tone: switch (s) {
+              VisitStage.waiting => MobileTone.amber,
+              VisitStage.inConsultation => MobileTone.blue,
+              VisitStage.done => MobileTone.green,
+              _ => MobileTone.slate,
+            },
+            destructive: s == VisitStage.cancelled,
+            onTap: () => changeVisitStage(
+              context,
+              ref,
+              visit: visit,
+              entry: entry,
+              stage: s,
+            ),
+          ),
+    ],
+  );
+}
+
 /// A walk-in on today's queue (a token with no booked visit). Swipe
 /// right to call them in when they are next, or to finish with them.
 class _WalkInRow extends ConsumerWidget {
@@ -15,58 +65,53 @@ class _WalkInRow extends ConsumerWidget {
   final bool last;
   final String? gapLabel;
 
-  Future<void> _run(
-    BuildContext context,
-    Future<void> Function() action,
-    String done,
-  ) async {
-    try {
-      await action();
-      if (context.mounted) mobileSay(context, done);
-    } catch (e, st) {
-      debugPrint('schedule action failed: $e\n$st');
-      if (context.mounted) {
-        mobileSay(
-          context,
-          e is QueueException
-              ? e.message
-              : "Couldn't complete that. Try again.",
-        );
-      }
-    }
-  }
-
   MobileSwipeAction? _swipe(BuildContext context, WidgetRef ref) {
     final id = item.queueEntryId;
     if (id == null) return null;
     final first = item.firstName;
     switch (item.status) {
       case ScheduleStatus.waiting:
+        final concurrent = ref.read(isPhysiotherapyProvider);
         final up = ref.read(dashboardDataProvider).upNext;
         if (up == null ||
             up.entryId != id ||
             !up.isNextInCallOrder ||
-            up.servingName != null) {
+            (up.servingName != null && !concurrent)) {
           return null;
         }
         return MobileSwipeAction(
           label: 'Call in',
           icon: CruIcons.play,
           tone: MobileTone.blue,
-          onCommit: () => _run(context, () async {
-            await ref.read(queueRepositoryProvider).callAndStart(entryId: id);
-          }, 'Started with $first.'),
+          onCommit: () {
+            final repo = ref.read(queueRepositoryProvider);
+            return mobileQueueAction(
+              context,
+              repo,
+              () => repo.callAndStart(
+                entryId: id,
+                allowConcurrent: concurrent,
+              ),
+              'Started with $first.',
+              entryIds: [id],
+            );
+          },
         );
       case ScheduleStatus.inConsultation || ScheduleStatus.called:
         return MobileSwipeAction(
           label: 'Done',
           icon: CruIcons.check,
           tone: MobileTone.green,
-          onCommit: () => _run(
-            context,
-            () => ref.read(queueRepositoryProvider).complete(id),
-            '$first is done.',
-          ),
+          onCommit: () {
+            final repo = ref.read(queueRepositoryProvider);
+            return mobileQueueAction(
+              context,
+              repo,
+              () => repo.complete(id),
+              '$first is done.',
+              entryIds: [id],
+            );
+          },
         );
       default:
         return null;
@@ -107,16 +152,36 @@ class _WalkInRow extends ConsumerWidget {
             onTap: () => PatientActions.whatsApp(context, p),
           ),
         ],
+        if (id != null)
+          MobileSheetAction(
+            label: 'Change stage',
+            icon: CruIcons.queue,
+            tone: MobileTone.amber,
+            onTap: () {
+              for (final e
+                  in ref.read(todaysQueueProvider).value ??
+                      const <QueueEntry>[]) {
+                if (e.id == id) {
+                  _showStageSheet(context, ref, name: item.name, entry: e);
+                }
+              }
+            },
+          ),
         if (id != null && item.status.isOpen)
           MobileSheetAction(
             label: 'Cancel token',
             icon: CruIcons.close,
             destructive: true,
-            onTap: () => _run(
-              context,
-              () => ref.read(queueRepositoryProvider).cancel(id),
-              'Token cancelled for ${item.firstName}.',
-            ),
+            onTap: () {
+              final repo = ref.read(queueRepositoryProvider);
+              mobileQueueAction(
+                context,
+                repo,
+                () => repo.cancel(id),
+                'Token cancelled for ${item.firstName}.',
+                entryIds: [id],
+              );
+            },
           ),
       ],
     );
@@ -161,6 +226,7 @@ enum _Status {
   called,
   waiting,
   booked,
+  late,
   homeVisit,
   done,
   missed,
@@ -169,8 +235,8 @@ enum _Status {
 
 /// A row's status on the right, as a round mark rather than a word: the
 /// same glyphs and the same status colours the desktop uses, so a row
-/// reads the same on both. Only waiting keeps its text, because the
-/// minutes are the point. A screen reader still hears the word.
+/// reads the same on both. Only waiting and late keep their text: the
+/// minutes are the point of one, and no mark says the other. A screen reader still hears the word.
 class _StatusMark extends StatelessWidget {
   const _StatusMark(this.status, {this.waitMinutes});
 
@@ -187,6 +253,9 @@ class _StatusMark extends StatelessWidget {
         tone: MobileTone.amber,
         icon: CruIcons.clock,
       );
+    }
+    if (status == _Status.late) {
+      return const MobilePill('Late', tone: MobileTone.slate);
     }
     final (label, icon, tone) = switch (status) {
       _Status.withYou => ('With you', CruIcons.userCheck, MobileTone.blue),
@@ -236,62 +305,55 @@ class _ApptRow extends ConsumerWidget {
     return null;
   }
 
-  Future<void> _run(
-    BuildContext context,
-    Future<void> Function() action,
-    String done,
-  ) async {
-    try {
-      await action();
-      if (context.mounted) mobileSay(context, done);
-    } catch (e, st) {
-      debugPrint('schedule action failed: $e\n$st');
-      if (context.mounted) {
-        mobileSay(
-          context,
-          e is QueueException
-              ? e.message
-              : "Couldn't complete that. Try again.",
-        );
-      }
-    }
-  }
-
   /// The next step for this row, if a swipe can take it.
   MobileSwipeAction? _swipe(BuildContext context, WidgetRef ref) {
     if (!today) return null;
     final first = item.firstName;
     switch (item.status) {
-      case ApptStatus.booked when item.tokenNumber == null:
+      case ApptStatus.booked:
         return MobileSwipeAction(
           label: 'Check in',
           icon: CruIcons.userCheck,
           tone: MobileTone.amber,
-          onCommit: () => _run(
-            context,
-            () => ref.read(queueRepositoryProvider).checkInVisit(item.visit),
-            '$first is checked in.',
-          ),
+          onCommit: () {
+            final repo = ref.read(queueRepositoryProvider);
+            return mobileQueueAction(
+              context,
+              repo,
+              () => repo.moveVisitToStage(item.visit, VisitStage.waiting),
+              '$first is checked in.',
+              visitIds: [item.id],
+            );
+          },
         );
       case ApptStatus.waiting:
+        final concurrent = ref.read(isPhysiotherapyProvider);
         final up = ref.read(dashboardDataProvider).upNext;
         final entry = _entry(ref);
         if (up == null ||
             entry == null ||
             up.entryId != entry.id ||
             !up.isNextInCallOrder ||
-            up.servingName != null) {
+            (up.servingName != null && !concurrent)) {
           return null;
         }
         return MobileSwipeAction(
           label: 'Call in',
           icon: CruIcons.play,
           tone: MobileTone.blue,
-          onCommit: () => _run(context, () async {
-            await ref
-                .read(queueRepositoryProvider)
-                .callAndStart(entryId: entry.id);
-          }, 'Started with $first.'),
+          onCommit: () {
+            final repo = ref.read(queueRepositoryProvider);
+            return mobileQueueAction(
+              context,
+              repo,
+              () => repo.callAndStart(
+                entryId: entry.id,
+                allowConcurrent: concurrent,
+              ),
+              'Started with $first.',
+              entryIds: [entry.id],
+            );
+          },
         );
       case ApptStatus.inConsultation:
         final entry = _entry(ref);
@@ -300,11 +362,16 @@ class _ApptRow extends ConsumerWidget {
           label: 'Done',
           icon: CruIcons.check,
           tone: MobileTone.green,
-          onCommit: () => _run(
-            context,
-            () => ref.read(queueRepositoryProvider).complete(entry.id),
-            '$first is done.',
-          ),
+          onCommit: () {
+            final repo = ref.read(queueRepositoryProvider);
+            return mobileQueueAction(
+              context,
+              repo,
+              () => repo.complete(entry.id),
+              '$first is done.',
+              entryIds: [entry.id],
+            );
+          },
         );
       default:
         return null;
@@ -326,6 +393,18 @@ class _ApptRow extends ConsumerWidget {
           icon: CruIcons.fileText,
           tone: MobileTone.blue,
           onTap: () => ApptActions.openVisit(context, item),
+        ),
+        MobileSheetAction(
+          label: 'Change stage',
+          icon: CruIcons.queue,
+          tone: MobileTone.amber,
+          onTap: () => _showStageSheet(
+            context,
+            ref,
+            name: item.name,
+            visit: item.visit,
+            entry: today ? _entry(ref) : null,
+          ),
         ),
         if (p != null)
           MobileSheetAction(
@@ -373,7 +452,10 @@ class _ApptRow extends ConsumerWidget {
       ApptStatus.waiting => (CruDotKind.waiting, _Status.waiting),
       ApptStatus.done => (CruDotKind.done, _Status.done),
       ApptStatus.missed => (CruDotKind.inactive, _Status.missed),
-      ApptStatus.booked => (CruDotKind.booked, _Status.booked),
+      ApptStatus.booked => (
+        CruDotKind.booked,
+        item.late ? _Status.late : _Status.booked,
+      ),
     };
     return _TimelineTile(
       time: item.start,

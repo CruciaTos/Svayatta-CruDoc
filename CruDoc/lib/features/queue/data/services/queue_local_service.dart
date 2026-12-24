@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:doctor_management_app/core/database/local_database.dart';
 import 'package:doctor_management_app/core/services/local_database_service.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 
 /// SQLite-backed walk-in queue data source.
@@ -59,6 +60,7 @@ class QueueLocalService {
         priority TEXT NOT NULL DEFAULT 'normal',
         reason TEXT,
         checkedInAt INTEGER NOT NULL,
+        arrivedAt INTEGER,
         calledAt INTEGER,
         consultationStartedAt INTEGER,
         completedAt INTEGER,
@@ -226,6 +228,7 @@ class QueueLocalService {
     QueuePriority priority = QueuePriority.normal,
     QueueStatus status = QueueStatus.waiting,
     String? groupId,
+    String attendingDoctorUid = '',
   }) {
     final running = _ensuring[visitId];
     if (running != null) return running;
@@ -237,6 +240,7 @@ class QueueLocalService {
       priority: priority,
       status: status,
       groupId: groupId,
+      attendingDoctorUid: attendingDoctorUid,
     );
     _ensuring[visitId] = work;
     return work.whenComplete(() => _ensuring.remove(visitId));
@@ -253,9 +257,13 @@ class QueueLocalService {
     QueuePriority priority = QueuePriority.normal,
     QueueStatus status = QueueStatus.waiting,
     String? groupId,
+    String attendingDoctorUid = '',
   }) async {
     final existing = await getEntryByLinkedVisitId(visitId);
-    if (existing != null) return existing;
+    if (existing != null) {
+      if (!isLeftBehind(existing, scheduledStart)) return existing;
+      await softDeleteEntry(existing.id);
+    }
 
     final dateKey = queueDateKeyFor(scheduledStart);
     final draft = QueueEntry(
@@ -274,6 +282,7 @@ class QueueLocalService {
       checkedInAt: scheduledStart,
       linkedVisitId: visitId,
       groupId: groupId,
+      attendingDoctorUid: attendingDoctorUid,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
@@ -483,6 +492,7 @@ class QueueLocalService {
       'priority': entry.priority.value,
       'reason': entry.reason,
       'checkedInAt': _dateTimeToMillis(entry.checkedInAt),
+      'arrivedAt': _nullableDateTimeToMillis(entry.arrivedAt),
       'calledAt': _nullableDateTimeToMillis(entry.calledAt),
       'consultationStartedAt': _nullableDateTimeToMillis(
         entry.consultationStartedAt,
@@ -514,6 +524,7 @@ class QueueLocalService {
       priority: QueuePriority.fromValue(row['priority'] as String?),
       reason: row['reason'] as String?,
       checkedInAt: _millisToDateTime(row['checkedInAt'] as int?),
+      arrivedAt: _nullableMillisToDateTime(row['arrivedAt'] as int?),
       calledAt: _nullableMillisToDateTime(row['calledAt'] as int?),
       consultationStartedAt: _nullableMillisToDateTime(
         row['consultationStartedAt'] as int?,

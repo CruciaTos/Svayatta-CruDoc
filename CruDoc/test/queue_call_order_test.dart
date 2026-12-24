@@ -37,7 +37,7 @@ void main() {
         _e('b', token: 5, priority: QueuePriority.urgent),
         _e('c', token: 2),
         _e('d', token: 4, priority: QueuePriority.urgent),
-      ], _now);
+      ]);
       expect(_ids(order), ['d', 'b', 'c', 'a']);
     });
 
@@ -46,7 +46,7 @@ void main() {
         _e('w', token: 2),
         _e('called', token: 1, status: QueueStatus.called),
         _e('done', token: 3, status: QueueStatus.completed),
-      ], _now);
+      ]);
       expect(_ids(order), ['w']);
     });
 
@@ -55,21 +55,22 @@ void main() {
         _e('future',
             token: 1, checkedIn: DateTime(2026, 9, 23, 12, 30), visitId: 'v'),
         _e('here', token: 2),
-      ], _now);
+      ]);
       expect(_ids(order), ['here']);
     });
 
-    test('a pre-booked token whose slot has come is callable', () {
+    test('a booking is callable once checked in, not once its time comes', () {
       final order = callOrder([
-        _e('due', token: 1, checkedIn: _now, visitId: 'v'),
-      ], _now);
-      expect(_ids(order), ['due']);
+        _e('late', token: 1, visitId: 'v'),
+        _e('here', token: 2, visitId: 'w').copyWith(arrivedAt: _now),
+      ]);
+      expect(_ids(order), ['here']);
     });
 
     test('a walk-in is always here', () {
       final order = callOrder([
         _e('w', token: 1, checkedIn: DateTime(2026, 9, 23, 12, 5)),
-      ], _now);
+      ]);
       expect(_ids(order), ['w']);
     });
 
@@ -78,18 +79,18 @@ void main() {
         _e('late', token: 0, checkedIn: DateTime(2026, 9, 23, 11, 30)),
         _e('early', token: 0, checkedIn: DateTime(2026, 9, 23, 10, 30)),
         _e('n9', token: 9),
-      ], _now);
+      ]);
       expect(_ids(order), ['n9', 'early', 'late']);
     });
 
     test('same token and time falls back to id, stably', () {
       final entries = [_e('b'), _e('a'), _e('c')];
-      expect(_ids(callOrder(entries, _now)), ['a', 'b', 'c']);
-      expect(_ids(callOrder(entries.reversed, _now)), ['a', 'b', 'c']);
+      expect(_ids(callOrder(entries)), ['a', 'b', 'c']);
+      expect(_ids(callOrder(entries.reversed)), ['a', 'b', 'c']);
     });
 
     test('empty when nobody has arrived', () {
-      expect(callOrder(const <QueueEntry>[], _now), isEmpty);
+      expect(callOrder(const <QueueEntry>[]), isEmpty);
     });
   });
 }

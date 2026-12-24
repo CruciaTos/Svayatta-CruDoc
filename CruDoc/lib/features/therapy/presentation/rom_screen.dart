@@ -464,7 +464,7 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
                           );
                           if (!ok) return;
                           if (_editing?.id == a.record.id) _stopEditing();
-                          await deleteDentalRecord(ref, a.record);
+                          await deleteDentalRecord(ref, a.record, done: 'Assessment deleted');
                         },
                       ),
                     ],

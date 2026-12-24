@@ -500,8 +500,11 @@ class _LabCaseListRow extends ConsumerWidget {
                   action: 'Delete',
                 );
                 if (ok) {
-                  await deleteDentalRecord(ref, lc.record);
-                  if (context.mounted) recToast(context, 'Lab case deleted');
+                  await deleteDentalRecord(
+                    ref,
+                    lc.record,
+                    done: 'Lab case deleted',
+                  );
                 }
               }
             },

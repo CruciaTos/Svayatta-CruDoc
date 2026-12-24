@@ -76,7 +76,6 @@ abstract final class ApptsBuilder {
     };
     final order = callOrder(
       liveQueue,
-      now,
       visitStatuses: {for (final v in visits) v.id: v.status},
     );
     final rankOf = {for (var i = 0; i < order.length; i++) order[i].id: i};
@@ -160,10 +159,10 @@ abstract final class ApptsBuilder {
       QueueStatus.completed => ApptStatus.done,
       QueueStatus.inConsultation ||
       QueueStatus.called => ApptStatus.inConsultation,
-      // A pre-booked visit enters the queue as "waiting" at its appointment
-      // time, before the patient arrives, so it only counts as waiting once
-      // that time has passed (same rule as the dashboard).
-      QueueStatus.waiting when token != null && hasArrived(token, now) =>
+      // Every booking has a "waiting" token before the patient arrives, so it
+      // only counts as waiting once they are checked in (same rule as the
+      // dashboard).
+      QueueStatus.waiting when token != null && hasArrived(token) =>
         ApptStatus.waiting,
       QueueStatus.skipped when v.status == VisitStatus.missed =>
         ApptStatus.missed,
@@ -205,6 +204,10 @@ abstract final class ApptsBuilder {
       waitMinutes: status == ApptStatus.waiting
           ? math.max(0, now.difference(q!.checkedInAt).inMinutes)
           : null,
+      late:
+          status == ApptStatus.booked &&
+          q != null &&
+          v.scheduledStart.isBefore(now),
       callRank: status == ApptStatus.waiting ? callRank : null,
     );
   }

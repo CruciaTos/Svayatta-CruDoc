@@ -45,6 +45,14 @@ void main() {
     expect(row['checkedInAt'], base['checkedInAt']);
   });
 
+  test('arrival downloads, and going back to booked clears it', () {
+    final here = DateTime(2026, 12, 12, 9, 5).millisecondsSinceEpoch;
+    expect(_download({...base, 'arrivedAt': here})['arrivedAt'], here);
+    final row = _download({...base, 'arrivedAt': null});
+    expect(row.containsKey('arrivedAt'), isTrue);
+    expect(row['arrivedAt'], isNull);
+  });
+
   test('a document with no calledAt field at all also clears it', () {
     final withoutField = {...base, 'status': 'waiting'}..remove('calledAt');
     final row = _download(withoutField);

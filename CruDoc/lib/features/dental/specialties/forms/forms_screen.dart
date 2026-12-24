@@ -313,10 +313,8 @@ class _FormsScreenState extends ConsumerState<FormsScreen> {
                                       await deleteDentalRecord(
                                         ref,
                                         filtered[i].record!,
+                                        done: 'Template deleted',
                                       );
-                                      if (context.mounted) {
-                                        recToast(context, 'Template deleted');
-                                      }
                                     }
                                   },
                                   onFill: () async {

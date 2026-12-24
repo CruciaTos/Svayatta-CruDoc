@@ -41,6 +41,7 @@ QueueEntry token(
   priority: priority,
   linkedVisitId: visitId,
   checkedInAt: at(11),
+  arrivedAt: at(11),
   consultationStartedAt: status == QueueStatus.inConsultation ? at(11) : null,
   createdAt: at(11),
   updatedAt: at(11),

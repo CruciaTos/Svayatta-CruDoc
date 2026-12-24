@@ -59,6 +59,23 @@ class TodoRepository {
     'updatedAt': FieldValue.serverTimestamp(),
   });
 
+  /// Puts a repeating task [complete] moved on back to the time it had.
+  Future<void> undoRepeat(Todo t) => _todos(clinicId).doc(t.id).update({
+    'dueAt': t.dueAt == null ? null : Timestamp.fromDate(t.dueAt!),
+    'updatedAt': FieldValue.serverTimestamp(),
+  });
+
+  /// Brings back a deleted task. Only the person who deleted it can be put
+  /// back as having pinned it.
+  Future<void> restore(Todo t) => _todos(clinicId).doc(t.id).set({
+    ...t.toMap(),
+    'pinnedBy': [if (t.pinnedBy.contains(uid)) uid],
+    'createdAt': t.createdAt == null
+        ? FieldValue.serverTimestamp()
+        : Timestamp.fromDate(t.createdAt!),
+    'updatedAt': FieldValue.serverTimestamp(),
+  });
+
   Future<void> setPinned(Todo t, bool pinned) =>
       _todos(clinicId).doc(t.id).update({
         'pinnedBy': pinned

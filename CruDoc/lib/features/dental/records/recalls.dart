@@ -608,7 +608,7 @@ class _RuleEditorState extends ConsumerState<_RuleEditor> {
   Future<void> _delete() async {
     final r = widget.rule?.record;
     if (r == null) return;
-    await deleteDentalRecord(ref, r);
+    await deleteDentalRecord(ref, r, done: 'Recall rule deleted', onUndone: (c) => c.invalidate(recallRulesProvider));
     ref.invalidate(recallRulesProvider);
     if (mounted) Navigator.of(context).pop();
   }
@@ -1258,7 +1258,7 @@ class _RecallRow extends ConsumerWidget {
                 case 'cancel':
                   await _mark(ref, RecallStatus.cancelled);
                 case 'delete':
-                  await deleteDentalRecord(ref, recall);
+                  await deleteDentalRecord(ref, recall, done: 'Recall deleted');
               }
             },
             itemBuilder: (_) => [

@@ -36,6 +36,7 @@ class ScheduleItem {
     this.reason,
     this.kindLabel,
     this.waitMinutes,
+    this.late = false,
     this.tokenNumber,
     this.patient,
     this.queueEntryId,
@@ -62,6 +63,9 @@ class ScheduleItem {
 
   /// For waiting rows.
   final int? waitMinutes;
+
+  /// Booked for a time that has passed, and not checked in yet.
+  final bool late;
   final int? tokenNumber;
   final Patient? patient;
   final String? queueEntryId;

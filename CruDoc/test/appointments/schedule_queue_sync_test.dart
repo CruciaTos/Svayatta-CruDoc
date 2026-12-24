@@ -46,14 +46,17 @@ void main() {
       type: type,
       groupId: groupId,
     );
-    return h.queue.checkInVisit(v);
+    final e = await h.queue.checkInVisit(v);
+    // Past their time, these patients have come.
+    if (!start.isAfter(DateTime.now())) await h.queue.markArrived(e.id);
+    return h.entry(e.id);
   }
 
   Future<QueueStatus> tokenOf(String visitId) async =>
       (await h.queueLocal.getEntryByLinkedVisitId(visitId))!.status;
 
   Future<List<String>> upNext() async => [
-    for (final e in callOrder(await h.today(), DateTime.now()))
+    for (final e in callOrder(await h.today()))
       e.linkedVisitId ?? e.id,
   ];
 
@@ -298,10 +301,18 @@ void main() {
     });
 
     test(
-      'moved earlier it becomes callable, moved later it stops being',
+      'moved later, a patient who was here is expected again',
       () async {
         await booked('v1', lateToday());
         await h.visits.rescheduleVisit('v1', newStart: earlyToday());
+        expect(await upNext(), isEmpty, reason: 'late, not here');
+        await h.queue.checkIn(patientId: 'p1');
+        expect(await upNext(), ['v1']);
+        // Moved to a time that has come: still here.
+        await h.visits.rescheduleVisit(
+          'v1',
+          newStart: earlyToday().add(const Duration(seconds: 1)),
+        );
         expect(await upNext(), ['v1']);
         await h.visits.rescheduleVisit('v1', newStart: lateToday());
         expect(
@@ -330,17 +341,51 @@ void main() {
     });
 
     test(
-      'a token already called or in consultation stays where it is',
+      'not here yet, missed or called, then moved: a token on the new day',
       () async {
-        final c = await booked('vc', earlyToday());
-        final i = await booked('vi', earlyToday(), patientId: 'p2');
+        final s = await booked('vs', earlyToday());
+        await h.queue.skip(s.id);
+        await booked('vm', earlyToday(), patientId: 'p2');
+        await h.visits.updateStatus('vm', VisitStatus.missed);
+        final c = await booked('vc', earlyToday(), patientId: 'p3');
         await h.queue.callEntry(c.id);
-        await h.queue.callAndStart(entryId: i.id, allowConcurrent: true);
-        final before = (await h.entry(c.id)).checkedInAt;
-        await h.visits.rescheduleVisit('vc', newStart: tomorrowAt(9));
+        for (final (i, id) in ['vs', 'vm', 'vc'].indexed) {
+          await h.visits.rescheduleVisit(id, newStart: tomorrowAt(9 + i));
+          final fresh = await h.queue.checkInVisit(await h.visit(id));
+          expect(fresh.queueDate, queueDateKeyFor(tomorrowAt(9)), reason: id);
+          expect(fresh.status, QueueStatus.waiting, reason: id);
+          expect(fresh.arrivedAt, isNull, reason: id);
+          expect(fresh.calledAt, isNull, reason: id);
+        }
+        expect(await h.today(), isEmpty);
+      },
+    );
+
+    test('not here yet, then moved within the day: expected again', () async {
+      final e = await booked('v1', earlyToday());
+      await h.queue.skip(e.id);
+      await h.visits.rescheduleVisit('v1', newStart: lateToday());
+      expect(await tokenOf('v1'), QueueStatus.waiting);
+      expect(await upNext(), isEmpty);
+      await h.queue.checkIn(patientId: 'p1');
+      expect(await upNext(), ['v1']);
+    });
+
+    test('a token left on the old day by an older version is replaced', () async {
+      final e = await booked('v1', earlyToday());
+      await h.queue.skip(e.id);
+      await h.visitLocal.updateVisit('v1', {'scheduledStart': tomorrowAt(9)});
+      final fresh = await h.queue.checkInVisit(await h.visit('v1'));
+      expect(fresh.queueDate, queueDateKeyFor(tomorrowAt(9)));
+      expect(await h.today(), isEmpty);
+    });
+
+    test(
+      'a token already in consultation stays where it is',
+      () async {
+        final i = await booked('vi', earlyToday(), patientId: 'p2');
+        await h.queue.callAndStart(entryId: i.id);
         await h.visits.rescheduleVisit('vi', newStart: lateToday());
-        expect(await tokenOf('vc'), QueueStatus.called);
-        expect((await h.entry(c.id)).checkedInAt, before);
         expect(await tokenOf('vi'), QueueStatus.inConsultation);
       },
     );

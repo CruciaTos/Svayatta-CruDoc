@@ -505,6 +505,15 @@ export async function processShare(
       let assignedToken: number;
       if (existingTokenDoc) {
         assignedToken = Number(existingTokenDoc.data().tokenNumber ?? 1);
+        // A booked patient scanning at the counter is here now.
+        const token = existingTokenDoc.data();
+        if (token.status === "waiting" && token.linkedVisitId && !token.arrivedAt) {
+          tx.update(existingTokenDoc.ref, {
+            arrivedAt: nowTs,
+            checkedInAt: nowTs,
+            updatedAt: nowTs,
+          });
+        }
       } else {
         let maxToken = 0;
         for (const d of activeToday) {

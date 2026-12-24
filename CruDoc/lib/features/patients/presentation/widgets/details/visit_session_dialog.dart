@@ -39,6 +39,7 @@ import 'package:doctor_management_app/features/scan/presentation/sarvam_note_rea
 import 'package:doctor_management_app/features/subscription/presentation/scan_credits_ui.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
@@ -64,7 +65,6 @@ import 'package:doctor_management_app/features/therapy/presentation/physio_photo
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart'
     show PhysioRoundButton;
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
-import 'package:doctor_management_app/features/therapy/presentation/package_no_show.dart';
 
 /// One column: notes and files read best at this width.
 const double _dialogWidth = 600;
@@ -110,7 +110,6 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
   Timer? _autosave;
   bool _savingNote = false;
   bool _saveFailed = false;
-  bool _updatingStatus = false;
   bool _addingFiles = false;
   bool _reading = false;
 
@@ -463,33 +462,6 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
     }
   }
 
-  Future<void> _setStatus(VisitStatus status) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    setState(() => _updatingStatus = true);
-    try {
-      await _repo.updateStatus(widget.visit.id, status);
-      if (status == VisitStatus.missed && mounted) {
-        // Does nothing unless this patient has a live session package.
-        await askPackageDeduction(
-          context,
-          ref,
-          patientId: widget.visit.patientId,
-          at: widget.visit.scheduledStart,
-        );
-      }
-    } catch (e) {
-      debugPrint('Couldnt change the visit. Try again.: $e');
-      messenger?.showIsland(
-        SnackBar(
-          content: Text("Couldn't change the visit. Try again."),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _updatingStatus = false);
-    }
-  }
-
   /// Adds files for the patient and links the new ones to this visit.
   Future<void> _addFiles(Visit visit) async {
     final patientId = widget.patient.id;
@@ -685,35 +657,18 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
           ),
       if (canSchedule)
         _Section(
-          label: 'How it went',
+          label: 'Stage',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (status == VisitRowStatus.notRecorded) ...[
                 Text(
-                  'Not recorded yet. Mark how the visit went.',
+                  'Not recorded yet. Choose how the visit went.',
                   style: CruType.subhead.tint(c.amberText),
                 ),
                 const SizedBox(height: CruSpace.s8),
               ],
-              Opacity(
-                opacity: _updatingStatus ? 0.6 : 1,
-                child: CruSegmentedControl<VisitStatus>(
-                  semanticLabel: 'Visit status',
-                  segments: [
-                    const CruSegment(VisitStatus.scheduled, 'Booked'),
-                    const CruSegment(VisitStatus.completed, 'Done'),
-                    if (!upcoming || visit.status == VisitStatus.missed)
-                      const CruSegment(VisitStatus.missed, 'Missed'),
-                    const CruSegment(VisitStatus.cancelled, 'Cancelled'),
-                  ],
-                  selected: visit.status,
-                  onChanged: (s) {
-                    if (_updatingStatus || s == visit.status) return;
-                    _setStatus(s);
-                  },
-                ),
-              ),
+              VisitStageControl(visit: visit),
             ],
           ),
         ),

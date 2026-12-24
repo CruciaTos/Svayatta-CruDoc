@@ -118,6 +118,12 @@ class QueueEntry {
   /// dressing change") to help with triage while waiting.
   final String? reason;
 
+  /// When a booked patient was checked in at the clinic; null until then.
+  /// See `hasArrived` in call_order.dart.
+  final DateTime? arrivedAt;
+
+  /// When the wait began: the arrival. For a booked patient who is not here
+  /// yet, their appointment time.
   final DateTime checkedInAt;
 
   /// When this token was called to be seen. Null until
@@ -132,11 +138,8 @@ class QueueEntry {
   /// [QueueRepository.complete].
   final DateTime? completedAt;
 
-  // ---- Future-proofing field ----
-  // Nullable and unused today. Exists so a completed queue token can
-  // later be linked to a proper [Visit] record for billing/history
-  // without a schema migration — same idiom as Visit's own
-  // future-proofing fields.
+  /// The [Visit] behind this token: the booking it was made for, or, for a
+  /// registered walk-in, the visit made when they are seen.
   final String? linkedVisitId;
 
   /// Patients seen together share one group id and one token number; they
@@ -170,6 +173,7 @@ class QueueEntry {
     this.priority = QueuePriority.normal,
     this.reason,
     required this.checkedInAt,
+    this.arrivedAt,
     this.calledAt,
     this.consultationStartedAt,
     this.completedAt,
@@ -187,8 +191,16 @@ class QueueEntry {
   bool get isActiveServing =>
       status == QueueStatus.called || status == QueueStatus.inConsultation;
 
-  /// True when this queue token is linked to a pre-booked clinic [Visit].
-  bool get isPrebooked => linkedVisitId != null && linkedVisitId!.isNotEmpty;
+  /// The id of the visit a walk-in gets once they are seen. Fixed per token,
+  /// so two devices can never make two.
+  String get walkInVisitId => 'queue_$id';
+
+  /// True when this queue token is linked to a pre-booked clinic [Visit] (not
+  /// the one a walk-in gets when they are seen).
+  bool get isPrebooked =>
+      linkedVisitId != null &&
+      linkedVisitId!.isNotEmpty &&
+      linkedVisitId != walkInVisitId;
 
   /// Builds a [QueueEntry] from a Firestore document snapshot.
   factory QueueEntry.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -210,6 +222,7 @@ class QueueEntry {
       priority: QueuePriority.fromValue(map['priority'] as String?),
       reason: map['reason'] as String?,
       checkedInAt: _timestampToDate(map['checkedInAt']),
+      arrivedAt: _nullableTimestampToDate(map['arrivedAt']),
       calledAt: _nullableTimestampToDate(map['calledAt']),
       consultationStartedAt: _nullableTimestampToDate(
         map['consultationStartedAt'],
@@ -239,6 +252,7 @@ class QueueEntry {
       'priority': priority.value,
       'reason': reason,
       'checkedInAt': Timestamp.fromDate(checkedInAt),
+      'arrivedAt': arrivedAt == null ? null : Timestamp.fromDate(arrivedAt!),
       'calledAt': calledAt == null ? null : Timestamp.fromDate(calledAt!),
       'consultationStartedAt': consultationStartedAt == null
           ? null
@@ -266,6 +280,7 @@ class QueueEntry {
     QueuePriority? priority,
     String? reason,
     DateTime? checkedInAt,
+    DateTime? arrivedAt,
     DateTime? calledAt,
     DateTime? consultationStartedAt,
     DateTime? completedAt,
@@ -288,6 +303,7 @@ class QueueEntry {
       priority: priority ?? this.priority,
       reason: reason ?? this.reason,
       checkedInAt: checkedInAt ?? this.checkedInAt,
+      arrivedAt: arrivedAt ?? this.arrivedAt,
       calledAt: calledAt ?? this.calledAt,
       consultationStartedAt:
           consultationStartedAt ?? this.consultationStartedAt,

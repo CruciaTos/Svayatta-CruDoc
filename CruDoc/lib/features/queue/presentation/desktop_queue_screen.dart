@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
@@ -15,7 +16,10 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/denta
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/glance_card.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
+import 'package:doctor_management_app/features/queue/domain/call_order.dart';
+import 'package:doctor_management_app/features/queue/domain/visit_stage.dart';
 import 'package:doctor_management_app/features/queue/presentation/check_in_dialog.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:flutter/services.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
@@ -58,10 +62,15 @@ Duration? _average(Iterable<Duration> durations) {
 }
 
 /// How long a waiting patient has been in line, or null when it can't be
-/// measured meaningfully (a token from another day, or a future appointment).
+/// measured meaningfully (a token from another day, or a booked patient who
+/// has not been checked in).
 Duration? _waitingFor(QueueEntryWithPatient item, DateTime now) {
   final since = item.entry.checkedInAt;
-  if (!_isSameDay(since, now) || since.isAfter(now)) return null;
+  if (!hasArrived(item.entry) ||
+      !_isSameDay(since, now) ||
+      since.isAfter(now)) {
+    return null;
+  }
   return now.difference(since);
 }
 
@@ -73,12 +82,10 @@ bool _isCalledTooLong(QueueEntryWithPatient item, DateTime now) {
       now.difference(calledAt) > _kCalledTarget;
 }
 
-/// A pre-booked patient whose slot hasn't come and who hasn't been marked
-/// arrived: in the queue, but not here yet.
-bool _isExpected(QueueEntryWithPatient item, DateTime now) =>
-    item.entry.status == QueueStatus.waiting &&
-    (item.synthesized ||
-        (item.isPrebooked && item.entry.checkedInAt.isAfter(now)));
+/// A booked patient who hasn't been checked in, early or late: in the queue,
+/// but not here yet.
+bool _isExpected(QueueEntryWithPatient item) =>
+    item.entry.status == QueueStatus.waiting && !hasArrived(item.entry);
 
 bool _isActiveUrgent(QueueEntryWithPatient item) =>
     item.entry.priority == QueuePriority.urgent &&
@@ -124,6 +131,27 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
     super.dispose();
   }
 
+  /// Runs one queue change and says the text it returns, with Undo.
+  Future<void> _change(
+    Future<String> Function(QueueRepository repo) action, {
+    Iterable<String> entryIds = const [],
+    Iterable<String> visitIds = const [],
+  }) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final repo = ref.read(queueRepositoryProvider);
+    final (text, undo) = await repo.undoable(
+      () => action(repo),
+      entryIds: entryIds,
+      visitIds: visitIds,
+    );
+    AppNotices.undo(text, undo?.apply, messenger: messenger);
+  }
+
+  /// The tokens on the board now: "the next one" is among them.
+  Iterable<String> get _waitingIds => [
+    for (final t in ref.read(callableQueueProvider)) t.entry.id,
+  ];
+
   void _showFeedback(String message) {
     if (!mounted) return;
     final c = context.cru;
@@ -142,11 +170,11 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
   Future<void> _callNextToken() async {
     setState(() => _busy = true);
     try {
-      final repo = ref.read(queueRepositoryProvider);
-      final next = await repo.callNext(
-        allowConcurrent: ref.read(isPhysiotherapyProvider),
-      );
-      _showFeedback('Token #${next.tokenNumber} called to consultation room.');
+      final concurrent = ref.read(isPhysiotherapyProvider);
+      await _change((repo) async {
+        final next = await repo.callNext(allowConcurrent: concurrent);
+        return 'Token #${next.tokenNumber} called to consultation room.';
+      }, entryIds: _waitingIds);
     } on QueueAlreadyServingException catch (e) {
       _showFeedback(e.message);
     } on QueueEmptyException {
@@ -163,16 +191,18 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
   Future<void> _finishAndCallNext(String entryId, int tokenNumber) async {
     setState(() => _busy = true);
     try {
-      final repo = ref.read(queueRepositoryProvider);
-      await repo.complete(entryId);
-      try {
-        final next = await repo.callNext();
-        _showFeedback(
-          'Token #$tokenNumber done. Token #${next.tokenNumber} called.',
-        );
-      } on QueueEmptyException {
-        _showFeedback('Token #$tokenNumber done. Nobody else is waiting.');
-      }
+      final concurrent = ref.read(isPhysiotherapyProvider);
+      await _change((repo) async {
+        await repo.complete(entryId);
+        try {
+          final next = await repo.callNext(allowConcurrent: concurrent);
+          return 'Token #$tokenNumber done. Token #${next.tokenNumber} called.';
+        } on QueueEmptyException {
+          return 'Token #$tokenNumber done. Nobody else is waiting.';
+        } on QueueException catch (e) {
+          return 'Token #$tokenNumber done. ${e.message}';
+        }
+      }, entryIds: [entryId, ..._waitingIds]);
     } catch (e) {
       _showFeedback('Could not finish the consultation: $e');
     } finally {
@@ -245,8 +275,10 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
   Future<void> _leaveToken(QueueEntryWithPatient member) async {
     try {
-      await ref.read(queueRepositoryProvider).leaveToken(member.entry.id);
-      _showFeedback('${member.displayName} taken off the token.');
+      await _change((repo) async {
+        await repo.leaveToken(member.entry.id);
+        return '${member.displayName} taken off the token.';
+      }, entryIds: [member.entry.id]);
     } catch (e) {
       _showFeedback('Could not change the token: $e');
     }
@@ -254,17 +286,22 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
   Future<void> _markArrived(QueueEntryWithPatient item) async {
     try {
-      final repo = ref.read(queueRepositoryProvider);
-      var entryId = item.entry.id;
-      var token = item.entry.tokenNumber;
-      // Not registered yet (in memory until the database catches up).
-      if (token == 0 && item.linkedVisit != null) {
-        final created = await repo.checkInVisit(item.linkedVisit!);
-        entryId = created.id;
-        token = created.tokenNumber;
-      }
-      await repo.markArrived(entryId);
-      _showFeedback('${item.displayName} is here: Token #$token is waiting.');
+      await _change(
+        (repo) async {
+          var entryId = item.entry.id;
+          var token = item.entry.tokenNumber;
+          // Not registered yet (in memory until the database catches up).
+          if (token == 0 && item.linkedVisit != null) {
+            final created = await repo.checkInVisit(item.linkedVisit!);
+            entryId = created.id;
+            token = created.tokenNumber;
+          }
+          await repo.markArrived(entryId);
+          return '${item.displayName} is here: Token #$token is waiting.';
+        },
+        entryIds: [item.entry.id],
+        visitIds: [?item.linkedVisit?.id],
+      );
     } catch (e) {
       _showFeedback('Could not mark as arrived: $e');
     }
@@ -272,9 +309,10 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
   Future<void> _startConsultation(String entryId, int tokenNumber) async {
     try {
-      final repo = ref.read(queueRepositoryProvider);
-      await repo.startConsultation(entryId);
-      _showFeedback('Started consultation with Token #$tokenNumber.');
+      await _change((repo) async {
+        await repo.startConsultation(entryId);
+        return 'Started consultation with Token #$tokenNumber.';
+      }, entryIds: [entryId]);
     } catch (e) {
       _showFeedback('Could not start consultation: $e');
     }
@@ -282,9 +320,10 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
   Future<void> _completeConsultation(String entryId, int tokenNumber) async {
     try {
-      final repo = ref.read(queueRepositoryProvider);
-      await repo.complete(entryId);
-      _showFeedback('Token #$tokenNumber consultation completed.');
+      await _change((repo) async {
+        await repo.complete(entryId);
+        return 'Token #$tokenNumber consultation completed.';
+      }, entryIds: [entryId]);
     } catch (e) {
       _showFeedback('Could not complete consultation: $e');
     }
@@ -292,9 +331,10 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
   Future<void> _skipToken(String entryId, int tokenNumber) async {
     try {
-      final repo = ref.read(queueRepositoryProvider);
-      await repo.skip(entryId);
-      _showFeedback('Token #$tokenNumber marked as skipped.');
+      await _change((repo) async {
+        await repo.skip(entryId);
+        return 'Token #$tokenNumber marked as skipped.';
+      }, entryIds: [entryId]);
     } catch (e) {
       _showFeedback('Could not skip token: $e');
     }
@@ -302,13 +342,23 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
   Future<void> _requeueToken(String entryId, int tokenNumber) async {
     try {
-      final repo = ref.read(queueRepositoryProvider);
-      await repo.requeue(entryId);
-      _showFeedback('Token #$tokenNumber requeued in original numeric order.');
+      await _change((repo) async {
+        await repo.requeue(entryId);
+        return 'Token #$tokenNumber requeued in original numeric order.';
+      }, entryIds: [entryId]);
     } catch (e) {
       _showFeedback('Could not requeue token: $e');
     }
   }
+
+  Future<void> _moveTo(QueueEntryWithPatient item, VisitStage stage) =>
+      changeVisitStage(
+        context,
+        ref,
+        visit: item.linkedVisit,
+        entry: item.entry,
+        stage: stage,
+      );
 
   Future<void> _cancelToken(String entryId, int tokenNumber) async {
     final confirmed = await showDialog<bool>(
@@ -318,26 +368,18 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
     if (confirmed == true) {
       try {
-        final repo = ref.read(queueRepositoryProvider);
-        await repo.cancel(entryId);
-        _showFeedback('Token #$tokenNumber has been cancelled.');
+        await _change((repo) async {
+          await repo.cancel(entryId);
+          return 'Token #$tokenNumber has been cancelled.';
+        }, entryIds: [entryId]);
       } catch (e) {
         _showFeedback('Could not cancel token: $e');
       }
     }
   }
 
-  Future<void> _openCheckIn({bool urgent = false}) async {
-    final created = await CheckInDialog.show(
-      context,
-      walkIn: urgent,
-      urgent: urgent,
-    );
-    // An urgent admission says its own piece.
-    if (created != null && created.priority != QueuePriority.urgent) {
-      _showFeedback('Token #${created.tokenNumber} issued successfully!');
-    }
-  }
+  Future<void> _openCheckIn({bool urgent = false}) =>
+      CheckInDialog.show(context, walkIn: urgent, urgent: urgent);
 
   bool _matchesSearch(QueueEntryWithPatient item) {
     if (_searchQuery.isEmpty) return true;
@@ -374,7 +416,7 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
     final loaded = queueAsync.hasValue;
     final allTokens = queueAsync.value ?? const <QueueEntryWithPatient>[];
     final expectedCount = waitingTokens
-        .where((t) => _isExpected(t, now))
+        .where((t) => _isExpected(t))
         .length;
     final waitingCount = callable.length;
 
@@ -449,7 +491,7 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
                             )
                           : Text(
                               expectedCount > 0
-                                  ? '$expectedCount more booked for later'
+                                  ? '$expectedCount booked, not here yet'
                                   : 'No more bookings today',
                             ),
                     ),
@@ -782,7 +824,7 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
     final expected =
         waitingTokens
-            .where((t) => _isExpected(t, now) && _matchesSearch(t))
+            .where((t) => _isExpected(t) && _matchesSearch(t))
             .toList()
           ..sort((a, b) => a.entry.checkedInAt.compareTo(b.entry.checkedInAt));
     // Patients seen together share a token: one card for the group.
@@ -807,13 +849,15 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
     final waiting = oneCardPerToken(
       waitingTokens
-          .where((t) => !_isExpected(t, now) && _matchesSearch(t))
+          .where((t) => !_isExpected(t) && _matchesSearch(t))
           .toList(),
     );
     final readyCount = callableCount;
     final called = oneCardPerToken(withStatus({QueueStatus.called}));
     final inConsult = oneCardPerToken(withStatus({QueueStatus.inConsultation}));
     final skipped = withStatus({QueueStatus.skipped, QueueStatus.cancelled})
+      ..sort((a, b) => b.entry.updatedAt.compareTo(a.entry.updatedAt));
+    final done = oneCardPerToken(withStatus({QueueStatus.completed}))
       ..sort((a, b) => b.entry.updatedAt.compareTo(a.entry.updatedAt));
     // The token `callNext` will pick: provider order mirrors the repository's
     // (urgent first, then lowest token number). Only callable for today.
@@ -855,6 +899,12 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
             // Parallel sessions finish one by one; calling is separate.
             _buildCard(t, now, callAfter: !concurrent && readyCount > 0),
         ],
+      ),
+      _BoardColumn(
+        title: 'Done',
+        dot: CruDotKind.done,
+        count: done.length,
+        cards: [for (final t in done) _buildCard(t, now)],
       ),
       _BoardColumn(
         title: 'Skipped',
@@ -924,7 +974,7 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
     bool callAfter = false,
   }) {
     final entry = item.entry;
-    final expected = _isExpected(item, now);
+    final expected = _isExpected(item);
     final group = entry.groupId == null ? null : _groups[entry.groupId];
     final members = group == null || group.length < 2 ? [item] : group;
     String names(List<String> n) => n.length == 1
@@ -1064,6 +1114,39 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
         break;
     }
 
+    // Any other stage, forward or back, that the buttons above don't offer.
+    if (!item.synthesized && _isSameDay(entry.checkedInAt, now)) {
+      final stage = expected
+          ? VisitStage.booked
+          : visitStageOf(item.linkedVisit, entry);
+      final offered = {
+        stage,
+        // The card's own Cancel asks first.
+        if (entry.status != QueueStatus.completed &&
+            entry.status != QueueStatus.cancelled)
+          VisitStage.cancelled,
+        if (expected) VisitStage.waiting,
+        if (entry.status == QueueStatus.skipped) VisitStage.waiting,
+        if (entry.status == QueueStatus.called) VisitStage.inConsultation,
+        if (entry.status == QueueStatus.called ||
+            entry.status == QueueStatus.inConsultation)
+          VisitStage.done,
+        // A called patient reads as waiting but can still go back in line.
+        if (!item.isPrebooked) VisitStage.booked,
+      };
+      if (entry.status == QueueStatus.called) {
+        offered.remove(VisitStage.waiting);
+      }
+      menu.addAll([
+        for (final s in visitStagesFor(
+          item.linkedVisit?.scheduledStart,
+          now,
+        ))
+          if (!offered.contains(s))
+            _MenuAction('Move to ${s.label}', () => _moveTo(item, s)),
+      ]);
+    }
+
     // Seen together: add or take off patients on this token.
     final open =
         entry.status != QueueStatus.completed &&
@@ -1124,6 +1207,13 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
         if (entry.checkedInAt.isAfter(now)) {
           return _Tag(
             label: 'in ${_fmtDuration(entry.checkedInAt.difference(now))}',
+            icon: CruIcons.clock,
+            tone: _TagTone.surface,
+          );
+        }
+        if (_isSameDay(entry.checkedInAt, now)) {
+          return _Tag(
+            label: 'Late ${_fmtDuration(now.difference(entry.checkedInAt))}',
             icon: CruIcons.clock,
             tone: _TagTone.surface,
           );

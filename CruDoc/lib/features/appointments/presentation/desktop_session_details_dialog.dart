@@ -7,8 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
-import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
-import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -16,7 +14,7 @@ import 'package:doctor_management_app/features/queue/data/provider/queue_provide
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
-import 'package:doctor_management_app/features/therapy/presentation/package_no_show.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
 
 /// Opens the desktop-specific Session Details modal popup dialog.
 Future<void> showDesktopSessionDetailsDialog(
@@ -45,8 +43,6 @@ class _DesktopSessionDetailsDialogState
   late Visit _visit;
   late final TextEditingController _notesController;
   bool _savingNote = false;
-  bool _updatingStatus = false;
-  bool _checkingIntoQueue = false;
 
   Patient? get _patient => widget.initial.patient;
   bool get _isHomeVisit => _visit.visitType == VisitType.home;
@@ -96,70 +92,8 @@ class _DesktopSessionDetailsDialogState
     }
   }
 
-  Future<void> _changeStatus(VisitStatus newStatus) async {
-    setState(() => _updatingStatus = true);
-    try {
-      final repo = ref.read(visitRepositoryProvider);
-      await repo.updateStatus(_visit.id, newStatus);
-      final refreshed = await repo.getVisit(_visit.id);
-      if (!mounted) return;
-      setState(() {
-        if (refreshed != null) _visit = refreshed;
-      });
-      ref.invalidate(visitsWithPatientsProvider);
-      ref.invalidate(allVisitsWithPatientsProvider);
-      ScaffoldMessenger.of(context).showIsland(
-        SnackBar(
-          content: Text(switch (newStatus) {
-            VisitStatus.completed => 'Marked as done',
-            VisitStatus.cancelled => 'Visit cancelled',
-            VisitStatus.missed => 'Marked as missed',
-            VisitStatus.scheduled => 'Marked as booked',
-          }),
-        ),
-      );
-      if (newStatus == VisitStatus.missed && mounted) {
-        // Does nothing unless this patient has a live session package.
-        await askPackageDeduction(
-          context,
-          ref,
-          patientId: _visit.patientId,
-          at: _visit.scheduledStart,
-        );
-      }
-    } catch (e) {
-      debugPrint('Couldnt update the status. Try again.: $e');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showIsland(
-        SnackBar(content: Text("Couldn't update the status. Try again.")),
-      );
-    } finally {
-      if (mounted) setState(() => _updatingStatus = false);
-    }
-  }
-
-  Future<void> _checkIntoQueue() async {
-    setState(() => _checkingIntoQueue = true);
-    try {
-      final repo = ref.read(queueRepositoryProvider);
-      final created = await repo.checkInVisit(_visit);
-      if (!mounted) return;
-      ref.invalidate(todaysQueueWithPatientsProvider);
-      ScaffoldMessenger.of(context).showIsland(
-        SnackBar(content: Text('Checked in as token ${created.tokenNumber}')),
-      );
-    } catch (e) {
-      debugPrint('Couldnt check in to the queue. Try again: $e');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showIsland(
-        SnackBar(content: Text("Couldn't check in to the queue. Try again.")),
-      );
-    } finally {
-      if (mounted) setState(() => _checkingIntoQueue = false);
-    }
-  }
-
   Future<void> _deleteVisit() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final confirm = await confirmDental(
       context,
       title: 'Remove this visit?',
@@ -171,14 +105,18 @@ class _DesktopSessionDetailsDialogState
 
     try {
       final repo = ref.read(visitRepositoryProvider);
-      await repo.softDeleteVisit(_visit.id);
+      final (_, undo) = await ref
+          .read(queueRepositoryProvider)
+          .undoable(
+            () => repo.softDeleteVisit(_visit.id),
+            visitIds: [_visit.id],
+            deletes: true,
+          );
+      AppNotices.undo('Appointment removed', undo?.apply, messenger: messenger);
       if (!mounted) return;
       ref.invalidate(visitsWithPatientsProvider);
       ref.invalidate(allVisitsWithPatientsProvider);
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(
-        context,
-      ).showIsland(const SnackBar(content: Text('Appointment removed.')));
     } catch (e) {
       debugPrint('Couldnt delete the appointment. Try agai: $e');
       if (!mounted) return;
@@ -241,6 +179,18 @@ class _DesktopSessionDetailsDialogState
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    // Follow the visit: a stage changed here or anywhere else shows at once.
+    ref.listen(visitsForPatientProvider(_visit.patientId), (_, next) {
+      for (final v in next.value ?? const <Visit>[]) {
+        if (v.id != _visit.id) continue;
+        final typing = _isNoteDirty;
+        setState(() => _visit = v);
+        final note = v.therapistNotes ?? '';
+        if (!typing && _notesController.text != note) {
+          _notesController.text = note;
+        }
+      }
+    });
     final patient = _patient;
     final isQueueEnabled = ref.watch(isQueueFeatureEnabledProvider);
     final queueEntries = isQueueEnabled
@@ -266,11 +216,6 @@ class _DesktopSessionDetailsDialogState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showQueue) ...[
-          _label('Queue'),
-          _panel(_queuePanel(queueEntry)),
-          const SizedBox(height: CruSpace.s20),
-        ],
         _label('Treatment'),
         _panel(
           Text(
@@ -304,23 +249,6 @@ class _DesktopSessionDetailsDialogState
           ),
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: CruSpace.s20),
-        _label('Status'),
-        CruSegmentedControl<VisitStatus>(
-          semanticLabel: 'Visit status',
-          segments: [
-            const CruSegment(VisitStatus.scheduled, 'Booked'),
-            const CruSegment(VisitStatus.completed, 'Done'),
-            const CruSegment(VisitStatus.cancelled, 'Cancelled'),
-            if (_visit.status == VisitStatus.missed)
-              const CruSegment(VisitStatus.missed, 'Missed'),
-          ],
-          selected: _visit.status,
-          onChanged: (s) {
-            if (_updatingStatus || s == _visit.status) return;
-            _changeStatus(s);
-          },
-        ),
       ],
     );
 
@@ -346,11 +274,12 @@ class _DesktopSessionDetailsDialogState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            VisitStageControl(visit: _visit),
+            const SizedBox(height: CruSpace.s12),
             Wrap(
               spacing: CruSpace.s6,
               runSpacing: CruSpace.s6,
               children: [
-                _statusPill(_visit.status, queueEntry?.entry),
                 CruPill(
                   text: _isHomeVisit ? 'Home visit' : 'In clinic',
                   icon: _isHomeVisit ? CruIcons.home : null,
@@ -426,24 +355,6 @@ class _DesktopSessionDetailsDialogState
   /// (red is only for allergies). When the visit has a token in today's
   /// queue the token decides (see [ApptsBuilder.statusFor]), so a patient who
   /// is waiting, in consultation or finished never reads "Booked".
-  Widget _statusPill(VisitStatus status, QueueEntry? token) {
-    final c = context.cru;
-    final (String text, Color bg, Color fg) = status == VisitStatus.cancelled
-        ? ('Cancelled', c.inset, c.label2)
-        : switch (ApptsBuilder.statusFor(_visit, token, DateTime.now())) {
-            ApptStatus.done => ('Done', c.greenTint, c.greenText),
-            ApptStatus.inConsultation => (
-              'In consultation',
-              c.accentTint,
-              c.accentText,
-            ),
-            ApptStatus.waiting => ('Waiting', c.amberTint, c.amberText),
-            ApptStatus.missed => ('Missed', c.amberTint, c.amberText),
-            ApptStatus.booked => ('Booked', c.inset, c.label2),
-          };
-    return CruPill(text: text, background: bg, foreground: fg);
-  }
-
   Widget _label(String text) {
     final c = context.cru;
     return Padding(
@@ -549,46 +460,6 @@ class _DesktopSessionDetailsDialogState
             ),
             onPressed: _openMaps,
           ),
-      ],
-    );
-  }
-
-  Widget _queuePanel(QueueEntryWithPatient? entry) {
-    final c = context.cru;
-    final String title;
-    final String? detail;
-    if (entry == null) {
-      title = 'Not checked in';
-      detail = null;
-    } else {
-      title = entry.entry.tokenNumber > 0
-          ? 'Token ${entry.entry.tokenNumber}'
-          : 'Checked in';
-      detail = 'In today’s queue.';
-    }
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: CruType.callout.tabular.tint(c.label)),
-              if (detail != null) ...[
-                const SizedBox(height: CruSpace.s2),
-                Text(detail, style: CruType.subhead.tint(c.label2)),
-              ],
-            ],
-          ),
-        ),
-        if (entry == null && _visit.status == VisitStatus.scheduled) ...[
-          const SizedBox(width: CruSpace.s12),
-          CruCapsuleButton(
-            label: _checkingIntoQueue ? 'Checking in…' : 'Check in',
-            icon: CruIcons.userCheck,
-            kind: CruCapsuleKind.surface,
-            onPressed: _checkingIntoQueue ? null : _checkIntoQueue,
-          ),
-        ],
       ],
     );
   }

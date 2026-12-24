@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
@@ -18,6 +19,15 @@ import 'dashboard_fixtures.dart';
 
 /// Records what the card asks of the queue; never touches a database.
 class _FakeQueue implements QueueRepository {
+  /// Runs the action as the real one does; nothing here to take back.
+  @override
+  Future<(T, RowUndo?)> undoable<T>(
+    Future<T> Function() action, {
+    Iterable<String> entryIds = const [],
+    Iterable<String> visitIds = const [],
+    bool deletes = false,
+  }) async => (await action(), null);
+
   final List<String> calls = [];
   Completer<void>? hold;
   Object? failWith;

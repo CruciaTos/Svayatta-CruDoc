@@ -3,9 +3,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
 import 'package:doctor_management_app/core/update/models/update_progress.dart';
@@ -77,6 +79,7 @@ typedef IslandServing = ({
   String detail,
 });
 typedef IslandUp = ({
+  String entryId,
   String name,
   String details,
   int waitMinutes,
@@ -127,6 +130,7 @@ IslandQueue _queueSlice(DashboardData d) {
     up: up == null
         ? null
         : (
+            entryId: up.entryId,
             name: up.name,
             details: up.details,
             waitMinutes: up.waitMinutes,
@@ -324,6 +328,7 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
 
   void _closeTransient() {
     _noticeTimer?.cancel();
+    if (_appNotice != null) AppNotices.clear();
     setState(() {
       _notice = null;
       _peek = false;
@@ -343,6 +348,20 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
   void _holdEnd() {
     if (widget.voice.available) widget.voice.onTalkEnd();
   }
+
+  /// A queue change from a peek: says [done], with Undo.
+  Future<void> _change(
+    Future<void> Function(QueueRepository repo) action,
+    String done,
+    List<String> entryIds,
+  ) => _act(() async {
+    final repo = ref.read(queueRepositoryProvider);
+    final (_, undo) = await repo.undoable(
+      () => action(repo),
+      entryIds: entryIds,
+    );
+    AppNotices.undo(done, undo?.apply);
+  });
 
   Future<void> _act(Future<void> Function() action) async {
     setState(() => _peek = false);
@@ -364,6 +383,8 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
     AppNotices.hosted = signedIn;
     _syncStatusBar(signedIn);
     if (!signedIn) return const SizedBox.shrink();
+    // Kept loaded: read when Start is tapped.
+    ref.watch(isPhysiotherapyProvider);
 
     final ctx = ref.watch(islandContextProvider);
     final geo = IslandGeometry.of(context);
@@ -415,6 +436,12 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
               onTap: !canTap
                   ? null
                   : () {
+                      // A near miss of Undo must not lose it: only a swipe
+                      // up closes this one early.
+                      if (kind == _K.notice &&
+                          (_appNotice?.countdown ?? false)) {
+                        return;
+                      }
                       MobileHaptics.tap();
                       _noticeTimer?.cancel();
                       setState(() {
@@ -432,6 +459,8 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
                 shape: shape,
                 lit: kind == _K.listening,
                 level: widget.voice.level,
+                countdown: (_appNotice?.countdown ?? false) ? _appNotice : null,
+                countdownShown: kind == _K.notice,
                 superellipse: geo.useSuperellipse,
                 child: _content(kind, ctx, geo, update),
               ),
@@ -1033,34 +1062,76 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
         ? '${n!.from} → ${n.to}'
         : null;
     final action = n?.actionLabel;
+    final second = n?.secondLabel;
+    final text = Text(
+      _notice!,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: MobileType.callout.tint(_white),
+    );
+    Widget button(
+      String label,
+      VoidCallback? run, {
+      bool filled = true,
+      double height = 36,
+      bool expand = false,
+    }) => _capsule(
+      label,
+      filled: filled,
+      height: height,
+      expand: expand,
+      onTap: () {
+        AppNotices.clear();
+        run?.call();
+      },
+    );
     return _grown(
       geo,
       left: _lead(_dot(_white60), change ?? 'CruDoc', _white60),
-      body: Row(
-        children: [
-          Expanded(
-            child: Text(
-              _notice!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: MobileType.callout.tint(_white),
+      body: action != null && second != null
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                text,
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: button(
+                        second,
+                        n?.onSecond,
+                        filled: false,
+                        height: 44,
+                        expand: true,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: button(
+                        action,
+                        n?.onAction,
+                        height: 44,
+                        expand: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: text),
+                if (action != null) ...[
+                  const SizedBox(width: 12),
+                  button(
+                    action,
+                    n?.onAction,
+                    height: n!.countdown ? 44 : 36,
+                  ),
+                ],
+              ],
             ),
-          ),
-          if (action != null) ...[
-            const SizedBox(width: 12),
-            _capsule(
-              action,
-              filled: true,
-              height: 36,
-              onTap: () {
-                final cur = _appNotice;
-                AppNotices.clear();
-                cur?.onAction?.call();
-              },
-            ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -1254,16 +1325,26 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
         filled: true,
         height: 40,
         glyph: CruIcons.play,
-        onTap: () => _act(() async {
-          if (serving?.entryId != null) {
-            await ref.read(queueRepositoryProvider).complete(serving!.entryId!);
-          }
+        onTap: () {
           if (serving == null && !up.isNextInCallOrder) {
+            setState(() => _peek = false);
             ref.read(mobileTabSwitcherProvider)?.call(MobileTab.schedule);
             return;
           }
-          await ref.read(queueRepositoryProvider).callAndStart();
-        }),
+          final done = serving?.entryId;
+          final concurrent = ref.read(isPhysiotherapyProvider);
+          _change(
+            (repo) async {
+              if (done != null) await repo.complete(done);
+              // Finishing may put someone else first: the queue decides.
+              await repo.callAndStart(allowConcurrent: concurrent);
+            },
+            done == null
+                ? 'Started with ${up.name}.'
+                : '${serving!.name} done. Started with ${up.name}.',
+            [?done, up.entryId],
+          );
+        },
       );
     } else if (serving != null) {
       title = serving.name;
@@ -1275,10 +1356,10 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
               filled: true,
               height: 40,
               glyph: CruIcons.check,
-              onTap: () => _act(
-                () => ref
-                    .read(queueRepositoryProvider)
-                    .complete(serving.entryId!),
+              onTap: () => _change(
+                (repo) => repo.complete(serving.entryId!),
+                '${serving.name} is done.',
+                [serving.entryId!],
               ),
             );
     } else {

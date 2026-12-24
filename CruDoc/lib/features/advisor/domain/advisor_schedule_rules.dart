@@ -183,7 +183,7 @@ extension _AdvisorScheduleRules on _Advisor {
       final id = q.patientId;
       if (q.status != QueueStatus.waiting ||
           q.queueDate != queueDateKeyFor(today) ||
-          !hasArrived(q, now)) {
+          !hasArrived(q)) {
         continue;
       }
       final waited = now.difference(q.checkedInAt).inMinutes;

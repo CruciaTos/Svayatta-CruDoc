@@ -309,7 +309,7 @@ class ExerciseDetailScreen extends ConsumerWidget {
                     action: 'Delete',
                   );
                   if (!ok) return;
-                  await deleteDentalRecord(ref, rec);
+                  await deleteDentalRecord(ref, rec, done: 'Exercise deleted');
                   if (context.mounted) Navigator.of(context).pop();
                 },
               ),

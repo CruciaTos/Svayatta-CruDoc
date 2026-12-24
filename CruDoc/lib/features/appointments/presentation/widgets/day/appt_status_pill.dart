@@ -5,7 +5,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// "Waiting · 8 min", "In consultation", "Booked", "Seen", "Missed".
+/// "Waiting · 8 min", "In consultation", "Booked", "Late", "Seen", "Missed".
 class ApptStatusPill extends StatelessWidget {
   const ApptStatusPill({super.key, required this.item});
 
@@ -34,7 +34,12 @@ class ApptStatusPill extends StatelessWidget {
         c.accentText,
         null,
       ),
-      ApptStatus.booked => ('Booked', c.inset, c.label2, null),
+      ApptStatus.booked => (
+        item.late ? 'Late' : 'Booked',
+        c.inset,
+        item.late ? c.label : c.label2,
+        null,
+      ),
       ApptStatus.done => ('Seen', c.greenTint, c.greenText, CruIcons.check),
       ApptStatus.missed => ('Missed', c.inset, c.label3, null),
     };

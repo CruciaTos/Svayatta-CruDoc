@@ -392,7 +392,7 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
     );
     if (!ok || !mounted) return;
     setState(() => _saving = true);
-    await deleteDentalRecord(ref, app.record);
+    await deleteDentalRecord(ref, app.record, done: 'Treatment entry deleted');
     if (mounted) Navigator.of(context).pop();
   }
 

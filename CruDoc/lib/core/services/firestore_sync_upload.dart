@@ -139,6 +139,10 @@ extension _FirestoreSyncUpload on FirestoreSyncService {
       if (rowDoctorId != null && rowDoctorId != doctorId) continue;
       if (_refusedThisRun.contains('$collection/$id')) continue;
       if (hold.contains(id)) continue;
+      if (row['pendingDelete'] == 1 &&
+          FirestoreSyncService._heldDeletes.containsKey('$collection/$id')) {
+        continue;
+      }
 
       final ref = _firestore.collection(collection).doc(id);
       final pendingDelete = row['pendingDelete'] == 1;
@@ -560,6 +564,9 @@ extension _FirestoreSyncUpload on FirestoreSyncService {
           'priority': row['priority'] as String? ?? 'normal',
           'reason': row['reason'] as String?,
           'checkedInAt': _timestampFromMillis(row['checkedInAt']),
+          'arrivedAt': row['arrivedAt'] == null
+              ? null
+              : _timestampFromMillis(row['arrivedAt']),
           'calledAt': row['calledAt'] == null
               ? null
               : _timestampFromMillis(row['calledAt']),

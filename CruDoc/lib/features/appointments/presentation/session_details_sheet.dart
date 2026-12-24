@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
@@ -23,33 +24,8 @@ import 'package:doctor_management_app/features/revenue/presentation/desktop_crea
 import 'package:doctor_management_app/features/scribe/presentation/prescription_generation_sheet.dart';
 import 'package:doctor_management_app/features/appointments/presentation/desktop_session_details_dialog.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
 export 'package:doctor_management_app/features/appointments/presentation/desktop_session_details_dialog.dart';
-
-Color _colorForStatus(VisitStatus status, CruColors c) {
-  switch (status) {
-    case VisitStatus.scheduled:
-      return c.accent;
-    case VisitStatus.completed:
-      return c.green;
-    case VisitStatus.cancelled:
-      return c.redText;
-    case VisitStatus.missed:
-      return c.amber;
-  }
-}
-
-String _labelForStatus(VisitStatus status) {
-  switch (status) {
-    case VisitStatus.scheduled:
-      return 'Scheduled';
-    case VisitStatus.completed:
-      return 'Completed';
-    case VisitStatus.cancelled:
-      return 'Cancelled';
-    case VisitStatus.missed:
-      return 'Missed';
-  }
-}
 
 /// Opens the session-details bottom sheet for [vw].
 ///
@@ -183,7 +159,7 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
           ],
         ),
         content: Text(
-          'Are you sure you want to delete this appointment? It will be removed permanently.',
+          'It is taken off the schedule.',
           style: CruType.text.tint(c.label),
         ),
         actions: [
@@ -200,14 +176,23 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
     if (confirm == true && mounted) {
       try {
         final repo = ref.read(visitRepositoryProvider);
-        await repo.softDeleteVisit(_visit.id);
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        final (_, undo) = await ref
+            .read(queueRepositoryProvider)
+            .undoable(
+              () => repo.softDeleteVisit(_visit.id),
+              visitIds: [_visit.id],
+              deletes: true,
+            );
+        AppNotices.undo(
+          'Appointment deleted',
+          undo?.apply,
+          messenger: messenger,
+        );
         if (!mounted) return;
         ref.invalidate(visitsForPatientProvider(_visit.patientId));
         ref.invalidate(upcomingVisitsProvider);
         ref.invalidate(lastVisitPerPatientProvider);
-        ScaffoldMessenger.of(
-          context,
-        ).showIsland(const SnackBar(content: Text('Appointment deleted.')));
         Navigator.pop(context);
       } catch (e) {
         debugPrint('delete appointment failed: $e');
@@ -279,8 +264,19 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    // Follow the visit: a stage changed here or anywhere else shows at once.
+    ref.listen(visitsForPatientProvider(_visit.patientId), (_, next) {
+      for (final v in next.value ?? const <Visit>[]) {
+        if (v.id != _visit.id) continue;
+        final typing = _noteDirty;
+        setState(() => _visit = v);
+        final note = v.therapistNotes ?? '';
+        if (!typing && _notesController.text != note) {
+          _notesController.text = note;
+        }
+      }
+    });
     final patient = _patient;
-    final statusColor = _colorForStatus(_visit.status, c);
     final isPaid = _visit.isPaid;
 
     return Padding(
@@ -322,10 +318,6 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
               spacing: CruSpace.s8,
               runSpacing: CruSpace.s8,
               children: [
-                _StatusPill(
-                  color: statusColor,
-                  label: _labelForStatus(_visit.status),
-                ),
                 if (patient != null)
                   _InfoPill(
                     icon: PhosphorIconsRegular.user,
@@ -340,6 +332,8 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: CruSpace.s20),
+            VisitStageControl(visit: _visit),
             const SizedBox(height: CruSpace.s20),
             // One card: when, how long, the phone, and the WhatsApp state.
             Container(
@@ -543,39 +537,6 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
 }
 
 // ---------- Shared small pieces ----------
-
-class _StatusPill extends StatelessWidget {
-  final Color color;
-  final String label;
-  const _StatusPill({required this.color, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: CruSpace.s10,
-        vertical: CruSpace.s6,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(CruRadius.full),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-          ),
-          const SizedBox(width: CruSpace.s6),
-          Text(label, style: CruType.caption.w700.tint(color)),
-        ],
-      ),
-    );
-  }
-}
 
 class _InfoPill extends StatelessWidget {
   final IconData icon;

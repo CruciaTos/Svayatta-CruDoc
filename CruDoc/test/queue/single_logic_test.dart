@@ -55,7 +55,8 @@ Visit _visit(
 );
 
 /// A token. [visit] links it to a booked visit (and so to its patient);
-/// without it the token is a walk-in.
+/// without it the token is a walk-in. A booked patient whose [checkedIn] has
+/// come was checked in then, unless [late].
 QueueEntry _token(
   String id, {
   required int token,
@@ -64,6 +65,7 @@ QueueEntry _token(
   String? visit,
   DateTime? checkedIn,
   bool deleted = false,
+  bool late = false,
 }) => QueueEntry(
   id: id,
   patientId: visit == null ? null : 'p-$visit',
@@ -74,6 +76,9 @@ QueueEntry _token(
   priority: priority,
   linkedVisitId: visit,
   checkedInAt: checkedIn ?? _at(9),
+  arrivedAt: visit == null || late || (checkedIn ?? _at(9)).isAfter(_now)
+      ? null
+      : checkedIn ?? _at(9),
   isDeleted: deleted,
   createdAt: _created,
   updatedAt: _created,
@@ -157,6 +162,17 @@ final _scenarios = <_Scenario>[
     apptStatus: {'v1': ApptStatus.booked},
     // Nobody booked is callable, so the Schedule opens the next upcoming one.
     selectedVisit: 'v1',
+  ),
+  _Scenario(
+    'a booking past its time, not checked in, is late: not next, nor waiting',
+    entries: [
+      _token('a', token: 1, visit: 'v1', checkedIn: _at(9), late: true),
+      _token('b', token: 2),
+    ],
+    visits: [_visit('v1', hour: 9)],
+    nextEntry: 'b',
+    waiting: 1,
+    apptStatus: {'v1': ApptStatus.booked},
   ),
   _Scenario(
     'only a future booking: nobody is next',
@@ -325,7 +341,6 @@ void main() {
       test('callOrder (what callNext calls)', () {
         final order = callOrder(
           s.entries,
-          _now,
           visitStatuses: _statuses(s.visits),
         );
         expect(order.firstOrNull?.id, s.nextEntry);
@@ -363,7 +378,7 @@ void main() {
         final waitingItems = items.where((i) => i.callRank != null).toList();
         expect(
           waitingItems.length,
-          callOrder(live, _now, visitStatuses: _statuses(s.visits))
+          callOrder(live, visitStatuses: _statuses(s.visits))
               .where((e) => items.any((i) => i.visit.id == e.linkedVisitId))
               .length,
         );
@@ -386,7 +401,6 @@ void main() {
       test('assistant listing and waiting count', () {
         final listing = queueListing(
           s.entries,
-          _now,
           visitStatuses: _statuses(s.visits),
           waitingOnly: true,
         );
@@ -398,7 +412,7 @@ void main() {
         expect(ready, hasLength(s.waiting));
         // "Expected" ones are only bookings that have not arrived.
         for (final l in listing.where((l) => l.expected)) {
-          expect(hasArrived(l.entry, _now), isFalse);
+          expect(hasArrived(l.entry), isFalse);
         }
       });
     });
@@ -413,7 +427,7 @@ void main() {
         token: 2,
         visit: 'v2',
         checkedIn: _at(13),
-      ).copyWith(checkedInAt: _at(10)),
+      ).copyWith(checkedInAt: _at(10), arrivedAt: _at(10)),
     ];
     final visits = [_visit('v1', hour: 9), _visit('v2', hour: 13)];
 

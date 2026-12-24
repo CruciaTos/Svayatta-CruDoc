@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
@@ -29,6 +30,7 @@ class MedicineDetailScreen extends ConsumerWidget {
   final MedicineModel medicine;
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final ok = await confirmDental(
       context,
       title: 'Delete ${medicine.name}?',
@@ -36,12 +38,19 @@ class MedicineDetailScreen extends ConsumerWidget {
       action: 'Delete',
     );
     if (!ok) return;
-    await ref.read(inventoryRepositoryProvider).deleteMedicine(medicine.id);
+    final repo = ref.read(inventoryRepositoryProvider);
+    final undo = await RowUndo.deletion(
+      'medicines',
+      medicine.id,
+      () => repo.deleteMedicine(medicine.id),
+    );
+    AppNotices.undo(
+      '${medicine.name} deleted',
+      undo?.apply,
+      messenger: messenger,
+    );
     if (!context.mounted) return;
     Navigator.pop(context);
-    ScaffoldMessenger.of(
-      context,
-    ).showIsland(SnackBar(content: Text('${medicine.name} deleted')));
   }
 
   @override

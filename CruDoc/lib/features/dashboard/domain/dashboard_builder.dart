@@ -167,12 +167,6 @@ _ScheduleResult _buildSchedule({
   // Row id -> group id, for patients seen together.
   final groupOf = <String, String>{};
 
-  // A booked visit checked into the queue enters with status "waiting"
-  // and checkedInAt = its appointment time, before the patient arrives.
-  // There's no arrival timestamp, so it only counts as waiting once that
-  // time has passed, and the wait is measured from the appointment time.
-  bool arrived(QueueEntry e) => hasArrived(e, now);
-
   for (final e in todaysEntries) {
     final visit = e.linkedVisitId == null ? null : visitsById[e.linkedVisitId];
     final patient = e.patientId == null ? null : patientsById[e.patientId];
@@ -184,7 +178,7 @@ _ScheduleResult _buildSchedule({
       QueueStatus.completed => ScheduleStatus.done,
       QueueStatus.skipped => ScheduleStatus.skipped,
       QueueStatus.waiting =>
-        arrived(e) ? ScheduleStatus.waiting : ScheduleStatus.booked,
+        hasArrived(e) ? ScheduleStatus.waiting : ScheduleStatus.booked,
       QueueStatus.cancelled => ScheduleStatus.missed, // filtered above
     };
     final group = e.groupId ?? visit?.groupId;
@@ -202,6 +196,10 @@ _ScheduleResult _buildSchedule({
         waitMinutes: status == ScheduleStatus.waiting
             ? _minutesBetween(e.checkedInAt, now)
             : null,
+        late:
+            status == ScheduleStatus.booked &&
+            visit != null &&
+            visit.scheduledStart.isBefore(now),
         tokenNumber: e.tokenNumber > 0 ? e.tokenNumber : null,
         patient: patient,
         queueEntryId: e.id,
@@ -270,7 +268,6 @@ _ScheduleResult _buildSchedule({
   // consultation" calls the patient shown.
   final waiting = callOrder(
     todaysEntries,
-    now,
     visitStatuses: {for (final v in activeVisits) v.id: v.status},
   );
   // Should two be active at once (physio runs them side by side), name one
@@ -514,6 +511,7 @@ void _groupSchedule(List<ScheduleItem> items, Map<String, String> groupOf) {
         reason: reasons.isEmpty ? null : reasons.join(' · '),
         kindLabel: i.kindLabel,
         waitMinutes: i.waitMinutes,
+        late: i.late,
         tokenNumber: i.tokenNumber,
         patient: i.patient,
         queueEntryId: i.queueEntryId,

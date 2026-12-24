@@ -161,7 +161,7 @@ class _HepBuilderScreenState extends ConsumerState<HepBuilderScreen> {
       action: 'Delete',
     );
     if (!ok || !mounted) return;
-    await deleteDentalRecord(ref, saved.record);
+    await deleteDentalRecord(ref, saved.record, done: 'Program deleted');
     if (mounted) Navigator.of(context).pop();
   }
 

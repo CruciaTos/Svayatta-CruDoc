@@ -176,6 +176,7 @@ class _AdviceIslandWatcherState extends ConsumerState<AdviceIslandWatcher> {
             },
           ),
         ),
+        waits: true,
       );
       await prefs.setStringList(_key, [today, ...seen, next.id]);
     } finally {

@@ -226,7 +226,9 @@ class QueueEntryWithPatient {
       effectiveTokenStatus(entry, linkedVisit?.status);
 
   /// True when this entry corresponds to a pre-booked clinic appointment.
-  bool get isPrebooked => entry.isPrebooked || linkedVisit != null;
+  bool get isPrebooked =>
+      entry.isPrebooked ||
+      (linkedVisit != null && linkedVisit!.id != entry.walkInVisitId);
 
   /// The scheduled appointment time if pre-booked.
   DateTime? get appointmentTime =>
@@ -336,11 +338,15 @@ final periodQueueUnfilteredProvider = Provider<AsyncValue<List<QueueEntryWithPat
   if (isAppointmentsEnabled) {
     // Every live token, not only the ones inside the period: a visit that
     // already has a token (whatever its check-in time) is never checked in
-    // again just because its token falls outside the period.
-    final queuedVisitIds = allEntries
-        .map((e) => e.linkedVisitId)
-        .whereType<String>()
-        .toSet();
+    // again just because its token falls outside the period. Only a token
+    // left on a day the visit has moved away from doesn't count.
+    final queuedVisitIds = {
+      for (final e in allEntries)
+        if (e.linkedVisitId case final id?)
+          if (visitsById[id] == null ||
+              !isLeftBehind(e, visitsById[id]!.scheduledStart))
+            id,
+    };
 
     final clinicVisitsInPeriod = allVisits.where((v) {
       if (v.visitType != VisitType.clinic) return false;
@@ -435,7 +441,6 @@ final callableQueueProvider = Provider<List<QueueEntryWithPatient>>((ref) {
   final byId = {for (final i in real) i.entry.id: i};
   final order = callOrder(
     [for (final i in real) i.entry],
-    now,
     visitStatuses: {
       for (final i in real)
         if (i.linkedVisit != null) i.linkedVisit!.id: i.linkedVisit!.status,

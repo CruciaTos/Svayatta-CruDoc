@@ -222,7 +222,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
       ),
     );
     if (confirm != true || !mounted) return;
-    await deleteDentalRecord(ref, r.record);
+    await deleteDentalRecord(ref, r.record, done: 'Repertorization deleted');
     if (!mounted) return;
     if (_editing?.id == r.id) setState(() => _editing = null);
   }

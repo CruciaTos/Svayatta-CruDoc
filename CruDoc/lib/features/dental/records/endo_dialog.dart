@@ -356,7 +356,7 @@ class _EndoDialogState extends ConsumerState<_EndoDialog> {
       action: 'Delete',
     );
     if (!ok || !mounted) return;
-    await deleteDentalRecord(ref, e);
+    await deleteDentalRecord(ref, e, done: 'Endo record deleted');
     if (mounted) Navigator.of(context).pop();
   }
 

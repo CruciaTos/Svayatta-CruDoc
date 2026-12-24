@@ -55,7 +55,7 @@ abstract final class PatientsBuilder {
       }
       if (v.status == VisitStatus.scheduled) {
         if (started) {
-          unrecorded ??= v;
+          if (v.scheduledStart.isBefore(_day(now))) unrecorded ??= v;
         } else {
           next = v; // newest-first order: the last one seen is the soonest
         }
@@ -235,7 +235,8 @@ abstract final class PatientsBuilder {
         VisitStatus.cancelled => VisitRowStatus.cancelled,
         VisitStatus.missed => VisitRowStatus.missed,
         VisitStatus.scheduled =>
-          v.scheduledStart.isAfter(now)
+          // Today's visit may still be waiting or under way.
+          !v.scheduledStart.isBefore(_day(now))
               ? VisitRowStatus.booked
               : VisitRowStatus.notRecorded,
       };

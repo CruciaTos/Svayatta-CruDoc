@@ -470,7 +470,7 @@ List<AiTool> workflowTools() => [
     name: 'mark_arrived',
     description:
         'Mark a waiting token as arrived now (for a pre-booked patient who '
-        'has walked in before their slot). Use entryId from list_queue.',
+        'has come in, before or after their slot). Use entryId from list_queue.',
     group: AiToolGroup.queue,
     risk: AiToolRisk.write,
     permission: ClinicPermission.schedule,

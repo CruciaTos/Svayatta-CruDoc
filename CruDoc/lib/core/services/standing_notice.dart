@@ -131,7 +131,7 @@ List<StandingEntry> planStandingNotice({
   // came and wait (the dashboard's waiting), by visit.
   final visitStatuses = {for (final v in visits) v.id: v.status};
   final waitingHere = {
-    for (final e in callOrder(todaysQueue, now, visitStatuses: visitStatuses))
+    for (final e in callOrder(todaysQueue, visitStatuses: visitStatuses))
       ?e.linkedVisitId,
   };
   final servingHere = {

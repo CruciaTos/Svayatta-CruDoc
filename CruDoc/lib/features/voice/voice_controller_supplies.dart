@@ -154,7 +154,8 @@ extension _VoiceControllerSupplies on VoiceController {
             text: text,
             actionLabel: 'Undo',
             onAction: () => unawaited(_undoUse(r.undo, p)),
-            duration: const Duration(seconds: 8),
+            duration: AppNotices.undoTime,
+          countdown: true,
           ),
         );
       }

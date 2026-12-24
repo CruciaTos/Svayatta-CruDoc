@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/presentation/add_patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_details_view.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
+import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
 import 'package:doctor_management_app/features/queue/presentation/check_in_dialog.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
@@ -265,11 +266,18 @@ abstract final class DashboardActions {
     if (!_inFlight.add('start:${upNext.entryId}')) return;
     final repo = ref.read(queueRepositoryProvider);
     try {
-      await repo.callAndStart(
-        entryId: upNext.entryId,
-        allowConcurrent: allowConcurrent,
+      final (_, undo) = await repo.undoable(
+        () => repo.callAndStart(
+          entryId: upNext.entryId,
+          allowConcurrent: allowConcurrent,
+        ),
+        entryIds: [upNext.entryId],
       );
-      say('Started consultation with ${upNext.name}.');
+      AppNotices.undo(
+        'Started consultation with ${upNext.name}.',
+        undo?.apply,
+        messenger: messenger,
+      );
     } on QueueException catch (e) {
       say(e.message);
     } catch (e, st) {
@@ -293,7 +301,9 @@ abstract final class DashboardActions {
     if (id == null) return Future.value();
     return _run(
       context,
-      () => ref.read(queueRepositoryProvider).complete(id),
+      ref,
+      id,
+      (repo) => repo.complete(id),
       'Finished with ${u.servingName}.',
       key: 'finish:$id',
     );
@@ -310,7 +320,9 @@ abstract final class DashboardActions {
     if (id == null) return Future.value();
     return _run(
       context,
-      () => ref.read(queueRepositoryProvider).releaseCalled(id),
+      ref,
+      id,
+      (repo) => repo.releaseCalled(id),
       '${u.servingName} is back in the line.',
       key: 'release:$id',
     );
@@ -319,7 +331,9 @@ abstract final class DashboardActions {
   static Future<void> skip(BuildContext context, WidgetRef ref, UpNextData u) =>
       _run(
         context,
-        () => ref.read(queueRepositoryProvider).skip(u.entryId),
+        ref,
+        u.entryId,
+        (repo) => repo.skip(u.entryId),
         '${u.name} moved out of the line. Requeue from the Queue screen.',
         key: 'skip:${u.entryId}',
       );
@@ -330,24 +344,31 @@ abstract final class DashboardActions {
     UpNextData u,
   ) => _run(
     context,
-    () => ref.read(queueRepositoryProvider).cancel(u.entryId),
+    ref,
+    u.entryId,
+    (repo) => repo.cancel(u.entryId),
     'Token cancelled for ${u.name}.',
     key: 'cancel:${u.entryId}',
   );
 
+  /// Changes token [id] and says [done], with Undo.
   static Future<void> _run(
     BuildContext context,
-    Future<void> Function() action,
+    WidgetRef ref,
+    String id,
+    Future<void> Function(QueueRepository repo) action,
     String done, {
-    String? key,
+    required String key,
   }) async {
-    if (key != null && !_inFlight.add(key)) return;
+    if (!_inFlight.add(key)) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final repo = ref.read(queueRepositoryProvider);
     try {
-      await action();
-      messenger?.showIsland(
-        SnackBar(content: Text(done), behavior: SnackBarBehavior.floating),
+      final (_, undo) = await repo.undoable(
+        () => action(repo),
+        entryIds: [id],
       );
+      AppNotices.undo(done, undo?.apply, messenger: messenger);
     } catch (e, st) {
       debugPrint('queue action failed: $e\n$st');
       messenger?.showIsland(
@@ -361,7 +382,7 @@ abstract final class DashboardActions {
         ),
       );
     } finally {
-      if (key != null) _inFlight.remove(key);
+      _inFlight.remove(key);
     }
   }
 }

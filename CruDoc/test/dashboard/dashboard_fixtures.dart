@@ -111,6 +111,8 @@ QueueEntry _token(
       status: status,
       reason: reason,
       checkedInAt: checkedIn,
+      // Everyone in these fixtures was checked in at that time.
+      arrivedAt: checkedIn,
       linkedVisitId: visitId,
       createdAt: checkedIn,
       updatedAt: checkedIn,

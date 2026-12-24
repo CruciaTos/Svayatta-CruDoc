@@ -307,7 +307,7 @@ class _ProtocolDialogState extends ConsumerState<_ProtocolDialog> {
       action: 'Delete',
     );
     if (!ok || !mounted) return;
-    await deleteDentalRecord(ref, e);
+    await deleteDentalRecord(ref, e, done: 'Protocol deleted');
     if (mounted) Navigator.of(context).pop();
   }
 

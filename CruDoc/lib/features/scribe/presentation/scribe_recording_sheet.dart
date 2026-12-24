@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart'
     show confirmDental;
@@ -88,10 +91,22 @@ class ScribeRecordingSheet extends ConsumerStatefulWidget {
 class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
   late final ScribeSessionController _session;
   bool _closed = false;
+  StreamSubscription<String>? _undone;
 
   @override
   void initState() {
     super.initState();
+    // The call-in that opened this was a mistake and has been undone. A
+    // conversation already recorded is never thrown away for it.
+    _undone = QueueRepository.consultationUndone.listen((id) {
+      if (mounted &&
+          id == widget.queueEntryId &&
+          !_session.hasUnsavedConversation &&
+          _session.phase == ScribeSessionPhase.ready &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
+        _close();
+      }
+    });
     _session = ScribeSessionController(
       visit: widget.visit,
       processingService: ref.read(scribeProcessingServiceProvider),
@@ -104,6 +119,7 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
 
   @override
   void dispose() {
+    _undone?.cancel();
     _session
       ..removeListener(_onSessionChanged)
       ..dispose();

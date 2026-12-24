@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/features/advisor/presentation/urgent_admit.dart';
+import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
@@ -71,6 +74,17 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
     super.dispose();
   }
 
+  /// The doctor [patientId] is booked with today, or null.
+  String? _bookedDoctor(String patientId) {
+    for (final v in ref.read(todaysVisitsProvider).value ?? const <Visit>[]) {
+      if (v.patientId != patientId || v.visitType != VisitType.clinic) continue;
+      return v.attendingDoctorUid.isEmpty
+          ? ClinicSession.instance.tenantId
+          : v.attendingDoctorUid;
+    }
+    return null;
+  }
+
   Future<void> _submitCheckIn() async {
     setState(() => _errorMessage = null);
     // A walk-in needs a name; the field says so.
@@ -79,7 +93,8 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
 
     try {
       final repo = ref.read(queueRepositoryProvider);
-      QueueEntry created;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      Future<QueueEntry> Function() checkIn;
 
       if (_isRegistered) {
         if (_selectedPatient == null) {
@@ -87,8 +102,9 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
             'Please select a registered patient from the list.',
           );
         }
-        created = await repo.checkIn(
-          patientId: _selectedPatient!.id,
+        final patientId = _selectedPatient!.id;
+        checkIn = () => repo.checkIn(
+          patientId: patientId,
           reason: _reasonController.text.trim(),
           priority: _priority,
           attendingDoctorUid: _attendingDoctorUid,
@@ -100,7 +116,7 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
             'Please enter the walk-in patient\'s name.',
           );
         }
-        created = await repo.checkIn(
+        checkIn = () => repo.checkIn(
           walkInName: walkInName,
           walkInPhone: _walkInPhoneController.text.trim(),
           reason: _reasonController.text.trim(),
@@ -109,6 +125,18 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
         );
       }
 
+      final name = _isRegistered
+          ? _selectedPatient!.fullName
+          : _walkInNameController.text.trim();
+      final (created, undo) = await repo.undoable(checkIn);
+      // An urgent admission says its own piece.
+      if (created.priority != QueuePriority.urgent) {
+        AppNotices.undo(
+          '$name is checked in: Token #${created.tokenNumber}',
+          undo?.apply,
+          messenger: messenger,
+        );
+      }
       if (!mounted) return;
       Navigator.of(context).pop(created);
     } on QueueException catch (e) {
@@ -132,6 +160,8 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final patientsAsync = ref.watch(patientsStreamProvider);
+    // Kept loaded: read when a patient is picked.
+    ref.watch(todaysVisitsProvider);
     final allPatients = patientsAsync.value ?? const <Patient>[];
 
     final doctorsAsync = ref.watch(clinicDoctorsProvider);
@@ -270,6 +300,10 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
                             setState(() {
                               _selectedPatient = patient;
                               _errorMessage = null;
+                              // Booked today: with the doctor they booked.
+                              _attendingDoctorUid =
+                                  _bookedDoctor(patient.id) ??
+                                  _attendingDoctorUid;
                             });
                           },
                           optionsViewBuilder: (context, onSelected, options) {

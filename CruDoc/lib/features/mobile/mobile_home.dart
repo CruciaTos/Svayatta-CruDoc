@@ -37,6 +37,7 @@ import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
+import 'package:doctor_management_app/features/queue/domain/visit_stage.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -146,10 +147,18 @@ void _navigateDesktopTab(WidgetRef ref, int desktopTab) =>
 ScheduleItem? _serving(DashboardData data) => data.serving;
 
 /// The next booked arrival when no one is waiting: the dashboard's
-/// `nextBooking` (the earliest visit today not yet here and not in the
-/// past), with its row. A checked-in visit is in the queue instead, so no
-/// one shows twice.
+/// How long after their time a patient not checked in is still the one
+/// expected next. After that they are only in the Schedule, marked Late.
+const _kLateShown = Duration(minutes: 30);
+
+/// The visit expected next, with its row: the last one just gone past its
+/// time without the patient, else `nextBooking` (the earliest still to
+/// come). A checked-in visit is in the queue instead, so no one shows twice.
 ScheduleItem? _nextBooked(DashboardData data) {
+  final late = (data.schedule ?? const <ScheduleItem>[])
+      .where((s) => s.late && data.now.difference(s.time) <= _kLateShown)
+      .lastOrNull;
+  if (late != null) return late;
   final at = data.nextBooking;
   if (at == null) return null;
   return (data.schedule ?? const <ScheduleItem>[])
@@ -184,27 +193,24 @@ class _NowCard extends ConsumerWidget {
     UpNextData? next,
   ) async {
     final repo = ref.read(queueRepositoryProvider);
-    try {
-      if (serving.queueEntryId != null) {
-        await repo.complete(serving.queueEntryId!);
-      }
-      if (next == null) {
-        if (context.mounted) mobileSay(context, '${serving.firstName} done.');
-        return;
-      }
-      await repo.callAndStart(entryId: next.entryId);
-      if (context.mounted) {
-        mobileSay(
-          context,
-          '${serving.firstName} done. Started with ${next.name}.',
+    final concurrent = ref.read(isPhysiotherapyProvider);
+    final done = serving.queueEntryId;
+    await mobileQueueAction(
+      context,
+      repo,
+      () async {
+        if (done != null) await repo.complete(done);
+        if (next == null) return;
+        await repo.callAndStart(
+          entryId: next.entryId,
+          allowConcurrent: concurrent,
         );
-      }
-    } catch (e, st) {
-      debugPrint('queue update failed: $e\n$st');
-      if (context.mounted) {
-        mobileSay(context, "Couldn't update the queue. Try again.");
-      }
-    }
+      },
+      next == null
+          ? '${serving.firstName} done.'
+          : '${serving.firstName} done. Started with ${next.name}.',
+      entryIds: [?done, ?next?.entryId],
+    );
   }
 
   void _more(BuildContext context, WidgetRef ref, UpNextData u) {
@@ -231,7 +237,7 @@ class _NowCard extends ConsumerWidget {
           ),
         MobileSheetAction(
           label: 'Not here yet',
-          detail: 'Moves them out of the line; requeue from Schedule',
+          detail: 'Moves them out of the line; bring them back from Schedule',
           icon: CruIcons.clock,
           tone: MobileTone.amber,
           onTap: () => DashboardActions.skip(context, ref, u),
@@ -538,18 +544,19 @@ class _BookedCard extends ConsumerWidget {
       mobileSay(context, 'Open Schedule to check ${item.firstName} in.');
       return;
     }
-    try {
-      final repo = ref.read(queueRepositoryProvider);
-      for (final m in appt.members.isEmpty ? [appt] : appt.members) {
-        await repo.checkInVisit(m.visit);
-      }
-      if (context.mounted) mobileSay(context, '${item.firstName} checked in.');
-    } catch (e, st) {
-      debugPrint('check-in failed: $e\n$st');
-      if (context.mounted) {
-        mobileSay(context, "Couldn't check in. Try again.");
-      }
-    }
+    final repo = ref.read(queueRepositoryProvider);
+    final people = appt.members.isEmpty ? [appt] : appt.members;
+    await mobileQueueAction(
+      context,
+      repo,
+      () async {
+        for (final m in people) {
+          await repo.moveVisitToStage(m.visit, VisitStage.waiting);
+        }
+      },
+      '${item.firstName} checked in.',
+      visitIds: [for (final m in people) m.id],
+    );
   }
 
   /// Start visit: open Google Maps at the home address, then check in.
@@ -597,7 +604,6 @@ class _BookedCard extends ConsumerWidget {
     final home = item.kindLabel == 'Home visit';
     final soft = home ? _VisitInk.accent : onInk.label2;
     final late = item.time.isBefore(now);
-    final checkedIn = item.queueEntryId != null;
     final p = item.patient;
     final details = [?item.ageSex, ?item.reason].join(' · ');
     return _Glow(
@@ -653,32 +659,22 @@ class _BookedCard extends ConsumerWidget {
                   ],
                   const SizedBox(height: CruSpace.s12),
                   _InkPill(
-                    checkedIn
-                        ? 'Checked in · due ${DashFormat.time(item.time)}'
-                        : late
+                    late
                         ? 'Running late · was due ${DashFormat.time(item.time)}'
                         : 'At ${DashFormat.time(item.time)}',
-                    color: checkedIn
-                        ? onInk.label
-                        : late
-                        ? onInk.amberText
-                        : onInk.label,
-                    icon: checkedIn ? CruIcons.check : CruIcons.clock,
+                    color: late ? onInk.amberText : onInk.label,
+                    icon: CruIcons.clock,
                   ),
-                  // Already checked in early (a token exists, but the booked
-                  // time hasn't come): nothing left to tap here.
-                  if (!checkedIn) ...[
-                    const SizedBox(height: CruSpace.s16),
-                    _InkButton(
-                      label: home
-                          ? 'Start visit'
-                          : 'Check in ${item.firstName}',
-                      icon: home ? CruIcons.play : CruIcons.userCheck,
-                      onPressed: () => home
-                          ? _startVisit(context, ref)
-                          : _checkIn(context, ref),
-                    ),
-                  ],
+                  // Every booking gets a token by itself, so having one says
+                  // nothing about being here: only checking in does.
+                  const SizedBox(height: CruSpace.s16),
+                  _InkButton(
+                    label: home ? 'Start visit' : 'Check in ${item.firstName}',
+                    icon: home ? CruIcons.play : CruIcons.userCheck,
+                    onPressed: () => home
+                        ? _startVisit(context, ref)
+                        : _checkIn(context, ref),
+                  ),
                 ],
               ),
             ),

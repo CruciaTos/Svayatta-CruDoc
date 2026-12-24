@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/todos/data/todo.dart';
+import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/config/money_tracking.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -614,8 +616,13 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       case AdviceDo.editPatient:
         await PatientActions.edit(context, ref, patient!);
       case AdviceDo.requeue:
+        final queue = ref.read(queueRepositoryProvider);
         await _solve(i, 'Back in queue', () async {
-          await ref.read(queueRepositoryProvider).requeue(row.refId!);
+          final (_, undo) = await queue.undoable(
+            () => queue.requeue(row.refId!),
+            entryIds: [row.refId!],
+          );
+          return undo?.apply;
         });
       case AdviceDo.finishTask:
         final todo = (ref.read(myTodosProvider).value ?? const [])
@@ -626,7 +633,12 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
           setState(() => _notice = "Couldn't find this task.");
           return;
         }
-        await _solve(i, 'Done', () => todos.complete(todo));
+        await _solve(i, 'Done', () async {
+          await todos.complete(todo);
+          return () => todo.repeat == TodoRepeat.none
+              ? todos.reopen(todo)
+              : todos.undoRepeat(todo);
+        });
       case AdviceDo.askCuro:
         await feedback.recordActed(widget.advice.kind);
         if (!mounted) return;
@@ -641,14 +653,28 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
     }
   }
 
-  /// Runs one change and marks the row with [label].
-  Future<void> _solve(int i, String label, Future<void> Function() run) async {
+  /// Runs one change and marks the row with [label]. [run] returns how to
+  /// take it back, if it can be.
+  Future<void> _solve(
+    int i,
+    String label,
+    Future<Future<void> Function()?> Function() run,
+  ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final title = _rows[i].title;
     setState(() {
       _busy = true;
       _notice = null;
     });
     try {
-      await run();
+      final undo = await run();
+      if (undo != null) {
+        AppNotices.undo('$title: $label', () async {
+          await undo();
+          if (mounted) setState(() => _solved.remove(i));
+        }, messenger: messenger);
+      }
+      if (!mounted) return;
       await ref
           .read(adviceConfidenceFeedbackProvider.notifier)
           .recordActed(widget.advice.kind);
@@ -693,11 +719,14 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       );
       if (ok != true || !mounted) return;
     }
-    await _solve(
-      i,
-      'Done',
-      () => repo.updateStatus(visit.id, VisitStatus.completed),
-    );
+    final queue = ref.read(queueRepositoryProvider);
+    await _solve(i, 'Done', () async {
+      final (_, undo) = await queue.undoable(
+        () => repo.updateStatus(visit.id, VisitStatus.completed),
+        visitIds: [visit.id],
+      );
+      return undo?.apply;
+    });
   }
 
   Future<void> _reschedule(int i, Patient patient) async {

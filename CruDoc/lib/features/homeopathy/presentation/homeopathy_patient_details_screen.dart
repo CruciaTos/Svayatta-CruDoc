@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -170,9 +171,18 @@ class _HomeopathyPatientDetailsScreenState
     );
 
     if (confirm == true && mounted) {
-      await ref
-          .read(patientRepositoryProvider)
-          .deletePatient(currentPatient.id);
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final repo = ref.read(patientRepositoryProvider);
+      final undo = await RowUndo.deletion(
+        'patients',
+        currentPatient.id,
+        () => repo.deletePatient(currentPatient.id),
+      );
+      AppNotices.undo(
+        '${currentPatient.fullName} deleted',
+        undo?.apply,
+        messenger: messenger,
+      );
       if (!mounted) return;
       ref.invalidate(patientsStreamProvider);
       Navigator.pop(context);

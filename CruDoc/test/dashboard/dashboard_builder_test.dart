@@ -93,6 +93,8 @@ QueueEntry mkToken(
       priority: priority,
       reason: reason,
       checkedInAt: checkedIn,
+      // Checked in then, unless that is still to come.
+      arrivedAt: checkedIn.isAfter(dayNow) ? null : checkedIn,
       linkedVisitId: visitId,
       isDeleted: deleted,
       createdAt: checkedIn,
@@ -306,7 +308,7 @@ void main() {
       expect(data.nextBooking, at(12, 30));
     });
 
-    test('a pre-booked token counts as waiting once its time has come', () {
+    test('a pre-booked token counts as waiting once checked in', () {
       final data = schedule(
         queue: [
           mkToken('tp',

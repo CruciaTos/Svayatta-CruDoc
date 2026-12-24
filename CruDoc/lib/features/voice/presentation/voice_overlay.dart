@@ -13,6 +13,7 @@ import 'package:doctor_management_app/core/theme/cru_colors.dart';
 import 'package:doctor_management_app/core/theme/cru_tokens.dart';
 import 'package:doctor_management_app/core/theme/cru_type.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/core/utils/countdown_edge.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/mobile/display_corners.dart';
 import 'package:doctor_management_app/features/mobile/island_geometry.dart';
@@ -591,6 +592,18 @@ class _Strip extends StatelessWidget {
       _Mode.notice => _notice(k),
     };
 
+    final counting = (notice?.countdown ?? false) ? notice : null;
+    return CountdownBorder(
+      notice: counting,
+      time: counting?.duration ?? Duration.zero,
+      visible: mode == _Mode.notice,
+      radius: _capsuleRadius,
+      color: CruBrand.ink300,
+      child: _surface(k, mode, contents),
+    );
+  }
+
+  Widget _surface(_Ink k, _Mode mode, Widget contents) {
     return AnimatedContainer(
       duration: _morph,
       curve: Curves.easeOutCubic,
@@ -789,40 +802,53 @@ class _Strip extends StatelessWidget {
                 ],
               ),
             ),
-            if (n.actionLabel != null) ...[
+            if (n.secondLabel != null) ...[
               const SizedBox(width: CruSpace.s20),
-              GestureDetector(
-                onTap: () {
-                  AppNotices.clear();
-                  n.onAction?.call();
-                },
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s20,
-                      vertical: CruSpace.s10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.fg,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      n.actionLabel!,
-                      style: CruType.callout.copyWith(
-                        color: c.bg,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
+              _noticeButton(c, n.secondLabel!, n.onSecond, filled: false),
+            ],
+            if (n.actionLabel != null) ...[
+              SizedBox(
+                width: n.secondLabel != null ? CruSpace.s8 : CruSpace.s20,
               ),
+              _noticeButton(c, n.actionLabel!, n.onAction),
             ],
           ],
         ),
       ),
     );
   }
+
+  Widget _noticeButton(
+    _Ink c,
+    String label,
+    VoidCallback? run, {
+    bool filled = true,
+  }) => GestureDetector(
+    onTap: () {
+      AppNotices.clear();
+      run?.call();
+    },
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: CruSpace.s20,
+          vertical: CruSpace.s10,
+        ),
+        decoration: BoxDecoration(
+          color: filled ? c.fg : c.row,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          style: CruType.callout.copyWith(
+            color: filled ? c.bg : c.fg,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    ),
+  );
 
   /// Wider capsule: sound bars and the words as they come, and under
   /// them, live, what the app makes of them.

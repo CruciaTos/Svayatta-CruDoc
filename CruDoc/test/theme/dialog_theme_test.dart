@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
@@ -12,6 +13,15 @@ import 'package:doctor_management_app/features/queue/presentation/check_in_dialo
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 class _FakeQueueRepo implements QueueRepository {
+  /// Runs the action as the real one does; nothing here to take back.
+  @override
+  Future<(T, RowUndo?)> undoable<T>(
+    Future<T> Function() action, {
+    Iterable<String> entryIds = const [],
+    Iterable<String> visitIds = const [],
+    bool deletes = false,
+  }) async => (await action(), null);
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 

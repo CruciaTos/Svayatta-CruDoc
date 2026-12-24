@@ -147,7 +147,16 @@ Future<void> dispenseRemedy(
 
 /// Deletes a dispense and gives back what it took from stock (when that
 /// stock line still exists).
-Future<void> deleteDispense(WidgetRef ref, RemedyDispense d) async {
+Future<void> deleteDispense(WidgetRef ref, RemedyDispense d) =>
+    deleteDentalRecord(
+      ref,
+      d.record,
+      done: 'Entry deleted',
+      also: [if (d.stockId.isNotEmpty) d.stockId],
+      before: () => _giveBackStock(ref, d),
+    );
+
+Future<void> _giveBackStock(WidgetRef ref, RemedyDispense d) async {
   if (d.stockId.isNotEmpty && d.stockTaken > 0) {
     final stock = (await _freshStock(
       ref,
@@ -161,7 +170,6 @@ Future<void> deleteDispense(WidgetRef ref, RemedyDispense d) async {
       );
     }
   }
-  await deleteDentalRecord(ref, d.record);
 }
 
 /// Adds [qty] to the matching stock line, or starts a new one.
@@ -213,4 +221,4 @@ Future<void> updateRemedyStock(
 }
 
 Future<void> deleteRemedyStock(WidgetRef ref, RemedyStockLine line) =>
-    deleteDentalRecord(ref, line.record);
+    deleteDentalRecord(ref, line.record, done: 'Stock line deleted');

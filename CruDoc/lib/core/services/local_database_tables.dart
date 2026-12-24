@@ -343,6 +343,7 @@ extension _LocalDatabaseTables on LocalDatabaseService {
         priority TEXT NOT NULL DEFAULT 'normal',
         reason TEXT,
         checkedInAt INTEGER NOT NULL,
+        arrivedAt INTEGER,
         calledAt INTEGER,
         consultationStartedAt INTEGER,
         completedAt INTEGER,

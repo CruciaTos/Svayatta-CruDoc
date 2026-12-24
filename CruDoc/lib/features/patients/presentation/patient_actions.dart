@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:io' as io;
 import 'dart:math' as math;
@@ -186,8 +187,16 @@ abstract final class PatientActions {
     );
     if (confirmed != true) return false;
     try {
-      await repo.deletePatient(p.id);
-      _say(messenger, '${p.fullName} deleted.');
+      final undo = await RowUndo.deletion(
+        'patients',
+        p.id,
+        () => repo.deletePatient(p.id),
+      );
+      AppNotices.undo(
+        '${p.fullName} deleted',
+        undo?.apply,
+        messenger: messenger,
+      );
       return true;
     } catch (e) {
       _say(messenger, "Couldn't delete ${p.fullName}: $e");

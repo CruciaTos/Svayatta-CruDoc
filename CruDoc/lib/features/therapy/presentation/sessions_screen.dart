@@ -274,7 +274,7 @@ class SessionsScreen extends ConsumerWidget {
           '"${p.name}" and its ${p.used.length} recorded session${p.used.length == 1 ? '' : 's'} will be removed.',
       action: 'Delete',
     );
-    if (ok) await deleteDentalRecord(ref, p.record);
+    if (ok) await deleteDentalRecord(ref, p.record, done: 'Package deleted');
   }
 
   @override

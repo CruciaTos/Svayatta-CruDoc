@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
@@ -267,7 +268,16 @@ abstract final class InventoryActions {
     );
     if (confirmed != true) return;
     try {
-      await repository.deleteMedicine(medicine.id);
+      final undo = await RowUndo.deletion(
+        'medicines',
+        medicine.id,
+        () => repository.deleteMedicine(medicine.id),
+      );
+      AppNotices.undo(
+        '${medicine.name} archived',
+        undo?.apply,
+        messenger: messenger,
+      );
     } catch (_) {
       messenger?.showIsland(
         SnackBar(

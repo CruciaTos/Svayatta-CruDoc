@@ -249,7 +249,7 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
     );
     if (!ok || !mounted) return;
     setState(() => _saving = true);
-    await deleteDentalRecord(ref, goal.record);
+    await deleteDentalRecord(ref, goal.record, done: 'Goal deleted');
     if (mounted) Navigator.of(context).pop();
   }
 

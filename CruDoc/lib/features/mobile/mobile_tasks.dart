@@ -568,17 +568,18 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             icon: CruIcons.check,
             tone: MobileTone.green,
             onTap: () async {
+              final messenger = ScaffoldMessenger.maybeOf(context);
               final repo = ref.read(dentalRepositoryProvider);
-              for (final item in t.planItems) {
-                await repo.updateTreatmentPlanLineItemStatus(
-                  item.id,
+              await planChangeWithUndo(
+                messenger,
+                t.planItems,
+                (id) => repo.updateTreatmentPlanLineItemStatus(
+                  id,
                   TreatmentPlanItemStatus.accepted.code,
-                );
-              }
+                ),
+                'Plan accepted',
+              );
               ref.invalidate(clinicTreatmentPlansProvider);
-              if (context.mounted) {
-                mobileSay(context, 'Plan accepted.');
-              }
             },
           ),
         );
@@ -591,17 +592,18 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             onTap: () async {
               final confirmed = await _confirmDecline(context, t.patientName);
               if (!confirmed || !context.mounted) return;
+              final messenger = ScaffoldMessenger.maybeOf(context);
               final repo = ref.read(dentalRepositoryProvider);
-              for (final item in t.planItems) {
-                await repo.updateTreatmentPlanLineItemStatus(
-                  item.id,
+              await planChangeWithUndo(
+                messenger,
+                t.planItems,
+                (id) => repo.updateTreatmentPlanLineItemStatus(
+                  id,
                   TreatmentPlanItemStatus.declined.code,
-                );
-              }
+                ),
+                'Plan declined',
+              );
               ref.invalidate(clinicTreatmentPlansProvider);
-              if (context.mounted) {
-                mobileSay(context, 'Plan declined.');
-              }
             },
           ),
         );

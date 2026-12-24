@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -511,8 +512,49 @@ Future<void> saveDentalRecord(WidgetRef ref, DentalRecord r) async {
   ref.invalidate(clinicRecordsProvider(r.kind));
 }
 
-Future<void> deleteDentalRecord(WidgetRef ref, DentalRecord r) async {
-  await ref.read(dentalRecordsRepoProvider).delete(r.id);
+/// Deletes [r]. With [done] ("Goal deleted") it says so, with Undo;
+/// [onUndone] then refreshes what the caller refreshed itself. [also] are
+/// other records the caller deletes or changes along with it, in [before].
+Future<void> deleteDentalRecord(
+  WidgetRef ref,
+  DentalRecord r, {
+  String? done,
+  List<String> also = const [],
+  Future<void> Function()? before,
+  void Function(ProviderContainer container)? onUndone,
+}) async {
+  final repo = ref.read(dentalRecordsRepoProvider);
+  if (done == null) {
+    await before?.call();
+    await repo.delete(r.id);
+  } else {
+    final messenger = ScaffoldMessenger.maybeOf(ref.context);
+    final container = ProviderScope.containerOf(ref.context, listen: false);
+    final ids = [r.id, ...also];
+    final undo = await RowUndo.record(
+      {
+        'dental_records': (
+          'id IN (${List.filled(ids.length, '?').join(',')})',
+          ids,
+        ),
+      },
+      () async {
+        await before?.call();
+        await repo.delete(r.id);
+      },
+    );
+    AppNotices.undo(
+      done,
+      undo == null
+          ? null
+          : () async {
+              await undo.apply();
+              onUndone?.call(container);
+            },
+      messenger: messenger,
+    );
+    if (!ref.context.mounted) return;
+  }
   ref.invalidate(
     patientRecordsProvider((patientId: r.patientId, kind: r.kind)),
   );

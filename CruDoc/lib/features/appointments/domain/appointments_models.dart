@@ -65,6 +65,7 @@ class ApptItem {
     this.reason,
     this.tokenNumber,
     this.waitMinutes,
+    this.late = false,
     this.callRank,
     this.members = const [],
   });
@@ -100,6 +101,7 @@ class ApptItem {
       reason: reasons.isEmpty ? null : reasons.join(' · '),
       tokenNumber: members.map((m) => m.tokenNumber).nonNulls.firstOrNull,
       waitMinutes: waits.isEmpty ? null : waits.reduce((a, b) => a > b ? a : b),
+      late: status == ApptStatus.booked && members.any((m) => m.late),
       callRank: [for (final m in members) ?m.callRank].fold<int?>(
         null,
         (best, r) => best == null || r < best ? r : best,
@@ -111,6 +113,9 @@ class ApptItem {
   final Visit visit;
   final Patient? patient;
   final ApptStatus status;
+
+  /// Booked for a time today that has passed, and not checked in yet.
+  final bool late;
 
   /// Where this patient's token stands in today's call order (0 = called
   /// next), or null when it cannot be called (not today, not arrived,

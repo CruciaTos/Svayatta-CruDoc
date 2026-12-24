@@ -38,6 +38,9 @@ const double kAppointmentCompletionFee = 500.0;
 /// that edited amount is what's actually recorded once it's marked paid.
 const double kVisitationPendingPaymentAmount = 500.0;
 
+/// How long a walk-in's visit is put down for; nobody booked a length.
+const int kWalkInVisitMinutes = 15;
+
 /// Clean API the presentation layer talks to for anything visit-related.
 ///
 /// Reads and writes go through SQLite. Writes are marked pending locally and
@@ -460,6 +463,40 @@ class VisitRepository {
     return id;
   }
 
+  /// The visit of a registered walk-in who is being seen (see
+  /// `QueueRepository`). Like [importVisit] it skips the slot check and the
+  /// confirmation message: the patient is already here. An [id] that exists
+  /// is left alone.
+  Future<void> recordWalkInVisit({
+    required String id,
+    required String patientId,
+    required DateTime start,
+    String? reason,
+    String? groupId,
+    String attendingDoctorUid = '',
+  }) async {
+    if (await _localService.getVisit(id) != null) return;
+    final now = DateTime.now();
+    final visit = Visit(
+      id: id,
+      doctorId: _currentDoctorId,
+      patientId: patientId,
+      scheduledStart: start,
+      durationMinutes: kWalkInVisitMinutes,
+      address: '',
+      status: VisitStatus.scheduled,
+      treatmentType: reason,
+      groupId: groupId,
+      attendingDoctorUid: attendingDoctorUid,
+      createdByUid: FirebaseAuth.instance.currentUser?.uid ?? '',
+      createdAt: now,
+      updatedAt: now,
+    );
+    _validate(visit);
+    await _localService.upsertVisit(visit);
+    unawaited(_syncService.triggerPostWriteSync());
+  }
+
   /// Updates arbitrary fields on an existing visit. Prefer
   /// [rescheduleVisit], [updateStatus], [cancelVisit], or
   /// [softDeleteVisit] for those specific operations — they carry the
@@ -670,11 +707,19 @@ class VisitRepository {
       acknowledgeOverlap: acknowledgeOverlap,
     );
 
+    // A missed or cancelled visit given a time ahead is booked again.
+    if (newStart.isAfter(DateTime.now()) &&
+        (existing.status == VisitStatus.missed ||
+            existing.status == VisitStatus.cancelled)) {
+      await updateStatus(visitId, VisitStatus.scheduled);
+    }
     await updateVisit(visitId, {
       'scheduledStart': newStart,
       'durationMinutes': duration,
     });
-    await _followQueueReschedule(visitId, newStart);
+    if (newStart != existing.scheduledStart) {
+      await _followQueueReschedule(visitId, newStart);
+    }
   }
 
   /// Updates only the [VisitStatus] — the enum is the only way to move
@@ -791,7 +836,7 @@ class VisitRepository {
   /// - missed: a waiting or called token is skipped (it can be requeued); one
   ///   already in consultation is left alone, the patient is here.
   /// - back to scheduled, from cancelled or missed: a cancelled or skipped
-  ///   token is waiting again.
+  ///   token is waiting again; from completed, a completed one is.
   ///
   /// Never blocks the visit change: a failure is logged.
   Future<void> _followQueue(Visit before, VisitStatus status) async {
@@ -821,12 +866,18 @@ class VisitRepository {
           final wasOff =
               before.status == VisitStatus.cancelled ||
               before.status == VisitStatus.missed;
-          if (!wasOff ||
-              (s != QueueStatus.cancelled && s != QueueStatus.skipped)) {
+          final reopened =
+              before.status == VisitStatus.completed &&
+              s == QueueStatus.completed;
+          if (!reopened &&
+              (!wasOff ||
+                  (s != QueueStatus.cancelled && s != QueueStatus.skipped))) {
             return;
           }
           data['status'] = QueueStatus.waiting.value;
           data['calledAt'] = null;
+          data['consultationStartedAt'] = null;
+          data['completedAt'] = null;
       }
       await _queueLocal.updateEntry(entry.id, data);
       unawaited(_syncService.triggerPostWriteSync());
@@ -835,19 +886,37 @@ class VisitRepository {
     }
   }
 
-  /// A visit that moved to a new time: its waiting token moves with it, so
-  /// no ghost is left at the old time. Same day: the token keeps its number
-  /// and its place is the new time. Another day: the old token goes (the
-  /// visit is checked in again on its new day). A token already called, seen
-  /// or finished stays as it is.
+  /// A visit that moved to a new time: its token moves with it, so no ghost
+  /// is left at the old time. Same day: the token keeps its number and waits
+  /// for the patient at the new time. Another day: the old token goes (the
+  /// visit gets one on its new day). A token being seen or finished stays as
+  /// it is, and so does a cancelled one on the same day.
   Future<void> _followQueueReschedule(String visitId, DateTime newStart) async {
     if (kIsWeb) return;
     try {
       final entry = await _queueLocal.getEntryByLinkedVisitId(visitId);
-      if (entry == null || entry.status != QueueStatus.waiting) return;
+      if (entry == null ||
+          entry.status == QueueStatus.inConsultation ||
+          entry.status == QueueStatus.completed) {
+        return;
+      }
       if (queueDateKeyFor(newStart) == entry.queueDate) {
+        if (entry.status == QueueStatus.cancelled) return;
+        // Still missed (moved to a time already past): out of the line.
+        final visit = await _localService.getVisit(visitId);
+        if (visit?.status == VisitStatus.missed) return;
+        // Already here, and moved to a time that has come: still waiting.
+        final now = DateTime.now();
+        if (entry.arrivedAt != null &&
+            entry.status != QueueStatus.skipped &&
+            !newStart.isAfter(now)) {
+          return;
+        }
         await _queueLocal.updateEntry(entry.id, {
+          'status': QueueStatus.waiting.value,
           'checkedInAt': newStart,
+          'arrivedAt': null,
+          'calledAt': null,
           'updatedAt': DateTime.now(),
         });
       } else {
@@ -914,26 +983,34 @@ class VisitRepository {
   /// Soft-deletes a visit (e.g. it was created by mistake). Deletes the
   /// document from Firestore and excludes it from local SQLite queries.
   Future<void> softDeleteVisit(String visitId) async {
-    final now = DateTime.now();
+    if (kIsWeb) {
+      for (final collection in const ['appointments', 'visitations']) {
+        await FirebaseFirestore.instance
+            .collection(collection)
+            .doc(visitId)
+            .delete();
+      }
+      return;
+    }
 
-    // 1. Delete document from Cloud Firestore directly
-    try {
-      await FirebaseFirestore.instance
-          .collection('appointments')
-          .doc(visitId)
-          .delete();
-      await FirebaseFirestore.instance
-          .collection('visitations')
-          .doc(visitId)
-          .delete();
-    } catch (_) {}
-
-    // 2. Soft-delete and hide in local SQLite database
+    // Local first: the sync deletes the cloud copy (from both collections)
+    // when it can. Waiting for the cloud here hung the delete while offline.
     await _localService.updateVisit(visitId, {
       'isDeleted': true,
       'isActive': false,
-      'updatedAt': now,
+      'updatedAt': DateTime.now(),
     }, pendingDelete: true);
+
+    // Its token goes too, or the patient would stay in the line with no
+    // visit behind them. A finished one stays as the day's record.
+    try {
+      final entry = await _queueLocal.getEntryByLinkedVisitId(visitId);
+      if (entry != null && entry.status != QueueStatus.completed) {
+        await _queueLocal.softDeleteEntry(entry.id);
+      }
+    } catch (e) {
+      debugPrint('Visit $visitId: queue token was not removed: $e');
+    }
 
     unawaited(_syncService.triggerPostWriteSync());
   }

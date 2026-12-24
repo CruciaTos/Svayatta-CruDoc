@@ -359,6 +359,9 @@ Map<String, Object?> syncSqliteRowFor(
         'priority': data['priority'] as String? ?? 'normal',
         'reason': data['reason'] as String?,
         'checkedInAt': _millis(data['checkedInAt'], fallback: now),
+        'arrivedAt': data['arrivedAt'] == null
+            ? null
+            : _millis(data['arrivedAt'], fallback: now),
         'calledAt': data['calledAt'] == null
             ? null
             : _millis(data['calledAt'], fallback: now),

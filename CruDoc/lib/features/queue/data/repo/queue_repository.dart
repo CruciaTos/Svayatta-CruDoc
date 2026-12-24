@@ -2,16 +2,19 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:uuid/uuid.dart';
 
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/core/services/firestore_sync_service.dart';
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/repo/visits_repo.dart';
 import 'package:doctor_management_app/features/appointments/data/services/visits_local_service.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/domain/call_order.dart';
+import 'package:doctor_management_app/features/queue/domain/visit_stage.dart';
 import 'package:doctor_management_app/features/queue/data/services/queue_local_service.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -59,6 +62,135 @@ class QueueRepository {
   static Stream<QueueEntry> get consultationStarts =>
       _consultationStarts.stream;
 
+  static final StreamController<String> _consultationUndone =
+      StreamController<String>.broadcast();
+
+  /// Token ids whose consultation start was just undone: the scribe it
+  /// opened closes again.
+  static Stream<String> get consultationUndone => _consultationUndone.stream;
+
+  /// Runs [action] and returns its result with how to take it back exactly:
+  /// the tokens, the visits behind them, and any payment finishing them
+  /// recorded. The undo is null on the web, or when nothing changed.
+  ///
+  /// [entryIds] and [visitIds] name what the action is about (a token the
+  /// action returns counts too). People sharing a token come along.
+  /// [deletes]: the visits are deleted, so their cloud copy is kept until
+  /// the time to undo has passed.
+  Future<(T, RowUndo?)> undoable<T>(
+    Future<T> Function() action, {
+    Iterable<String> entryIds = const [],
+    Iterable<String> visitIds = const [],
+    bool deletes = false,
+  }) async {
+    if (kIsWeb) return (await action(), null);
+    final entries = {...entryIds};
+    final visits = {...visitIds};
+    final since = DateTime.now();
+
+    Future<RowSnapshot?> read() async {
+      try {
+        return await _undoSnapshot(entries, visits, since);
+      } catch (e) {
+        // Only the Undo button is lost, never the action.
+        debugPrint('Undo not available: $e');
+        return null;
+      }
+    }
+
+    final before = await read();
+    void each(void Function(String table, String id) f) {
+      if (!deletes) return;
+      for (final id in visitIds) {
+        f('visits', id);
+      }
+    }
+
+    each(FirestoreSyncService.holdDelete);
+    final T result;
+    try {
+      result = await action();
+    } catch (_) {
+      each(FirestoreSyncService.releaseDelete);
+      rethrow;
+    }
+    if (result is QueueEntry) entries.add(result.id);
+    final after = before == null ? null : await read();
+    if (before == null || after == null) return (result, null);
+
+    // Widen to everyone on the same tokens, and to the visits behind them.
+    final tokens = after['walk_in_queue']!.values;
+    final groups = <String>{};
+    for (var grew = true; grew;) {
+      final size = entries.length + visits.length + groups.length;
+      for (final t in tokens) {
+        final visit = t['linkedVisitId'] as String? ?? '';
+        if (!entries.contains(t['id']) &&
+            !visits.contains(visit) &&
+            !groups.contains(t['groupId'])) {
+          continue;
+        }
+        entries.add(t['id']! as String);
+        if (visit.isNotEmpty) visits.add(visit);
+        for (final row in [t, before['walk_in_queue']![t['id']]]) {
+          final group = row?['groupId'] as String? ?? '';
+          if (group.isNotEmpty) groups.add(group);
+        }
+      }
+      grew = entries.length + visits.length + groups.length > size;
+    }
+    return (
+      result,
+      RowUndo.between(
+        before,
+        after,
+        since: since,
+        mine: (table, row) => switch (table) {
+          'walk_in_queue' => entries.contains(row['id']),
+          'visits' => visits.contains(row['id']),
+          _ => visits.contains(row['visitId']),
+        },
+        onApplied: (undo) => undo
+            .leaving(
+              'walk_in_queue',
+              'status',
+              QueueStatus.inConsultation.value,
+            )
+            .forEach(_consultationUndone.add),
+      ),
+    );
+  }
+
+  /// Every row an action on [day]'s queue may touch, the deleted included.
+  Future<RowSnapshot> _undoSnapshot(
+    Set<String> entries,
+    Set<String> visits,
+    DateTime day,
+  ) async {
+    String marks(Iterable<Object?> list) => List.filled(list.length, '?').join(',');
+    final tokens = await RowUndo.snapshot({
+      'walk_in_queue': (
+        'doctorId = ? AND (queueDate = ? OR id IN (${marks(entries)}) '
+            'OR linkedVisitId IN (${marks(visits)}))',
+        [_currentDoctorId, queueDateKeyFor(day), ...entries, ...visits],
+      ),
+    });
+    final ids = {
+      ...visits,
+      for (final t in tokens['walk_in_queue']!.values)
+        if ((t['linkedVisitId'] as String? ?? '').isNotEmpty)
+          t['linkedVisitId']! as String,
+    }.toList();
+    return {
+      ...tokens,
+      ...await RowUndo.snapshot({
+        'visits': ('id IN (${marks(ids)})', ids),
+        'revenue_entries': ('visitId IN (${marks(ids)})', ids),
+        'pending_payments': ('visitId IN (${marks(ids)})', ids),
+      }),
+    };
+  }
+
   /// The signed-in doctor's UID — see PatientRepository for why this
   /// matters and what it guards against.
   String get _currentDoctorId {
@@ -71,6 +203,11 @@ class QueueRepository {
 
   /// Checks a patient into today's walk-in queue and assigns the next
   /// token number for today, atomically.
+  ///
+  /// A patient booked for today, or already in line, keeps the token they
+  /// have and is marked as here, so nobody is ever in line twice. Asked for
+  /// a different doctor than the booking's ([attendingDoctorUid]), it is a
+  /// separate visit and gets its own token.
   ///
   /// Pass exactly one of [patientId] (an existing, registered patient)
   /// or [walkInName] (captured on the spot for someone not yet
@@ -135,6 +272,22 @@ class QueueRepository {
         ? createdByUid.trim()
         : currentAuthUid;
 
+    if (hasPatient) {
+      final own = await _tokenOfToday(trimmedPatientId, attendingDoctorUid);
+      if (own != null) {
+        await _localService.updateEntry(own.id, {
+          'updatedAt': now,
+          if (priority == QueuePriority.urgent) 'priority': priority.value,
+          if (trimmedReason.isNotEmpty) 'reason': trimmedReason,
+        });
+        // Marked "not here yet" earlier: back in line.
+        if (own.status == QueueStatus.skipped) await requeue(own.id);
+        if (own.status == QueueStatus.waiting) await markArrived(own.id);
+        unawaited(_syncService.triggerPostWriteSync());
+        return _requireEntry(own.id);
+      }
+    }
+
     final draft = QueueEntry(
       id: const Uuid().v4(),
       doctorId: _currentDoctorId,
@@ -149,6 +302,7 @@ class QueueRepository {
       attendingDoctorUid: attending,
       createdByUid: creator,
       checkedInAt: now,
+      arrivedAt: now,
       createdAt: now,
       updatedAt: now,
     );
@@ -157,6 +311,52 @@ class QueueRepository {
     unawaited(_syncService.triggerPostWriteSync());
     return created;
   }
+
+  /// The token [patientId] already has a right to today: one still open, or
+  /// the one of a booking for today (made now if it has none yet). Null when
+  /// they are a walk-in, or were booked with another doctor than [doctorUid].
+  Future<QueueEntry?> _tokenOfToday(String patientId, String? doctorUid) async {
+    final tenant = _currentDoctorId;
+    String doctor(String? uid) => (uid ?? '').isEmpty ? tenant : uid!;
+    final asked = doctorUid?.trim() ?? '';
+    bool same(String uid) => asked.isEmpty || doctor(uid) == doctor(asked);
+
+    final today = await _localService.getTodaysQueue();
+    for (final e in today) {
+      if (e.patientId == patientId &&
+          same(e.attendingDoctorUid) &&
+          (e.status == QueueStatus.waiting || e.isActiveServing)) {
+        return e;
+      }
+    }
+    final todayKey = queueDateKeyFor(DateTime.now());
+    for (final v in await _visitLocalService.getAllVisits()) {
+      if (v.patientId == patientId &&
+          v.visitType == VisitType.clinic &&
+          v.status == VisitStatus.scheduled &&
+          same(v.attendingDoctorUid) &&
+          queueDateKeyFor(v.scheduledStart) == todayKey) {
+        final token = await checkInVisit(v);
+        // Finished or cancelled at the desk: this is a new visit.
+        if (token.status == QueueStatus.waiting ||
+            token.status == QueueStatus.skipped) {
+          return token;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// What being here adds to a token not checked in yet: the wait starts now.
+  /// Nothing for one already here.
+  static Map<String, dynamic> _arrival(QueueEntry e, DateTime now) =>
+      !e.isPrebooked || e.arrivedAt != null
+      ? const {}
+      : {
+          'arrivedAt': now,
+          // A token of another day keeps its place in that day's list.
+          if (e.queueDate == queueDateKeyFor(now)) 'checkedInAt': now,
+        };
 
   /// Calls the next waiting token — the first of [callOrder], the same one
   /// the Up next card shows: urgent first, then the lowest
@@ -190,11 +390,10 @@ class QueueRepository {
       throw QueueAlreadyServingException(active.first);
     }
 
-    // Pre-booked tokens join the queue at their slot time; until then (or
-    // until marked arrived) the patient isn't here and can't be called.
+    // Booked patients who have not been checked in aren't here and can't be
+    // called.
     final waiting = callOrder(
       today,
-      DateTime.now(),
       visitStatuses: await _visitStatusesOf(today),
     );
     if (waiting.isEmpty) {
@@ -261,11 +460,11 @@ class QueueRepository {
       extra: {
         'calledAt': now,
         'consultationStartedAt': now,
-        if (entry.checkedInAt.isAfter(now)) 'checkedInAt': now,
       },
     );
+    final seen = await _ensureWalkInVisits(entry, now);
     unawaited(_syncService.triggerPostWriteSync());
-    final started = entry.copyWith(
+    final started = seen.copyWith(
       status: QueueStatus.inConsultation,
       calledAt: now,
       consultationStartedAt: now,
@@ -291,8 +490,8 @@ class QueueRepository {
   }
 
   /// Calls one particular waiting token, out of call order — the doctor
-  /// asked for this patient by name. A pre-booked token whose slot hasn't
-  /// come yet counts as arrived.
+  /// asked for this patient by name. A booked patient not checked in yet
+  /// counts as arrived.
   ///
   /// Throws [QueueAlreadyServingException] like [callNext], and
   /// [QueueInvalidTransitionException] if [entryId] isn't waiting.
@@ -313,10 +512,7 @@ class QueueRepository {
     await _updateStatus(
       entry,
       QueueStatus.called,
-      extra: {
-        'calledAt': now,
-        if (entry.checkedInAt.isAfter(now)) 'checkedInAt': now,
-      },
+      extra: {'calledAt': now},
     );
     unawaited(_syncService.triggerPostWriteSync());
     return entry.copyWith(status: QueueStatus.called, calledAt: now);
@@ -334,9 +530,9 @@ class QueueRepository {
     }
   }
 
-  /// Marks a pre-booked token as arrived: its check-in time moves from the
-  /// appointment slot to now, so it joins the waiting line (and can be
-  /// called) before its slot. No-op once the slot has passed.
+  /// Marks a pre-booked token as arrived, early or late: the patient joins
+  /// the waiting line (and can be called), and their wait counts from now.
+  /// Does nothing for someone already here.
   ///
   /// Throws [QueueInvalidTransitionException] if [entryId] isn't
   /// [QueueStatus.waiting].
@@ -345,9 +541,9 @@ class QueueRepository {
     if (entry.status != QueueStatus.waiting) {
       throw QueueInvalidTransitionException(entry, QueueStatus.waiting);
     }
-    final now = DateTime.now();
-    if (!entry.checkedInAt.isAfter(now)) return;
-    await _localService.updateEntry(entryId, {'checkedInAt': now});
+    final arrival = _arrival(entry, DateTime.now());
+    if (arrival.isEmpty) return;
+    await _localService.updateEntry(entryId, arrival);
     unawaited(_syncService.triggerPostWriteSync());
   }
 
@@ -373,8 +569,9 @@ class QueueRepository {
       QueueStatus.inConsultation,
       extra: {'consultationStartedAt': startedAt},
     );
+    final seen = await _ensureWalkInVisits(entry, startedAt);
     unawaited(_syncService.triggerPostWriteSync());
-    final started = entry.copyWith(
+    final started = seen.copyWith(
       status: QueueStatus.inConsultation,
       consultationStartedAt: startedAt,
     );
@@ -423,7 +620,11 @@ class QueueRepository {
     // Through VisitRepository.updateStatus, so finishing here stamps
     // payment and revenue exactly like completing from the Schedule. A
     // failure never blocks the queue write above, but it is recorded.
-    for (final e in finishing) {
+    for (final f in finishing) {
+      final e = await _ensureWalkInVisit(
+        f,
+        f.consultationStartedAt ?? completedAt,
+      );
       final visitId = e.linkedVisitId;
       if (visitId == null || visitId.isEmpty) continue;
       try {
@@ -470,13 +671,203 @@ class QueueRepository {
     if (entry.status != QueueStatus.skipped) {
       throw QueueInvalidTransitionException(entry, QueueStatus.waiting);
     }
+    // Back in line means not missed after all: while the visit still says
+    // missed, the token would keep reading as skipped.
+    for (final e in [entry, ...await _groupMates(entry)]) {
+      final id = e.linkedVisitId;
+      if (e.status != QueueStatus.skipped || id == null || id.isEmpty) continue;
+      final visit = await _visitLocalService.getVisit(id);
+      if (visit?.status == VisitStatus.missed) {
+        await _visitRepository.updateStatus(id, VisitStatus.scheduled);
+      }
+    }
     await _updateStatus(entry, QueueStatus.waiting);
     unawaited(_syncService.triggerPostWriteSync());
   }
 
+  /// Moves a token, and the visit behind it, to any [stage] from any other:
+  /// forward, or back when a tap was a mistake. Unlike [callEntry],
+  /// [complete], [skip] and the rest, which each allow only the next step,
+  /// nothing is out of reach here.
+  ///
+  /// Mates on a shared token who are at the same stage move along; missing or
+  /// cancelling is about this one patient. Money already recorded stays
+  /// recorded: undoing a stage never undoes a payment.
+  ///
+  /// Throws [QueueAlreadyServingException] when someone else is being seen
+  /// and [allowConcurrent] is off.
+  Future<void> moveToStage(
+    String entryId,
+    VisitStage stage, {
+    bool allowConcurrent = false,
+  }) async {
+    final entry = await _requireEntry(entryId);
+    final alone = stage == VisitStage.missed || stage == VisitStage.cancelled;
+    final moving = [
+      entry,
+      if (!alone)
+        for (final m in await _groupMates(entry))
+          if (m.status == entry.status) m,
+    ];
+    if (stage == VisitStage.inConsultation && !allowConcurrent) {
+      final ids = {for (final e in moving) e.id};
+      final active = (await _localService.getTodaysQueue()).where(
+        (e) => e.isActiveServing && !ids.contains(e.id),
+      );
+      if (active.isNotEmpty) throw QueueAlreadyServingException(active.first);
+    }
+
+    final now = DateTime.now();
+    for (final m in moving) {
+      final seen =
+          stage == VisitStage.inConsultation || stage == VisitStage.done;
+      final e = seen
+          ? await _ensureWalkInVisit(m, m.consultationStartedAt ?? now)
+          : m;
+      final visitId = e.linkedVisitId;
+      final visit = visitId == null || visitId.isEmpty
+          ? null
+          : await _visitLocalService.getVisit(visitId);
+      // The visit first: its own follow-up on the token is then replaced by
+      // the exact stage asked for.
+      if (visit != null && visit.status != stage.visitStatus) {
+        await _visitRepository.updateStatus(visit.id, stage.visitStatus);
+      }
+      await _localService.updateEntry(e.id, _tokenAt(stage, e, visit, now));
+    }
+    unawaited(_syncService.triggerPostWriteSync());
+
+    // Only a first start opens the scribe, not reopening a finished visit.
+    if (stage == VisitStage.inConsultation &&
+        entry.consultationStartedAt == null) {
+      _consultationStarts.add(await _requireEntry(entry.id));
+    }
+  }
+
+  /// [moveToStage] for a visit, checking it into the queue first when the
+  /// stage needs a token.
+  Future<void> moveVisitToStage(
+    Visit visit,
+    VisitStage stage, {
+    bool allowConcurrent = false,
+  }) async {
+    final current = await _visitLocalService.getVisit(visit.id) ?? visit;
+    var entry = await _localService.getEntryByLinkedVisitId(visit.id);
+    final today =
+        queueDateKeyFor(current.scheduledStart) ==
+        queueDateKeyFor(DateTime.now());
+    final needsToken =
+        stage == VisitStage.waiting || stage == VisitStage.inConsultation;
+    if (needsToken && !today) {
+      throw const QueueValidationException(
+        "This visit isn't today. Reschedule it to today first.",
+      );
+    }
+    if (!today || (entry == null && !needsToken)) {
+      if (current.status != stage.visitStatus) {
+        await _visitRepository.updateStatus(visit.id, stage.visitStatus);
+      }
+      return;
+    }
+    entry ??= await checkInVisit(current);
+    await moveToStage(entry.id, stage, allowConcurrent: allowConcurrent);
+  }
+
+  /// The token fields for [stage]. Going back clears the times of the stages
+  /// that are undone; reopening a finished visit keeps when it started.
+  static Map<String, dynamic> _tokenAt(
+    VisitStage stage,
+    QueueEntry e,
+    Visit? visit,
+    DateTime now,
+  ) {
+    final slot = visit?.scheduledStart ?? e.checkedInAt;
+    return {
+      'updatedAt': now,
+      ...switch (stage) {
+        VisitStage.booked => {
+          'status': QueueStatus.waiting.value,
+          'checkedInAt': slot,
+          'arrivedAt': null,
+          'calledAt': null,
+          'consultationStartedAt': null,
+          'completedAt': null,
+        },
+        VisitStage.waiting => {
+          'status': QueueStatus.waiting.value,
+          ..._arrival(e, now),
+          'calledAt': null,
+          'consultationStartedAt': null,
+          'completedAt': null,
+        },
+        VisitStage.inConsultation => {
+          'status': QueueStatus.inConsultation.value,
+          ..._arrival(e, now),
+          'calledAt': e.calledAt ?? now,
+          'consultationStartedAt': e.consultationStartedAt ?? now,
+          'completedAt': null,
+        },
+        VisitStage.done => {
+          'status': QueueStatus.completed.value,
+          ..._arrival(e, now),
+          'completedAt': e.completedAt ?? now,
+        },
+        VisitStage.missed => {
+          'status': QueueStatus.skipped.value,
+          'completedAt': null,
+        },
+        VisitStage.cancelled => {
+          'status': QueueStatus.cancelled.value,
+          'completedAt': null,
+        },
+      },
+    };
+  }
+
+  /// [_ensureWalkInVisit] for [entry] and the mates being seen with it.
+  /// Returns [entry] as it is afterwards.
+  Future<QueueEntry> _ensureWalkInVisits(QueueEntry entry, DateTime at) async {
+    for (final m in await _groupMates(entry)) {
+      if (m.status == QueueStatus.inConsultation) {
+        await _ensureWalkInVisit(m, at);
+      }
+    }
+    return _ensureWalkInVisit(entry, at);
+  }
+
+  /// A registered walk-in being seen gets a visit, so the session's notes,
+  /// files and payment land in their history like a booked one's. Someone
+  /// with no patient record has nowhere to put it until they are registered.
+  ///
+  /// Never blocks the queue: a failure is logged and the token carries on.
+  Future<QueueEntry> _ensureWalkInVisit(QueueEntry entry, DateTime at) async {
+    final patientId = entry.patientId ?? '';
+    if (patientId.isEmpty || (entry.linkedVisitId ?? '').isNotEmpty) {
+      return entry;
+    }
+    try {
+      await _visitRepository.recordWalkInVisit(
+        id: entry.walkInVisitId,
+        patientId: patientId,
+        start: at,
+        reason: entry.reason,
+        groupId: entry.groupId,
+        attendingDoctorUid: entry.attendingDoctorUid,
+      );
+      await _localService.updateEntry(entry.id, {
+        'linkedVisitId': entry.walkInVisitId,
+        'updatedAt': DateTime.now(),
+      });
+      return entry.copyWith(linkedVisitId: entry.walkInVisitId);
+    } catch (error, stack) {
+      _logVisitFailure('walk-in visit', entry.walkInVisitId, error, stack);
+      return entry;
+    }
+  }
+
   /// Cancels a token entirely — the patient left, or it was checked in
   /// by mistake. Distinct from [skip]: a cancelled token is done for
-  /// the day and [requeue] won't bring it back.
+  /// the day and [requeue] won't bring it back (only [moveToStage] does).
   ///
   /// Throws [QueueInvalidTransitionException] for a completed token: that
   /// visit happened and was paid, so it cannot be turned into a cancelled
@@ -522,6 +913,7 @@ class QueueRepository {
       priority: priority,
       status: tokenStatusForVisit(visit.status),
       groupId: visit.groupId,
+      attendingDoctorUid: visit.attendingDoctorUid,
     );
     unawaited(_syncService.triggerPostWriteSync());
     return created;
@@ -570,22 +962,22 @@ class QueueRepository {
     QueueStatus status, {
     Map<String, dynamic> extra = const {},
   }) async {
-    final data = {
-      'status': status.value,
-      'updatedAt': DateTime.now(),
-      ...extra,
-    };
-    await _localService.updateEntry(entry.id, data);
+    final now = DateTime.now();
+    final data = {'status': status.value, 'updatedAt': now, ...extra};
     final closing =
         status == QueueStatus.completed ||
         status == QueueStatus.cancelled ||
         status == QueueStatus.skipped;
+    // Called, seen or back in line: they are here.
+    Map<String, dynamic> dataFor(QueueEntry e) =>
+        closing ? data : {...data, ..._arrival(e, now)};
+    await _localService.updateEntry(entry.id, dataFor(entry));
     for (final mate in await _groupMates(entry)) {
       final follows = closing
           ? !_isClosed(mate.status)
           : mate.status == entry.status;
       if (follows) {
-        await _localService.updateEntry(mate.id, data);
+        await _localService.updateEntry(mate.id, dataFor(mate));
       }
     }
   }
@@ -641,6 +1033,7 @@ class QueueRepository {
         priority: lead.priority,
         reason: reason?.trim().isEmpty ?? true ? null : reason!.trim(),
         checkedInAt: lead.checkedInAt,
+        arrivedAt: lead.arrivedAt,
         calledAt: lead.calledAt,
         consultationStartedAt: lead.consultationStartedAt,
         groupId: groupId,
@@ -735,6 +1128,22 @@ class QueueRepository {
       'walkInPhone': null,
       'updatedAt': DateTime.now(),
     });
+    // Registered while being seen, or after: the visit they had is theirs.
+    final entry = await _requireEntry(entryId);
+    if (entry.status == QueueStatus.inConsultation ||
+        entry.status == QueueStatus.completed) {
+      final linked = await _ensureWalkInVisit(
+        entry,
+        entry.consultationStartedAt ?? entry.completedAt ?? DateTime.now(),
+      );
+      if (entry.status == QueueStatus.completed &&
+          linked.linkedVisitId != null) {
+        await _visitRepository.updateStatus(
+          linked.linkedVisitId!,
+          VisitStatus.completed,
+        );
+      }
+    }
     unawaited(_syncService.triggerPostWriteSync());
   }
 }

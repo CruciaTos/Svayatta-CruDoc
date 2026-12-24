@@ -372,9 +372,16 @@ class _MoreMenu extends ConsumerWidget {
 
 /// Shown instead of an empty ink card when nobody is waiting.
 class NoOneWaitingCard extends StatelessWidget {
-  const NoOneWaitingCard({super.key, required this.nextBooking});
+  const NoOneWaitingCard({
+    super.key,
+    required this.nextBooking,
+    this.late = 0,
+  });
 
   final DateTime? nextBooking;
+
+  /// Booked patients whose time has passed and who are not checked in.
+  final int late;
 
   @override
   Widget build(BuildContext context) {
@@ -395,9 +402,13 @@ class NoOneWaitingCard extends StatelessWidget {
                 ),
                 const SizedBox(height: CruSpace.s2),
                 CruTimeText(
-                  nextBooking == null
-                      ? 'No more bookings today'
-                      : 'Next booking at ${DashFormat.time(nextBooking!)}',
+                  [
+                    if (late > 0) '$late late, not checked in',
+                    if (nextBooking != null)
+                      'Next booking at ${DashFormat.time(nextBooking!)}'
+                    else if (late == 0)
+                      'No more bookings today',
+                  ].join(' · '),
                   style: CruType.caption.tabular.tint(c.label2),
                   timeColor: c.accentText,
                 ),

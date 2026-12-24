@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -175,7 +176,9 @@ class _TodoDialogState extends ConsumerState<_TodoDialog> {
       action: 'Delete',
     );
     if (!ok || !mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
     await repo.delete(e);
+    AppNotices.undo('Task deleted', () => repo.restore(e), messenger: messenger);
     if (mounted) Navigator.of(context).pop(true);
   }
 

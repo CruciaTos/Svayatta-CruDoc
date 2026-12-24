@@ -58,6 +58,61 @@ void main() {
       expect(await h.today(), isEmpty);
     });
 
+    test('a patient booked today keeps the booking and its token', () async {
+      final b = await booked('v1', earlyToday());
+      final e = await h.queue.checkIn(
+        patientId: 'p1',
+        reason: 'Fever',
+        priority: QueuePriority.urgent,
+      );
+      expect(e.id, b.id);
+      expect(e.linkedVisitId, 'v1');
+      expect(e.reason, 'Fever');
+      expect(e.priority, QueuePriority.urgent);
+      expect(callOrder(await h.today()).single.id, b.id);
+      // A second check-in, by mistake: still one token.
+      expect((await h.queue.checkIn(patientId: 'p1')).id, b.id);
+      expect(await h.today(), hasLength(1));
+    });
+
+    test('a booking with no token yet, or marked not here, is used', () async {
+      await h.seedVisit('v1', lateToday());
+      final e = await h.queue.checkIn(patientId: 'p1');
+      expect(e.linkedVisitId, 'v1');
+      await h.queue.skip(e.id);
+      final back = await h.queue.checkIn(patientId: 'p1');
+      expect(back.id, e.id);
+      expect(back.status, QueueStatus.waiting);
+      expect(await h.today(), hasLength(1));
+    });
+
+    test('a finished, cancelled, home or other-day booking is not', () async {
+      final done = await booked('v1', earlyToday());
+      await h.queue.callAndStart(entryId: done.id);
+      await h.queue.complete(done.id);
+      await h.seedVisit('v2', lateToday(), status: VisitStatus.cancelled);
+      await h.seedVisit('v3', lateToday(), type: VisitType.home);
+      await h.seedVisit('v4', tomorrowAt(10));
+      final e = await h.queue.checkIn(patientId: 'p1');
+      expect(e.id, isNot(done.id));
+      expect(e.linkedVisitId, isNull);
+    });
+
+    test('asked for another doctor, it is a separate visit', () async {
+      final b = await booked('v1', earlyToday());
+      final other = await h.queue.checkIn(
+        patientId: 'p1',
+        attendingDoctorUid: 'doc-2',
+      );
+      expect(other.id, isNot(b.id));
+      // The owner's bookings carry no doctor id.
+      final own = await h.queue.checkIn(
+        patientId: 'p1',
+        attendingDoctorUid: kTestClinicId,
+      );
+      expect(own.id, b.id);
+    });
+
     test('tokens increase 1, 2, 3 through the day', () async {
       final a = await walkIn('A');
       final b = await h.queue.checkIn(patientId: 'p2');
@@ -92,7 +147,7 @@ void main() {
       await walkIn('A');
       await walkIn('B');
       final urgent = await walkIn('U', priority: QueuePriority.urgent);
-      final expected = callOrder(await h.today(), DateTime.now()).first;
+      final expected = callOrder(await h.today()).first;
       expect(expected.id, urgent.id);
       final called = await h.queue.callNext();
       expect(called.id, urgent.id);
@@ -118,10 +173,16 @@ void main() {
     });
 
     test(
-      'a pre-booked token whose slot has passed is called by its token',
+      'a late patient is called only once checked in, then by their token',
       () async {
         final early = await booked('vearly', earlyToday());
-        await walkIn('Walk');
+        final w = await walkIn('Walk');
+        expect(callOrder(await h.today()).map((e) => e.id), [w.id]);
+        final before = DateTime.now();
+        await h.queue.markArrived(early.id);
+        // They have waited since they came, not since their slot.
+        final here = await h.entry(early.id);
+        expect(here.checkedInAt.isBefore(before), isFalse);
         final called = await h.queue.callNext();
         expect(called.id, early.id);
       },
@@ -147,7 +208,7 @@ void main() {
         final moved = await h.entry(later.id);
         expect(moved.checkedInAt.isBefore(before), isFalse);
         expect(moved.checkedInAt.isBefore(later.checkedInAt), isTrue);
-        // A second tap, or one after the slot, changes nothing.
+        // A second tap changes nothing.
         await h.queue.markArrived(later.id);
         expect((await h.entry(later.id)).checkedInAt, moved.checkedInAt);
       },
@@ -431,7 +492,7 @@ void main() {
       expect(back.calledAt, isNull);
       expect((await h.rawQueueRow(a.id))['calledAt'], isNull);
       // Back at its old place: first again, ahead of the later token.
-      final order = callOrder(await h.today(), DateTime.now());
+      final order = callOrder(await h.today());
       expect(order.map((e) => e.id), [a.id, b.id]);
       expect((await h.queue.callNext()).id, a.id);
     });
@@ -555,7 +616,7 @@ void main() {
         final back = await h.entry(a.id);
         expect(back.status, QueueStatus.waiting);
         expect(back.tokenNumber, a.tokenNumber);
-        expect(callOrder(await h.today(), DateTime.now()).first.id, a.id);
+        expect(callOrder(await h.today()).first.id, a.id);
       },
     );
 

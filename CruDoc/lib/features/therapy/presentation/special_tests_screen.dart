@@ -168,7 +168,7 @@ class SpecialTestDetailScreen extends ConsumerWidget {
           '${test.name}, ${TestResult.resultLabel(r.result).toLowerCase()} on ${DentalFormat.date(r.date)}, will be removed.',
       action: 'Delete',
     );
-    if (ok) await deleteDentalRecord(ref, r.record);
+    if (ok) await deleteDentalRecord(ref, r.record, done: 'Result deleted');
   }
 
   @override

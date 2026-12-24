@@ -214,6 +214,7 @@ QueueEntry _q(
       queueDate: '2026-09-23',
       status: status,
       checkedInAt: checkedIn,
+      arrivedAt: checkedIn,
       linkedVisitId: _visitId(first, last, 23),
       createdAt: checkedIn,
       updatedAt: checkedIn,

@@ -195,8 +195,13 @@ class HomeopathyDosePlanCard extends ConsumerWidget {
       ),
     );
     if (confirm != true) return;
-    await _removeRecall(ref, plan);
-    await deleteDentalRecord(ref, plan.record);
+    await deleteDentalRecord(
+      ref,
+      plan.record,
+      done: 'Dose plan deleted',
+      also: [if (plan.recallId.isNotEmpty) plan.recallId],
+      before: () => _removeRecall(ref, plan),
+    );
   }
 
   @override

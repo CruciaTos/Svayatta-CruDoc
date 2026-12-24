@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,9 +95,14 @@ class _ProceduresScreenState extends ConsumerState<ProceduresScreen> {
     if (!ok) return;
 
     final repo = ref.read(dentalRepositoryProvider);
-    for (final id in _selected.toList()) {
-      await repo.archiveCatalogItem(id);
-    }
+    final messenger = mounted ? ScaffoldMessenger.maybeOf(context) : null;
+    final ids = _selected.toList();
+    final undo = await _archiveWithUndo(repo, ids);
+    AppNotices.undo(
+      '${DashFormat.plural(count, 'procedure')} archived',
+      undo?.apply,
+      messenger: messenger,
+    );
     ref.invalidate(dentalProcedureListProvider);
     if (mounted) {
       setState(_selected.clear);
@@ -732,7 +740,11 @@ class _CatalogDialogState extends ConsumerState<_CatalogDialog> {
   Future<void> _archive() async {
     final e = widget.existing;
     if (e == null) return;
-    await ref.read(dentalRepositoryProvider).archiveCatalogItem(e.id);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final undo = await _archiveWithUndo(ref.read(dentalRepositoryProvider), [
+      e.id,
+    ]);
+    AppNotices.undo('${e.name} archived', undo?.apply, messenger: messenger);
     ref.invalidate(dentalProcedureListProvider);
     if (mounted) Navigator.of(context).pop(true);
   }
@@ -871,3 +883,18 @@ class _CatalogDialogState extends ConsumerState<_CatalogDialog> {
     );
   }
 }
+
+Future<RowUndo?> _archiveWithUndo(DentalRepository repo, List<String> ids) =>
+    RowUndo.record(
+      {
+        'dental_procedure_catalog': (
+          'id IN (${List.filled(ids.length, '?').join(',')})',
+          ids,
+        ),
+      },
+      () async {
+        for (final id in ids) {
+          await repo.archiveCatalogItem(id);
+        }
+      },
+    );

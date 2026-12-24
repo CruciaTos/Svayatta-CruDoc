@@ -6,6 +6,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/core/utils/countdown_edge.dart';
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+
 /// How the shape travels to a new state: how long, and when its sides ([x])
 /// and its top and bottom ([y]) move within that time. Always easeOutCubic.
 @immutable
@@ -116,7 +120,14 @@ class IslandSurface extends StatefulWidget {
     required this.child,
     this.lit = false,
     this.level,
+    this.countdown,
+    this.countdownShown = false,
   });
+
+  /// A notice that can be undone: a light goes once round the edge in its
+  /// time, drawn while [countdownShown].
+  final AppNotice? countdown;
+  final bool countdownShown;
 
   /// Voice is listening: a violet glow around the shape, swelling with
   /// [level], with one ring leaving it as it lights up.
@@ -144,7 +155,14 @@ class _IslandSurfaceState extends State<IslandSurface>
     reverseDuration: const Duration(milliseconds: 260),
     value: widget.lit ? 1 : 0,
   );
+  late final CountdownRun _edge = CountdownRun(this);
   final _roKey = GlobalKey();
+
+  void _followCountdown() => _edge.follow(
+    widget.countdown,
+    widget.countdown?.duration ?? Duration.zero,
+    visible: widget.countdownShown,
+  );
   _Slot? _out;
   late _Slot _in;
   bool _reduce = false;
@@ -153,6 +171,7 @@ class _IslandSurfaceState extends State<IslandSurface>
   void initState() {
     super.initState();
     _in = _Slot(widget.stateKey, widget.shape, widget.child);
+    _followCountdown();
   }
 
   @override
@@ -167,6 +186,7 @@ class _IslandSurfaceState extends State<IslandSurface>
   @override
   void didUpdateWidget(IslandSurface old) {
     super.didUpdateWidget(old);
+    _followCountdown();
     if (widget.lit != old.lit) {
       if (_reduce) {
         _glow.value = widget.lit ? 1 : 0;
@@ -215,6 +235,7 @@ class _IslandSurfaceState extends State<IslandSurface>
   void dispose() {
     _c.dispose();
     _glow.dispose();
+    _edge.dispose();
     super.dispose();
   }
 
@@ -228,6 +249,7 @@ class _IslandSurfaceState extends State<IslandSurface>
         key: _roKey,
         animation: _c,
         glow: _glow,
+        edge: _edge,
         level: widget.level,
         superellipse: widget.superellipse,
         snapShape: _reduce,
@@ -261,6 +283,7 @@ class _IslandRender extends MultiChildRenderObjectWidget {
     super.key,
     required this.animation,
     required this.glow,
+    required this.edge,
     required this.level,
     required this.superellipse,
     required this.snapShape,
@@ -270,6 +293,7 @@ class _IslandRender extends MultiChildRenderObjectWidget {
 
   final Animation<double> animation;
   final Animation<double> glow;
+  final CountdownRun edge;
   final ValueListenable<double>? level;
   final bool superellipse;
   final bool snapShape;
@@ -280,6 +304,7 @@ class _IslandRender extends MultiChildRenderObjectWidget {
       RenderIslandSurface(
         animation: animation,
         glow: glow,
+        edge: edge,
         level: level,
         superellipse: superellipse,
         snapShape: snapShape,
@@ -337,12 +362,14 @@ class RenderIslandSurface extends RenderBox
   RenderIslandSurface({
     required Animation<double> animation,
     required Animation<double> glow,
+    required CountdownRun edge,
     required ValueListenable<double>? level,
     required bool superellipse,
     required bool snapShape,
     required this.onRetarget,
   }) : _animation = animation,
        _glow = glow,
+       _edge = edge,
        _level = level,
        _superellipse = superellipse,
        _snap = snapShape;
@@ -362,6 +389,11 @@ class RenderIslandSurface extends RenderBox
   }
 
   final Animation<double> _glow;
+  final CountdownRun _edge;
+
+  void _onEdge() {
+    if (_edge.opacity.value > 0) markNeedsPaint();
+  }
 
   ValueListenable<double>? _level;
   set level(ValueListenable<double>? v) {
@@ -458,6 +490,8 @@ class RenderIslandSurface extends RenderBox
     super.attach(owner);
     _animation.addListener(markNeedsPaint);
     _glow.addListener(markNeedsPaint);
+    _edge.progress.addListener(_onEdge);
+    _edge.opacity.addListener(markNeedsPaint);
     _level?.addListener(_onLevel);
   }
 
@@ -465,6 +499,8 @@ class RenderIslandSurface extends RenderBox
   void detach() {
     _animation.removeListener(markNeedsPaint);
     _glow.removeListener(markNeedsPaint);
+    _edge.progress.removeListener(_onEdge);
+    _edge.opacity.removeListener(markNeedsPaint);
     _level?.removeListener(_onLevel);
     super.detach();
   }
@@ -591,6 +627,17 @@ class RenderIslandSurface extends RenderBox
     } else {
       context.pushClipRRect(needsCompositing, offset, v.rect, rr, content);
     }
+    // Over the content, on the very edge, half of it outside the shape.
+    CountdownEdge.paint(
+      context.canvas,
+      _superellipse
+          ? (Path()..addRSuperellipse(_squircle(rr).shift(offset)))
+          : (Path()..addRRect(rr.shift(offset))),
+      _edge.value(calm: _snap),
+      CruBrand.ink300,
+      opacity: _edge.opacity.value,
+      openTop: v.rTop == 0,
+    );
   }
 
   static const _violet = Color(0xFF9B5CF6);

@@ -1,3 +1,5 @@
+import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
+import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:math' as math;
 import 'package:inspire_blur/inspire_blur.dart';
@@ -416,6 +418,41 @@ void mobileSay(BuildContext context, String message) {
     ..showIsland(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
+}
+
+/// Runs one queue change and says [done] with Undo, or why it failed. The
+/// row that asked may be gone by then, so nothing is read from it after.
+Future<void> mobileQueueAction(
+  BuildContext context,
+  QueueRepository repo,
+  Future<void> Function() action,
+  String done, {
+  Iterable<String> entryIds = const [],
+  Iterable<String> visitIds = const [],
+}) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final (_, undo) = await repo.undoable(
+      action,
+      entryIds: entryIds,
+      visitIds: visitIds,
+    );
+    AppNotices.undo(done, undo?.apply, messenger: messenger);
+  } catch (e, st) {
+    debugPrint('queue action failed: $e\n$st');
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showIsland(
+        SnackBar(
+          content: Text(
+            e is QueueException
+                ? e.message
+                : "Couldn't complete that. Try again.",
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
 }
 
 /// The top of every tab, on the blue: an optional quiet line, a white

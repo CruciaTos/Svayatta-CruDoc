@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
+import 'package:doctor_management_app/features/queue/domain/visit_stage.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/missing_details_dot.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
@@ -109,6 +111,16 @@ class SelectedAppointmentCard extends ConsumerWidget {
             const SizedBox(height: CruSpace.s14),
             HomeVisitPanel(item: item),
           ],
+          const SizedBox(height: CruSpace.s14),
+          VisitStageControl(
+            visit: item.visit,
+            // Cancel below asks first and can tell the patient. In a group,
+            // missed is about one person, not the whole appointment.
+            without: {
+              VisitStage.cancelled,
+              if (item.isGroup) VisitStage.missed,
+            },
+          ),
           if (canAdd) ...[
             const SizedBox(height: CruSpace.s12),
             CruLink(

@@ -113,7 +113,10 @@ class DashboardScreenState extends ConsumerState<DashboardScreen> {
               navigate: widget.onNavigateToTab,
             ),
           )
-        : NoOneWaitingCard(nextBooking: data.nextBooking);
+        : NoOneWaitingCard(
+            nextBooking: data.nextBooking,
+            late: data.schedule?.where((i) => i.late).length ?? 0,
+          );
 
     // Money is for people whose role includes revenue.
     final seesRevenue = ref.watch(clinicCanProvider(ClinicPermission.revenue));

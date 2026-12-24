@@ -650,8 +650,15 @@ class _ReferralListRow extends ConsumerWidget {
                         !await runShareStep(context, r, ShareStep.withdraw)) {
                       break;
                     }
-                    await deleteDentalRecord(ref, r.record);
-                    if (context.mounted) recToast(context, 'Referral deleted');
+                    // Withdrawn from the other doctor: that can't be undone.
+                    await deleteDentalRecord(
+                      ref,
+                      r.record,
+                      done: withdraws ? null : 'Referral deleted',
+                    );
+                    if (withdraws && context.mounted) {
+                      recToast(context, 'Referral deleted');
+                    }
                   }
                   break;
               }

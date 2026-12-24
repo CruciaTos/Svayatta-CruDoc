@@ -406,7 +406,7 @@ class ProgressScreen extends ConsumerWidget {
                                 'The score from ${DentalFormat.date(e.date)} will be removed.',
                             action: 'Delete',
                           );
-                          if (ok) await deleteDentalRecord(ref, e.record);
+                          if (ok) await deleteDentalRecord(ref, e.record, done: 'Score deleted');
                         },
                       ),
                     ],

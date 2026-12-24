@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -534,7 +536,17 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
       action: 'Remove',
     );
     if (!ok || !mounted) return;
-    await ref.read(dentalRepositoryProvider).deleteProcedureLog(e.id);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final repo = ref.read(dentalRepositoryProvider);
+    final undo = await RowUndo.record({
+      'procedure_log_entries': ('id = ?', [e.id]),
+    }, () => repo.deleteProcedureLog(e.id));
+    AppNotices.undo(
+      '${e.procedureName} removed',
+      undo?.apply,
+      messenger: messenger,
+    );
+    if (!mounted) return;
     refreshDentalPatient(ref, widget.patient.id);
     if (mounted) Navigator.of(context).pop(true);
   }
@@ -951,6 +963,30 @@ Future<void> showTreatmentPlanDialog(
   builder: (_) => _TreatmentPlanDialog(patient: patient),
 );
 
+/// Changes every one of [items] and says [done], with Undo.
+Future<void> planChangeWithUndo(
+  ScaffoldMessengerState? messenger,
+  List<TreatmentPlanLineItemModel> items,
+  Future<void> Function(String id) change,
+  String done,
+) async {
+  final ids = [for (final i in items) i.id];
+  final undo = await RowUndo.record(
+    {
+      'treatment_plan_line_items': (
+        'id IN (${List.filled(ids.length, '?').join(',')})',
+        ids,
+      ),
+    },
+    () async {
+      for (final id in ids) {
+        await change(id);
+      }
+    },
+  );
+  AppNotices.undo(done, undo?.apply, messenger: messenger);
+}
+
 class _TreatmentPlanDialog extends ConsumerWidget {
   const _TreatmentPlanDialog({required this.patient});
 
@@ -1117,6 +1153,7 @@ class _TreatmentPlanDialog extends ConsumerWidget {
                             existing: items[i],
                           );
                         case _PlanAction.remove:
+                          final messenger = ScaffoldMessenger.maybeOf(context);
                           final ok = await confirmDental(
                             context,
                             title: 'Remove from the plan?',
@@ -1126,9 +1163,13 @@ class _TreatmentPlanDialog extends ConsumerWidget {
                             action: 'Remove',
                           );
                           if (ok) {
-                            await ref
-                                .read(dentalRepositoryProvider)
-                                .deleteTreatmentPlanLineItem(items[i].id);
+                            final repo = ref.read(dentalRepositoryProvider);
+                            await planChangeWithUndo(
+                              messenger,
+                              [items[i]],
+                              repo.deleteTreatmentPlanLineItem,
+                              '${items[i].procedureName} removed',
+                            );
                             refreshDentalPatient(ref, patient.id);
                           }
                       }
@@ -1169,14 +1210,16 @@ class _TreatmentPlanDialog extends ConsumerWidget {
                     label: 'Accept all proposed',
                     kind: CruButtonKind.inset,
                     onPressed: () async {
-                      for (final i in proposed) {
-                        await ref
-                            .read(dentalRepositoryProvider)
-                            .updateTreatmentPlanLineItemStatus(
-                              i.id,
-                              TreatmentPlanItemStatus.accepted.code,
-                            );
-                      }
+                      final repo = ref.read(dentalRepositoryProvider);
+                      await planChangeWithUndo(
+                        ScaffoldMessenger.maybeOf(context),
+                        proposed,
+                        (id) => repo.updateTreatmentPlanLineItemStatus(
+                          id,
+                          TreatmentPlanItemStatus.accepted.code,
+                        ),
+                        'Plan accepted',
+                      );
                       refreshDentalPatient(ref, patient.id);
                     },
                   ),

@@ -174,7 +174,7 @@ void main() {
         tok('a', 1, at(11, 0), name: 'A'),
         tok('b', 2, at(10, 30), name: 'B'),
       ];
-      expect(ids(callOrder(q, noon)), ['a', 'b', 'c']);
+      expect(ids(callOrder(q)), ['a', 'b', 'c']);
       expect(dash(queue: q).upNext!.entryId, 'a');
     });
 
@@ -184,7 +184,7 @@ void main() {
         tok('n2', 2, at(10, 5), name: 'N2'),
         tok('u9', 9, at(11, 55), name: 'U9', urgent: true),
       ];
-      expect(ids(callOrder(q, noon)), ['u9', 'n1', 'n2']);
+      expect(ids(callOrder(q)), ['u9', 'n1', 'n2']);
       expect(dash(queue: q).upNext!.entryId, 'u9');
     });
 
@@ -194,7 +194,7 @@ void main() {
         tok('u8', 8, at(10, 0), name: 'U8', urgent: true),
         tok('u3', 3, at(11, 0), name: 'U3', urgent: true),
       ];
-      expect(ids(callOrder(q, noon)), ['u3', 'u8', 'n1']);
+      expect(ids(callOrder(q)), ['u3', 'u8', 'n1']);
     });
 
     test('token 0 entries come after numbered ones; up next has no number '
@@ -203,7 +203,7 @@ void main() {
         tok('z', 0, at(8, 0), name: 'Z'),
         tok('n', 40, at(11, 0), name: 'N'),
       ];
-      expect(ids(callOrder(mixed, noon)), ['n', 'z']);
+      expect(ids(callOrder(mixed)), ['n', 'z']);
 
       final onlyZero = dash(queue: [
         tok('late', 0, at(11, 30), name: 'Late'),
@@ -219,7 +219,7 @@ void main() {
         tok('b', 5, at(11, 30), name: 'B'),
         tok('a', 5, at(11, 10), name: 'A'),
       ];
-      expect(ids(callOrder(q, noon)), ['a', 'b']);
+      expect(ids(callOrder(q)), ['a', 'b']);
     });
 
     test('equal token and time: the id decides, whatever the input order', () {
@@ -228,8 +228,8 @@ void main() {
           tok(id, 7, at(11, 0), name: id.toUpperCase()),
       ];
       final expected = ['a', 'c', 'm', 'x'];
-      expect(ids(callOrder(q, noon)), expected);
-      expect(ids(callOrder(q.reversed, noon)), expected);
+      expect(ids(callOrder(q)), expected);
+      expect(ids(callOrder(q.reversed)), expected);
       expect(dash(queue: q).upNext!.entryId, 'a');
       expect(dash(queue: q.reversed.toList()).upNext!.entryId, 'a');
     });
@@ -241,7 +241,7 @@ void main() {
         tok('t99', 99, at(11, 0), name: 'N'),
         tok('t999', 999, at(11, 0), name: 'M'),
       ];
-      expect(ids(callOrder(q, noon)), ['t99', 't100', 't999', 't1000']);
+      expect(ids(callOrder(q)), ['t99', 't100', 't999', 't1000']);
       expect(dash(queue: q).upNext!.tokenNumber, 99);
     });
 
@@ -252,7 +252,7 @@ void main() {
         tok('t3', 3, at(11, 58), name: 'Three'), // requeued just now
         tok('t2', 2, at(11, 0), name: 'Two'),
       ];
-      expect(ids(callOrder(q, noon)), ['t2', 't3', 't4']);
+      expect(ids(callOrder(q)), ['t2', 't3', 't4']);
     });
 
     test('a skipped token is not up next and shows as a skipped row', () {
@@ -269,14 +269,13 @@ void main() {
       expect(d.glance!.total, 2);
     });
 
-    test('hasArrived: a walk-in is always here, a booking only from its slot',
+    test('hasArrived: a walk-in is always here, a booking once checked in',
         () {
       final walkIn = tok('w', 1, at(12, 30), name: 'W'); // clock skew
-      expect(hasArrived(walkIn, noon), isTrue);
+      expect(hasArrived(walkIn), isTrue);
       final b = booked('p', 1, at(12, 0)).entry;
-      expect(hasArrived(b, at(11, 59, 59)), isFalse);
-      expect(hasArrived(b, noon), isTrue);
-      expect(hasArrived(b, at(12, 0, 1)), isTrue);
+      expect(hasArrived(b), isFalse);
+      expect(hasArrived(b.copyWith(arrivedAt: at(12, 0))), isTrue);
     });
 
     test('callOrder ignores called, in-consultation, skipped, completed, '
@@ -287,7 +286,7 @@ void main() {
         tok('gone', 1, at(10, 0), name: 'Gone', deleted: true),
         tok('ok', 9, at(10, 0), name: 'Ok'),
       ];
-      expect(ids(callOrder(q, noon)), ['ok']);
+      expect(ids(callOrder(q)), ['ok']);
     });
 
     test('compareCallOrder is antisymmetric and total on distinct tokens', () {
@@ -328,20 +327,24 @@ void main() {
       expect(d.glance!.waiting, 0);
     });
 
-    test('at the slot minute: up next with 0 min wait, waiting, no longer a '
-        'booking', () {
+    test('at the slot minute: still booked, not late yet', () {
       final d = at1230(at(12, 30));
-      expect(d.upNext!.entryId, 'p');
-      expect(d.upNext!.waitMinutes, 0);
-      expect(d.upNext!.bookedFor, at(12, 30));
-      expect(d.schedule!.single.status, ScheduleStatus.waiting);
-      expect(d.nextBooking, isNull);
+      expect(d.upNext, isNull);
+      expect(d.schedule!.single.status, ScheduleStatus.booked);
+      expect(d.schedule!.single.late, isFalse);
+      expect(d.nextBooking, at(12, 30));
     });
 
-    test('one minute after the slot: waiting 1 min', () {
+    test('past the slot and not checked in: late, not waiting, and no wait '
+        'counted', () {
       final d = at1230(at(12, 31));
-      expect(d.upNext!.waitMinutes, 1);
-      expect(d.schedule!.single.waitMinutes, 1);
+      expect(d.upNext, isNull);
+      expect(d.schedule!.single.status, ScheduleStatus.booked);
+      expect(d.schedule!.single.late, isTrue);
+      expect(d.schedule!.single.waitMinutes, isNull);
+      expect(d.glance!.waiting, 0);
+      expect(d.glance!.averageWaitMinutes, isNull);
+      expect(d.nextBooking, isNull);
     });
 
     test('one second before the slot is still not arrived', () {
@@ -349,24 +352,25 @@ void main() {
     });
 
     test('up next hands over from a walk-in to a lower-numbered booking '
-        'exactly when its slot comes', () {
+        'when they are checked in, not when their slot comes', () {
       final b = booked('p', 2, at(12, 30));
       final walkIn = tok('w', 5, at(12, 0), name: 'Walker');
-      DashboardData on(DateTime now) => dash(
+      DashboardData on(DateTime now, {DateTime? arrived}) => dash(
             now: now,
-            queue: [walkIn, b.entry],
+            queue: [walkIn, b.entry.copyWith(arrivedAt: arrived)],
             visits: [b.visit],
             patients: [pat('p1')],
           );
       expect(on(at(12, 29)).upNext!.entryId, 'w');
-      expect(on(at(12, 30)).upNext!.entryId, 'p');
-      expect(on(at(12, 31)).upNext!.entryId, 'p');
+      expect(on(at(12, 31)).upNext!.entryId, 'w');
+      expect(on(at(12, 31), arrived: at(12, 31)).upNext!.entryId, 'p');
     });
 
     test('markArrived on an early booking (check-in moved to now): up next '
         'with 0 wait, row stays at the slot time and is not a booking', () {
       final visit = vis('v1', 'p1', at(13, 0));
-      final entry = tok('e', 4, noon, patientId: 'p1', visitId: 'v1');
+      final entry = tok('e', 4, noon, patientId: 'p1', visitId: 'v1')
+          .copyWith(arrivedAt: noon);
       final d = dash(queue: [entry], visits: [visit], patients: [pat('p1')]);
       expect(d.upNext!.entryId, 'e');
       expect(d.upNext!.waitMinutes, 0);
@@ -378,12 +382,18 @@ void main() {
       expect(d.nextBooking, isNull);
     });
 
-    test('a late arrival (slot an hour ago) waits 60 min from the slot', () {
+    test('a late arrival (slot an hour ago) waits from when they came', () {
       final b = booked('late', 1, at(11, 0));
       final d = dash(
-          queue: [b.entry], visits: [b.visit], patients: [pat('p1')]);
-      expect(d.upNext!.waitMinutes, 60);
-      expect(d.schedule!.single.waitMinutes, 60);
+        queue: [
+          b.entry.copyWith(checkedInAt: at(11, 50), arrivedAt: at(11, 50)),
+        ],
+        visits: [b.visit],
+        patients: [pat('p1')],
+      );
+      expect(d.upNext!.waitMinutes, 10);
+      expect(d.schedule!.single.waitMinutes, 10);
+      expect(d.schedule!.single.late, isFalse);
       expect(d.schedule!.single.status, ScheduleStatus.waiting);
     });
 
@@ -397,11 +407,14 @@ void main() {
       expect(d.glance!.averageWaitMinutes, 0);
     });
 
-    test('a booking is measured from its slot, a walk-in from check-in, in '
+    test('a booking and a walk-in are both measured from check-in, in '
         'the same schedule; the average uses both', () {
       final b = booked('p', 1, at(11, 30));
       final d = dash(
-        queue: [b.entry, tok('w', 2, at(11, 50), name: 'Walker')],
+        queue: [
+          b.entry.copyWith(arrivedAt: at(11, 30)),
+          tok('w', 2, at(11, 50), name: 'Walker'),
+        ],
         visits: [b.visit],
         patients: [pat('p1')],
       );
@@ -428,7 +441,10 @@ void main() {
         'walk-in and carries its booked time', () {
       final b = booked('p', 5, at(11, 30), urgent: true);
       final d = dash(
-        queue: [tok('w', 1, at(11, 0), name: 'Walker'), b.entry],
+        queue: [
+          tok('w', 1, at(11, 0), name: 'Walker'),
+          b.entry.copyWith(arrivedAt: at(11, 30)),
+        ],
         visits: [b.visit],
         patients: [pat('p1')],
       );
@@ -726,7 +742,10 @@ void main() {
     test('a live token keeps its row even if its visit was cancelled '
         '(the patient is in the building)', () {
       final d = dash(
-        queue: [tok('t', 1, at(11, 0), patientId: 'p1', visitId: 'v')],
+        queue: [
+          tok('t', 1, at(11, 0), patientId: 'p1', visitId: 'v')
+              .copyWith(arrivedAt: at(11, 0)),
+        ],
         visits: [vis('v', 'p1', at(11, 0), status: VisitStatus.cancelled)],
         patients: [pat('p1')],
       );
@@ -783,7 +802,10 @@ void main() {
 
     test('an arrived token linked to a home visit carries the address', () {
       final d = dash(
-        queue: [tok('t', 1, at(11, 0), patientId: 'p1', visitId: 'h')],
+        queue: [
+          tok('t', 1, at(11, 0), patientId: 'p1', visitId: 'h')
+              .copyWith(arrivedAt: at(11, 0)),
+        ],
         visits: [
           vis('h', 'p1', at(11, 0),
               type: VisitType.home, address: '  12 Park St  '),
@@ -897,7 +919,7 @@ void main() {
       final early = booked('e', 1, at(12, 30));
       final d = dash(
         // Arrived early: check-in moved to now.
-        queue: [early.entry.copyWith(checkedInAt: noon)],
+        queue: [early.entry.copyWith(checkedInAt: noon, arrivedAt: noon)],
         visits: [early.visit, vis('later', 'p1', at(14, 0))],
         patients: [pat('p1')],
       );
@@ -1082,7 +1104,7 @@ void main() {
       final want = ids(expected(all));
       expect(want.length, greaterThan(100)); // the sample is meaningful
       expect(ids(callOrder(
-          all.where((e) => e.queueDate == '2026-09-23'), noon)), want);
+          all.where((e) => e.queueDate == '2026-09-23'))), want);
     });
 
     test('200 entries: up next is the first of that order, in any input '

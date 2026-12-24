@@ -399,7 +399,7 @@ String _statusText(ScheduleItem i) => switch (i.status) {
   ScheduleStatus.called => 'Called in',
   ScheduleStatus.waiting =>
     'Waiting · ${DashFormat.minutes(i.waitMinutes ?? 0)}',
-  ScheduleStatus.booked => 'Booked',
+  ScheduleStatus.booked => i.late ? 'Late' : 'Booked',
   ScheduleStatus.done => 'Seen',
   ScheduleStatus.missed => 'Missed',
   ScheduleStatus.skipped => 'Skipped',

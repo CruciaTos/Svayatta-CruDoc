@@ -25,9 +25,9 @@ String? autoScribeSpecialtyFor(DoctorSpecialtyType type) => switch (type) {
   _ => null,
 };
 
-/// Visit id the scribe keeps a walk-in's draft under. A walk-in token has
-/// no visit of its own, and none is created: an appointment that nobody
-/// booked would show up in the schedule.
+/// Visit id the scribe keeps a walk-in's draft under: the one the queue
+/// gives the visit it makes when the walk-in is seen
+/// ([QueueEntry.walkInVisitId]), so the note belongs to that visit.
 String walkInVisitIdFor(String queueEntryId) => 'queue_$queueEntryId';
 
 /// Opens the AI scribe as soon as a consultation starts on this device —
@@ -124,7 +124,7 @@ class _ConsultationScribeLauncherState
     }
   }
 
-  /// The pre-booked visit the token is for, or a stand-in for a walk-in.
+  /// The visit behind the token, or a stand-in should it be missing.
   Future<Visit> _visitFor(QueueEntry entry, String patientId) async {
     final linked = entry.linkedVisitId;
     if (linked != null && linked.isNotEmpty) {

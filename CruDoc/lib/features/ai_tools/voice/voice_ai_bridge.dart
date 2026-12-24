@@ -229,7 +229,8 @@ class VoiceAiBridge {
           text: text,
           actionLabel: 'Undo',
           onAction: () => unawaited(undoAll()),
-          duration: const Duration(seconds: 8),
+          duration: AppNotices.undoTime,
+          countdown: true,
         ),
       );
     } else {

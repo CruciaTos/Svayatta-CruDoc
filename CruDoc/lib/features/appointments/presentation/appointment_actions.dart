@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
@@ -21,6 +22,7 @@ import 'package:doctor_management_app/features/appointments/presentation/resched
 import 'package:doctor_management_app/features/appointments/presentation/session_details_sheet.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_format.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/tell_patient.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/visits/home_visit_links.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
@@ -81,19 +83,26 @@ abstract final class ApptActions {
     final messenger = ScaffoldMessenger.maybeOf(context);
     // Read before awaiting: the caller may be gone when the dialog closes.
     final repo = ref.read(visitRepositoryProvider);
-    final moved = await showRescheduleVisitDialog(context, item: item);
+    final (moved, undo) = await ref.read(queueRepositoryProvider).undoable(
+      () async {
+        final moved = await showRescheduleVisitDialog(context, item: item);
+        if (moved == null) return null;
+        // Seen together: everyone moves with the lead.
+        for (final m in item.members) {
+          if (m.id == item.id) continue;
+          try {
+            await repo.rescheduleVisit(
+              m.id,
+              newStart: moved,
+              acknowledgeOverlap: true,
+            );
+          } catch (_) {}
+        }
+        return moved;
+      },
+      visitIds: [for (final v in item.visits) v.id],
+    );
     if (moved == null) return;
-    // Seen together: everyone moves with the lead.
-    for (final m in item.members) {
-      if (m.id == item.id) continue;
-      try {
-        await repo.rescheduleVisit(
-          m.id,
-          newStart: moved,
-          acknowledgeOverlap: true,
-        );
-      } catch (_) {}
-    }
     final when = ApptsBuilder.sameDay(moved, item.start)
         ? ApptFormat.time(moved)
         : '${ApptFormat.time(moved)}, ${ApptFormat.dateLine(moved)}';
@@ -123,12 +132,11 @@ abstract final class ApptActions {
       }
     }
 
-    messenger?.showIsland(
-      SnackBar(
-        content: Text('Moved ${item.name} to $when'),
-        behavior: SnackBarBehavior.floating,
-        action: tellAction,
-      ),
+    AppNotices.undo(
+      'Moved ${item.name} to $when',
+      undo?.apply,
+      messenger: messenger,
+      also: tellAction,
       from: _stamp(item.start),
       to: _stamp(moved),
     );
@@ -150,29 +158,20 @@ abstract final class ApptActions {
     final repo = ref.read(visitRepositoryProvider);
     final controller = ref.read(apptsControllerProvider.notifier);
     final people = item.isGroup ? item.members : [item];
-    final from = {for (final m in people) m.id: m.start};
-    void say(
-      String text, {
-      SnackBarAction? action,
-      String? stampFrom,
-      String? stampTo,
-    }) => messenger?.showIsland(
-      SnackBar(
-        content: Text(text),
-        behavior: SnackBarBehavior.floating,
-        action: action,
-      ),
-      from: stampFrom,
-      to: stampTo,
+    void say(String text) => messenger?.showIsland(
+      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
     );
+    final RowUndo? undo;
     try {
-      for (final m in people) {
-        await repo.rescheduleVisit(
-          m.id,
-          newStart: start,
-          acknowledgeOverlap: true,
-        );
-      }
+      (_, undo) = await ref.read(queueRepositoryProvider).undoable(() async {
+        for (final m in people) {
+          await repo.rescheduleVisit(
+            m.id,
+            newStart: start,
+            acknowledgeOverlap: true,
+          );
+        }
+      }, visitIds: [for (final m in people) m.id]);
     } on VisitException catch (e) {
       say(e.message);
       return;
@@ -181,29 +180,15 @@ abstract final class ApptActions {
       return;
     }
     controller.select(item.id);
-    final when = ApptsBuilder.sameDay(start, from[item.id] ?? item.start)
+    final when = ApptsBuilder.sameDay(start, item.start)
         ? ApptFormat.time(start)
         : '${ApptFormat.time(start)}, ${ApptFormat.dateLine(start)}';
-    say(
+    AppNotices.undo(
       'Moved ${item.name} to $when',
-      stampFrom: _stamp(from[item.id] ?? item.start),
-      stampTo: _stamp(start),
-      action: SnackBarAction(
-        label: 'Undo',
-        onPressed: () async {
-          try {
-            for (final e in from.entries) {
-              await repo.rescheduleVisit(
-                e.key,
-                newStart: e.value,
-                acknowledgeOverlap: true,
-              );
-            }
-          } catch (_) {
-            say("Couldn't undo the move.");
-          }
-        },
-      ),
+      undo?.apply,
+      messenger: messenger,
+      from: _stamp(item.start),
+      to: _stamp(start),
     );
   }
 
@@ -228,6 +213,7 @@ abstract final class ApptActions {
     final messenger = ScaffoldMessenger.maybeOf(context);
     // Read before awaiting: the caller may be gone when the dialog closes.
     final repo = ref.read(visitRepositoryProvider);
+    final queue = ref.read(queueRepositoryProvider);
     final controller = ref.read(apptsControllerProvider.notifier);
     final ok = await showDialog<bool>(
       context: context,
@@ -247,39 +233,22 @@ abstract final class ApptActions {
     );
     if (ok != true) return;
     try {
-      for (final v in item.visits) {
-        await repo.cancelVisit(v.id);
-      }
-      controller.select(null);
-      final leadPatient = item.patient;
-      SnackBarAction? tellAction;
-      if (leadPatient != null &&
-          WhatsAppTemplateService.isValidWhatsAppPhone(leadPatient.phone)) {
-        final clinic =
-            ref.read(activeClinicProvider).value?.name ?? 'your clinic';
-        final msg = WhatsAppTemplateService.buildCancellationMessage(
-          visit: item.visit,
-          patient: leadPatient,
-          clinicName: clinic,
-        );
-        final url = WhatsAppTemplateService.buildDirectWhatsAppUrl(
-          rawPhone: leadPatient.phone,
-          message: msg,
-        );
-        if (url != null) {
-          tellAction = SnackBarAction(
-            label: 'Tell patient',
-            onPressed: () =>
-                launchUrl(url, mode: LaunchMode.externalApplication),
-          );
+      final (_, undo) = await queue.undoable(() async {
+        for (final v in item.visits) {
+          await repo.cancelVisit(v.id);
         }
-      }
-      messenger?.showIsland(
-        SnackBar(
-          content: Text("Cancelled ${item.name}'s appointment"),
-          behavior: SnackBarBehavior.floating,
-          action: tellAction,
-        ),
+      }, visitIds: [for (final v in item.visits) v.id]);
+      controller.select(null);
+      final tellAction = tellCancelledAction(
+        ref,
+        visit: item.visit,
+        patient: item.patient,
+      );
+      AppNotices.undo(
+        "Cancelled ${item.name}'s appointment",
+        undo?.apply,
+        messenger: messenger,
+        also: tellAction,
       );
     } catch (_) {
       messenger?.showIsland(
@@ -388,9 +357,16 @@ abstract final class ApptActions {
     );
     if (ok != true) return;
     try {
-      await queue.leaveTokenForVisit(member.id);
-      await repo.leaveGroup(member.visit, others);
-      await repo.cancelVisit(member.id);
+      final (_, undo) = await queue.undoable(() async {
+        await queue.leaveTokenForVisit(member.id);
+        await repo.leaveGroup(member.visit, others);
+        await repo.cancelVisit(member.id);
+      }, visitIds: [for (final v in group.visits) v.id]);
+      AppNotices.undo(
+        '${member.firstName} is off this appointment',
+        undo?.apply,
+        messenger: messenger,
+      );
     } catch (_) {
       messenger?.showIsland(
         const SnackBar(
@@ -424,13 +400,15 @@ abstract final class ApptActions {
       return;
     }
     try {
-      final groupId = await repo.combineVisits(visits);
-      await queue.adoptVisitGroup([for (final v in visits) v.id], groupId);
-      messenger?.showIsland(
-        const SnackBar(
-          content: Text('Combined into one appointment'),
-          behavior: SnackBarBehavior.floating,
-        ),
+      final ids = [for (final v in visits) v.id];
+      final (_, undo) = await queue.undoable(() async {
+        final groupId = await repo.combineVisits(visits);
+        await queue.adoptVisitGroup(ids, groupId);
+      }, visitIds: ids);
+      AppNotices.undo(
+        'Combined into one appointment',
+        undo?.apply,
+        messenger: messenger,
       );
     } catch (e) {
       debugPrint('Couldnt combine them. Try again.: $e');

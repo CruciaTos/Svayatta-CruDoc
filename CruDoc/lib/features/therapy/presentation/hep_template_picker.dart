@@ -35,7 +35,7 @@ class _TemplateSheet extends ConsumerWidget {
           'patients are not touched.',
       action: 'Delete',
     );
-    if (ok) await deleteDentalRecord(ref, t.record);
+    if (ok) await deleteDentalRecord(ref, t.record, done: 'Saved program deleted');
   }
 
   @override

@@ -570,7 +570,31 @@ class FirestoreSyncService {
     return () => _generation == generation && _currentDoctorId == doctorId;
   }
 
-  void _notifyTableChanged(String table) {
+  void _notifyTableChanged(String table) => notifyTable(table);
+
+  /// Deletions that can still be undone, as `table/id`, and until when: their
+  /// cloud copy is left alone, so an undone one was never deleted there.
+  /// In memory only: after a restart the deletion simply goes up.
+  static final Map<String, DateTime> _heldDeletes = {};
+  static const _undoHold = Duration(seconds: 10);
+
+  static void holdDelete(String table, String id) {
+    final key = '$table/$id';
+    final until = DateTime.now().add(_undoHold);
+    _heldDeletes[key] = until;
+    Timer(_undoHold, () {
+      // Undone, or deleted again since.
+      if (_heldDeletes[key] != until) return;
+      _heldDeletes.remove(key);
+      unawaited(instance.triggerPostWriteSync());
+    });
+  }
+
+  static void releaseDelete(String table, String id) =>
+      _heldDeletes.remove('$table/$id');
+
+  /// Tells the screens reading [table] that it changed.
+  static void notifyTable(String table) {
     switch (table) {
       case 'patients':
         unawaited(PatientLocalService.instance.notifyPatientsChanged());

@@ -447,7 +447,7 @@ class _Advisor {
       final booked = members.first.scheduledStart;
       // Long past and never checked in: not someone waiting for a chair.
       if (isToday &&
-          entries.isEmpty &&
+          !entries.any(hasArrived) &&
           booked.isBefore(
             now.subtract(const Duration(minutes: kWaitLimitMinutes)),
           )) {
@@ -461,7 +461,7 @@ class _Advisor {
                       q.priority == QueuePriority.urgent &&
                       (q.status == QueueStatus.waiting ||
                           q.status == QueueStatus.called) &&
-                      hasArrived(q, now),
+                      hasArrived(q),
                 )
                 .firstOrNull
           : null;
@@ -473,7 +473,11 @@ class _Advisor {
           }
         }
       }
-      final arrived = isToday && entries.any((q) => hasArrived(q, now));
+      // Here, or their time has come and they may walk in any minute.
+      final arrived =
+          isToday &&
+          entries.isNotEmpty &&
+          (entries.any(hasArrived) || !booked.isAfter(now));
       blocks.add(
         Block(
           visitIds: [for (final v in members) v.id],
@@ -742,7 +746,7 @@ LeavePlan planLeave(
     final arrived =
         _dayOf(first.scheduledStart) == a.today &&
         members.any(
-          (v) => a.linked[v.id]?.any((q) => hasArrived(q, a.now)) ?? false,
+          (v) => a.linked[v.id]?.any((q) => hasArrived(q)) ?? false,
         );
     if (arrived) {
       unplaced.addAll([for (final v in members) row(v, why: 'already here')]);

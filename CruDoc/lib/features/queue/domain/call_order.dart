@@ -1,13 +1,27 @@
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 
-/// Whether [e] is here and can be called at [now].
+/// Whether [e] is here and can be called.
 ///
-/// A pre-booked token is checked in with its appointment time as its
-/// check-in time; until that time passes (or [QueueRepository.markArrived]
-/// moves it to now) the patient has not arrived. A walk-in is always here.
-bool hasArrived(QueueEntry e, DateTime now) =>
-    !e.isPrebooked || !e.checkedInAt.isAfter(now);
+/// Every booking gets a token by itself, so a booked patient is here only
+/// once someone checked them in ([QueueEntry.arrivedAt]), however late it
+/// is. A walk-in is always here, and so is anyone called or seen (a device
+/// on an older version records no arrival).
+bool hasArrived(QueueEntry e) =>
+    !e.isPrebooked ||
+    e.arrivedAt != null ||
+    e.isActiveServing ||
+    e.status == QueueStatus.completed;
+
+/// Whether [token] is still in line on a day its visit has moved away from.
+/// It says nothing about the visit any more, which needs a token on its new
+/// day ([visitStart]). One being seen or finished is history and stays.
+bool isLeftBehind(QueueEntry token, DateTime visitStart) =>
+    token.isPrebooked &&
+    token.queueDate != queueDateKeyFor(visitStart) &&
+    (token.status == QueueStatus.waiting ||
+        token.status == QueueStatus.called ||
+        token.status == QueueStatus.skipped);
 
 /// The token status a visit alone implies, for a visit with no token yet
 /// (and what a freshly created token for it starts as).
@@ -61,15 +75,14 @@ QueueStatus effectiveTokenStatus(QueueEntry token, VisitStatus? visit) {
 ///
 /// The first element is the next token to call.
 List<QueueEntry> callOrder(
-  Iterable<QueueEntry> waiting,
-  DateTime now, {
+  Iterable<QueueEntry> waiting, {
   Map<String, VisitStatus> visitStatuses = const {},
 }) {
   final arrived = [
     for (final e in waiting)
       if (e.status == QueueStatus.waiting &&
           !e.isDeleted &&
-          hasArrived(e, now) &&
+          hasArrived(e) &&
           effectiveTokenStatus(e, visitStatuses[e.linkedVisitId]) ==
               QueueStatus.waiting)
         e,
@@ -80,10 +93,9 @@ List<QueueEntry> callOrder(
 
 /// The token that is next, or null: [callOrder]'s first.
 QueueEntry? nextUpEntry(
-  Iterable<QueueEntry> entries,
-  DateTime now, {
+  Iterable<QueueEntry> entries, {
   Map<String, VisitStatus> visitStatuses = const {},
-}) => callOrder(entries, now, visitStatuses: visitStatuses).firstOrNull;
+}) => callOrder(entries, visitStatuses: visitStatuses).firstOrNull;
 
 /// The call-order comparison, for lists that also hold entries that are not
 /// callable yet (the Queue screen keeps not-yet-arrived bookings listed).
@@ -110,8 +122,7 @@ int _rank(QueueEntry e) => e.priority == QueuePriority.urgent ? 0 : 1;
 /// finished, skipped and cancelled. With [waitingOnly] just the first and
 /// third groups: everyone still to be seen.
 List<({QueueEntry entry, bool expected})> queueListing(
-  Iterable<QueueEntry> entries,
-  DateTime now, {
+  Iterable<QueueEntry> entries, {
   Map<String, VisitStatus> visitStatuses = const {},
   bool waitingOnly = false,
 }) {
@@ -119,7 +130,7 @@ List<({QueueEntry entry, bool expected})> queueListing(
     for (final e in entries)
       if (!e.isDeleted) e,
   ];
-  final ready = callOrder(live, now, visitStatuses: visitStatuses);
+  final ready = callOrder(live, visitStatuses: visitStatuses);
   final readyIds = {for (final e in ready) e.id};
   bool open(QueueEntry e) =>
       e.status == QueueStatus.waiting &&

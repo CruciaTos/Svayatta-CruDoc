@@ -124,7 +124,6 @@ List<AiTool> queueTools() => [
       // not here yet (marked expected), then the finished.
       final listing = queueListing(
         all,
-        DateTime.now(),
         visitStatuses: {for (final v in visits) v.id: v.status},
         waitingOnly: waitingOnly,
       );
@@ -187,6 +186,9 @@ List<AiTool> queueTools() => [
           final r = await _tokenFor(ctx, patientId!);
           entry = r.entry;
           created = r.created;
+          if (entry.status == QueueStatus.waiting) {
+            await repo.markArrived(entry.id);
+          }
         }
         final name = await _nameOf(ctx, entry);
         return AiToolResult.ok(

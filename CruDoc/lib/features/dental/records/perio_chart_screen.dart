@@ -1125,7 +1125,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
           action: 'Delete',
         );
         if (!ok) return;
-        await deleteDentalRecord(ref, r);
+        await deleteDentalRecord(ref, r, done: 'Perio exam deleted');
         if (_record?.id == r.id) _load(null);
       },
     );

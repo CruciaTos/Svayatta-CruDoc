@@ -82,7 +82,7 @@ class AgendaDateHeader extends StatelessWidget {
 }
 
 /// One visit: time, name, reason and a status tag in the shared status
-/// colours. Booked visits carry no tag.
+/// colours. Booked visits carry no tag until they are late.
 class AgendaRow extends StatelessWidget {
   const AgendaRow({super.key, required this.item, required this.onTap});
 
@@ -97,7 +97,7 @@ class AgendaRow extends StatelessWidget {
       item.waitMinutes == null
           ? 'Waiting'
           : 'Waiting · ${DashFormat.minutes(item.waitMinutes!)}',
-    ApptStatus.booked => null,
+    ApptStatus.booked => item.late ? 'Late' : null,
   };
 
   @override

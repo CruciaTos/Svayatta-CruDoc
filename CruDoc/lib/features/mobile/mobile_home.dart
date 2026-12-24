@@ -1055,10 +1055,9 @@ class _GlanceRow extends ConsumerWidget {
 }
 
 class _Action {
-  const _Action(this.label, this.icon, this.tone, this.run);
+  const _Action(this.label, this.icon, this.run);
   final String label;
   final CruIconData icon;
-  final TileTone tone;
   final Future<void> Function(BuildContext context, WidgetRef ref) run;
 }
 
@@ -1117,7 +1116,6 @@ class _QuickActions extends ConsumerWidget {
         _Action(
           'Check in',
           CruIcons.userCheck,
-          TileTone.safety,
           (ctx, _) => DashboardActions.newVisit(ctx),
         ),
       // Paper in: handwritten notes, reports, supplier bills.
@@ -1125,7 +1123,6 @@ class _QuickActions extends ConsumerWidget {
         _Action(
           'Scan',
           CruIcons.scan,
-          TileTone.nerves,
           (ctx, r) => startScanFlow(
             ctx,
             clinical: r.read(clinicCanProvider(ClinicPermission.clinicalEdit)),
@@ -1138,11 +1135,10 @@ class _QuickActions extends ConsumerWidget {
           ),
         ),
       if (on('appointments'))
-        _Action('Book visit', CruIcons.calendar, TileTone.story, _bookVisit),
+        _Action('Book visit', CruIcons.calendar, _bookVisit),
       _Action(
         'New patient',
         CruIcons.userPlus,
-        TileTone.opinion,
         (ctx, _) => DashboardActions.addPatient(ctx),
       ),
       if (on('revenue')) ...[
@@ -1150,23 +1146,19 @@ class _QuickActions extends ConsumerWidget {
           _Action(
             'Payment',
             CruIcons.rupee,
-            TileTone.treat,
             (ctx, _) => openSessionCollect(ctx),
           ),
         _Action(
           'Invoice',
           CruIcons.fileText,
-          TileTone.tests,
           (ctx, _) => showDesktopCreateInvoiceDialog(mobileRoot(ctx)),
         ),
       ],
-      if (on('ai_assistant'))
-        _Action('Dictate', CruIcons.mic, TileTone.ai, _dictate),
+      if (on('ai_assistant')) _Action('Dictate', CruIcons.mic, _dictate),
       if (on('inventory'))
         _Action(
           'Medicine',
           CruIcons.box,
-          TileTone.range,
           (ctx, _) => showDesktopAddEditMedicineDialog(mobileRoot(ctx)),
         ),
     ];
@@ -1211,6 +1203,9 @@ class _ActionTile extends ConsumerWidget {
 
   final _Action action;
 
+  /// Every tile the same deep blue, Day and Evening.
+  static const _blue = [Color(0xFF2563EB), Color(0xFF1E3A8A)];
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return CruPressable(
@@ -1224,7 +1219,25 @@ class _ActionTile extends ConsumerWidget {
           final side = box.maxWidth * 0.84;
           return Column(
             children: [
-              ToneTile(icon: action.icon, tone: action.tone, size: side),
+              Container(
+                width: side,
+                height: side,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: _blue,
+                  ),
+                  shape: cruShape(side * 0.3),
+                ),
+                child: CruIcon(
+                  action.icon,
+                  size: side * 0.4,
+                  strokeWidth: 1.8,
+                  color: Colors.white,
+                ),
+              ),
               const SizedBox(height: CruSpace.s8),
               Text(
                 action.label,

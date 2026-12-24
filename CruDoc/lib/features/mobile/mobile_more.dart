@@ -117,7 +117,7 @@ void openMobileDestination(
   );
 }
 
-/// A place's own colour: its tile in More and the tiles on its page.
+/// A place's own colour, for the tiles on its page.
 TileTone toneOfTab(int tab) => switch (tab) {
   DesktopTab.inventory || DesktopTab.sterilization => TileTone.range,
   DesktopTab.campaigns || DesktopTab.emergency => TileTone.safety,
@@ -242,12 +242,8 @@ class MobileMoreScreen extends ConsumerWidget {
         if (!_onTabs.contains(t.tab) && !_elsewhere.contains(t.tab)) t,
     ];
 
-    Widget tile(
-      String label,
-      CruIconData icon,
-      TileTone tone,
-      VoidCallback onTap,
-    ) => _MoreTile(label: label, icon: icon, tone: tone, onTap: onTap);
+    Widget tile(String label, CruIconData icon, VoidCallback onTap) =>
+        _MoreTile(label: label, icon: icon, onTap: onTap);
 
     // Consults always opens Referrals and Referrers together.
     final bothReferrals = specialty.any(
@@ -313,7 +309,6 @@ class MobileMoreScreen extends ConsumerWidget {
             tile(
               'Inventory',
               CruIcons.box,
-              toneOfTab(DesktopTab.inventory),
               () => on('inventory')
                   ? _open(context, DesktopTab.inventory)
                   : _locked(context, 'Inventory'),
@@ -321,7 +316,6 @@ class MobileMoreScreen extends ConsumerWidget {
             tile(
               'Invoices',
               CruIcons.fileText,
-              TileTone.treat,
               () => on('revenue')
                   ? openMobileInvoices(context, backLabel: 'More')
                   : _locked(context, 'Invoices'),
@@ -329,7 +323,6 @@ class MobileMoreScreen extends ConsumerWidget {
             tile(
               'Campaigns',
               CruIcons.megaphone,
-              toneOfTab(DesktopTab.campaigns),
               () => on('campaigns')
                   ? _open(context, DesktopTab.campaigns)
                   : _locked(context, 'Campaigns'),
@@ -342,7 +335,6 @@ class MobileMoreScreen extends ConsumerWidget {
                       ? 'Consults'
                       : t.label,
                   _iconFor(t.tab),
-                  toneOfTab(t.tab),
                   () => bothReferrals && t.tab == DesktopTab.dentalReferrals
                       ? pushMobile(
                           context,
@@ -420,16 +412,15 @@ class _MoreTile extends StatelessWidget {
   const _MoreTile({
     required this.label,
     required this.icon,
-    required this.tone,
     required this.onTap,
   });
 
   final String label;
   final CruIconData icon;
-  final TileTone tone;
   final VoidCallback onTap;
 
-  /// A modest icon tile with a light glyph: the label is what you read.
+  /// A modest icon tile with a light glyph, the same blue for every place:
+  /// the label is what you read.
   static const double _iconTile = 40;
 
   /// Content height of a one-line tile, so the box keeps its size.
@@ -453,7 +444,7 @@ class _MoreTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            ToneTile(icon: icon, tone: tone, size: _iconTile),
+            ToneTile(icon: icon, tone: TileTone.story, size: _iconTile),
             const SizedBox(height: CruSpace.s8),
             // Two lines at most; the box (and its row-mate) grows with
             // larger system text instead of clipping.
@@ -590,8 +581,6 @@ class _AppearanceRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) =>
       SettingsChoice<AppearanceMode>(
         title: 'Look',
-        icon: context.cru.isEvening ? CruIcons.moon : CruIcons.sun,
-        tone: TileTone.opinion,
         values: AppearanceMode.values,
         labelOf: (m) => m.label,
         selected: ref.watch(appearanceModeProvider),
@@ -611,8 +600,6 @@ class _LowEndRow extends StatelessWidget {
       final on = LowEndMode.enabled.value;
       final auto = on && LowEndMode.mode.value == null;
       return SettingsRow(
-        icon: const CruIconData.glyph(PhosphorIconsRegular.lightning),
-        tone: TileTone.nerves,
         title: 'Low-end mode',
         detail: auto
             ? 'On automatically for this phone'
@@ -730,8 +717,6 @@ class _MobileSettingsList extends ConsumerWidget {
     Widget? section(SettingsSection s) => !showSettingsSection(ref, s)
         ? null
         : SettingsRow(
-            icon: s.icon,
-            tone: s.tone,
             title: s.label,
             chevron: true,
             onTap: () => openMobileSettings(context, ref, s),
@@ -788,8 +773,6 @@ class _MobileSettingsList extends ConsumerWidget {
           section(SettingsSection.noteHeadings),
           if (isDoctor || canEditClinic)
             SettingsRow(
-              icon: CruIcons.fileText,
-              tone: TileTone.nerves,
               title: 'Default templates',
               chevron: true,
               onTap: () => pushMobile(
@@ -809,8 +792,6 @@ class _MobileSettingsList extends ConsumerWidget {
           section(SettingsSection.callForwarding),
           if (calendar != null)
             SettingsRow(
-              icon: CruIcons.calendar,
-              tone: TileTone.safety,
               title: 'Calendar',
               value: calendar.connected
                   ? calendar.calendarName
@@ -828,15 +809,11 @@ class _MobileSettingsList extends ConsumerWidget {
         const _PlantGroup(),
         group('Help', [
           SettingsRow(
-            icon: const CruIconData.glyph(PhosphorIconsRegular.compass),
-            tone: TileTone.range,
             title: 'Take a tour',
             chevron: true,
             onTap: () => _showTourChooser(context, ref),
           ),
           SettingsRow(
-            icon: CruIcons.megaphone,
-            tone: TileTone.safety,
             title: 'Report a bug or send feedback',
             chevron: true,
             onTap: () => showFeedbackDialog(context),
@@ -845,8 +822,6 @@ class _MobileSettingsList extends ConsumerWidget {
         ]),
         group(null, [
           SettingsRow(
-            icon: CruIcons.logout,
-            tone: TileTone.tests,
             title: 'Sign out',
             onTap: () async {
               try {
@@ -856,8 +831,6 @@ class _MobileSettingsList extends ConsumerWidget {
             },
           ),
           SettingsRow(
-            icon: const CruIconData.glyph(PhosphorIconsRegular.trash),
-            tone: TileTone.allergy,
             title: 'Delete account',
             titleColor: c.redText,
             onTap: () async {

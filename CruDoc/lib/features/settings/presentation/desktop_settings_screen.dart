@@ -12,10 +12,8 @@ import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/presentation/dental_features_picker.dart';
-import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/specialties/pedo/large_mode.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_settings_section.dart';
-import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
@@ -67,67 +65,58 @@ import 'package:doctor_management_app/features/queue/data/provider/queue_provide
 /// The Settings sections, in sidebar order. Every entry does something
 /// real: nothing here is a placeholder switch.
 enum SettingsSection {
-  profile('Profile', CruIcons.user, TileTone.story),
-  plan('Plan & billing', CruIcons.wallet, TileTone.opinion),
+  profile('Profile', TileTone.story),
+  plan('Plan & billing', TileTone.opinion),
 
   /// The clinic's own Razorpay account. Owner only.
-  onlinePayments('Online payments', CruIcons.rupee, TileTone.treat),
+  onlinePayments('Online payments', TileTone.treat),
 
   /// The clinic's UPI ID and bank account, and their QR codes.
-  receiveMoney('Receive money', CruIcons.bank, TileTone.treat),
-  clinic('Clinic & documents', CruIcons.pen, TileTone.nerves),
+  receiveMoney('Receive money', TileTone.treat),
+  clinic('Clinic & documents', TileTone.nerves),
 
   /// When the clinic sees patients.
-  workingHours('Working hours', CruIcons.clock, TileTone.safety),
+  workingHours('Working hours', TileTone.safety),
 
   /// Everyone: their own invites; the clinic's team for those who manage it.
-  team('Team & invites', CruIcons.patients, TileTone.opinion),
+  team('Team & invites', TileTone.opinion),
 
   /// Someone working in another person's clinic.
-  myFeatures('My features', CruIcons.check, TileTone.treat),
+  myFeatures('My features', TileTone.treat),
 
-  accounts(
-    'Accounts & devices',
-    CruIconData.glyph(PhosphorIconsRegular.devices),
-    TileTone.story,
-  ),
-  appearance('Appearance', CruIcons.sun, TileTone.opinion),
+  accounts('Accounts & devices', TileTone.story),
+  appearance('Appearance', TileTone.opinion),
 
   /// The headings offered in the patient note.
-  noteHeadings('Note headings', CruIcons.queue, TileTone.nerves),
+  noteHeadings('Note headings', TileTone.nerves),
 
   /// AI assistance features, dictation, intelligence tools & safety.
-  aiAssistance('AI assistance', CruIcons.sparkle, TileTone.ai),
+  aiAssistance('AI assistance', TileTone.ai),
 
   /// Bring patients in from Excel or CSV; take them out as a file.
-  importExport('Import & export', CruIcons.importExport, TileTone.range),
+  importExport('Import & export', TileTone.range),
 
   /// Not on the web, which keeps nothing on the device.
-  storage(
-    'Storage',
-    CruIconData.glyph(PhosphorIconsRegular.hardDrives),
-    TileTone.range,
-  ),
+  storage('Storage', TileTone.range),
 
   /// Automatic appointment reminders and recalls: what goes out, which
   /// channel goes first, the email wording and what was sent. The server
   /// is the sender, so this is the whole of the clinic-side control.
-  reminders('Reminders & recalls', CruIcons.send, TileTone.story),
+  reminders('Reminders & recalls', TileTone.story),
 
   /// Forwards the doctor's number to the clinic's AI receptionist. People
   /// who may use the AI ('ai'), which is also what the line's rules ask.
-  callForwarding('Call forwarding', CruIcons.phone, TileTone.treat),
+  callForwarding('Call forwarding', TileTone.treat),
 
   /// Dentists and dental specialists only.
-  dental('Dental', DentalIcons.tooth, TileTone.range),
+  dental('Dental', TileTone.range),
 
   /// Oral & Maxillofacial Radiologists only.
-  radiology('Radiology', RadIcons.xray, TileTone.opinion),
-  about('About CruDoc', CruIcons.help, TileTone.story);
+  radiology('Radiology', TileTone.opinion),
+  about('About CruDoc', TileTone.story);
 
-  const SettingsSection(this.label, this.icon, this.tone);
+  const SettingsSection(this.label, this.tone);
   final String label;
-  final CruIconData icon;
   final TileTone tone;
 }
 
@@ -391,8 +380,6 @@ class _SectionItem extends StatelessWidget {
           ),
           child: Row(
             children: [
-              ToneTile(icon: section.icon, tone: section.tone, size: 26),
-              const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Text(
                   section.label,

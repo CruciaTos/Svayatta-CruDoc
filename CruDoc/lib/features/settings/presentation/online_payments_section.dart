@@ -6,6 +6,7 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/revenue/data/online_payments_repository.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_collect_view.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings → Online payments (owner only): connects the clinic's own
@@ -149,7 +150,9 @@ class _OnlinePaymentsSectionState extends ConsumerState<OnlinePaymentsSection> {
         : Text(_error!, style: CruType.caption.w500.tint(c.amberText));
 
     if (status.isLoading && !status.hasValue && !status.hasError) {
-      return _Card(
+      return SettingsCard(
+        icon: CruIcons.rupee,
+        tone: TileTone.treat,
         title: 'Razorpay',
         child: Text('Loading…', style: CruType.text.tint(c.label2)),
       );
@@ -159,7 +162,9 @@ class _OnlinePaymentsSectionState extends ConsumerState<OnlinePaymentsSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (webhook != null) ...[
-          _Card(
+          SettingsCard(
+            icon: CruIcons.rupee,
+            tone: TileTone.safety,
             title: 'Add this webhook in Razorpay',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -186,7 +191,9 @@ class _OnlinePaymentsSectionState extends ConsumerState<OnlinePaymentsSection> {
           const SizedBox(height: CruSpace.cardGap),
         ],
         if (!connected && webhook == null)
-          _Card(
+          SettingsCard(
+            icon: CruIcons.rupee,
+            tone: TileTone.treat,
             title: 'Connect Razorpay',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -225,7 +232,9 @@ class _OnlinePaymentsSectionState extends ConsumerState<OnlinePaymentsSection> {
             ),
           ),
         if (connected)
-          _Card(
+          SettingsCard(
+            icon: CruIcons.rupee,
+            tone: TileTone.treat,
             title: 'Razorpay',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -284,33 +293,11 @@ class _Requests extends ConsumerWidget {
     if (list.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: CruSpace.cardGap),
-      child: _Card(
+      child: SettingsCard(
+        icon: CruIcons.wallet,
+        tone: TileTone.treat,
         title: 'Payment requests',
         child: PaymentRequestRows(requests: list),
-      ),
-    );
-  }
-}
-
-class _Card extends StatelessWidget {
-  const _Card({required this.title, required this.child});
-
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return CruCard(
-      semanticLabel: title,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(title, style: CruType.headline.tint(c.label)),
-          const SizedBox(height: CruSpace.s16),
-          child,
-        ],
       ),
     );
   }

@@ -145,7 +145,6 @@ class _RecordTile extends StatelessWidget {
                 icon: record.icon,
                 tone: PatientChartDock._tone(record.tone),
                 size: 36,
-                iconSize: 18,
               ),
               const SizedBox(height: CruSpace.s8),
               Text(
@@ -195,7 +194,6 @@ class _MoreTile extends StatelessWidget {
               icon: CruIcons.plus,
               tone: MobileTone.blue,
               size: 36,
-              iconSize: 18,
             ),
             // Same lines as its neighbours (name + status), so all tiles match.
             const SizedBox(height: CruSpace.s8),

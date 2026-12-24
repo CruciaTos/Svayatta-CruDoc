@@ -13,6 +13,7 @@ import 'package:doctor_management_app/features/patients/data/patient_export.dart
 import 'package:doctor_management_app/features/patients/data/patient_import.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/data/visit_import.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 enum _Step { start, match, preview, importing, done }
@@ -463,17 +464,19 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
     );
   }
 
-  Widget _heading(BuildContext context, String title, String? body) {
-    final c = context.cru;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: CruType.headline.tint(c.label)),
-        if (body != null) ...[
-          const SizedBox(height: CruSpace.s4),
-          Text(body, style: CruType.text.tint(c.label2)),
-        ],
-      ],
+  Widget _heading(
+    BuildContext context,
+    String title,
+    String? body, {
+    bool out = false,
+  }) {
+    return SettingsHead(
+      icon: CruIconData.glyph(
+        out ? PhosphorIconsRegular.export : PhosphorIconsRegular.tray,
+      ),
+      tone: out ? TileTone.treat : TileTone.range,
+      title: title,
+      line: body,
     );
   }
 
@@ -487,6 +490,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CruCard(
+          padding: EdgeInsets.all(settingsInset(context)),
           semanticLabel: 'Import',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -530,7 +534,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
                   ),
                   CruButton(
                     label: 'Download sample file',
-                    kind: CruButtonKind.secondary,
+                    kind: CruButtonKind.inset,
                     icon: CruIcons.download,
                     onPressed: isVisits
                         ? _downloadVisitSample
@@ -539,7 +543,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
                   if (!isVisits)
                     CruButton(
                       label: 'Copy AI prompt',
-                      kind: CruButtonKind.secondary,
+                      kind: CruButtonKind.inset,
                       icon: CruIcons.sparkle,
                       onPressed: () async {
                         await Clipboard.setData(
@@ -579,6 +583,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
         ),
         const SizedBox(height: CruSpace.s16),
         CruCard(
+          padding: EdgeInsets.all(settingsInset(context)),
           semanticLabel: 'Export patients',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -588,6 +593,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
                 'Export patients',
                 'A file of your patients: names, phones, dates of birth, '
                     'diagnoses and notes.',
+                out: true,
               ),
               const SizedBox(height: CruSpace.s16),
               Align(
@@ -609,7 +615,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
                 children: [
                   CruButton(
                     label: 'Export patients',
-                    kind: CruButtonKind.secondary,
+                    kind: CruButtonKind.inset,
                     icon: CruIcons.download,
                     onPressed: _busy || !loaded || empty
                         ? null
@@ -645,6 +651,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
     }
 
     return CruCard(
+      padding: EdgeInsets.all(settingsInset(context)),
       semanticLabel: 'Match columns',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -805,6 +812,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
     final lines = _lines;
     final toImport = _readyCount + (_importAnyway ? _duplicateCount : 0);
     return CruCard(
+      padding: EdgeInsets.all(settingsInset(context)),
       semanticLabel: 'Preview',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -968,6 +976,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
   Widget _importing(BuildContext context) {
     final c = context.cru;
     return CruCard(
+      padding: EdgeInsets.all(settingsInset(context)),
       semanticLabel: 'Importing',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1020,6 +1029,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
       ),
     );
     return CruCard(
+      padding: EdgeInsets.all(settingsInset(context)),
       semanticLabel: 'Import finished',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1048,7 +1058,7 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
               if (_skipped.isNotEmpty)
                 CruButton(
                   label: 'Download skipped rows',
-                  kind: CruButtonKind.secondary,
+                  kind: CruButtonKind.inset,
                   icon: CruIcons.download,
                   onPressed: _downloadSkipped,
                 ),

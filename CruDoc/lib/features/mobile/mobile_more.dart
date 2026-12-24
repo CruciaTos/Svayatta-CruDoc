@@ -56,6 +56,9 @@ import 'package:doctor_management_app/features/support/presentation/feedback_dia
 import 'package:doctor_management_app/features/settings/data/appearance_preferences.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
+import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
+import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart';
 import 'package:doctor_management_app/features/files/presentation/files_screen.dart';
 import 'package:doctor_management_app/features/settings/presentation/documents/documents_screen.dart';
@@ -87,7 +90,11 @@ void openMobileSettings(
   ref.read(settingsSectionProvider.notifier).state = section;
   pushMobile(
     context,
-    MobileHostPage(backLabel: backLabel, child: const DesktopSettingsScreen()),
+    MobileHostPage(
+      backLabel: backLabel,
+      wash: section.tone,
+      child: const DesktopSettingsScreen(),
+    ),
   );
 }
 
@@ -248,6 +255,7 @@ class MobileMoreScreen extends ConsumerWidget {
               context,
               const MobileHostPage(
                 backLabel: 'More',
+                wash: TileTone.story,
                 child: _MobileSettingsList(),
               ),
             ),
@@ -403,7 +411,6 @@ class _MoreTile extends StatelessWidget {
 
   /// A modest icon tile with a light glyph: the label is what you read.
   static const double _iconTile = 40;
-  static const double _glyph = 21;
 
   /// Content height of a one-line tile, so the box keeps its size.
   static const double _minContent = 72;
@@ -426,12 +433,7 @@ class _MoreTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            MobileIconTile(
-              icon: icon,
-              tone: tone,
-              size: _iconTile,
-              iconSize: _glyph,
-            ),
+            MobileIconTile(icon: icon, tone: tone, size: _iconTile),
             const SizedBox(height: CruSpace.s8),
             // Two lines at most; the box (and its row-mate) grows with
             // larger system text instead of clipping.
@@ -565,44 +567,16 @@ class _AppearanceRow extends ConsumerWidget {
   const _AppearanceRow();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.cru;
-    final mode = ref.watch(appearanceModeProvider);
-    return Container(
-      color: c.surface,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              MobileIconTile(
-                icon: c.isEvening ? CruIcons.moon : CruIcons.sun,
-                tone: MobileTone.slate,
-              ),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Text(
-                  'Appearance',
-                  style: MobileType.row
-                      .copyWith(fontWeight: FontWeight.w500)
-                      .tint(c.label),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: CruSpace.s12),
-          MobileSegmented<AppearanceMode>(
-            values: AppearanceMode.values,
-            label: (m) => m.label,
-            selected: mode,
-            onChanged: (m) =>
-                ref.read(appearanceModeProvider.notifier).select(m),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) =>
+      SettingsChoice<AppearanceMode>(
+        title: 'Look',
+        icon: context.cru.isEvening ? CruIcons.moon : CruIcons.sun,
+        tone: TileTone.opinion,
+        values: AppearanceMode.values,
+        labelOf: (m) => m.label,
+        selected: ref.watch(appearanceModeProvider),
+        onChanged: ref.read(appearanceModeProvider.notifier).select,
+      );
 }
 
 /// Low-end mode: the switch shows what is in effect; flipping it stores an
@@ -616,23 +590,15 @@ class _LowEndRow extends StatelessWidget {
     builder: (context, _) {
       final on = LowEndMode.enabled.value;
       final auto = on && LowEndMode.mode.value == null;
-      return MergeSemantics(
-        child: Semantics(
-          toggled: on,
-          child: MobileRow(
-            leading: const MobileIconTile(
-              icon: CruIcons.clock,
-              tone: MobileTone.slate,
-            ),
-            title: 'Low-end mode',
-            titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
-            subtitle: auto
-                ? 'On automatically for this phone'
-                : 'Fewer animations, less memory',
-            trailing: CruSwitch(value: on),
-            onTap: () => LowEndMode.setMode(on ? 'off' : 'on'),
-          ),
-        ),
+      return SettingsRow(
+        icon: const CruIconData.glyph(PhosphorIconsRegular.lightning),
+        tone: TileTone.nerves,
+        title: 'Low-end mode',
+        detail: auto
+            ? 'On automatically for this phone'
+            : 'Fewer animations, less memory',
+        on: on,
+        onTap: () => LowEndMode.setMode(on ? 'off' : 'on'),
       );
     },
   );
@@ -734,135 +700,212 @@ class _MobileSettingsList extends ConsumerWidget {
     final canEditClinic =
         access == null || access.can(ClinicPermission.settings);
     final isDoctor = access == null || access.kind == MemberKind.doctor;
-    final sections = [
-      for (final s in SettingsSection.values)
-        if (showSettingsSection(ref, s) && s != SettingsSection.appearance) s,
-    ];
+    final user = ref.watch(authStateProvider).value;
+    final name = DoctorProfileHelper.formatDoctorName(
+      user,
+      ref.watch(doctorProfileProvider).value,
+    );
+    final specialty = ref.watch(activeDoctorSpecialtyProvider).value?.label;
+
+    Widget? section(SettingsSection s) => !showSettingsSection(ref, s)
+        ? null
+        : SettingsRow(
+            icon: s.icon,
+            tone: s.tone,
+            title: s.label,
+            chevron: true,
+            onTap: () => openMobileSettings(context, ref, s),
+          );
+    Widget group(String? title, List<Widget?> rows) {
+      final shown = rows.nonNulls.toList();
+      return shown.isEmpty
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: const EdgeInsets.only(bottom: CruSpace.s24),
+              child: SettingsGroup(title: title, children: shown),
+            );
+    }
+
+    final calendar = CalendarSync.supported
+        ? ref.watch(calendarSyncSettingsProvider)
+        : null;
     return ListView(
-      padding: EdgeInsets.only(
-        bottom: MobileMetrics.bottom(context),
+      padding: EdgeInsets.fromLTRB(
+        MobileMetrics.gutter,
+        0,
+        MobileMetrics.gutter,
+        MobileMetrics.bottom(context),
       ),
       children: [
-        const MobileHeader(pushed: true, title: 'Settings'),
-        const SizedBox(height: CruSpace.s16),
-        MobileRowGroup(
-          children: [
-            for (final s in sections)
-              MobileRow(
-                leading: MobileIconTile(
-                  icon: s.icon,
-                  tone: s == SettingsSection.aiAssistance
-                      ? MobileTone.violet
-                      : MobileTone.slate,
-                ),
-                title: s.label,
-                titleStyle: MobileType.row.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
-                chevron: true,
-                onTap: () => openMobileSettings(context, ref, s),
-              ),
-            if (CalendarSync.supported)
-              MobileRow(
-                leading: const MobileIconTile(
-                  icon: CruIcons.calendar,
-                  tone: MobileTone.slate,
-                ),
-                title: 'Calendar',
-                titleStyle: MobileType.row.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
-                subtitle: ref.watch(calendarSyncSettingsProvider).connected
-                    ? ref.watch(calendarSyncSettingsProvider).calendarName
-                    : 'Not connected',
-                chevron: true,
-                onTap: () => ConnectCalendarSheet.show(context),
-              ),
-            if (isDoctor || canEditClinic)
-              MobileRow(
-                leading: const MobileIconTile(
-                  icon: CruIcons.fileText,
-                  tone: MobileTone.slate,
-                ),
-                title: 'Default templates',
-                titleStyle: MobileType.row.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
-                chevron: true,
-                onTap: () => pushMobile(
-                  context,
-                  const MobileHostPage(
-                    backLabel: 'Settings',
-                    child: _DefaultTemplatesSettingsPage(),
-                  ),
-                ),
-              ),
-          ],
+        Semantics(
+          header: true,
+          child: Text('Settings', style: CruType.largeTitle.tint(c.label)),
         ),
         const SizedBox(height: CruSpace.s16),
+        Padding(
+          padding: const EdgeInsets.only(bottom: CruSpace.s24),
+          child: _ProfileCard(
+            name: name,
+            line: [
+              ?specialty,
+              if (user?.email case final email? when email.isNotEmpty) email,
+            ].join(' · '),
+            onTap: () =>
+                openMobileSettings(context, ref, SettingsSection.profile),
+          ),
+        ),
+        group('Clinic', [
+          section(SettingsSection.plan),
+          section(SettingsSection.onlinePayments),
+          section(SettingsSection.receiveMoney),
+          section(SettingsSection.workingHours),
+          section(SettingsSection.team),
+          section(SettingsSection.myFeatures),
+        ]),
+        group('Patients', [
+          section(SettingsSection.dental),
+          section(SettingsSection.radiology),
+          section(SettingsSection.noteHeadings),
+          if (isDoctor || canEditClinic)
+            SettingsRow(
+              icon: CruIcons.fileText,
+              tone: TileTone.nerves,
+              title: 'Default templates',
+              chevron: true,
+              onTap: () => pushMobile(
+                context,
+                const MobileHostPage(
+                  backLabel: 'Settings',
+                  wash: TileTone.nerves,
+                  child: _DefaultTemplatesSettingsPage(),
+                ),
+              ),
+            ),
+          section(SettingsSection.reminders),
+          section(SettingsSection.importExport),
+        ]),
+        group('AI and accounts', [
+          section(SettingsSection.aiAssistance),
+          section(SettingsSection.callForwarding),
+          if (calendar != null)
+            SettingsRow(
+              icon: CruIcons.calendar,
+              tone: TileTone.safety,
+              title: 'Calendar',
+              value: calendar.connected
+                  ? calendar.calendarName
+                  : 'Not connected',
+              chevron: true,
+              onTap: () => ConnectCalendarSheet.show(context),
+            ),
+          section(SettingsSection.accounts),
+        ]),
+        group('This phone', [
+          const _AppearanceRow(),
+          const _LowEndRow(),
+          section(SettingsSection.storage),
+        ]),
         const _PlantGroup(),
-        MobileRowGroup(
-          children: [
-            const _AppearanceRow(),
-            const _LowEndRow(),
-            MobileRow(
-              leading: const MobileIconTile(
-                icon: CruIconData.glyph(PhosphorIconsRegular.compass),
-                tone: MobileTone.slate,
-              ),
-              title: 'Take a tour',
-              titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
-              chevron: true,
-              onTap: () => _showTourChooser(context, ref),
-            ),
-            MobileRow(
-              leading: const MobileIconTile(
-                icon: CruIcons.megaphone,
-                tone: MobileTone.slate,
-              ),
-              title: 'Report a bug or send feedback',
-              titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
-              chevron: true,
-              onTap: () => showFeedbackDialog(context),
-            ),
-            MobileRow(
-              leading: const MobileIconTile(
-                icon: CruIcons.logout,
-                tone: MobileTone.slate,
-              ),
-              title: 'Sign out',
-              titleStyle: MobileType.row
-                  .copyWith(fontWeight: FontWeight.w500)
-                  .tint(c.label),
-              onTap: () async {
-                try {
-                  await AuthService().signOut();
-                } catch (_) {}
-                if (context.mounted) context.go('/auth');
-              },
-            ),
-            MobileRow(
-              leading: const MobileIconTile(
-                icon: CruIcons.warning,
-                tone: MobileTone.slate,
-              ),
-              title: 'Delete account',
-              titleStyle: MobileType.row
-                  .copyWith(fontWeight: FontWeight.w500)
-                  .tint(c.redText),
-              onTap: () async {
-                final deleted = await showDeleteAccountDialog(context, ref);
-                if (deleted && context.mounted) {
-                  context.go('/auth');
-                }
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: CruSpace.s16),
+        group('Help', [
+          SettingsRow(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.compass),
+            tone: TileTone.range,
+            title: 'Take a tour',
+            chevron: true,
+            onTap: () => _showTourChooser(context, ref),
+          ),
+          SettingsRow(
+            icon: CruIcons.megaphone,
+            tone: TileTone.safety,
+            title: 'Report a bug or send feedback',
+            chevron: true,
+            onTap: () => showFeedbackDialog(context),
+          ),
+          section(SettingsSection.about),
+        ]),
+        group(null, [
+          SettingsRow(
+            icon: CruIcons.logout,
+            tone: TileTone.tests,
+            title: 'Sign out',
+            onTap: () async {
+              try {
+                await AuthService().signOut();
+              } catch (_) {}
+              if (context.mounted) context.go('/auth');
+            },
+          ),
+          SettingsRow(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.trash),
+            tone: TileTone.allergy,
+            title: 'Delete account',
+            titleColor: c.redText,
+            onTap: () async {
+              final deleted = await showDeleteAccountDialog(context, ref);
+              if (deleted && context.mounted) {
+                context.go('/auth');
+              }
+            },
+          ),
+        ]),
         const Center(child: LegalLinksRow()),
         const SizedBox(height: CruSpace.s24),
       ],
+    );
+  }
+}
+
+/// Who is signed in, at the top of Settings; opens Profile.
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({
+    required this.name,
+    required this.line,
+    required this.onTap,
+  });
+
+  final String name;
+  final String line;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return CruPressable(
+      onTap: onTap,
+      semanticLabel: 'Profile, $name',
+      builder: (context, _) => CruCard(
+        padding: const EdgeInsets.all(CruSpace.s16),
+        child: Row(
+          children: [
+            MobileAvatar(name: name, size: 52),
+            const SizedBox(width: CruSpace.s16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CruType.title2.tint(c.label),
+                  ),
+                  if (line.isNotEmpty) ...[
+                    const SizedBox(height: CruSpace.s2),
+                    Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CruType.text.tint(c.label2),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: CruSpace.s8),
+            CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -874,31 +917,34 @@ class _PlantGroup extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.cru;
     final now = DateTime.now();
     final plant = ref.watch(moneyPlantProvider).value?.checkedAt(now);
     if (plant == null) return const SizedBox.shrink();
-    Widget fact(String name, String value) => MobileRow(
-      title: name,
-      titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
-      trailing: Text(value, style: MobileType.row.tint(c.label2)),
-    );
     return Padding(
-      padding: const EdgeInsets.only(bottom: CruSpace.s16),
-      child: MobileRowGroup(
+      padding: const EdgeInsets.only(bottom: CruSpace.s24),
+      child: SettingsGroup(
         title: 'Your bowl plant',
-        indent: CruSpace.s16,
-        header: DeskPlantPicture(plant: plant, now: now),
         children: [
-          fact('Plant', plant.variety.label),
-          fact('Rarity', plant.variety.rarity.label),
-          fact('Growth', plant.conditionAt(now).label),
-          fact('Bowl', PlantBed.of(plant.seed).label),
-          fact('Cup', '${CatCup.of(plant.seed).name} cat'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s12,
+              CruSpace.s8,
+              CruSpace.s12,
+              CruSpace.s12,
+            ),
+            child: ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(CruRadius.control),
+              child: DeskPlantPicture(plant: plant, now: now),
+            ),
+          ),
+          SettingsRow(title: 'Plant', value: plant.variety.label),
+          SettingsRow(title: 'Rarity', value: plant.variety.rarity.label),
+          SettingsRow(title: 'Growth', value: plant.conditionAt(now).label),
+          SettingsRow(title: 'Bowl', value: PlantBed.of(plant.seed).label),
+          SettingsRow(title: 'Cup', value: '${CatCup.of(plant.seed).name} cat'),
           if (plant.fish) _FishRow(FishLook.of(plant.seed)),
-          MobileRow(
+          SettingsRow(
             title: 'See every kind',
-            titleStyle: MobileType.row.copyWith(fontWeight: FontWeight.w500),
             chevron: true,
             onTap: () => pushMobile(
               context,
@@ -961,7 +1007,7 @@ class _DefaultTemplatesSettingsPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CruSpace.s16),
-          const DefaultTemplatesCard(),
+          const DefaultTemplatesCard(titled: false),
           const SizedBox(height: CruSpace.s24),
           const Center(child: LegalLinksRow()),
           const SizedBox(height: CruSpace.s16),

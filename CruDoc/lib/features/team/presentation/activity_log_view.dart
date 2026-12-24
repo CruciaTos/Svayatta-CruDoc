@@ -7,6 +7,7 @@ import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/team/data/team_providers.dart';
 import 'package:doctor_management_app/features/team/presentation/team_widgets.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Rows fetched per "Show more".
@@ -40,15 +41,20 @@ class _ActivityLogViewState extends ConsumerState<ActivityLogView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CruDropdownField<String>(
-          label: 'Person',
-          value: _who,
-          items: ['', for (final m in members) m.uid],
-          itemLabel: (uid) => uid.isEmpty ? 'Everyone' : (names[uid] ?? uid),
-          onChanged: (uid) => setState(() {
-            _who = uid;
-            _limit = _kPage;
-          }),
+        SettingsCard(
+          icon: CruIcons.clock,
+          tone: TileTone.tests,
+          title: 'Activity',
+          child: CruDropdownField<String>(
+            label: 'Person',
+            value: _who,
+            items: ['', for (final m in members) m.uid],
+            itemLabel: (uid) => uid.isEmpty ? 'Everyone' : (names[uid] ?? uid),
+            onChanged: (uid) => setState(() {
+              _who = uid;
+              _limit = _kPage;
+            }),
+          ),
         ),
         const SizedBox(height: CruSpace.cardGap),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(

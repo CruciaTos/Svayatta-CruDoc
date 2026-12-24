@@ -8,6 +8,7 @@ import 'package:doctor_management_app/features/dashboard/data/providers/doctor_i
 import 'package:doctor_management_app/features/messaging/data/providers/clinic_gmail_providers.dart';
 import 'package:doctor_management_app/features/messaging/data/providers/reminder_settings_providers.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Automatic reminders and recalls, inside Campaigns.
@@ -40,115 +41,42 @@ class RemindersPanel extends ConsumerWidget {
   }
 }
 
-class _Card extends StatelessWidget {
-  const _Card({required this.title, required this.child, this.description});
-
-  final String title;
-  final String? description;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return CruCard(
-      semanticLabel: title,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(title, style: CruType.headline.tint(c.label)),
-          if (description != null) ...[
-            const SizedBox(height: CruSpace.s4),
-            Text(description!, style: CruType.text.tint(c.label2)),
-          ],
-          const SizedBox(height: CruSpace.s20),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-/// A label, a caption and an Off/On switch.
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.label,
-    required this.caption,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String label;
-  final String caption;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: CruType.row.tint(c.label)),
-              const SizedBox(height: CruSpace.s4),
-              Text(caption, style: CruType.caption.tint(c.label2)),
-            ],
-          ),
-        ),
-        const SizedBox(width: CruSpace.s16),
-        CruSegmentedControl<bool>(
-          semanticLabel: label,
-          segments: const [CruSegment(false, 'Off'), CruSegment(true, 'On')],
-          selected: value,
-          onChanged: onChanged,
-        ),
-      ],
-    );
-  }
-}
-
 class _SwitchesCard extends ConsumerWidget {
   const _SwitchesCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return _Card(
-      title: 'Automatic messages',
-      description: 'Nothing about treatment is included.',
-      child: Column(
-        children: [
-          _SwitchRow(
-            label: 'Appointment reminders',
-            caption: 'At 6:00 pm the day before, and a catch-up at 8:00 am.',
-            value: ref.watch(whatsAppRemindersEnabledProvider),
-            onChanged: setWhatsAppRemindersEnabled,
+    return SettingsGroup(
+      title: 'Sent by itself',
+      children: [
+        SettingsRow(
+          icon: CruIcons.calendar,
+          title: 'Appointment reminders',
+          detail: 'At 6:00 pm the day before, and a catch-up at 8:00 am.',
+          on: ref.watch(whatsAppRemindersEnabledProvider),
+          onTap: () => setWhatsAppRemindersEnabled(
+            !ref.read(whatsAppRemindersEnabledProvider),
           ),
-          const SizedBox(height: CruSpace.s16),
-          const CruSeparator(),
-          const SizedBox(height: CruSpace.s16),
-          _SwitchRow(
-            label: 'Recalls',
-            caption:
-                'At 10:00 am on the day a patient\'s recall is due, '
-                'up to 200 a day.',
-            value: ref.watch(recallsEnabledProvider),
-            onChanged: setRecallsEnabled,
-          ),
-          const SizedBox(height: CruSpace.s16),
-          const CruSeparator(),
-          const SizedBox(height: CruSpace.s16),
-          _SwitchRow(
-            label: 'Payment receipts',
-            caption:
-                'As soon as an invoice is fully paid. Email only for now.',
-            value: ref.watch(receiptsEnabledProvider),
-            onChanged: setReceiptsEnabled,
-          ),
-        ],
-      ),
+        ),
+        SettingsRow(
+          icon: const CruIconData.glyph(PhosphorIconsRegular.arrowsClockwise),
+          tone: TileTone.range,
+          title: 'Recalls',
+          detail:
+              "At 10:00 am on the day a patient's recall is due, "
+              'up to 200 a day.',
+          on: ref.watch(recallsEnabledProvider),
+          onTap: () => setRecallsEnabled(!ref.read(recallsEnabledProvider)),
+        ),
+        SettingsRow(
+          icon: CruIcons.rupee,
+          tone: TileTone.treat,
+          title: 'Payment receipts',
+          detail: 'As soon as an invoice is fully paid. Email only for now.',
+          on: ref.watch(receiptsEnabledProvider),
+          onTap: () => setReceiptsEnabled(!ref.read(receiptsEnabledProvider)),
+        ),
+      ],
     );
   }
 }
@@ -219,7 +147,9 @@ class _ChannelsCardState extends ConsumerState<_ChannelsCard> {
         ? 'Gmail needs to be connected again'
         : 'Not connected';
 
-    return _Card(
+    return SettingsCard(
+      icon: CruIcons.send,
+      tone: TileTone.story,
       title: 'Channels',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -257,7 +187,9 @@ class _ChannelsCardState extends ConsumerState<_ChannelsCard> {
                 : CruButton(
                     label: whatsApp?.needsReauth == true
                         ? 'Connect again'
-                        : 'Connect WhatsApp',
+                        : 'Connect',
+                    semanticLabel: 'Connect WhatsApp',
+                    kind: CruButtonKind.tinted,
                     onPressed: _busy
                         ? null
                         : () => ConnectWhatsAppSheet.show(context),
@@ -280,9 +212,9 @@ class _ChannelsCardState extends ConsumerState<_ChannelsCard> {
                     onPressed: _busy ? null : _disconnect,
                   )
                 : CruButton(
-                    label: gmail.needsReconnect
-                        ? 'Connect again'
-                        : 'Connect Gmail',
+                    label: gmail.needsReconnect ? 'Connect again' : 'Connect',
+                    semanticLabel: 'Connect Gmail',
+                    kind: CruButtonKind.tinted,
                     onPressed: _busy ? null : _connect,
                   ),
           ),
@@ -316,10 +248,7 @@ class _ChannelRow extends StatelessWidget {
     final c = context.cru;
     return Row(
       children: [
-        CruIconTile(
-          icon: icon,
-          tone: waiting ? CruTileTone.amber : CruTileTone.green,
-        ),
+        ToneTile(icon: icon, tone: waiting ? TileTone.safety : TileTone.treat),
         const SizedBox(width: CruSpace.s12),
         Expanded(
           child: Column(
@@ -468,7 +397,9 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
     final dirty = _isDirty(saved);
     final isDefault = saved == kDefaultEmailTemplates[_kind] && !dirty;
 
-    return _Card(
+    return SettingsCard(
+      icon: const CruIconData.glyph(PhosphorIconsRegular.envelopeSimple),
+      tone: TileTone.opinion,
       title: 'What the email says',
       description:
           'Only the email. WhatsApp wording is fixed by Meta and cannot '
@@ -530,10 +461,7 @@ class _WordingCardState extends ConsumerState<_WordingCard> {
             ],
           ),
           const SizedBox(height: CruSpace.s20),
-          Text(
-            'What the patient gets',
-            style: CruType.subhead.tint(c.label2),
-          ),
+          Text('What the patient gets', style: CruType.subhead.tint(c.label2)),
           const SizedBox(height: CruSpace.s8),
           Container(
             padding: const EdgeInsets.all(CruSpace.s12),
@@ -592,7 +520,9 @@ class _ActivityCard extends ConsumerWidget {
     final c = context.cru;
     final log = ref.watch(reminderLogProvider).value;
 
-    return _Card(
+    return SettingsCard(
+      icon: CruIcons.clock,
+      tone: TileTone.tests,
       title: 'Recent activity',
       child: log == null
           ? const SizedBox.shrink()

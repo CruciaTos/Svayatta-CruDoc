@@ -20,6 +20,7 @@ import 'package:doctor_management_app/features/team/presentation/member_sheet.da
 import 'package:doctor_management_app/features/team/presentation/roles_view.dart';
 import 'package:doctor_management_app/features/team/presentation/team_analytics_view.dart';
 import 'package:doctor_management_app/features/team/presentation/team_widgets.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/swipe_pages.dart';
 
@@ -114,37 +115,20 @@ class _TeamSectionState extends ConsumerState<TeamSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CruCard(
+        SettingsCard(
+          icon: CruIcons.patients,
+          tone: TileTone.opinion,
+          title: clinic.name.isEmpty ? 'Your clinic' : clinic.name,
+          description:
+              '$doctors of ${clinic.seatsDoctor} doctors · '
+              '$staff of ${clinic.seatsStaff} staff',
+          trailing: CruButton(
+            label: 'Add person',
+            onPressed: () => showInviteDialog(context),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          clinic.name.isEmpty ? 'Your clinic' : clinic.name,
-                          style: CruType.headline.tint(c.label),
-                        ),
-                        const SizedBox(height: CruSpace.s4),
-                        Text(
-                          '$doctors of ${clinic.seatsDoctor} doctors · '
-                          '$staff of ${clinic.seatsStaff} staff',
-                          style: CruType.text.tabular.tint(c.label2),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: CruSpace.s16),
-                  CruButton(
-                    label: 'Add person',
-                    onPressed: () => showInviteDialog(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: CruSpace.s16),
               CruSegmentedControl<_TeamTab>(
                 segments: [
                   const CruSegment(_TeamTab.members, 'People'),

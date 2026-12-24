@@ -8,6 +8,7 @@ import 'package:doctor_management_app/core/utils/upi_payment.dart';
 import 'package:doctor_management_app/features/revenue/data/payment_sms.dart';
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
 import 'package:doctor_management_app/features/settings/presentation/documents/documents_kit.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings → Receive money: the clinic's UPI ID and bank account, their QR
@@ -147,8 +148,10 @@ class _ReceiveMoneySectionState extends ConsumerState<ReceiveMoneySection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CruCard(
-          semanticLabel: 'Payment details',
+        SettingsCard(
+          icon: CruIcons.bank,
+          tone: TileTone.treat,
+          title: 'Where patients pay',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -228,8 +231,10 @@ class _ReceiveMoneySectionState extends ConsumerState<ReceiveMoneySection> {
         ),
         if (s != null && (upi.isNotEmpty || hasBank)) ...[
           const SizedBox(height: CruSpace.cardGap),
-          CruCard(
-            semanticLabel: 'Payment QR codes',
+          SettingsCard(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.qrCode),
+            tone: TileTone.opinion,
+            title: 'Your QR codes',
             child: Wrap(
               alignment: WrapAlignment.spaceEvenly,
               spacing: CruSpace.s24,
@@ -255,37 +260,40 @@ class _ReceiveMoneySectionState extends ConsumerState<ReceiveMoneySection> {
         ],
         if (PaymentSms.supported) ...[
           const SizedBox(height: CruSpace.cardGap),
-          CruCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                CruSwitchRow(
-                  title: 'Confirm from bank SMS',
-                  subtitle:
-                      'Messages are read on this phone only, never uploaded.',
-                  value: _smsOn,
-                  onChanged: _setSms,
+          SettingsGroup(
+            children: [
+              SettingsRow(
+                icon: const CruIconData.glyph(PhosphorIconsRegular.chatText),
+                title: 'Confirm from bank SMS',
+                detail: 'Messages are read on this phone only, never uploaded.',
+                on: _smsOn,
+                onTap: () => _setSms(!_smsOn),
+              ),
+              if (_smsRefused)
+                Padding(
+                  padding: const EdgeInsets.all(CruSpace.s16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Android blocked SMS for CruDoc. In App info, tap ⋮ › '
+                        'Allow restricted settings, then Permissions › SMS › '
+                        'Allow. Come back and turn this on again.',
+                        style: CruType.subhead.tint(c.amberText),
+                      ),
+                      const SizedBox(height: CruSpace.s8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: CruButton(
+                          label: 'Open App info',
+                          kind: CruButtonKind.inset,
+                          onPressed: PaymentSms.openAppInfo,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                if (_smsRefused) ...[
-                  const SizedBox(height: CruSpace.s8),
-                  Text(
-                    'Android blocked SMS for CruDoc. In App info, tap ⋮ › '
-                    'Allow restricted settings, then Permissions › SMS › '
-                    'Allow. Come back and turn this on again.',
-                    style: CruType.subhead.tint(c.amberText),
-                  ),
-                  const SizedBox(height: CruSpace.s8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: CruButton(
-                      label: 'Open App info',
-                      kind: CruButtonKind.inset,
-                      onPressed: PaymentSms.openAppInfo,
-                    ),
-                  ),
-                ],
-              ],
-            ),
+            ],
           ),
         ],
       ],

@@ -59,6 +59,7 @@ import 'package:doctor_management_app/features/settings/presentation/ai_assistan
 import 'package:doctor_management_app/features/settings/presentation/note_headings_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/online_payments_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/receive_money_section.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/features/advisor/presentation/hours_editor.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -66,59 +67,68 @@ import 'package:doctor_management_app/features/queue/data/provider/queue_provide
 /// The Settings sections, in sidebar order. Every entry does something
 /// real: nothing here is a placeholder switch.
 enum SettingsSection {
-  profile('Profile', CruIcons.user),
-  plan('Plan & billing', CruIcons.wallet),
+  profile('Profile', CruIcons.user, TileTone.story),
+  plan('Plan & billing', CruIcons.wallet, TileTone.opinion),
 
   /// The clinic's own Razorpay account. Owner only.
-  onlinePayments('Online payments', CruIcons.rupee),
+  onlinePayments('Online payments', CruIcons.rupee, TileTone.treat),
 
   /// The clinic's UPI ID and bank account, and their QR codes.
-  receiveMoney('Receive money', CruIcons.bank),
-  clinic('Clinic & documents', CruIcons.pen),
+  receiveMoney('Receive money', CruIcons.bank, TileTone.treat),
+  clinic('Clinic & documents', CruIcons.pen, TileTone.nerves),
 
   /// When the clinic sees patients.
-  workingHours('Working hours', CruIcons.clock),
+  workingHours('Working hours', CruIcons.clock, TileTone.safety),
 
   /// Everyone: their own invites; the clinic's team for those who manage it.
-  team('Team & invites', CruIcons.patients),
+  team('Team & invites', CruIcons.patients, TileTone.opinion),
 
   /// Someone working in another person's clinic.
-  myFeatures('My features', CruIcons.check),
+  myFeatures('My features', CruIcons.check, TileTone.treat),
 
-  accounts('Accounts & devices', CruIcons.arrowUpRight),
-  appearance('Appearance', CruIcons.sun),
+  accounts(
+    'Accounts & devices',
+    CruIconData.glyph(PhosphorIconsRegular.devices),
+    TileTone.story,
+  ),
+  appearance('Appearance', CruIcons.sun, TileTone.opinion),
 
   /// The headings offered in the patient note.
-  noteHeadings('Note headings', CruIcons.queue),
+  noteHeadings('Note headings', CruIcons.queue, TileTone.nerves),
 
   /// AI assistance features, dictation, intelligence tools & safety.
-  aiAssistance('AI assistance', CruIcons.sparkle),
+  aiAssistance('AI assistance', CruIcons.sparkle, TileTone.ai),
 
   /// Bring patients in from Excel or CSV; take them out as a file.
-  importExport('Import & export', CruIcons.importExport),
+  importExport('Import & export', CruIcons.importExport, TileTone.range),
 
   /// Not on the web, which keeps nothing on the device.
-  storage('Storage', CruIcons.download),
+  storage(
+    'Storage',
+    CruIconData.glyph(PhosphorIconsRegular.hardDrives),
+    TileTone.range,
+  ),
 
   /// Automatic appointment reminders and recalls: what goes out, which
   /// channel goes first, the email wording and what was sent. The server
   /// is the sender, so this is the whole of the clinic-side control.
-  reminders('Reminders & recalls', CruIcons.send),
+  reminders('Reminders & recalls', CruIcons.send, TileTone.story),
 
   /// Forwards the doctor's number to the clinic's AI receptionist. People
   /// who may use the AI ('ai'), which is also what the line's rules ask.
-  callForwarding('Call forwarding', CruIcons.phone),
+  callForwarding('Call forwarding', CruIcons.phone, TileTone.treat),
 
   /// Dentists and dental specialists only.
-  dental('Dental', DentalIcons.tooth),
+  dental('Dental', DentalIcons.tooth, TileTone.range),
 
   /// Oral & Maxillofacial Radiologists only.
-  radiology('Radiology', RadIcons.xray),
-  about('About CruDoc', CruIcons.help);
+  radiology('Radiology', RadIcons.xray, TileTone.opinion),
+  about('About CruDoc', CruIcons.help, TileTone.story);
 
-  const SettingsSection(this.label, this.icon);
+  const SettingsSection(this.label, this.icon, this.tone);
   final String label;
   final CruIconData icon;
+  final TileTone tone;
 }
 
 /// Whether [s] is listed for the signed-in person (desktop and phone).
@@ -381,11 +391,7 @@ class _SectionItem extends StatelessWidget {
           ),
           child: Row(
             children: [
-              CruIcon(
-                section.icon,
-                size: 18,
-                color: selected ? c.accentText : c.label2,
-              ),
+              ToneTile(icon: section.icon, tone: section.tone, size: 26),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Text(
@@ -409,63 +415,6 @@ class _SectionItem extends StatelessWidget {
 // SHARED PIECES
 // =============================================================================
 
-/// A settings card: a headline, an optional one-line description, then
-/// the content.
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({
-    required this.title,
-    this.child,
-    this.description,
-    this.trailing,
-  });
-
-  final String title;
-  final String? description;
-  final Widget? trailing;
-
-  /// Null: a header-only card (title and optional trailing action), with no
-  /// gap below.
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return CruCard(
-      semanticLabel: title,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: child == null
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: CruType.headline.tint(c.label)),
-                    if (description != null) ...[
-                      const SizedBox(height: CruSpace.s4),
-                      Text(description!, style: CruType.text.tint(c.label2)),
-                    ],
-                  ],
-                ),
-              ),
-              if (trailing != null) ...[
-                const SizedBox(width: CruSpace.s16),
-                trailing!,
-              ],
-            ],
-          ),
-          if (child != null) ...[const SizedBox(height: CruSpace.s16), child!],
-        ],
-      ),
-    );
-  }
-}
-
 /// Cards stacked with the standard gap.
 class _Stack extends StatelessWidget {
   const _Stack(this.children);
@@ -481,44 +430,6 @@ class _Stack extends StatelessWidget {
           if (i > 0) const SizedBox(height: CruSpace.cardGap),
           children[i],
         ],
-      ],
-    );
-  }
-}
-
-/// One line inside a card: label + detail on the left, an action right.
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
-    required this.title,
-    this.action,
-    this.detail,
-    this.leading,
-  });
-
-  final String title;
-  final String? detail;
-  final Widget? leading;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return Row(
-      children: [
-        if (leading != null) ...[leading!, const SizedBox(width: CruSpace.s12)],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: CruType.callout.tint(c.label)),
-              if (detail != null) ...[
-                const SizedBox(height: CruSpace.s2),
-                Text(detail!, style: CruType.caption.tabular.tint(c.label2)),
-              ],
-            ],
-          ),
-        ),
-        if (action != null) ...[const SizedBox(width: CruSpace.s16), action!],
       ],
     );
   }
@@ -647,52 +558,45 @@ class _ProfileSectionState extends ConsumerState<_ProfileSection> {
 
     return _Stack([
       const DoctorLoyaltyCard(),
-      _SettingsCard(
-        title: 'Specialty',
-        child: _ActionRow(title: specialty?.label ?? 'Loading…'),
+      SettingsGroup(
+        children: [
+          SettingsRow(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.stethoscope),
+            tone: TileTone.range,
+            title: 'Specialty',
+            value: specialty?.label ?? 'Loading…',
+          ),
+        ],
       ),
       const CrudocIdCard(),
-      _SettingsCard(
+      SettingsGroup(
         title: 'Sign-in',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (canResetPassword) ...[
-              _ActionRow(
-                title: 'Password',
-                action: CruCapsuleButton(
-                  label: 'Send reset link',
-                  kind: CruCapsuleKind.surface,
-                  height: CruSize.control,
-                  onPressed: () => _sendPasswordReset(email),
-                ),
-              ),
-              const SizedBox(height: CruSpace.s16),
-              const CruSeparator(),
-              const SizedBox(height: CruSpace.s16),
-            ],
-            _ActionRow(
-              title: 'Sign out',
-              action: CruButton(
-                label: 'Sign out',
-                kind: CruButtonKind.inset,
-                icon: CruIcons.logout,
-                onPressed: _signOut,
-              ),
+        children: [
+          if (canResetPassword)
+            SettingsRow(
+              icon: const CruIconData.glyph(PhosphorIconsRegular.key),
+              tone: TileTone.nerves,
+              title: 'Reset password',
+              detail: 'Sends a link to $email',
+              chevron: true,
+              onTap: () => _sendPasswordReset(email),
             ),
-            const SizedBox(height: CruSpace.s16),
-            const CruSeparator(),
-            const SizedBox(height: CruSpace.s16),
-            _ActionRow(
-              title: 'Delete account',
-              action: CruButton(
-                label: 'Delete account',
-                kind: CruButtonKind.inset,
-                onPressed: _deleteAccount,
-              ),
-            ),
-          ],
-        ),
+          SettingsRow(
+            icon: CruIcons.logout,
+            tone: TileTone.tests,
+            title: 'Sign out',
+            chevron: true,
+            onTap: _signOut,
+          ),
+          SettingsRow(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.trash),
+            tone: TileTone.allergy,
+            title: 'Delete account',
+            titleColor: context.cru.redText,
+            chevron: true,
+            onTap: _deleteAccount,
+          ),
+        ],
       ),
     ]);
   }
@@ -702,14 +606,14 @@ class _ProfileSectionState extends ConsumerState<_ProfileSection> {
 // PLAN & BILLING
 // =============================================================================
 
-class _PlanSection extends StatefulWidget {
+class _PlanSection extends ConsumerStatefulWidget {
   const _PlanSection();
 
   @override
-  State<_PlanSection> createState() => _PlanSectionState();
+  ConsumerState<_PlanSection> createState() => _PlanSectionState();
 }
 
-class _PlanSectionState extends State<_PlanSection> {
+class _PlanSectionState extends ConsumerState<_PlanSection> {
   final _service = DoctorSubscriptionService();
   bool _busy = false;
 
@@ -751,86 +655,70 @@ class _PlanSectionState extends State<_PlanSection> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<DoctorSubscriptionInfo>(
-      stream: _service.watchSubscriptionInfo(),
-      builder: (context, snapshot) {
-        final info = snapshot.data;
-        if (info == null) {
-          return const SizedBox.shrink();
-        }
+    final info = ref.watch(subscriptionInfoProvider).value;
+    if (info == null) {
+      return const SizedBox.shrink();
+    }
 
-        final expiry = info.expiresDate != null
-            ? DateFormat('d MMM y').format(info.expiresDate!)
-            : null;
-        final isCancelled = info.isCancelled;
-        final isActive = info.doctorStatus.toLowerCase() == 'active';
+    final expiry = info.expiresDate != null
+        ? DateFormat('d MMM y').format(info.expiresDate!)
+        : null;
+    final isCancelled = info.isCancelled;
+    final isActive = info.doctorStatus.toLowerCase() == 'active';
 
-        return _Stack([
-          _SettingsCard(
-            title: 'Plan & billing',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _ActionRow(
-                  title: 'Plan',
-                  detail: info.planName,
-                  action: const SizedBox.shrink(),
-                ),
-                if (info.doctorStatus.isNotEmpty) ...[
-                  const SizedBox(height: CruSpace.s12),
-                  _ActionRow(
-                    title: 'Status',
-                    detail: isCancelled
-                        ? (expiry != null
-                              ? 'Cancelled · ends $expiry'
-                              : 'Cancelled')
-                        : info.doctorStatus,
-                    action: const SizedBox.shrink(),
-                  ),
-                ],
-                if (expiry != null && !isCancelled) ...[
-                  const SizedBox(height: CruSpace.s12),
-                  _ActionRow(
-                    title: 'Expires',
-                    detail: expiry,
-                    action: const SizedBox.shrink(),
-                  ),
-                ],
-                const SizedBox(height: CruSpace.s20),
-                Wrap(
-                  spacing: CruSpace.s12,
-                  runSpacing: CruSpace.s12,
-                  children: [
-                    CruButton(
-                      label: 'Choose features',
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SubscriptionBillingPage(),
-                        ),
-                      ),
-                    ),
-                    if (isCancelled)
-                      CruButton(
-                        label: 'Resume subscription',
-                        onPressed: _busy ? null : _resumeSubscription,
-                      )
-                    else if (isActive)
-                      CruButton(
-                        label: 'Cancel subscription',
-                        kind: CruButtonKind.secondary,
-                        onPressed: _busy
-                            ? null
-                            : () => _cancelSubscription(info.expiresDate),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+    return _Stack([
+      SettingsGroup(
+        children: [
+          SettingsRow(
+            icon: CruIcons.wallet,
+            tone: TileTone.opinion,
+            title: 'Plan',
+            value: info.planName,
           ),
-        ]);
-      },
-    );
+          if (info.doctorStatus.isNotEmpty)
+            SettingsRow(
+              icon: CruIcons.check,
+              tone: TileTone.treat,
+              title: 'Status',
+              value: isCancelled
+                  ? (expiry != null ? 'Cancelled · ends $expiry' : 'Cancelled')
+                  : toBeginningOfSentenceCase(info.doctorStatus),
+            ),
+          if (expiry != null && !isCancelled)
+            SettingsRow(
+              icon: CruIcons.calendar,
+              tone: TileTone.safety,
+              title: 'Expires',
+              value: expiry,
+            ),
+        ],
+      ),
+      CruButton(
+        label: 'Choose features',
+        large: true,
+        expand: true,
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const SubscriptionBillingPage()),
+        ),
+      ),
+      if (isCancelled || isActive)
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              title: isCancelled
+                  ? 'Resume subscription'
+                  : 'Cancel subscription',
+              chevron: true,
+              onTap: _busy
+                  ? null
+                  : isCancelled
+                  ? _resumeSubscription
+                  : () => _cancelSubscription(info.expiresDate),
+            ),
+          ],
+        ),
+    ]);
   }
 }
 
@@ -868,50 +756,37 @@ class _AccountsSection extends ConsumerWidget {
           ? 'Could not connect. Try again.'
           : 'Not connected';
       action = CruButton(
-        label: 'Connect Gmail',
-        kind: CruButtonKind.secondary,
+        label: 'Connect',
+        semanticLabel: 'Connect Gmail',
+        kind: CruButtonKind.tinted,
         onPressed: notifier.connect,
       );
     }
 
-    final gmailCard = _SettingsCard(
-      title: 'Gmail',
-      child: _ActionRow(
-        leading: const CruIconTile(
-          icon: CruIcons.arrowUpRight,
-          tone: CruTileTone.neutral,
-        ),
-        title: status,
-        action: action,
-      ),
-    );
     // Tablets use this layout too; the phone's own calendars live there.
-    if (!CalendarSync.supported) return gmailCard;
-    final cal = ref.watch(calendarSyncSettingsProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final cal = CalendarSync.supported
+        ? ref.watch(calendarSyncSettingsProvider)
+        : null;
+    return SettingsGroup(
+      title: 'Connected accounts',
       children: [
-        gmailCard,
-        const SizedBox(height: CruSpace.s16),
-        _SettingsCard(
-          title: 'Calendar',
-          child: _ActionRow(
-            leading: CruIconTile(
-              icon: CruIcons.calendar,
-              tone: cal.connected ? CruTileTone.green : CruTileTone.neutral,
-            ),
-            title: cal.connected
+        SettingsRow(
+          icon: const CruIconData.glyph(PhosphorIconsRegular.envelopeSimple),
+          title: 'Gmail',
+          detail: status,
+          trailing: action,
+        ),
+        if (cal != null)
+          SettingsRow(
+            icon: CruIcons.calendar,
+            tone: TileTone.safety,
+            title: 'Calendar',
+            detail: cal.connected
                 ? (cal.calendarName ?? 'Connected')
                 : 'Not connected',
-            action: CruButton(
-              label: cal.connected ? 'Manage' : 'Connect calendar',
-              kind: cal.connected
-                  ? CruButtonKind.inset
-                  : CruButtonKind.secondary,
-              onPressed: () => ConnectCalendarSheet.show(context),
-            ),
+            chevron: true,
+            onTap: () => ConnectCalendarSheet.show(context),
           ),
-        ),
       ],
     );
   }
@@ -985,7 +860,7 @@ class _DevicesSection extends StatelessWidget {
     final c = context.cru;
     final uid = user?.uid;
     if (uid == null) {
-      return const _SettingsCard(title: 'Devices');
+      return const SizedBox.shrink();
     }
     return StreamBuilder<List<DeviceSession>>(
       stream: DeviceSessionService.instance.watchActiveSessions(uid),
@@ -1002,42 +877,30 @@ class _DevicesSection extends StatelessWidget {
               });
         final others = sessions.where((s) => !s.isCurrentDevice).length;
 
-        final card = _SettingsCard(
+        final note =
+            snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData
+            ? 'Loading…'
+            : snapshot.hasError
+            ? 'Could not load devices.'
+            : null;
+        final card = SettingsGroup(
           title: 'Signed-in devices',
-          trailing: others > 0
-              ? CruButton(
-                  label: 'Sign out others',
-                  kind: CruButtonKind.inset,
-                  onPressed: () => _revokeOthers(context, uid),
-                )
-              : null,
-          child:
-              snapshot.connectionState == ConnectionState.waiting &&
-                  !snapshot.hasData
-              ? Text('Loading…', style: CruType.text.tint(c.label2))
-              : snapshot.hasError
-              ? Text(
-                  'Could not load devices.',
-                  style: CruType.text.tint(c.label2),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < sessions.length; i++) ...[
-                      if (i > 0)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: CruSpace.s12),
-                          child: CruSeparator(
-                            indent: CruSize.attentionTextInset - CruSpace.s12,
-                          ),
-                        ),
-                      _DeviceRow(
-                        session: sessions[i],
-                        onRevoke: () => _revoke(context, sessions[i]),
-                      ),
-                    ],
-                  ],
-                ),
+          children: [
+            if (note != null)
+              SettingsRow(title: note, titleColor: c.label2)
+            else
+              for (final s in sessions)
+                _DeviceRow(session: s, onRevoke: () => _revoke(context, s)),
+            if (others > 0)
+              SettingsRow(
+                icon: CruIcons.logout,
+                tone: TileTone.tests,
+                title: 'Sign out every other device',
+                chevron: true,
+                onTap: () => _revokeOthers(context, uid),
+              ),
+          ],
         );
 
         return Column(
@@ -1071,15 +934,16 @@ class _DeviceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cru;
     final s = session;
-    return _ActionRow(
-      leading: CruIconTile(
-        icon:
-            s.platform.toLowerCase().contains('android') ||
-                s.platform.toLowerCase().contains('ios')
-            ? CruIcons.phone
-            : CruIcons.sidebar,
-        tone: s.isCurrentDevice ? CruTileTone.accent : CruTileTone.neutral,
+    final phone =
+        s.platform.toLowerCase().contains('android') ||
+        s.platform.toLowerCase().contains('ios');
+    return SettingsRow(
+      icon: CruIconData.glyph(
+        phone
+            ? PhosphorIconsRegular.deviceMobile
+            : PhosphorIconsRegular.desktop,
       ),
+      tone: s.isCurrentDevice ? TileTone.story : TileTone.tests,
       title: s.deviceName,
       detail: [
         s.platform,
@@ -1087,7 +951,7 @@ class _DeviceRow extends StatelessWidget {
           'v${s.appVersion}',
         _ago(s.lastActiveAt),
       ].join(' · '),
-      action: s.isCurrentDevice
+      trailing: s.isCurrentDevice
           ? CruPill(
               text: cruIsPhone(context) ? 'This phone' : 'This computer',
               background: c.accentTint,
@@ -1109,39 +973,28 @@ class _AppearanceSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(appearanceModeProvider);
     final textSize = ref.watch(textSizePreferenceProvider);
-    return _Stack([
-      _SettingsCard(
-        title: 'Appearance',
-        child: Row(
-          children: [
-            CruSegmentedControl<AppearanceMode>(
-              semanticLabel: 'Appearance',
-              segments: [
-                for (final m in AppearanceMode.values) CruSegment(m, m.label),
-              ],
-              selected: mode,
-              onChanged: ref.read(appearanceModeProvider.notifier).select,
-            ),
-          ],
+    return SettingsGroup(
+      children: [
+        SettingsChoice<AppearanceMode>(
+          title: 'Look',
+          icon: context.cru.isEvening ? CruIcons.moon : CruIcons.sun,
+          tone: TileTone.opinion,
+          values: AppearanceMode.values,
+          labelOf: (m) => m.label,
+          selected: mode,
+          onChanged: ref.read(appearanceModeProvider.notifier).select,
         ),
-      ),
-      _SettingsCard(
-        title: 'Text size',
-        child: Row(
-          children: [
-            CruSegmentedControl<TextSizePreference>(
-              semanticLabel: 'Text size',
-              segments: [
-                for (final size in TextSizePreference.values)
-                  CruSegment(size, size.label),
-              ],
-              selected: textSize,
-              onChanged: ref.read(textSizePreferenceProvider.notifier).select,
-            ),
-          ],
+        SettingsChoice<TextSizePreference>(
+          title: 'Text size',
+          icon: const CruIconData.glyph(PhosphorIconsRegular.textAa),
+          tone: TileTone.tests,
+          values: TextSizePreference.values,
+          labelOf: (size) => size.label,
+          selected: textSize,
+          onChanged: ref.read(textSizePreferenceProvider.notifier).select,
         ),
-      ),
-    ]);
+      ],
+    );
   }
 }
 
@@ -1163,7 +1016,6 @@ class _DentalSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.cru;
     final dentalFeatures = ref.watch(dentalFeaturesProvider);
     final numbering =
         ref.watch(toothNumberingProvider).value ?? ToothNumbering.fdi;
@@ -1180,100 +1032,67 @@ class _DentalSection extends ConsumerWidget {
         t.tab,
     };
     return _Stack([
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Your dental work', style: CruType.headline.tint(c.label)),
-          const SizedBox(height: CruSpace.s12),
-          DentalFeaturesPicker(
-            selected: dentalFeatures,
-            onChanged: (features) => saveDentalFeatures(features),
-          ),
-        ],
+      DentalFeaturesPicker(
+        title: 'Your dental work',
+        selected: dentalFeatures,
+        onChanged: (features) => saveDentalFeatures(features),
       ),
       // Set up once, so they live here rather than in the sidebar.
-      if (tabs.contains(DesktopTab.procedures))
-        _SettingsCard(
-          title: 'Procedures & fees',
-          trailing: CruButton(
-            label: 'Open',
-            kind: CruButtonKind.secondary,
-            onPressed: () =>
-                _openDentalPage(context, ref, DesktopTab.procedures),
-          ),
-        ),
-      if (tabs.contains(DesktopTab.oralMedForms))
-        _SettingsCard(
-          title: 'Form templates',
-          trailing: CruButton(
-            label: 'Open',
-            kind: CruButtonKind.secondary,
-            onPressed: () =>
-                _openDentalPage(context, ref, DesktopTab.oralMedForms),
-          ),
-        ),
-      _SettingsCard(
-        title: 'Tooth numbering',
-        child: Row(
+      if (tabs.contains(DesktopTab.procedures) ||
+          tabs.contains(DesktopTab.oralMedForms))
+        SettingsGroup(
           children: [
-            CruSegmentedControl<ToothNumbering>(
-              semanticLabel: 'Tooth numbering',
-              segments: [
-                for (final n in ToothNumbering.values) CruSegment(n, n.label),
-              ],
-              selected: numbering,
-              onChanged: (n) => setToothNumbering(ref, n),
-            ),
-          ],
-        ),
-      ),
-      _SettingsCard(
-        title: 'Tooth chart view',
-        child: Row(
-          children: [
-            CruSegmentedControl<ToothChartView>(
-              semanticLabel: 'Tooth chart view',
-              segments: [
-                for (final v in ToothChartView.values) CruSegment(v, v.label),
-              ],
-              selected: chartView,
-              onChanged: (v) => setToothChartView(ref, v),
-            ),
-          ],
-        ),
-      ),
-      if (kOdontogram3dEnabled)
-        _SettingsCard(
-          title: 'Odontogram style',
-          child: Row(
-            children: [
-              CruSegmentedControl<OdontogramStyle>(
-                semanticLabel: 'Odontogram style',
-                segments: [
-                  for (final v in OdontogramStyle.values)
-                    CruSegment(v, v.label),
-                ],
-                selected: odontoStyle,
-                onChanged: (v) => setOdontogramStyle(ref, v),
+            if (tabs.contains(DesktopTab.procedures))
+              SettingsRow(
+                icon: CruIcons.rupee,
+                tone: TileTone.treat,
+                title: 'Procedures & fees',
+                chevron: true,
+                onTap: () =>
+                    _openDentalPage(context, ref, DesktopTab.procedures),
               ),
-            ],
-          ),
-        ),
-      _SettingsCard(
-        title: 'Larger text and icons (chairside)',
-        child: Row(
-          children: [
-            CruSegmentedControl<bool>(
-              semanticLabel: 'Larger text and icons',
-              segments: const [
-                CruSegment(false, 'Off'),
-                CruSegment(true, 'On'),
-              ],
-              selected: large,
-              onChanged: (value) => setLargeMode(ref, value),
-            ),
+            if (tabs.contains(DesktopTab.oralMedForms))
+              SettingsRow(
+                icon: CruIcons.fileText,
+                tone: TileTone.nerves,
+                title: 'Form templates',
+                chevron: true,
+                onTap: () =>
+                    _openDentalPage(context, ref, DesktopTab.oralMedForms),
+              ),
           ],
         ),
+      SettingsGroup(
+        title: 'Tooth chart',
+        children: [
+          SettingsChoice<ToothNumbering>(
+            title: 'Numbering',
+            values: ToothNumbering.values,
+            labelOf: (n) => n.label,
+            selected: numbering,
+            onChanged: (n) => setToothNumbering(ref, n),
+          ),
+          SettingsChoice<ToothChartView>(
+            title: 'Layout',
+            values: ToothChartView.values,
+            labelOf: (v) => v.label,
+            selected: chartView,
+            onChanged: (v) => setToothChartView(ref, v),
+          ),
+          if (kOdontogram3dEnabled)
+            SettingsChoice<OdontogramStyle>(
+              title: 'Teeth',
+              values: OdontogramStyle.values,
+              labelOf: (v) => v.label,
+              selected: odontoStyle,
+              onChanged: (v) => setOdontogramStyle(ref, v),
+            ),
+          SettingsRow(
+            title: 'Larger text and icons (chairside)',
+            on: large,
+            onTap: () => setLargeMode(ref, !large),
+          ),
+        ],
       ),
     ]);
   }
@@ -1345,64 +1164,60 @@ class _AboutSectionState extends ConsumerState<_AboutSection> {
   @override
   Widget build(BuildContext context) {
     return _Stack([
-      _SettingsCard(
-        title: 'CruDoc',
-        description: [
-          if (_version != null) 'Version $_version',
-          ?_device,
-        ].join(' · '),
-        child: _ActionRow(
-          title: 'Updates',
-          detail: _status,
-          action: _release != null
-              ? CruButton(
-                  label: 'Update to ${_release!.version}',
-                  onPressed: () => showUpdateProgressSheet(context, _release!),
-                )
-              : CruButton(
-                  label: _checking ? 'Checking…' : 'Check for updates',
-                  kind: CruButtonKind.secondary,
-                  onPressed: _checking ? null : _check,
-                ),
-        ),
-      ),
-      _SettingsCard(
-        title: 'Guided tour',
-        child: _ActionRow(
-          leading: const CruIconTile(
-            icon: CruIcons.help,
-            tone: CruTileTone.neutral,
+      SettingsGroup(
+        children: [
+          if (_version != null)
+            SettingsRow(
+              icon: CruIcons.help,
+              title: 'Version $_version',
+              detail: _device,
+            ),
+          SettingsRow(
+            icon: CruIcons.download,
+            tone: TileTone.treat,
+            title: 'Updates',
+            detail: _status,
+            trailing: _release != null
+                ? CruButton(
+                    label: 'Update to ${_release!.version}',
+                    onPressed: () =>
+                        showUpdateProgressSheet(context, _release!),
+                  )
+                : CruButton(
+                    label: _checking ? 'Checking…' : 'Check now',
+                    semanticLabel: 'Check for updates',
+                    kind: CruButtonKind.inset,
+                    onPressed: _checking ? null : _check,
+                  ),
           ),
-          title: 'Take the tour again',
-          action: CruButton(
-            label: 'Start tour',
-            kind: CruButtonKind.secondary,
+        ],
+      ),
+      SettingsGroup(
+        title: 'Tours',
+        children: [
+          SettingsRow(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.compass),
+            tone: TileTone.range,
+            title: 'Walk around the app',
+            chevron: true,
             // Opens the Dashboard and starts from the first card.
-            onPressed: () => ref
+            onTap: () => ref
                 .read(tutorialControllerProvider.notifier)
                 .requestReplay(TutorialPlatform.desktop),
           ),
-        ),
-      ),
-      _SettingsCard(
-        title: 'Voice tour',
-        child: _ActionRow(
-          leading: const CruIconTile(
+          SettingsRow(
             icon: CruIcons.mic,
-            tone: CruTileTone.neutral,
-          ),
-          title: 'Learn to use voice',
-          action: CruButton(
-            label: 'Start tour',
-            kind: CruButtonKind.secondary,
-            onPressed: () => ref
+            tone: TileTone.safety,
+            title: 'Learn to use voice',
+            chevron: true,
+            onTap: () => ref
                 .read(tutorialControllerProvider.notifier)
                 .requestReplay(
                   TutorialPlatform.desktop,
                   tour: TutorialTour.voice,
                 ),
           ),
-        ),
+        ],
       ),
     ]);
   }

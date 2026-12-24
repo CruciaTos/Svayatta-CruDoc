@@ -15,6 +15,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_details_view.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// ABDM's gender codes as the patient form's choices.
@@ -51,7 +52,12 @@ Future<String?> linkAbhaToPatient(
 /// The ABHA pill on a patient's header: the saved ABHA (a check once verified;
 /// a tap verifies or shows the card), or "Add ABHA". Null when there is
 /// nothing to show and the person may not add one.
-Widget? patientAbhaPill(BuildContext context, Patient p) {
+/// [poster]: on the phone's patient page, over their photo or not.
+Widget? patientAbhaPill(
+  BuildContext context,
+  Patient p, {
+  ({bool onPhoto})? poster,
+}) {
   final canEdit =
       ClinicSession.instance.access?.can(ClinicPermission.patientsEdit) ?? true;
   final number = p.abhaNumber.trim();
@@ -61,11 +67,17 @@ Widget? patientAbhaPill(BuildContext context, Patient p) {
     return CruPressable(
       onTap: () => _addAbha(context, p),
       semanticLabel: 'Add ABHA',
-      builder: (context, hovered) => const CruInfoPill(
-        text: 'Add ABHA',
-        icon: CruIcons.plus,
-        tone: CruInfoPillTone.outlined,
-      ),
+      builder: (context, hovered) => poster != null
+          ? PosterPill(
+              text: 'Add ABHA',
+              icon: CruIcons.plus,
+              onPhoto: poster.onPhoto,
+            )
+          : const CruInfoPill(
+              text: 'Add ABHA',
+              icon: CruIcons.plus,
+              tone: CruInfoPillTone.outlined,
+            ),
     );
   }
   final verified = p.abhaVerifiedAt != null;
@@ -76,12 +88,18 @@ Widget? patientAbhaPill(BuildContext context, Patient p) {
         : canEdit
         ? () => _addAbha(context, p)
         : null,
-    builder: (context, hovered) => CruInfoPill(
-      text: 'ABHA ${number.isNotEmpty ? number : address}',
-      icon: verified ? CruIcons.check : null,
-      tone: CruInfoPillTone.outlined,
-      tabular: true,
-    ),
+    builder: (context, hovered) => poster != null
+        ? PosterPill(
+            text: 'ABHA ${number.isNotEmpty ? number : address}',
+            icon: verified ? CruIcons.check : null,
+            onPhoto: poster.onPhoto,
+          )
+        : CruInfoPill(
+            text: 'ABHA ${number.isNotEmpty ? number : address}',
+            icon: verified ? CruIcons.check : null,
+            tone: CruInfoPillTone.outlined,
+            tabular: true,
+          ),
   );
 }
 

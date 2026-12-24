@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/advisor/data/advisor_providers.da
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 const _dayNames = [
@@ -36,38 +37,42 @@ class WorkingHoursSettingsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.cru;
     final hours = ref.watch(workingHoursProvider);
     final canEdit = ref.watch(clinicCanProvider(ClinicPermission.settings));
-    return CruCard(
-      semanticLabel: 'Working hours',
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Working hours', style: CruType.headline.tint(c.label)),
-                if (hours != null) ...[
-                  const SizedBox(height: CruSpace.s4),
-                  Text(
-                    hours.confirmed
-                        ? 'Used for suggestions and visit times.'
-                        : 'Guessed from past bookings. Check and save them.',
-                    style: CruType.text.tint(c.label2),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: CruSpace.s16),
-          CruButton(
+    final week = hours?.clinic ?? const {};
+    String time(int minutes) =>
+        DashFormat.time(DateTime(2000, 1, 1, 0, minutes));
+    String span(List<HoursSpan>? day) => day == null || day.isEmpty
+        ? 'Closed'
+        : day.map((s) => '${time(s.start)} – ${time(s.end)}').join('\n');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsCard(
+          icon: CruIcons.clock,
+          tone: TileTone.safety,
+          title: 'When you see patients',
+          description: hours == null
+              ? null
+              : hours.confirmed
+              ? 'Used for suggestions and visit times.'
+              : 'Guessed from past bookings. Check and save them.',
+          trailing: CruButton(
             label: canEdit ? 'Edit' : 'View',
             kind: CruButtonKind.inset,
             onPressed: () => showHoursEditor(context),
           ),
+        ),
+        if (week.values.any((d) => d.isNotEmpty)) ...[
+          const SizedBox(height: CruSpace.cardGap),
+          SettingsGroup(
+            children: [
+              for (final (i, day) in _dayNames.indexed)
+                SettingsRow(title: day, value: span(week[i + 1])),
+            ],
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -280,14 +285,16 @@ class _HoursEditorState extends ConsumerState<_HoursEditor> {
       builder: (context, hovered) => Container(
         height: CruSize.control,
         padding: const EdgeInsets.symmetric(horizontal: CruSpace.s12),
-        alignment: Alignment.center,
         decoration: ShapeDecoration(
           color: hovered ? cruHoverShade(c.inset, c) : c.inset,
           shape: cruShape(CruRadius.control),
         ),
-        child: Text(
-          DashFormat.time(DateTime(2000, 1, 1, 0, minutes)),
-          style: CruType.text.tabular.tint(c.label),
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            DashFormat.time(DateTime(2000, 1, 1, 0, minutes)),
+            style: CruType.text.tabular.tint(c.label),
+          ),
         ),
       ),
     );

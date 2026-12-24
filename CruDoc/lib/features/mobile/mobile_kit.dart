@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:doctor_management_app/features/files/data/files_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
+import 'package:doctor_management_app/core/ui/floating_round.dart';
+import 'package:doctor_management_app/core/ui/tone_tile.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/search_lift.dart';
 
@@ -297,7 +299,21 @@ abstract final class MobileType {
 /// Soft tints for icon tiles. The phone uses a few more colours than the
 /// desktop to tell tasks apart at a glance; each is one quiet tint with a
 /// strong glyph, so a grid reads calm rather than loud.
-enum MobileTone { blue, sky, indigo, teal, green, amber, violet, slate }
+enum MobileTone {
+  blue(TileTone.story),
+  sky(TileTone.range),
+  indigo(TileTone.opinion),
+  teal(TileTone.range),
+  green(TileTone.treat),
+  amber(TileTone.safety),
+  violet(TileTone.ai),
+  slate(TileTone.tests);
+
+  const MobileTone(this.tile);
+
+  /// Its icon tile's colour.
+  final TileTone tile;
+}
 
 /// (fill, glyph) for [tone] in the current appearance.
 (Color, Color) mobileTone(CruColors c, MobileTone tone) {
@@ -346,14 +362,6 @@ const (Color, Color) _paymentQuickActionGradient = (
 (Color, Color) mobileQuickActionGradient(int index) {
   return _paymentQuickActionGradient;
 }
-
-/// Icon fills: one blue family everywhere (lavender circle, blue glyph),
-/// like the reference; only quiet utility icons stay grey. Colour is kept
-/// for status pills (waiting, done), not for icons.
-(Color, Color) mobileGlyphTone(CruColors c, MobileTone tone) =>
-    tone == MobileTone.slate
-    ? mobileTone(c, tone)
-    : mobileTone(c, MobileTone.blue);
 
 /// Marks the tabs (not pushed pages) as sitting on the tab background,
 /// so their headers can follow the Day look's ink.
@@ -548,6 +556,7 @@ class MobileCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.cru;
     return CruPressable(
       onTap: onPressed == null
           ? null
@@ -563,9 +572,10 @@ class MobileCircleButton extends StatelessWidget {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: filled
-              ? Colors.white
+              ? c.surface
               : (mobileOnDark(context) ? Colors.white : MobileBlue.neon)
                     .withValues(alpha: 0.18),
+          border: filled && c.isEvening ? Border.all(color: c.separator) : null,
           boxShadow: [
             BoxShadow(
               color: MobileBlue.neon.withValues(alpha: filled ? 0.25 : 0.08),
@@ -578,7 +588,9 @@ class MobileCircleButton extends StatelessWidget {
           icon,
           size: 20,
           strokeWidth: 2,
-          color: filled ? MobileBlue.neon : mobileInk(context),
+          color: filled
+              ? (c.isEvening ? c.label : MobileBlue.neon)
+              : mobileInk(context),
         ),
       ),
     );
@@ -846,36 +858,22 @@ class MobilePatientPhotoCircle extends ConsumerWidget {
   }
 }
 
-/// A round icon: lavender circle, blue glyph (grey for utility icons).
+/// A white glyph on a tile in its tone's colour.
 class MobileIconTile extends StatelessWidget {
   const MobileIconTile({
     super.key,
     required this.icon,
     required this.tone,
-    this.size = 38,
-    this.iconSize = 18,
-    this.radius,
+    this.size = CruSize.iconTile,
   });
 
   final CruIconData icon;
   final MobileTone tone;
   final double size;
-  final double iconSize;
-
-  /// Unused: tiles are circles. Kept so callers needn't change.
-  final double? radius;
 
   @override
-  Widget build(BuildContext context) {
-    final (bg, fg) = mobileGlyphTone(context.cru, tone);
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-      child: CruIcon(icon, size: iconSize, strokeWidth: 1.8, color: fg),
-    );
-  }
+  Widget build(BuildContext context) =>
+      ToneTile(icon: icon, tone: tone.tile, size: size);
 }
 
 /// A small status pill in a [MobileTone]. [large] is for a card's
@@ -1614,18 +1612,29 @@ class MobileHostPage extends StatelessWidget {
     super.key,
     required this.child,
     this.backLabel = 'Back',
+    this.wash,
   });
 
   final Widget child;
+
+  /// Where Back goes, for screen readers.
   final String backLabel;
+
+  /// Lights the page from the top in this colour, in place of the usual
+  /// background.
+  final TileTone? wash;
 
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
+    final wash = this.wash;
+    Widget lit(Widget page) => wash == null
+        ? MobileBackdropPage(child: page)
+        : ToneWashPage(tone: wash, child: page);
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: MobileBackdropPage(
-        child: Column(
+      body: lit(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(height: (top >= 20 ? top : 44) + CruSpace.s4),
@@ -1635,25 +1644,18 @@ class MobileHostPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: CruSpace.s10,
+                      padding: const EdgeInsets.fromLTRB(
+                        MobileMetrics.gutter,
+                        CruSpace.s4,
+                        MobileMetrics.gutter,
+                        CruSpace.s12,
                       ),
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: SizedBox(
-                          height: 40,
-                          child: CruLink(
-                            label: backLabel,
-                            onPressed: () => Navigator.of(context).maybePop(),
-                            style: MobileType.row.copyWith(
-                              fontWeight: FontWeight.w500,
-                            ),
-                            leading: const CruIcon(
-                              CruIcons.chevronLeft,
-                              size: 22,
-                              strokeWidth: 2.2,
-                            ),
-                          ),
+                        child: FloatingRound(
+                          icon: CruIcons.chevronLeft,
+                          label: 'Back to $backLabel',
+                          onTap: () => Navigator.of(context).maybePop(),
                         ),
                       ),
                     ),

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/settings/data/call_forwarding_platform.dart';
 import 'package:doctor_management_app/features/settings/domain/call_forwarding.dart';
+import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Settings → Call forwarding: sends the doctor's own number to the clinic's
@@ -43,11 +44,15 @@ class _CallForwardingSectionState extends ConsumerState<CallForwardingSection> {
     final c = context.cru;
     final line = ref.watch(clinicVoiceLineProvider);
     return line.when(
-      loading: () => _Card(
+      loading: () => SettingsCard(
+        icon: CruIcons.phone,
+        tone: TileTone.treat,
         title: 'AI receptionist',
         child: Text('Loading…', style: CruType.text.tint(c.label2)),
       ),
-      error: (_, _) => _Card(
+      error: (_, _) => SettingsCard(
+        icon: CruIcons.phone,
+        tone: TileTone.treat,
         title: 'AI receptionist',
         child: Text(
           "Couldn't load your AI number. Check the connection.",
@@ -77,7 +82,9 @@ class _CallForwardingSectionState extends ConsumerState<CallForwardingSection> {
           _TestCallCard(line: line, platform: _platform),
         ],
         const SizedBox(height: CruSpace.cardGap),
-        _Card(
+        SettingsCard(
+          icon: const CruIconData.glyph(PhosphorIconsRegular.phoneOutgoing),
+          tone: TileTone.treat,
           title: 'Turn on forwarding',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,7 +118,9 @@ class _CallForwardingSectionState extends ConsumerState<CallForwardingSection> {
           ),
         ),
         const SizedBox(height: CruSpace.cardGap),
-        _Card(
+        SettingsCard(
+          icon: const CruIconData.glyph(PhosphorIconsRegular.phoneSlash),
+          tone: TileTone.tests,
           title: 'Turn off forwarding',
           child: _TurnOff(method: method, mode: _mode, platform: _platform),
         ),
@@ -137,15 +146,15 @@ class _LineCard extends StatelessWidget {
         : line.waitingForTestCall
         ? ('Waiting for test call', c.amberTint, c.amberText)
         : ('Active', c.greenTint, c.greenText);
-    return _Card(
+    return SettingsCard(
+      icon: CruIcons.phone,
+      tone: TileTone.treat,
       title: 'AI receptionist',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const CruIconTile(icon: CruIcons.phone, tone: CruTileTone.neutral),
-              const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,7 +201,9 @@ class _TestCallCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Card(
+    return SettingsCard(
+      icon: CruIcons.phone,
+      tone: TileTone.safety,
       title: 'First, a test call',
       child: platform == ForwardPlatform.other
           ? const SizedBox.shrink()
@@ -248,7 +259,7 @@ class _TurnOn extends StatelessWidget {
               label: 'Turn on: ${mode.label.toLowerCase()}',
               icon: CruIcons.phone,
               large: true,
-              kind: primary ? CruButtonKind.primary : CruButtonKind.secondary,
+              kind: primary ? CruButtonKind.primary : CruButtonKind.inset,
               onPressed: () => _dial(context, code),
             ),
           ],
@@ -306,9 +317,7 @@ class _TurnOn extends StatelessWidget {
                 if (platform == ForwardPlatform.android)
                   CruButton(
                     label: 'Open call settings',
-                    kind: primary
-                        ? CruButtonKind.primary
-                        : CruButtonKind.secondary,
+                    kind: primary ? CruButtonKind.primary : CruButtonKind.inset,
                     onPressed: () => _openCallSettings(context),
                   ),
                 _CopyButton(
@@ -427,29 +436,6 @@ Future<void> _openCallSettings(BuildContext context) async {
 // PIECES
 // =============================================================================
 
-class _Card extends StatelessWidget {
-  const _Card({required this.title, this.child});
-
-  final String title;
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cru;
-    return CruCard(
-      semanticLabel: title,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(title, style: CruType.headline.tint(c.label)),
-          if (child != null) ...[const SizedBox(height: CruSpace.s20), child!],
-        ],
-      ),
-    );
-  }
-}
-
 /// A labelled segmented choice .
 class _Choice<T> extends StatelessWidget {
   const _Choice({
@@ -532,7 +518,7 @@ class _CopyButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return CruCapsuleButton(
       label: label ?? 'Copy',
-      kind: CruCapsuleKind.surface,
+      kind: CruCapsuleKind.inset,
       height: CruSize.control,
       onPressed: () {
         Clipboard.setData(ClipboardData(text: text));
@@ -603,7 +589,9 @@ class _GetNumberState extends ConsumerState<_GetNumber> {
   Future<void> _buy() async {
     final published = indianNumberDigits(_published.text);
     final transferText = _transfer.text.trim();
-    final transfer = transferText.isEmpty ? null : indianNumberDigits(transferText);
+    final transfer = transferText.isEmpty
+        ? null
+        : indianNumberDigits(transferText);
     setState(() {
       _error = published == null
           ? "Enter your clinic's 10-digit phone number."
@@ -638,8 +626,11 @@ class _GetNumberState extends ConsumerState<_GetNumber> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final request = ref.watch(clinicVoiceRequestProvider).value;
-    if (request != null && (request.settingUp || request.status == 'provisioned')) {
-      return _Card(
+    if (request != null &&
+        (request.settingUp || request.status == 'provisioned')) {
+      return SettingsCard(
+        icon: CruIcons.phone,
+        tone: TileTone.treat,
         title: 'Setting up your AI number',
         child: Row(
           children: [
@@ -660,7 +651,9 @@ class _GetNumberState extends ConsumerState<_GetNumber> {
       );
     }
     if (request != null && request.waitingForNumber) {
-      return _Card(
+      return SettingsCard(
+        icon: CruIcons.phone,
+        tone: TileTone.treat,
         title: 'Your number is on its way',
         child: Text(
           'Payment received. CruDoc is getting a new number for your clinic; '
@@ -671,7 +664,9 @@ class _GetNumberState extends ConsumerState<_GetNumber> {
       );
     }
     if (request != null && request.failed) {
-      return _Card(
+      return SettingsCard(
+        icon: CruIcons.phone,
+        tone: TileTone.treat,
         title: 'Your number needs a hand',
         child: Text(
           "Payment received, but setting up your number didn't finish. "
@@ -683,7 +678,9 @@ class _GetNumberState extends ConsumerState<_GetNumber> {
     }
 
     if (!storePurchasesAllowed) {
-      return _Card(
+      return SettingsCard(
+        icon: CruIcons.phone,
+        tone: TileTone.treat,
         title: 'No AI number yet',
         child: Text(
           'Get your clinic its AI receptionist number from CruDoc on Android, '
@@ -693,7 +690,9 @@ class _GetNumberState extends ConsumerState<_GetNumber> {
       );
     }
 
-    return _Card(
+    return SettingsCard(
+      icon: CruIcons.phone,
+      tone: TileTone.treat,
       title: 'Get your AI receptionist number',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -721,7 +720,8 @@ class _GetNumberState extends ConsumerState<_GetNumber> {
             controller: _transfer,
             optional: true,
             hint: '98220 22222',
-            help: 'When a caller asks for a person, the AI transfers them '
+            help:
+                'When a caller asks for a person, the AI transfers them '
                 'here. Not your clinic number.',
             keyboardType: TextInputType.phone,
             inputFormatters: [

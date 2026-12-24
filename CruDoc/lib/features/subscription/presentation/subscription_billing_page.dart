@@ -245,7 +245,6 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
               icon: expired ? CruIcons.warning : CruIcons.check,
               tone: tone,
               size: 44,
-              iconSize: 20,
             ),
             const SizedBox(width: CruSpace.s14),
             Expanded(

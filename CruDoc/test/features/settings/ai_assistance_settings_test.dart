@@ -46,10 +46,10 @@ void main() {
 
     expect(find.byType(AiAssistanceSection), findsOneWidget);
     expect(find.text('You confirm every suggestion'), findsOneWidget);
-    expect(find.text('Medical Scribe & Rx Generator'), findsOneWidget);
-    expect(find.text('Autonomous AI Receptionist'), findsOneWidget);
-    expect(find.text('Imaging & Diagnostic AI'), findsOneWidget);
-    expect(find.text('Privacy & Security'), findsOneWidget);
+    expect(find.text('Medical scribe'), findsOneWidget);
+    expect(find.text('AI receptionist'), findsOneWidget);
+    expect(find.text('Imaging AI'), findsOneWidget);
+    expect(find.text('Privacy'), findsOneWidget);
   });
 
   testWidgets('RadSettingsSection does not contain Turnaround times card', (tester) async {

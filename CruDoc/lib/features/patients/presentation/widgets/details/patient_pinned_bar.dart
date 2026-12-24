@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
 import 'package:doctor_management_app/features/patients/domain/quick_patient.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_top_bar.dart';
+import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/poster_hero.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -24,16 +24,20 @@ class PatientPinnedBar extends StatelessWidget {
     required this.onBack,
     required this.menu,
     required this.identity,
-    this.backLabel,
+    required this.backLabel,
     this.identityShown = false,
+    this.onPhoto,
   });
 
   final PatientSummary summary;
   final bool allergic;
   final VoidCallback onBack;
 
-  /// The back link's label while a sub-screen is open ("Overview").
-  final String? backLabel;
+  /// Where back goes, read out loud: the button is only an arrow.
+  final String backLabel;
+
+  /// Take, choose or remove the photo; null when it can't be changed here.
+  final VoidCallback? onPhoto;
 
   /// The ••• menu.
   final Widget menu;
@@ -45,7 +49,7 @@ class PatientPinnedBar extends StatelessWidget {
   final bool identityShown;
 
   /// Height of the bar.
-  static const double height = CruSize.control + CruSpace.s8;
+  static const double height = CruSize.actionButton + CruSpace.s8;
 
   /// How far the glow fades out below the bar.
   static const double glowFade = CruSpace.s32 * 4;
@@ -112,30 +116,10 @@ class PatientPinnedBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
         child: Row(
           children: [
-            Flexible(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  // A white box as tall as the ••• button beside it.
-                  child: Container(
-                    height: CruSize.control,
-                    padding: const EdgeInsets.only(
-                      left: CruSpace.s8,
-                      right: CruSpace.s12,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: c.surface,
-                      shape: cruShape(
-                        CruRadius.control,
-                        side: BorderSide(color: c.hairline),
-                      ),
-                    ),
-                    child: DetailsBackLink(onBack: onBack, label: backLabel),
-                  ),
-                ),
-              ),
+            FloatingRound(
+              icon: CruIcons.chevronLeft,
+              label: 'Back to $backLabel',
+              onTap: onBack,
             ),
             Expanded(
               child: TweenAnimationBuilder<double>(
@@ -184,6 +168,14 @@ class PatientPinnedBar extends StatelessWidget {
                 ),
               ),
             ),
+            if (onPhoto != null) ...[
+              FloatingRound(
+                icon: const CruIconData.glyph(PhosphorIconsRegular.camera),
+                label: 'Patient photo',
+                onTap: onPhoto,
+              ),
+              const SizedBox(width: CruSpace.s8),
+            ],
             menu,
           ],
         ),

@@ -26,3 +26,5 @@ body[data-mode=treat]:not([data-layers]) #layB{display:block}
 #slX svg{width:28px;padding:5px;border-radius:50%;background:#ffffffe6;box-shadow:0 1px 4px #0000002e}
 body:not([data-mode=chart]) :is(#tags,#lines){display:none}
 [hidden]{display:none!important}
+/* inside the app's card, beside its buttons */
+[data-host] #credit{bottom:8px;max-width:150px;line-height:1.3}

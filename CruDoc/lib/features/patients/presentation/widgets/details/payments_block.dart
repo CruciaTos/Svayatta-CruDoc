@@ -51,15 +51,15 @@ class PackageBalancePanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
+                // On a narrow phone the amount goes under its name.
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: CruSpace.s8,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Package balance',
-                        style: CruType.subhead.w500.tint(c.label2),
-                      ),
+                    Text(
+                      'Package balance',
+                      style: CruType.subhead.w500.tint(c.label2),
                     ),
                     Text(
                       PatientFormat.rupees(balance),

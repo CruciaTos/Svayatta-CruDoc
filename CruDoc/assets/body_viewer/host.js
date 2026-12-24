@@ -38,7 +38,7 @@ let told=0;hook.site=()=>{if(told||hook.mode!=='treat'||!Q.site)return;told=1;qu
 const col=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
 window.body={
  theme(t){const r=document.documentElement.style;for(const k of['ink','soft','panel','bad','mid','ok'])r.setProperty('--'+k,t[k]);setGround([col(t.top),col(t.bottom)])},
- pad(p){Object.assign(PAD,p);for(const k of'ltrb')document.documentElement.style.setProperty('--'+k,PAD[k]+'px');S.redraw();if(hook.mode==='exercise'&&P.e){clearTimeout(asked);asked=setTimeout(()=>hook.size?.(),30)}},
+ pad(p){Object.assign(PAD,p);for(const k of'ltrb')document.documentElement.style.setProperty('--'+k,PAD[k]+'px');S.redraw();if(hook.mode==='chart')app.size();if(hook.mode==='exercise'&&P.e){clearTimeout(asked);asked=setTimeout(()=>hook.size?.(),30)}},
  chart(){if(hook.mode!=='chart')setMode('chart')},
  findings,
  highlight(l){HL.clear();l.forEach(i=>HL.add(i));app.paint()},

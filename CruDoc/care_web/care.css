@@ -26,8 +26,8 @@ body[data-page=plan] #stage{visibility:hidden}
 #load{visibility:hidden}
 
 /* the same 3D page, without what is for the physio */
-#modes [data-mode=chart],#tabs,.find,.who,#pt,#tsh,#tar,#tsd,#lay,#lay+.note,h3:has(+#lay){display:none!important}
+#modes [data-mode=chart],#tabs,.find,.who,#pt,#tsh,#tar,#tsd,#lay,#lay+.note,h3:has(+#lay),.ut:has(#tar){display:none!important}
 #out:not([hidden]){display:grid;place-items:center;width:40px;padding:0;background:var(--panel);box-shadow:var(--shadow);flex:none}
 #out svg{width:22px}
 #list{height:auto;bottom:auto;max-height:calc(100% - 180px)}
-@media(max-width:820px),(max-height:500px){#list{top:auto;bottom:var(--bh);max-height:60%}}
+@media(max-width:820px),(max-height:500px){#list{top:auto;bottom:0;max-height:70%;padding-bottom:calc(16px + var(--sb))}}

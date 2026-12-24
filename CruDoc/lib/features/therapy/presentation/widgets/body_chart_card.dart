@@ -4,16 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
-import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
-import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/therapy/body/body_models.dart';
 import 'package:doctor_management_app/features/therapy/body/body_view.dart';
 import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
 import 'package:doctor_management_app/features/therapy/presentation/body_studio_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card for physiotherapists: the 3D body, with the findings
@@ -39,16 +38,18 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
 
   /// The full screen is open. One 3D page at a time: the card's own body is
   /// closed until it comes back.
-  bool _fullScreen = false;
+  bool _fullScreen = bodyStudioOpen.value;
 
   @override
   void initState() {
     super.initState();
     _body.onPick = _onPick;
+    bodyStudioOpen.addListener(_onFullScreen);
   }
 
   @override
   void dispose() {
+    bodyStudioOpen.removeListener(_onFullScreen);
     _saveTimer?.cancel();
     if (_unsaved) unawaited(_save());
     _body.dispose();
@@ -67,19 +68,15 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
   }
 
   Future<void> _openSheet(BodyPart part) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: context.cru.surface,
-      // The body stays visible above the sheet.
-      barrierColor: Colors.transparent,
-      builder: (ctx) => SafeArea(
-        child: Padding(
+    await showPhysioForm<void>(
+      context,
+      SafeArea(
+        top: false,
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(
-            CruSpace.s16,
+            CruSpace.s20,
             0,
-            CruSpace.s16,
+            CruSpace.s20,
             CruSpace.s16,
           ),
           child: StatefulBuilder(
@@ -94,10 +91,15 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
           ),
         ),
       ),
+      // The body stays visible above the sheet.
+      dim: false,
     );
     if (!mounted) return;
     setState(() => _picked = null);
     _body.call('clear');
+    // Whatever opens next finds the finding stored.
+    _saveTimer?.cancel();
+    unawaited(_save());
   }
 
   Widget _editor(BodyPart part, ValueChanged<BodyFinding?> onChanged) =>
@@ -155,16 +157,15 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
     await book.saved;
   }
 
+  void _onFullScreen() => setState(() {
+    _fullScreen = bodyStudioOpen.value;
+    _picked = null;
+  });
+
   Future<void> _openFullScreen() async {
     _saveTimer?.cancel();
-    setState(() {
-      _fullScreen = true;
-      _picked = null;
-    });
     await _save();
-    if (!mounted) return;
-    await openBodyStudio(context, widget.patient);
-    if (mounted) setState(() => _fullScreen = false);
+    if (mounted) await openBodyStudio(context, widget.patient);
   }
 
   void _select(BodyFinding f) {
@@ -179,6 +180,8 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
     if (identical(_record, _sentFor)) return;
     _sentFor = _record;
     _body.call('findings', [for (final f in findings) f.toJson()]);
+    // Clear of what floats over it.
+    _body.call('pad', const {'t': 12, 'b': 52});
   }
 
   DentalRecord? _sentFor;
@@ -205,138 +208,141 @@ class _BodyChartCardState extends ConsumerState<BodyChartCard> {
 
     _sync(findings);
 
-    final controls = Wrap(
-      spacing: CruSpace.s8,
-      runSpacing: CruSpace.s8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        DentalChoiceChip(
-          label: 'See through',
-          selected: _seeThrough,
-          onTap: () {
-            setState(() => _seeThrough = !_seeThrough);
-            _body.call('look', _seeThrough ? 'focus' : 'atlas');
-          },
-        ),
-        DentalChoiceChip(
-          label: 'Back',
-          selected: _back,
-          onTap: () {
-            setState(() => _back = !_back);
-            _body.call('view', _back ? 'back' : 'front');
-          },
-        ),
-      ],
-    );
+    final active = findings.where((f) => f.status != 'resolved').length;
+    final desktopEditor = desktop && _picked != null;
 
+    // The body is the card: its name and controls float over it.
     final view = SizedBox(
-      height: desktop ? 640 : 460,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(CruRadius.control),
-        child: _fullScreen
-            ? ColoredBox(color: c.inset)
-            : recordsAsync.isLoading && _record == null
-            ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-            : BodyView(controller: _body, inPage: !desktop),
+      height: desktop ? 640 : 420,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color.alphaBlend(c.accentTint, c.surface), c.surface],
+              ),
+            ),
+            child: _fullScreen
+                ? null
+                : recordsAsync.isLoading && _record == null
+                ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                : BodyView(controller: _body, inPage: !desktop),
+          ),
+          Positioned(
+            left: CruSpace.s16,
+            top: CruSpace.s12,
+            child: IgnorePointer(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Body chart', style: CruType.title2.tint(c.label)),
+                  if (active > 0)
+                    Text(
+                      '$active active',
+                      style: CruType.text.tabular.tint(c.label2),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            right: CruSpace.s12,
+            top: CruSpace.s12,
+            child: PhysioRoundButton(
+              icon: const CruIconData.glyph(PhosphorIconsRegular.cornersOut),
+              label: '3D body, full screen',
+              size: CruSize.actionButton,
+              floating: true,
+              onTap: _openFullScreen,
+            ),
+          ),
+          Positioned(
+            right: CruSpace.s12,
+            bottom: CruSpace.s12,
+            child: Row(
+              children: [
+                PhysioChip(
+                  label: 'See through',
+                  selected: _seeThrough,
+                  onTap: () {
+                    setState(() => _seeThrough = !_seeThrough);
+                    _body.call('look', _seeThrough ? 'focus' : 'atlas');
+                  },
+                ),
+                const SizedBox(width: CruSpace.s8),
+                PhysioChip(
+                  label: 'Back',
+                  selected: _back,
+                  onTap: () {
+                    setState(() => _back = !_back);
+                    _body.call('view', _back ? 'back' : 'front');
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
 
-    final list = _FindingList(
-      findings: findings,
-      selected: _picked?.id,
-      onTap: _select,
-    );
-
-    final side = _picked == null || !desktop
-        ? list
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _editor(_picked!, (f) => _change(_picked!.id, f)),
-              if (findings.isNotEmpty) ...[
-                const SizedBox(height: CruSpace.s16),
-                const CruSeparator(),
-                const SizedBox(height: CruSpace.s8),
-                list,
-              ],
-            ],
-          );
-
-    return CruCard(
+    final side = AnimatedSize(
+      duration: CruMotion.of(context),
+      curve: CruMotion.curve,
+      alignment: Alignment.topCenter,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const CruIconTile(
-                icon: CruIconData.glyph(PhosphorIconsRegular.person),
-                tone: CruTileTone.neutral,
+          if (desktopEditor) ...[
+            _editor(_picked!, (f) => _change(_picked!.id, f)),
+            if (findings.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: CruSpace.s16),
+                child: CruSeparator(),
               ),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Column(
+          ],
+          if (findings.isNotEmpty || !desktopEditor)
+            _FindingList(findings: findings, onTap: _select),
+        ],
+      ),
+    );
+
+    return CruCard(
+      semanticLabel: 'Body chart',
+      padding: EdgeInsets.zero,
+      child: ClipPath(
+        clipper: ShapeBorderClipper(shape: cruShape(CruRadius.card)),
+        child: LayoutBuilder(
+          builder: (context, box) => desktop && box.maxWidth >= 760
+              ? Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Body chart',
-                      style: CruType.headline.w600.tint(c.label),
-                    ),
-                    if (findings.isNotEmpty) ...[
-                      const SizedBox(height: CruSpace.s2),
-                      Text(
-                        '${findings.where((f) => f.status != 'resolved').length} active'
-                        ' · ${findings.length} recorded',
-                        style: CruType.caption.tabular.tint(c.label2),
+                    Expanded(child: view),
+                    SizedBox(
+                      width: 320,
+                      child: Padding(
+                        padding: const EdgeInsets.all(CruSpace.s20),
+                        child: side,
                       ),
-                    ],
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    view,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CruSpace.s16,
+                        vertical: CruSpace.s8,
+                      ),
+                      child: side,
+                    ),
                   ],
                 ),
-              ),
-              const SizedBox(width: CruSpace.s8),
-              CruSquareButton(
-                icon: RadIcons.cube,
-                secondary: true,
-                semanticLabel: '3D body, full screen',
-                tooltip: '3D',
-                onPressed: _openFullScreen,
-              ),
-            ],
-          ),
-          const SizedBox(height: CruSpace.s12),
-          LayoutBuilder(
-            builder: (context, box) {
-              if (desktop && box.maxWidth >= 760) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          controls,
-                          const SizedBox(height: CruSpace.s12),
-                          view,
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: CruSpace.s20),
-                    SizedBox(width: 280, child: side),
-                  ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  controls,
-                  const SizedBox(height: CruSpace.s12),
-                  view,
-                  const SizedBox(height: CruSpace.s12),
-                  side,
-                ],
-              );
-            },
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -349,73 +355,47 @@ String _statusLabel(String s) => switch (s) {
 };
 
 class _FindingList extends StatelessWidget {
-  const _FindingList({
-    required this.findings,
-    required this.selected,
-    required this.onTap,
-  });
+  const _FindingList({required this.findings, required this.onTap});
 
   final List<BodyFinding> findings;
-  final String? selected;
   final ValueChanged<BodyFinding> onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     if (findings.isEmpty) {
-      return Text(
-        'Tap a muscle, bone, ligament or nerve to record what is wrong.',
-        style: CruType.text.tint(c.label2),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
+        child: Text(
+          'Tap where it hurts to record it.',
+          style: CruType.text.tint(c.label2),
+        ),
       );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+      children: physioRows([
         for (final f in findings)
-          InkWell(
-            borderRadius: BorderRadius.circular(CruRadius.control),
+          PhysioLinkRow(
+            label: bodyPartName(f.id),
+            line: f.condition.isEmpty && f.pain == 0
+                ? null
+                : [
+                    if (f.condition.isNotEmpty) f.condition,
+                    if (f.pain > 0)
+                      f.condition.isEmpty
+                          ? 'Pain ${f.pain} of 10'
+                          : 'pain ${f.pain} of 10',
+                  ].join(', '),
+            value: _statusLabel(f.status),
+            valueColor: switch (f.status) {
+              'resolved' => c.greenText,
+              'improving' => null,
+              _ => c.amberText,
+            },
             onTap: () => onTap(f),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          bodyPartName(f.id),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: CruType.text.w600.tint(c.label),
-                        ),
-                        if (f.condition.isNotEmpty || f.pain > 0)
-                          Text(
-                            [
-                              if (f.condition.isNotEmpty) f.condition,
-                              if (f.pain > 0) 'Pain ${f.pain}/10',
-                            ].join(' · '),
-                            style: CruType.caption.tabular.tint(c.label2),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: CruSpace.s12),
-                  Text(
-                    _statusLabel(f.status),
-                    style: CruType.caption.tint(
-                      f.status == 'resolved'
-                          ? c.greenText
-                          : f.status == 'improving'
-                          ? c.label2
-                          : c.amberText,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
-      ],
+      ]),
     );
   }
 }
@@ -445,7 +425,7 @@ class _FindingEditor extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(name, style: CruType.headline.w600.tint(c.label)),
+        Text(name, style: CruType.title.tint(c.label)),
         const SizedBox(height: CruSpace.s12),
         Wrap(
           spacing: CruSpace.s8,
@@ -457,7 +437,7 @@ class _FindingEditor extends StatelessWidget {
               if (base.condition.isNotEmpty && !issues.contains(base.condition))
                 base.condition,
             ])
-              DentalChoiceChip(
+              PhysioChip(
                 label: issue,
                 selected: base.condition == issue,
                 onTap: () => onChanged(
@@ -468,43 +448,13 @@ class _FindingEditor extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: CruSpace.s16),
-        Text('Pain', style: CruType.caption.tint(c.label2)),
-        const SizedBox(height: CruSpace.s8),
-        Row(
-          children: [
-            for (var i = 1; i <= 10; i++)
-              Expanded(
-                child: CruPressable(
-                  semanticLabel: 'Pain $i of 10',
-                  onTap: () =>
-                      onChanged(base.copyWith(pain: base.pain == i ? 0 : i)),
-                  builder: (context, _) {
-                    final on = base.pain == i;
-                    return Container(
-                      height: CruSize.squareButton,
-                      margin: EdgeInsets.only(left: i == 1 ? 0 : CruSpace.s2),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: on ? c.label : c.inset,
-                        borderRadius: BorderRadius.circular(
-                          CruRadius.segmentInner,
-                        ),
-                      ),
-                      child: Text(
-                        '$i',
-                        style: CruType.caption.tabular.w600.tint(
-                          on ? c.surface : c.label2,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ],
+        const SizedBox(height: CruSpace.s24),
+        PhysioPainBar(
+          value: base.pain,
+          onChanged: (v) => onChanged(base.copyWith(pain: v)),
         ),
         if (f != null) ...[
-          const SizedBox(height: CruSpace.s16),
+          const SizedBox(height: CruSpace.s24),
           CruSegmentedControl<String>(
             semanticLabel: 'Status',
             expand: true,
@@ -515,11 +465,11 @@ class _FindingEditor extends StatelessWidget {
             selected: f.status,
             onChanged: (s) => onChanged(f.copyWith(status: s)),
           ),
-          const SizedBox(height: CruSpace.s16),
+          const SizedBox(height: CruSpace.s24),
           Align(
             alignment: Alignment.centerLeft,
-            child: CruCapsuleButton(
-              label: 'Remove',
+            child: CruLink(
+              label: 'Remove finding',
               onPressed: () => onChanged(null),
             ),
           ),

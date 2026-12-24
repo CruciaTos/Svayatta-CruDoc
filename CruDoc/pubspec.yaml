@@ -167,6 +167,7 @@ flutter:
     - assets/images/odontogram/
     # Physio 3D body: chart, moving exercises and treatment demos.
     - assets/body_viewer/
+    - assets/body_viewer/art/
     - assets/body_viewer/ex/
     - assets/body_viewer/fonts/
     - assets/body_viewer/vendor/

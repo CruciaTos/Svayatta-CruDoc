@@ -3,28 +3,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
-import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/data/first_assessment.dart';
 import 'package:doctor_management_app/features/therapy/data/opinion.dart';
 import 'package:doctor_management_app/features/therapy/presentation/special_tests_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
-import 'package:doctor_management_app/features/therapy/presentation/widgets/place_picker.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The physio's opinion on the problem the patient has now, and until it is
 /// written, what the findings could fit and why.
-class OpinionCard extends ConsumerStatefulWidget {
-  const OpinionCard({super.key, required this.patient});
+class OpinionSheet extends ConsumerStatefulWidget {
+  const OpinionSheet({super.key, required this.patient});
 
   final Patient patient;
 
   @override
-  ConsumerState<OpinionCard> createState() => _OpinionCardState();
+  ConsumerState<OpinionSheet> createState() => _OpinionSheetState();
 }
 
-class _OpinionCardState extends ConsumerState<OpinionCard> {
+class _OpinionSheetState extends ConsumerState<OpinionSheet> {
   bool _more = false;
 
   List<DentalRecord> _of(String kind) =>
@@ -82,73 +81,49 @@ class _OpinionCardState extends ConsumerState<OpinionCard> {
         _OpinionForm(
           text: from == null ? text : '${from.pattern.name}. ${from.reasons}.',
         ),
+        tone: PhysioTone.opinion,
       );
       if (next == null) return;
       await save({'text': next, 'patternId': from?.pattern.id ?? ''});
       if (mounted) setState(() => _more = false);
     }
 
-    return CruCard(
-      semanticLabel: 'Opinion',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const CruIconTile(
-                icon: CruIcons.check,
-                tone: CruTileTone.neutral,
-              ),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Your opinion',
-                      style: CruType.headline.w600.tint(c.label),
-                    ),
-                    if (text.isEmpty) ...[
-                      const SizedBox(height: CruSpace.s2),
-                      Text(
-                        all.isEmpty
-                            ? 'Suggestions come from the assessment and tests'
-                            : 'What the findings could fit',
-                        style: CruType.caption.tint(c.label2),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (canEdit)
-                CruCapsuleButton(
-                  label: text.isEmpty ? 'Write' : 'Edit',
-                  semanticLabel: text.isEmpty
-                      ? 'Write your opinion'
-                      : 'Edit your opinion',
-                  onPressed: write,
-                ),
-            ],
-          ),
-          if (refer.isNotEmpty) ...[
-            const SizedBox(height: CruSpace.s12),
-            Text(
+    return PhysioFormSheet(
+      title: 'Your opinion',
+      line: text.isEmpty && all.isNotEmpty
+          ? 'What the findings could fit'
+          : null,
+      action: !canEdit
+          ? null
+          : text.isEmpty
+          ? 'Write my own'
+          : 'Change',
+      onAction: write,
+      children: [
+        if (refer.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: CruSpace.s16),
+            child: Text(
               'Rule out first: ${refer.join(', ')}',
-              style: CruType.callout.w600.tint(c.redText),
+              style: CruType.row.tint(c.redText),
             ),
-          ],
-          if (text.isNotEmpty) ...[
-            const SizedBox(height: CruSpace.s12),
-            Text(text, style: CruType.body.tint(c.label)),
-            if (all.isNotEmpty && !_more)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: CruLink(
-                  label: 'See what else could fit',
-                  onPressed: () => setState(() => _more = true),
-                ),
+          ),
+        if (text.isNotEmpty) ...[
+          Text(text, style: CruType.body.tint(c.label)),
+          if (all.isNotEmpty && !_more)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: CruLink(
+                label: 'See what else could fit',
+                onPressed: () => setState(() => _more = true),
               ),
-          ],
+            ),
+        ] else if (all.isEmpty)
+          Text(
+            'Suggestions come from the assessment and the tests.',
+            style: CruType.body.tint(c.label2),
+          ),
+        ...physioRows([
           for (final s in shown)
             _Suggestion(
               suggestion: s,
@@ -160,8 +135,8 @@ class _OpinionCardState extends ConsumerState<OpinionCard> {
                     })
                   : null,
             ),
-        ],
-      ),
+        ]),
+      ],
     );
   }
 }
@@ -197,17 +172,12 @@ class _Suggestion extends StatelessWidget {
         style: CruType.callout.tint(color ?? c.label),
       ),
     );
-    return Container(
-      margin: const EdgeInsets.only(top: CruSpace.s12),
-      padding: const EdgeInsets.all(CruSpace.s12),
-      decoration: BoxDecoration(
-        border: Border.all(color: c.cardBorder),
-        borderRadius: BorderRadius.circular(CruRadius.control),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: CruSpace.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(s.pattern.name, style: CruType.body.w600.tint(c.label)),
+          Text(s.pattern.name, style: CruType.headline.tint(c.label)),
           Text(s.strength, style: CruType.caption.tint(c.label2)),
           line('For', s.reasons),
           if (s.against.isNotEmpty) line('Against', '${s.doubts} not found'),
@@ -221,7 +191,7 @@ class _Suggestion extends StatelessWidget {
               runSpacing: CruSpace.s8,
               children: [
                 for (final t in s.toTest)
-                  DentalChoiceChip(
+                  PhysioChip(
                     label: t.name,
                     selected: false,
                     onTap: () => openSpecialTest(context, patient, t),

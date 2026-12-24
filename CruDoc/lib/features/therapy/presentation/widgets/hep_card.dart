@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/exercise_library_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/exercise_player_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/hep_builder_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card for physiotherapists: the latest home exercise
@@ -37,43 +38,18 @@ class HepCard extends ConsumerWidget {
     final playable = ExercisePlayerScreen.playable(latest);
 
     return CruCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: c.inset,
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                ),
-                child: Icon(
-                  PhosphorIconsRegular.barbell,
-                  size: 18,
-                  color: c.label2,
-                ),
-              ),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Home exercises',
-                      style: CruType.headline.w600.tint(c.label),
-                    ),
-                    const SizedBox(height: CruSpace.s2),
-                    Text(
-                      latest == null
-                          ? 'Build a program from the exercise library'
-                          : '${latest.items.length} exercise${latest.items.length == 1 ? '' : 's'} · ${DentalFormat.date(latest.date)}',
-                      style: CruType.caption.tint(c.label2),
-                    ),
-                  ],
-                ),
-              ),
+          PhysioCardHead(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.barbell),
+            tone: PhysioTone.treat,
+            title: 'Home exercises',
+            line: latest == null
+                ? 'Build a program from the library'
+                : '${latest.items.length} exercise${latest.items.length == 1 ? '' : 's'}, ${DentalFormat.date(latest.date)}',
+            actions: [
               // A phone has no room for all three; Records there has a Library
               // tile of its own.
               if (playable.isEmpty || usesDesktopLayout(context)) ...[
@@ -83,7 +59,6 @@ class HepCard extends ConsumerWidget {
                   onPressed: () =>
                       _push(context, const ExerciseLibraryScreen()),
                 ),
-                const SizedBox(width: CruSpace.s8),
               ],
               if (playable.isNotEmpty) ...[
                 CruCapsuleButton(
@@ -92,7 +67,6 @@ class HepCard extends ConsumerWidget {
                   onPressed: () =>
                       _push(context, ExercisePlayerScreen(items: playable)),
                 ),
-                const SizedBox(width: CruSpace.s8),
               ],
               CruCapsuleButton(
                 label: latest == null ? 'Program' : 'Open',

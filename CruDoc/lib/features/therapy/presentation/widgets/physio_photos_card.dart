@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/therapy/domain/physio_photos_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_comparison_dialog.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Card displayed on Patient Details for Physiotherapists to manage per-session
@@ -39,44 +40,19 @@ class PhysioPhotosCard extends ConsumerWidget {
         final latest = sets.isEmpty ? null : sets.first;
 
         return CruCard(
+          padding: const EdgeInsets.all(CruSpace.s16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Card Header
-              Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: c.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(CruRadius.control),
-                    ),
-                    child: Icon(
-                      PhosphorIconsRegular.person,
-                      size: 18,
-                      color: c.accent,
-                    ),
-                  ),
-                  const SizedBox(width: CruSpace.s12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Posture & Movement Photos',
-                          style: CruType.headline.w600.tint(c.label),
-                        ),
-                        const SizedBox(height: CruSpace.s2),
-                        Text(
-                          sets.isEmpty
-                              ? 'Record photo series per treatment session'
-                              : '${sets.length} session${sets.length == 1 ? '' : 's'} recorded · Last ${DentalFormat.date(latest!.date)}',
-                          style: CruType.caption.tint(c.label2),
-                        ),
-                      ],
-                    ),
-                  ),
+              PhysioCardHead(
+                icon: const CruIconData.glyph(PhosphorIconsRegular.camera),
+                tone: PhysioTone.range,
+                title: 'Posture & Movement Photos',
+                line: sets.isEmpty
+                    ? 'Record photo series per treatment session'
+                    : '${sets.length} session${sets.length == 1 ? '' : 's'} recorded, last ${DentalFormat.date(latest!.date)}',
+                actions: [
                   if (sets.length >= 2) ...[
                     CruCapsuleButton(
                       label: 'Compare',
@@ -92,7 +68,6 @@ class PhysioPhotosCard extends ConsumerWidget {
                         );
                       },
                     ),
-                    const SizedBox(width: CruSpace.s8),
                   ],
                   CruCapsuleButton(
                     label: sets.isEmpty ? 'Session' : 'Manage',

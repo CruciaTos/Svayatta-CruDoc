@@ -150,7 +150,7 @@ function to(o,ms=850){const s={yaw:C.yaw,pitch:C.pitch,dist:C.dist,t:C.t.clone()
 const view=n=>{home=true;to({yaw:{front:0,back:Math.PI,side:-Math.PI/2}[n],pitch:.04,dist:fit(),t:V(0,.86,0)})};
 function place(){const w=stage.clientWidth,h=stage.clientHeight;cam.position.set(Math.sin(C.yaw)*Math.cos(C.pitch),Math.sin(C.pitch),Math.cos(C.yaw)*Math.cos(C.pitch)).multiplyScalar(C.dist).add(C.t);cam.lookAt(C.t);cam.near=Math.max(.02,C.dist-1.6);cam.far=C.dist+2.2;
  if(hook.off){const o=hook.off(w,h);cam.setViewOffset(w,h,o[0],o[1],w,h)}else cam.setViewOffset(w,h,(PAD.r-PAD.l)/2,(PAD.b-PAD.t)/2,w,h);cam.updateProjectionMatrix();cam.updateMatrixWorld()}
-function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;bgMat.uniforms.asp.value=w/h;document.body.toggleAttribute('data-narrow',w<560);if(hook.size)hook.size();else if(home){if(fly)fly.e.dist=fit();else C.dist=fit()}$('#lines').setAttribute('viewBox',`0 0 ${w} ${h}`);dirty=true}
+function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;bgMat.uniforms.asp.value=w/h;document.body.toggleAttribute('data-narrow',w<560);if(hook.size)hook.size();else if(home){if(fly)fly.e.dist=fit();else if(hook.ease)to({yaw:C.yaw,pitch:C.pitch,dist:fit(),t:C.t.clone()},hook.ease);else C.dist=fit()}$('#lines').setAttribute('viewBox',`0 0 ${w} ${h}`);dirty=true}
 new ResizeObserver(size).observe(stage);
 
 /* ---------- picking ---------- */
@@ -183,7 +183,9 @@ const zoom=k=>{C.dist=Math.max(.3,Math.min(9,C.dist*k));home=false;dirty=true};c
 $$('#layers button').forEach(b=>b.onclick=()=>{layer=+b.dataset.l;ui();paint()});$$('#views button').forEach(b=>b.onclick=()=>{choose(null);view(b.dataset.v)});$$('#looks button').forEach(b=>b.onclick=()=>setLook(b.dataset.look));
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(h==='focus'||h==='atlas')setLook(h)});
 const ui=()=>{$$('#layers button').forEach(b=>b.classList.toggle('on',+b.dataset.l===layer));$$('#looks button').forEach(b=>b.classList.toggle('on',b.dataset.look===look))};
-let ground={light:[[.97,.97,.975],[.93,.935,.945]],focus:[[.115,.215,.255],[.035,.075,.098]]};export const setGround=g=>{ground.light=g;setLook(look)};
+let ground={light:[[.97,.97,.975],[.93,.935,.945]],focus:[[.115,.215,.255],[.035,.075,.098]]};/* the same, without drawing the rest again */
+export const tintGround=(a,b)=>{ground.light=[a,b];if(look!=='focus'){bgMat.uniforms.a.value.setRGB(...a);bgMat.uniforms.b.value.setRGB(...b)}dirty=true};
+export const setGround=g=>{ground.light=g;setLook(look)};
 function setLook(l){look=l;document.body.dataset.look=l;const f=l==='focus';{const g=f?ground.focus:ground.light;bgMat.uniforms.a.value.setRGB(...g[0]);bgMat.uniforms.b.value.setRGB(...g[1])}gU.uE.value.setRGB(...(f?[.62,.88,.95]:[.52,.30,.25]));gU.uA.value=f?.8:.75;sh.material.opacity=f?.9:.6;hook.look?.(l);shU.c.value.set(...(f?[.55,.86,.95]:[.98,.80,.70]));shU.k.value=f?.8:1;ui();paint();card()}
 
 /* ---------- draw ---------- */

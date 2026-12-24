@@ -5,6 +5,7 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/denta
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// What the patient is working towards, and whether they got there.
@@ -56,36 +57,18 @@ class GoalsCard extends ConsumerWidget {
     }
 
     return CruCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
       semanticLabel: 'Goals',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              CruIconTile(
-                icon: CruIcons.check,
-                tone: overdue.isNotEmpty
-                    ? CruTileTone.amber
-                    : (goals.isNotEmpty && open.isEmpty && reached.isNotEmpty
-                          ? CruTileTone.green
-                          : CruTileTone.neutral),
-              ),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Goals', style: CruType.headline.w600.tint(c.label)),
-                    const SizedBox(height: CruSpace.s2),
-                    Text(
-                      subtitle,
-                      style: CruType.caption.tabular.tint(
-                        overdue.isNotEmpty ? c.amberText : c.label2,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          PhysioCardHead(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.target),
+            tone: PhysioTone.story,
+            title: 'Goals',
+            line: subtitle,
+            lineColor: overdue.isNotEmpty ? c.amberText : null,
+            actions: [
               // One action. Reviewing what has run late comes before adding
               // more, so that is what the button opens.
               CruCapsuleButton(

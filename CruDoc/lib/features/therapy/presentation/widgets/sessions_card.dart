@@ -6,6 +6,7 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/sessions_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card for physiotherapists: sessions left in the latest
@@ -38,6 +39,7 @@ class SessionsCard extends ConsumerWidget {
     }
 
     return CruCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
       child: InkWell(
         borderRadius: BorderRadius.circular(CruRadius.control),
         onTap: () => Navigator.of(context, rootNavigator: true).push(
@@ -48,44 +50,17 @@ class SessionsCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: c.inset,
-                    borderRadius: BorderRadius.circular(CruRadius.control),
-                  ),
-                  child: Icon(
-                    PhosphorIconsRegular.repeat,
-                    size: 18,
-                    color: c.label2,
-                  ),
-                ),
-                const SizedBox(width: CruSpace.s12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Sessions',
-                        style: CruType.headline.w600.tint(c.label),
-                      ),
-                      const SizedBox(height: CruSpace.s2),
-                      Text(
-                        subtitle,
-                        style: CruType.caption.tabular.tint(c.label2),
-                      ),
-                    ],
-                  ),
-                ),
+            PhysioCardHead(
+              icon: const CruIconData.glyph(PhosphorIconsRegular.repeat),
+              tone: PhysioTone.tests,
+              title: 'Sessions',
+              line: subtitle,
+              actions: [
                 if (latest != null && !latest.completed) ...[
                   CruCapsuleButton(
                     label: 'Use session',
                     onPressed: () => useSession(context, ref, latest),
                   ),
-                  const SizedBox(width: CruSpace.s8),
                 ],
                 CruCapsuleButton(
                   label: latest == null || latest.completed
@@ -107,10 +82,7 @@ class SessionsCard extends ConsumerWidget {
                 runSpacing: CruSpace.s4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(
-                    latest.name,
-                    style: CruType.caption.w600.tint(c.label),
-                  ),
+                  Text(latest.name, style: CruType.caption.w600.tint(c.label)),
                   if (latest.validUntil != null)
                     Text(
                       'Valid until ${DentalFormat.date(latest.validUntil!)}',

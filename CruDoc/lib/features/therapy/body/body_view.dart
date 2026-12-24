@@ -107,6 +107,7 @@ class BodyController extends ChangeNotifier {
           'back' ||
           'sessions' ||
           'send' ||
+          'health' ||
           'supplies':
         onPage?.call(m['type'] as String, [
           for (final e in (m['list'] as List? ?? const []))
@@ -203,6 +204,7 @@ class _BodyViewState extends State<BodyView> {
       'bad': hex(c.amberText),
       'mid': hex(c.amberText),
       'ok': hex(c.greenText),
+      'stop': hex(c.redText),
       'top': hex(c.inset),
       'bottom': hex(Color.lerp(c.inset, c.track, 0.6)!),
       if (widget.studio) ...{

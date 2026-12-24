@@ -61,6 +61,13 @@ class BodySession {
   /// What each treatment used up, by [SessionTreatment.key].
   Map<String, List<Supply>> get supplies => suppliesOf(record?.data);
 
+  /// Why a treatment marked "Do not use" was given, by
+  /// [SessionTreatment.key].
+  Map<String, String> get reasons => {
+    for (final e in (record?.data['reasons'] as Map? ?? const {}).entries)
+      '${e.key}': '${e.value}',
+  };
+
   /// When it last went to the patient, if it did.
   DateTime? get sentAt => DateTime.tryParse(record?.str('sentAt') ?? '');
 
@@ -298,12 +305,22 @@ class BodySessionBook {
   void setExercises(BodySession s, List<Map<String, dynamic>> list) =>
       _put(s, {'exercises': list});
 
-  void setTreatments(BodySession s, List<Map<String, dynamic>> list) {
+  /// [reasons]: why, for the ones now added against the health check.
+  void setTreatments(
+    BodySession s,
+    List<Map<String, dynamic>> list, {
+    Map<String, String> reasons = const {},
+  }) {
     final old = sessions.where((e) => e.key == s.key).firstOrNull;
     final had = {for (final t in old?.treatments ?? const []) t.key};
     final used = old?.supplies ?? const {};
+    final why = {...?old?.reasons, ...reasons};
     _put(s, {
       'treatments': list,
+      if (why.isNotEmpty)
+        'reasons': {
+          for (final t in list) treatmentKey(t): ?why[treatmentKey(t)],
+        },
       if (supplies != null)
         'supplies': _json({
           for (final t in list)

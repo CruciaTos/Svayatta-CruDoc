@@ -43,10 +43,13 @@ import 'package:doctor_management_app/features/therapy/presentation/progress_scr
 import 'package:doctor_management_app/features/therapy/presentation/rom_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/special_tests_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/goals_card.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/first_assessment_card.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/hep_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/modality_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/neuro_screen_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/body_chart_card.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/opinion_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/outcome_scales_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_photos_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/progress_card.dart';
@@ -179,9 +182,9 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
     final allergies = KnownAllergies.parse(
       isHomeopath
           ? caseSheet?.medicalHistory.allergies
-          : isDentist
-          ? omAllergyText(omHistory)
-          : null,
+          // Whoever asked: the dentist's history, else the physio's check.
+          : (isDentist ? omAllergyText(omHistory) : null) ??
+                watchHealthCheck(ref, p).allergyText,
     );
 
     final allergyPill = allergies == null
@@ -213,6 +216,10 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
     if (phone) {
       final phoneMenu = ChartPhoneMenu(
         items: [
+          (
+            label: 'Health check',
+            onPressed: () => showHealthCheck(context, ref, p),
+          ),
           (
             label: 'Red & yellow flags',
             onPressed: () => showScreeningSheet(context, ref, p),
@@ -458,10 +465,13 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             _PhonePhysioTab.chart => scroll(
               DetailsStack([
                 phonePad(BodyChartCard(patient: p)),
+                phonePad(FirstAssessmentCard(patient: p)),
+                phonePad(HealthCheckCard(patient: p)),
                 phonePad(ScreeningCard(patient: p)),
                 phonePad(RomCard(patient: p)),
                 phonePad(NeuroScreenCard(patient: p)),
                 phonePad(SpecialTestsCard(patient: p)),
+                phonePad(OpinionCard(patient: p)),
               ]),
             ),
             _PhonePhysioTab.plan => scroll(
@@ -558,19 +568,25 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
               wide: wide,
               left: [BodyChartCard(patient: p)],
               right: [
+                FirstAssessmentCard(patient: p),
+                HealthCheckCard(patient: p),
                 ScreeningCard(patient: p),
                 RomCard(patient: p),
                 // Beside range and strength: whether the loss is
                 // neurological, and at which level.
                 NeuroScreenCard(patient: p),
                 SpecialTestsCard(patient: p),
+                OpinionCard(patient: p),
               ],
               narrow: [
+                FirstAssessmentCard(patient: p),
+                HealthCheckCard(patient: p),
                 ScreeningCard(patient: p),
                 BodyChartCard(patient: p),
                 RomCard(patient: p),
                 NeuroScreenCard(patient: p),
                 SpecialTestsCard(patient: p),
+                OpinionCard(patient: p),
               ],
             ),
           ),

@@ -95,6 +95,22 @@ abstract final class RecKind {
   /// (patientId = patient, one per patient, updated in place).
   static const physioScreening = 'physioScreening';
 
+  /// Physiotherapy health check `{answers: {itemId: present|absent}, places:
+  /// {itemId: [place]}, medicines, surgeries, allergies, noAllergies,
+  /// confirmedAt}` (patientId = patient, one per patient, updated in place).
+  /// Cancer, steroids and fever are answered in `physioScreening`.
+  static const physioHealth = 'physioHealth';
+
+  /// Physiotherapy first assessment, one per problem the patient came with
+  /// `{problem, places, onset, since, feels, timing, worse, better, past,
+  /// work, limits}` (patientId = patient).
+  static const physioIntake = 'physioIntake';
+
+  /// The physio's own opinion, and the suggestions they set aside
+  /// `{text, patternId, intakeId, dismissed}` (patientId = patient, one per
+  /// `physioIntake`, updated in place).
+  static const physioOpinion = 'physioOpinion';
+
   /// A saved home exercise program the clinic reuses, same shape as
   /// `physioHep` (`{title, note, items}`) but belonging to no patient
   /// (patientId = '', clinic-wide).

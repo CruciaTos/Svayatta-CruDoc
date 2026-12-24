@@ -51,6 +51,7 @@ import 'package:doctor_management_app/features/patients/presentation/widgets/ass
 import 'package:doctor_management_app/features/therapy/presentation/physio_icons.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_page.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/screening_card.dart';
 import 'package:doctor_management_app/features/dental/records/recalls.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -388,6 +389,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
     final allergies = KnownAllergies.parse(
       isHomeopath
           ? caseSheet?.medicalHistory.allergies
+          : isPhysio
+          ? watchHealthCheck(ref, p).allergyText
           : omAllergyText(omHistory),
     );
 

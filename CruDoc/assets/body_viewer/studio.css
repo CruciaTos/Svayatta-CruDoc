@@ -2,7 +2,7 @@
 @font-face{font-family:Geist;font-weight:400;src:url(fonts/Geist-Regular.ttf)}
 @font-face{font-family:Geist;font-weight:500;src:url(fonts/Geist-Medium.ttf)}
 @font-face{font-family:Geist;font-weight:600;src:url(fonts/Geist-SemiBold.ttf)}
-:root{--ink:#0f172a;--soft:#475569;--panel:#fff;--inset:#f1f5f9;--line:#e2e8f0;--sel:#fff;--accent:#3155e0;--accentText:#3155e0;--tint:#e5edff;--bad:#b25000;--ok:#248a3d;--mid:#b25000;--l:0px;--b:0px;--st:0px;--sb:0px;--bh:0px;--gap:16px;--shadow:0 1px 2px #0f172a0a,0 8px 28px #0f172a14}
+:root{--ink:#0f172a;--soft:#475569;--panel:#fff;--inset:#f1f5f9;--line:#e2e8f0;--sel:#fff;--accent:#3155e0;--accentText:#3155e0;--tint:#e5edff;--bad:#b25000;--stop:#c4291c;--ok:#248a3d;--mid:#b25000;--l:0px;--b:0px;--st:0px;--sb:0px;--bh:0px;--gap:16px;--shadow:0 1px 2px #0f172a0a,0 8px 28px #0f172a14}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--inset);color:var(--ink);font:400 14px/1.4 Geist,sans-serif;user-select:none;-webkit-user-select:none}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
@@ -60,6 +60,8 @@ p{margin:0}
 .hd{display:flex;flex-wrap:wrap;gap:12px}
 .hd h2{flex:1 1 100%}
 #give{width:100%}
+.safe{margin-top:10px;padding:9px 12px;border-radius:12px;background:var(--inset);font-size:13px;color:var(--soft)}.safe.avoid{color:var(--stop);font-weight:600}.safe.care{color:var(--bad);font-weight:600}.safe button{display:block;min-height:36px;color:var(--accentText);font-weight:600}
+:is(.line,.row,#bar .nm) small.stop,#tst.stop{color:var(--stop);font-weight:600}:is(.line,.row,#bar .nm) small.care,#tst.care{color:var(--bad);font-weight:600}
 .warn{margin-top:10px;padding:9px 12px;border-radius:12px;background:var(--inset);color:var(--bad);font-weight:600}
 
 /* a part of the body */

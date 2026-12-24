@@ -7,8 +7,11 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/data/modality_catalog.dart';
 import 'package:doctor_management_app/features/therapy/data/session_machines.dart';
+import 'package:doctor_management_app/features/therapy/data/treatment_safety.dart';
 import 'package:doctor_management_app/features/therapy/domain/modality_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/treatment_demo_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/treatment_safety_view.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card: the electrotherapy and thermal treatments given,
@@ -298,6 +301,11 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
     text: widget.existing?.note ?? '',
   );
 
+  /// Why it is given although the health check speaks against it.
+  late final TextEditingController _reason = TextEditingController(
+    text: widget.existing?.record.str('reason') ?? '',
+  );
+
   /// Typed values by parameter id. Choices and numbers both live here, since
   /// what is stored either way is the text the physio settled on.
   late final Map<String, String> _values = {...?widget.existing?.params};
@@ -315,6 +323,7 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
     _site.dispose();
     _minutes.dispose();
     _note.dispose();
+    _reason.dispose();
     for (final c in _numberControllers.values) {
       c.dispose();
     }
@@ -382,12 +391,17 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
                 // Which session it belongs to stays with it.
                 ...{...old.record.data}..remove('minutes'),
                 ...data,
+                'reason': _reason.text.trim(),
               },
             )
           : DentalRecord.create(
               widget.patient.id,
               RecKind.physioModality,
-              data,
+              {
+                ...data,
+                if (_reason.text.trim().isNotEmpty)
+                  'reason': _reason.text.trim(),
+              },
             ),
     );
     if (mounted) Navigator.of(context).pop();
@@ -414,6 +428,19 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final m = _modality;
+    final safety = m == null
+        ? null
+        : machineSafety(
+            watchHealthCheck(ref, widget.patient),
+            m.id,
+            _site.text,
+          );
+    // One from before the check, or before the patient's health changed, can
+    // still be corrected.
+    final needsReason =
+        safety?.level == SafetyLevel.avoid &&
+        _isNew &&
+        _reason.text.trim().isEmpty;
 
     return SafeArea(
       top: false,
@@ -456,6 +483,22 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
                     ),
                     if (m != null) ...[
                       const SizedBox(height: CruSpace.s16),
+                      TreatmentSafetyBox(
+                        safety: safety!,
+                        onCheck: () =>
+                            showHealthCheck(context, ref, widget.patient),
+                      ),
+                      if (safety.level == SafetyLevel.avoid) ...[
+                        const SizedBox(height: CruSpace.s12),
+                        CruTextField(
+                          label: 'Why are you giving it?',
+                          controller: _reason,
+                          maxLines: 2,
+                          textCapitalization: TextCapitalization.sentences,
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ],
+                      const SizedBox(height: CruSpace.s8),
                       _Cautions(modality: m),
                       if (_suggestion(m) case final last?) ...[
                         const SizedBox(height: CruSpace.s16),
@@ -466,6 +509,8 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
                         label: 'Site',
                         controller: _site,
                         hint: 'R knee, lower back, L shoulder',
+                        // The place changes what is safe.
+                        onChanged: (_) => setState(() {}),
                         textCapitalization: TextCapitalization.sentences,
                       ),
                       const SizedBox(height: CruSpace.s12),
@@ -511,9 +556,11 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
             CruButton(
               label: _saving
                   ? 'Saving…'
+                  : needsReason
+                  ? 'Write why first'
                   : (_isNew ? 'Log treatment' : 'Save changes'),
               expand: true,
-              onPressed: _saving || m == null ? null : _save,
+              onPressed: _saving || m == null || needsReason ? null : _save,
             ),
             if (!_isNew) ...[
               const SizedBox(height: CruSpace.s8),

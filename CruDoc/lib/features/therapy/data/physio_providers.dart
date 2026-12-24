@@ -15,6 +15,9 @@ const _perPatientPhysioKinds = [
   RecKind.physioTestResult,
   RecKind.physioScaleScore,
   RecKind.physioModality,
+  RecKind.physioHealth,
+  RecKind.physioIntake,
+  RecKind.physioOpinion,
 ];
 
 /// True when [patientId] has at least one saved physiotherapy record.

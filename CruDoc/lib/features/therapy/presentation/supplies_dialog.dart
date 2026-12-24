@@ -161,12 +161,14 @@ class _SuppliesDialogState extends State<SuppliesDialog> {
             onPressed: _busy ? null : () => _link(null),
           ),
         ),
-        const SizedBox(height: CruSpace.s8),
-        CruSwitchRow(
-          title: 'Use these amounts every time',
-          value: _always,
-          onChanged: (v) => setState(() => _always = v),
-        ),
+        if (widget.treatment.id != kOtherUse['id']) ...[
+          const SizedBox(height: CruSpace.s8),
+          CruSwitchRow(
+            title: 'Use these amounts every time',
+            value: _always,
+            onChanged: (v) => setState(() => _always = v),
+          ),
+        ],
       ],
     ),
   );

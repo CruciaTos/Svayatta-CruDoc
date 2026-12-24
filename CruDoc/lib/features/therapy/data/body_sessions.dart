@@ -315,6 +315,15 @@ class BodySessionBook {
     final had = {for (final t in old?.treatments ?? const []) t.key};
     final used = old?.supplies ?? const {};
     final why = {...?old?.reasons, ...reasons};
+    final other = [...?used[treatmentKey(kOtherUse)]];
+    // What was already said to be used is what the new treatment used.
+    List<Supply> kit(Map<String, dynamic> t) => [
+      for (final s in _usual(t))
+        if (other.indexWhere(s.same) case final i when i >= 0)
+          s.copyWith(qty: other.removeAt(i).qty)
+        else
+          s,
+    ];
     _put(s, {
       'treatments': list,
       if (why.isNotEmpty)
@@ -327,7 +336,8 @@ class BodySessionBook {
             // One from before supplies were kept stays without them.
             treatmentKey(t):
                 ?(used[treatmentKey(t)] ??
-                (had.contains(treatmentKey(t)) ? null : _usual(t))),
+                (had.contains(treatmentKey(t)) ? null : kit(t))),
+          if (other.isNotEmpty) treatmentKey(kOtherUse): other,
         }),
     });
   }
@@ -356,6 +366,45 @@ class BodySessionBook {
       'supplies': _json({...old!.supplies, key: list}),
     });
   }
+
+  /// What was really used in [s]: each amount replaces what the session had
+  /// for that supply, or with `more` comes on top. Returns what it had before,
+  /// for [putBack].
+  Map<String, List<Supply>> use(
+    BodySession s,
+    List<({Supply supply, int? qty, bool more})> list,
+  ) {
+    final old = byKey(s.key).supplies;
+    final next = {
+      for (final e in old.entries) e.key: [...e.value],
+    };
+    for (final u in list) {
+      var first = true;
+      for (final l in next.values) {
+        for (final (i, h) in l.indexed) {
+          if (!h.same(u.supply)) continue;
+          final said = u.qty ?? h.qty;
+          l[i] = h.copyWith(
+            qty: first
+                ? (u.more ? h.qty + said : said)
+                : (u.more || u.qty == null ? h.qty : 0),
+            itemId: u.supply.itemId.isEmpty ? null : u.supply.itemId,
+          );
+          first = false;
+        }
+      }
+      if (first) {
+        (next[treatmentKey(kOtherUse)] ??= []).add(
+          u.supply.copyWith(qty: u.qty ?? 0),
+        );
+      }
+    }
+    _put(s, {'supplies': _json(next)});
+    return old;
+  }
+
+  void putBack(BodySession s, Map<String, List<Supply>> before) =>
+      _put(s, {'supplies': _json(before)});
 
   static Map<String, dynamic> _json(Map<String, List<Supply>> m) => {
     for (final e in m.entries) e.key: [for (final s in e.value) s.toJson()],

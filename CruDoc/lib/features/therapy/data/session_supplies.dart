@@ -30,6 +30,9 @@ class Supply {
   Supply copyWith({int? qty, String? itemId}) =>
       Supply(name, qty ?? this.qty, open: open, itemId: itemId ?? this.itemId);
 
+  bool same(Supply o) =>
+      (itemId.isNotEmpty && itemId == o.itemId) || _norm(name) == _norm(o.name);
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'qty': qty,
@@ -56,6 +59,10 @@ String suppliesLine(List<Supply> list) => [
 String treatmentKey(Map<String, dynamic> t) => [
   for (final k in const ['id', 'area', 'side', 'place', 'part']) t[k] ?? '',
 ].join('|');
+
+/// What was used without saying in which treatment, kept with the session as
+/// if it were one.
+const Map<String, dynamic> kOtherUse = {'id': 'session', 'name': 'Also used'};
 
 const _gel = Supply('Ultrasound gel', 0, open: true);
 const _pads = Supply('Electrode pads', 0, open: true);
@@ -99,6 +106,20 @@ class SupplyKits {
   List<Supply> usual(String treatmentId) {
     final own = _map('kits')[treatmentId];
     return own == null ? kUsualKits[treatmentId] ?? const [] : _supplies(own);
+  }
+
+  /// Everything the clinic has a name for, each once.
+  List<Supply> get known {
+    final out = <String, Supply>{};
+    for (final s in [
+      for (final l in _map('kits').values) ..._supplies(l),
+      for (final l in kUsualKits.values) ...l,
+      for (final n in _map('links').keys)
+        Supply(n[0].toUpperCase() + n.substring(1), 0),
+    ]) {
+      out.putIfAbsent(_norm(s.name), () => s.copyWith(qty: 0));
+    }
+    return [...out.values];
   }
 
   /// [list] with every supply the clinic has linked pointing at its stock.

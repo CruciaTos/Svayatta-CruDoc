@@ -587,6 +587,11 @@ extension _VoiceControllerActions on VoiceController {
               .read(patientRepositoryProvider)
               .updateDoctorsNote(a.patientId!, _undoText ?? '');
           understood.value = 'Undone · ${a.who}\'s note removed';
+        case 'supplies':
+          final undo = _undoSupplies;
+          _undoSupplies = null;
+          await undo?.call();
+          understood.value = 'Undone · ${a.who}\'s supplies';
         case 'added':
           await _ref
               .read(patientRepositoryProvider)

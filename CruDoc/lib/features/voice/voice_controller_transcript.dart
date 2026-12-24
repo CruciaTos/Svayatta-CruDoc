@@ -10,6 +10,8 @@ extension _VoiceControllerTranscript on VoiceController {
     final kind = VoiceBus.openKind.value;
     if (_open == null && kind != null) _adopt(kind);
 
+    if (_trySupplies(t)) return;
+
     // With a form open, a question on the pill (a spelling) is answered first.
     final pendingAsk = asking.value;
     if (_open != null && pendingAsk != null) {
@@ -65,7 +67,8 @@ extension _VoiceControllerTranscript on VoiceController {
       intent = VoiceIntent.addAppointment;
     }
     // "The last patient", "the next patient" on their own: open them.
-    if (intent == VoiceIntent.none && VoiceController._patientRef(t.text) != null) {
+    if (intent == VoiceIntent.none &&
+        VoiceController._patientRef(t.text) != null) {
       intent = (cmd.date != null || cmd.time != null)
           ? VoiceIntent.addAppointment
           : VoiceIntent.openPatient;
@@ -154,6 +157,8 @@ extension _VoiceControllerTranscript on VoiceController {
     final kind = VoiceBus.openKind.value;
     if (_open == null && kind != null) _adopt(kind);
 
+    if (_trySupplies(t)) return;
+
     // With a question or ask-card showing on the pill:
     final pendingAsk = asking.value;
     if (pendingAsk != null) {
@@ -167,7 +172,8 @@ extension _VoiceControllerTranscript on VoiceController {
             if (_patient?.id != match.best!.id) {
               _patient = match.best;
               _focus = match.best;
-              understood.value = '${VoiceController._label(_open!)} · ${match.best!.fullName}';
+              understood.value =
+                  '${VoiceController._label(_open!)} · ${match.best!.fullName}';
             }
           } else {
             var intent = cmd.intent;
@@ -306,7 +312,8 @@ extension _VoiceControllerTranscript on VoiceController {
         EarlyActionPolicy.nameStartsUtterance(t.text, cmd.name)) {
       intent = VoiceIntent.addAppointment;
     }
-    if (intent == VoiceIntent.none && VoiceController._patientRef(t.text) != null) {
+    if (intent == VoiceIntent.none &&
+        VoiceController._patientRef(t.text) != null) {
       intent = (cmd.date != null || cmd.time != null)
           ? VoiceIntent.addAppointment
           : VoiceIntent.openPatient;

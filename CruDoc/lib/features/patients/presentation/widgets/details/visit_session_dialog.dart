@@ -50,6 +50,8 @@ import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
 import 'package:doctor_management_app/features/therapy/data/session_machines.dart';
 import 'package:doctor_management_app/features/therapy/data/session_note_draft.dart';
 import 'package:doctor_management_app/features/therapy/data/session_supplies.dart';
+import 'package:doctor_management_app/features/therapy/data/supplies_used.dart';
+import 'package:doctor_management_app/features/therapy/presentation/supplies_dialog.dart';
 import 'package:doctor_management_app/features/therapy/domain/modality_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/modality_card.dart';
 import 'package:doctor_management_app/features/therapy/data/physio_providers.dart';
@@ -668,6 +670,17 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
           visitId: visit.id,
           canEdit: canWrite,
         ),
+      if (clinical)
+        if (_givenIn(ref, widget.patient.id, visit.id).supplies[treatmentKey(
+              kOtherUse,
+            )]
+            case final used? when used.isNotEmpty)
+          _AlsoUsed(
+            patient: widget.patient,
+            visitId: visit.id,
+            used: used,
+            canEdit: canWrite,
+          ),
       if (canSchedule)
         _Section(
           label: 'How it went',
@@ -965,6 +978,76 @@ class _NoteDraft extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Supplies used in this session without a treatment they belong to, as said
+/// to the microphone.
+class _AlsoUsed extends ConsumerWidget {
+  const _AlsoUsed({
+    required this.patient,
+    required this.visitId,
+    required this.used,
+    required this.canEdit,
+  });
+
+  final Patient patient;
+  final String visitId;
+  final List<Supply> used;
+  final bool canEdit;
+
+  Future<void> _edit(BuildContext context, WidgetRef ref) async {
+    final store = ref.read(supplyStoreProvider);
+    final book = BodySessionBook(
+      repo: ref.read(dentalRecordsRepoProvider),
+      doctorId: ref.read(dentalDoctorIdProvider),
+      patientId: patient.id,
+      clock: DateTime.now,
+      visits:
+          ref.read(patientSummaryProvider(patient.id)).value?.visits ??
+          const [],
+      supplies: store,
+      onError: (_) {
+        if (context.mounted) recToast(context, 'Could not save. Try again.');
+      },
+    );
+    await book.load();
+    if (!context.mounted) return;
+    final key = treatmentKey(kOtherUse);
+    final session = book.byKey(visitId);
+    final next = await showSuppliesDialog(
+      context,
+      store: store,
+      treatment: const SessionTreatment(kOtherUse),
+      supplies: session.supplies[key] ?? const [],
+    );
+    if (next == null) return;
+    book.setSupplies(session, key, next);
+    await book.saved;
+    sessionChanged.add(patient.id);
+    if (!context.mounted) return;
+    ref.invalidate(
+      patientRecordsProvider((
+        patientId: patient.id,
+        kind: RecKind.physioSession,
+      )),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _Section(
+    label: 'Also used',
+    trailing: canEdit
+        ? CruCapsuleButton(
+            label: 'Edit',
+            semanticLabel: 'Edit the supplies used',
+            onPressed: () => _edit(context, ref),
+          )
+        : null,
+    child: Text(
+      suppliesLine(used),
+      style: CruType.text.w600.tabular.tint(context.cru.label),
+    ),
+  );
 }
 
 /// The exercises and treatments given in this session, from the 3D body.

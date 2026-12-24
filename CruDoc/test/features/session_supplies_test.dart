@@ -278,4 +278,70 @@ void main() {
     expect(kits.usual('dry').first.qty, 6);
     expect(kits.usual('hot'), isEmpty);
   });
+
+  group('what was said to be used', () {
+    ({Supply supply, int? qty, bool more}) said(
+      String name,
+      int? qty, {
+      String id = '',
+      bool more = false,
+    }) => (supply: Supply(name, 0, itemId: id), qty: qty, more: more);
+
+    test('replaces the usual amount, and is not taken twice', () async {
+      await link();
+      final b = await open();
+      b.setTreatments(b.today, [_t('dry')]);
+      b.use(b.today, [said('Needles', 3, id: 'needle')]);
+      await b.saved;
+      expect(await left('needle'), 97);
+      b.use(b.today, [said('Needles', 3, id: 'needle')]);
+      await b.saved;
+      expect(await left('needle'), 97);
+      b.use(b.today, [said('Needles', 2, id: 'needle', more: true)]);
+      await b.saved;
+      expect(await left('needle'), 95);
+    });
+
+    test('said before the treatment is added, it is what that used', () async {
+      await link();
+      final b = await open();
+      b.use(b.today, [said('Needles', 3, id: 'needle'), said('Splints', 1)]);
+      await b.saved;
+      expect(await left('needle'), 97);
+      b.setTreatments(b.today, [_t('dry')]);
+      await b.saved;
+      expect(await left('needle'), 97);
+      expect(
+        suppliesLine(b.today.supplies[treatmentKey(kOtherUse)]!),
+        'Splints 1',
+      );
+      // Kept when the treatments change again.
+      b.setTreatments(b.today, [_t('dry'), _t('us')]);
+      expect(b.today.supplies[treatmentKey(kOtherUse)], hasLength(1));
+      await b.saved;
+    });
+
+    test('counts one total over two treatments', () async {
+      await link();
+      final b = await open();
+      b.setTreatments(b.today, [_t('dry'), _t('dry', 'L')]);
+      await b.saved;
+      expect(await left('needle'), 88);
+      b.use(b.today, [said('Needles', 5, id: 'needle')]);
+      await b.saved;
+      expect(await left('needle'), 95);
+    });
+
+    test('taken back, the stock is as it was', () async {
+      await link();
+      final b = await open();
+      final before = b.use(b.today, [said('Needles', 3, id: 'needle')]);
+      await b.saved;
+      final again = await open();
+      again.putBack(again.today, before);
+      await again.saved;
+      expect(await left('needle'), 100);
+      expect(again.today.supplies, isEmpty);
+    });
+  });
 }

@@ -3,6 +3,8 @@ import 'package:doctor_management_app/features/ai_tools/core/ai_tool.dart';
 import 'package:doctor_management_app/features/inventory/data/models/medicine_model.dart';
 import 'package:doctor_management_app/features/inventory/data/models/stock_transaction_model.dart';
 import 'package:doctor_management_app/features/inventory/data/providers/inventory_providers.dart';
+import 'package:doctor_management_app/features/therapy/data/spoken_supplies.dart';
+import 'package:doctor_management_app/features/therapy/data/supplies_used.dart';
 
 const _maxItems = 15;
 
@@ -263,6 +265,53 @@ List<AiTool> inventoryTools() => [
         );
       } catch (e) {
         return AiToolResult.error("Couldn't change the stock: $e");
+      }
+    },
+  ),
+  AiTool(
+    name: 'record_supplies_used',
+    description:
+        'Write down supplies used on a patient today ("3 needles, 2 swabs") '
+        'in their session and take them off the stock. An amount replaces '
+        'what the session had; say "3 more needles" to add.',
+    group: AiToolGroup.inventory,
+    risk: AiToolRisk.write,
+    permission: ClinicPermission.clinicalEdit,
+    params: const {
+      'patientId': AiParam.string('Patient id.'),
+      'items': AiParam.string('Amounts and names, e.g. "3 needles, 2 swabs".'),
+    },
+    run: (ctx, args) async {
+      final id = _str(args, 'patientId'), items = _str(args, 'items');
+      if (id == null || items == null) {
+        return AiToolResult.error('patientId and items are needed.');
+      }
+      final used = SuppliesUsed(ctx.read, ctx.invalidate ?? (_) {});
+      final catalog = await used.catalog();
+      final said = readSupplies('used $items', catalog)?.items ?? const [];
+      if (said.isEmpty) return AiToolResult.error('Say how many of what.');
+      for (final i in said) {
+        if (i.needsNumber) {
+          return AiToolResult.error(
+            'Ask how many ${i.supply.name}, in pieces.',
+          );
+        }
+        if (i.matches.length > 1) {
+          return AiToolResult.error(
+            'Ask which ${i.said}: '
+            '${[for (final m in i.matches) catalog.stockName(m.itemId)].join(', ')}',
+          );
+        }
+      }
+      try {
+        final r = (await used.record(id, said))!;
+        return AiToolResult.ok(
+          {'recorded': r.text},
+          summary: r.text,
+          undo: r.undo,
+        );
+      } catch (e) {
+        return AiToolResult.error("Couldn't save what was used: $e");
       }
     },
   ),

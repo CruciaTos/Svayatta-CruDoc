@@ -16,6 +16,7 @@ import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
 import 'package:doctor_management_app/features/therapy/data/health_check.dart';
 import 'package:doctor_management_app/features/therapy/data/session_machines.dart';
 import 'package:doctor_management_app/features/therapy/data/session_supplies.dart';
+import 'package:doctor_management_app/features/therapy/data/supplies_used.dart';
 import 'package:doctor_management_app/features/therapy/data/treatment_safety.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/send_session_dialog.dart';
@@ -78,14 +79,26 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       },
     );
     _body.onPage = _onPage;
+    _changes;
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    unawaited(_changes.cancel());
     _body.dispose();
     super.dispose();
   }
+
+  /// Changed by voice while this is open: read it again, or the next save
+  /// here would undo it.
+  late final _changes = sessionChanged.stream
+      .where((id) => id == widget.patient.id)
+      .listen((_) async {
+        await _book.saved;
+        await _book.load();
+        if (mounted && _loaded) _show();
+      });
 
   Future<void> _load() async {
     await _book.load();

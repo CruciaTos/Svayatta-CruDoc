@@ -47,6 +47,9 @@ import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dart';
 
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/therapy/data/spoken_supplies.dart';
+import 'package:doctor_management_app/features/therapy/data/supplies_used.dart';
 import 'package:doctor_management_app/features/voice/domain/early_action.dart';
 import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
@@ -66,6 +69,7 @@ part 'voice_controller_actions.dart';
 part 'voice_controller_forms.dart';
 part 'voice_controller_navigation.dart';
 part 'voice_controller_patient.dart';
+part 'voice_controller_supplies.dart';
 part 'voice_controller_transcript.dart';
 
 /// One answer the pill offers: said or tapped.
@@ -289,6 +293,12 @@ class VoiceController {
   /// Old status or old notes, for undoing 'status' and 'note'.
   String? _undoText;
 
+  /// What the clinic uses up, by name; null when this login may not write.
+  SupplyCatalog? _catalog;
+
+  /// Takes back the supplies just recorded.
+  Future<void> Function()? _undoSupplies;
+
   /// Name parts already asked about, so each is asked once.
   final _spellAsked = <String>{};
 
@@ -381,6 +391,7 @@ class VoiceController {
       for (final p in _patients) p.fullName.trim(),
     ];
     _prepareGate();
+    unawaited(_prepareSupplies());
     final added = _focusName?.toLowerCase();
     if (added != null) {
       final p = _patients

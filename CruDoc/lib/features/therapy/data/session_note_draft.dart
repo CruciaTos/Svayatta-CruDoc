@@ -50,6 +50,14 @@ String sessionNoteDraft(
               if (!s.open) s,
           ]).replaceAll(' · ', ', '),
         ]),
+      if (suppliesLine([
+            for (final s
+                in session.supplies[treatmentKey(kOtherUse)] ??
+                    const <Supply>[])
+              if (!s.open) s,
+          ])
+          case final l when l.isNotEmpty)
+        'Also used: ${l.replaceAll(' · ', ', ')}',
     ],
     'Home exercises': [
       for (final e in session.exercises) line(e.name, [e.doseText]),

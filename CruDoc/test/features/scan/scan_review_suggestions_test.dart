@@ -234,7 +234,7 @@ void main() {
 
       expect(find.text('Asha Patil?'), findsOneWidget);
       expect(find.text('Assign patient'), findsOneWidget);
-      expect(find.text('ASSIGN A PATIENT TO SAVE'), findsOneWidget);
+      expect(find.text('Assign a patient to save'), findsOneWidget);
 
       await tester.tap(find.text('Asha Patil?'));
       await _settle(tester);
@@ -242,7 +242,7 @@ void main() {
       expect(find.text('Asha Patil?'), findsNothing);
       expect(find.text('Assign patient'), findsNothing);
       expect(find.text('Asha Patil'), findsOneWidget);
-      expect(find.text('SAVE 1 PHOTO'), findsOneWidget);
+      expect(find.text('Save 1 photo'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       expect(engine.closed, isTrue);
     });
@@ -324,7 +324,7 @@ void main() {
       await _settle(tester);
       expect(find.text('2 possible patients'), findsNothing);
       expect(find.text('Asha Patil'), findsOneWidget);
-      expect(find.text('SAVE 1 PHOTO'), findsOneWidget);
+      expect(find.text('Save 1 photo'), findsOneWidget);
     });
 
     testWidgets('a new name opens quick add, then is assigned', (tester) async {
@@ -353,7 +353,7 @@ void main() {
 
       expect(repo.made, isNotNull);
       expect(find.text('Zoya Fernandes'), findsOneWidget);
-      expect(find.text('SAVE 1 PHOTO'), findsOneWidget);
+      expect(find.text('Save 1 photo'), findsOneWidget);
     });
 
     testWidgets('is not offered for adding without permission', (tester) async {
@@ -521,7 +521,7 @@ void main() {
       );
       await _settle(tester);
       expect(find.text('Add note'), findsOneWidget);
-      expect(find.text('SAVE 1 PHOTO'), findsOneWidget);
+      expect(find.text('Save 1 photo'), findsOneWidget);
       await _openNote(tester);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(_field(tester).focusNode!.hasFocus, isTrue);
@@ -908,7 +908,7 @@ void main() {
       await tester.tap(find.text('Omkar Pashte?'));
       await _settle(tester);
       expect(find.text('Omkar Pashte'), findsOneWidget);
-      expect(find.text('SAVE 1 PHOTO'), findsOneWidget);
+      expect(find.text('Save 1 photo'), findsOneWidget);
     });
 
     testWidgets('it never speaks for another photo or against a patient', (
@@ -970,7 +970,7 @@ void main() {
       await tester.tap(last);
       await _settle(tester);
       expect(find.text('Omkar Kale20'), findsOneWidget);
-      expect(find.text('SAVE 1 PHOTO'), findsOneWidget);
+      expect(find.text('Save 1 photo'), findsOneWidget);
     });
 
     testWidgets('several show how many', (tester) async {

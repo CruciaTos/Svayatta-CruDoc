@@ -8,12 +8,11 @@ import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:crudoc_shared/theme/app_colors.dart';
 import 'package:doctor_management_app/core/update/models/app_release.dart';
 import 'package:doctor_management_app/core/update/models/update_progress.dart';
 import 'package:doctor_management_app/features/update/controllers/update_controller.dart';
 import 'package:doctor_management_app/features/update/presentation/update_progress_sheet.dart';
-import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens [UpdateAvailableDialog] for [release].
 ///
@@ -53,6 +52,7 @@ class UpdateAvailableDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final forceUpdate = _isForceUpdate(release);
+    final c = context.cru;
 
     // Guards against reopening this dialog (e.g. from UpdateBanner)
     // while a previous "Update now" tap is still downloading.
@@ -63,28 +63,21 @@ class UpdateAvailableDialog extends ConsumerWidget {
     return PopScope(
       canPop: !forceUpdate,
       child: AlertDialog(
-        backgroundColor: AppColors.cardSurface,
+        backgroundColor: c.surface,
         titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
         contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
         actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.chartBarLight.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                PhosphorIconsRegular.arrowCircleUp,
-                color: AppColors.chartBarLight,
-              ),
+            const ToneTile(
+              icon: CruIconData.glyph(PhosphorIconsRegular.arrowCircleUp),
+              tone: TileTone.story,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: CruSpace.s12),
             Expanded(
               child: Text(
                 'Update available',
-                style: AppColors.sectionHeading.copyWith(fontSize: 18),
+                style: CruType.title2.tint(c.label),
               ),
             ),
           ],
@@ -98,27 +91,19 @@ class UpdateAvailableDialog extends ConsumerWidget {
               const SizedBox(height: 12),
               Text(
                 'Version ${release.version} is ready to install.',
-                style: AppColors.bodyLarge,
+                style: CruType.text.tint(c.label),
               ),
               if (forceUpdate) ...[
                 const SizedBox(height: 10),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      PhosphorIconsRegular.exclamationMark,
-                      size: 16,
-                      color: Colors.redAccent,
-                    ),
-                    const SizedBox(width: 6),
-                    const Expanded(
+                    CruIcon(CruIcons.warning, size: 16, color: c.amberText),
+                    const SizedBox(width: CruSpace.s8),
+                    Expanded(
                       child: Text(
                         'This update is required to keep using CruDoc.',
-                        style: TextStyle(
-                          fontFamily: AppColors.bodyFontFamily,
-                          color: Colors.redAccent,
-                          fontSize: 12,
-                        ),
+                        style: CruType.caption.tint(c.amberText),
                       ),
                     ),
                   ],
@@ -126,17 +111,9 @@ class UpdateAvailableDialog extends ConsumerWidget {
               ],
               if (release.notes.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                const Text(
-                  "What's new",
-                  style: TextStyle(
-                    fontFamily: AppColors.bodyFontFamily,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
+                Text("What's new", style: CruType.callout.w600.tint(c.label)),
                 const SizedBox(height: 6),
-                Text(release.notes, style: AppColors.bodyMedium),
+                Text(release.notes, style: CruType.subhead.tint(c.label2)),
               ],
               const SizedBox(height: 8),
             ],
@@ -144,7 +121,9 @@ class UpdateAvailableDialog extends ConsumerWidget {
         ),
         actions: [
           if (!forceUpdate)
-            TextButton(
+            CruButton(
+              label: 'Skip',
+              kind: CruButtonKind.inset,
               onPressed: isBusy
                   ? null
                   : () {
@@ -153,31 +132,20 @@ class UpdateAvailableDialog extends ConsumerWidget {
                           .skipThisVersion();
                       Navigator.pop(context);
                     },
-              child: const Text(
-                'Skip',
-                style: TextStyle(
-                  fontFamily: AppColors.bodyFontFamily,
-                  color: AppColors.textSecondary,
-                ),
-              ),
             ),
           if (!forceUpdate)
-            TextButton(
+            CruButton(
+              label: 'Later',
+              kind: CruButtonKind.inset,
               onPressed: isBusy
                   ? null
                   : () {
                       ref.read(updateControllerProvider.notifier).remindLater();
                       Navigator.pop(context);
                     },
-              child: const Text(
-                'Later',
-                style: TextStyle(
-                  fontFamily: AppColors.bodyFontFamily,
-                  color: AppColors.slateBlue,
-                ),
-              ),
             ),
-          FilledButton(
+          CruButton(
+            label: 'Update now',
             onPressed: isBusy
                 ? null
                 : () {
@@ -204,21 +172,6 @@ class UpdateAvailableDialog extends ConsumerWidget {
                     Navigator.pop(context);
                     showUpdateProgressSheet(context, release);
                   },
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.chartBarLight,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            child: const Text(
-              'Update now',
-              style: TextStyle(
-                fontFamily: AppColors.bodyFontFamily,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
           ),
         ],
       ),

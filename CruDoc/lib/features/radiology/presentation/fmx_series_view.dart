@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/open_study.dart';
@@ -76,19 +77,46 @@ class FmxSeriesViewScreen extends ConsumerWidget {
     final ctrl = ref.read(radiologyProvider);
     return Scaffold(
       backgroundColor: c.surface,
-      appBar: AppBar(
-        backgroundColor: c.surface,
-        title: Text(
-          study.description,
-          style: CruType.headline.w600.tint(c.label),
-        ),
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(CruSpace.s16),
+      body: SafeArea(
         child: Column(
           children: [
-            Expanded(child: _mount(context, ctrl, template, slotImage)),
-            _exposures(context),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CruSpace.s16,
+                CruSpace.s12,
+                CruSpace.s16,
+                0,
+              ),
+              child: Row(
+                children: [
+                  FloatingRound(
+                    icon: CruIcons.chevronLeft,
+                    label: 'Back',
+                    onTap: () => Navigator.of(context).maybePop(),
+                  ),
+                  const SizedBox(width: CruSpace.s12),
+                  Expanded(
+                    child: Text(
+                      study.description,
+                      style: CruType.headline.w600.tint(c.label),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(CruSpace.s16),
+                child: Column(
+                  children: [
+                    Expanded(child: _mount(context, ctrl, template, slotImage)),
+                    _exposures(context),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -150,30 +178,30 @@ class FmxSeriesViewScreen extends ConsumerWidget {
     Map<String, RadImageRef> slotImage,
   ) {
     return FmxMount(
-          template: template,
-          imageFor: (slot) {
-            final img = slotImage[slot.label];
-            if (img == null) return null;
-            return FutureBuilder<File>(
-              future: ctrl.fileOf(study, img.path),
-              builder: (_, snap) => snap.hasData
-                  ? Image.file(snap.data!, fit: BoxFit.cover)
-                  : const SizedBox.expand(),
-            );
-          },
-          onTap: (slot) {
-            final img = slotImage[slot.label];
-            if (img == null) return;
-            Navigator.of(context, rootNavigator: true).push(
-              radRoute<void>(
-                RadViewerScreen(
-                  studyId: study.id,
-                  initialStudy: study,
-                  initialImageId: img.id,
-                ),
-              ),
-            );
-          },
+      template: template,
+      imageFor: (slot) {
+        final img = slotImage[slot.label];
+        if (img == null) return null;
+        return FutureBuilder<File>(
+          future: ctrl.fileOf(study, img.path),
+          builder: (_, snap) => snap.hasData
+              ? Image.file(snap.data!, fit: BoxFit.cover)
+              : const SizedBox.expand(),
+        );
+      },
+      onTap: (slot) {
+        final img = slotImage[slot.label];
+        if (img == null) return;
+        Navigator.of(context, rootNavigator: true).push(
+          radRoute<void>(
+            RadViewerScreen(
+              studyId: study.id,
+              initialStudy: study,
+              initialImageId: img.id,
+            ),
+          ),
+        );
+      },
     );
   }
 }

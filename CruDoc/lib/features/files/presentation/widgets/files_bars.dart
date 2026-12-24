@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/phone_page_header.dart';
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/skeleton.dart';
 import 'package:doctor_management_app/features/files/data/files_providers.dart';
@@ -55,16 +56,16 @@ class FilesHeader extends StatelessWidget {
               children: [
                 TextSpan(
                   text: _count(v.totalFiles, 'file'),
-                  style: CruType.text.tabular.tint(c.accentText),
+                  style: CruType.text.tabular.tint(c.label2),
                 ),
                 if (v.totalFolders > 0) ...[
                   TextSpan(
                     text: ' · ',
-                    style: CruType.text.tabular.tint(c.accentText),
+                    style: CruType.text.tabular.tint(c.label2),
                   ),
                   TextSpan(
                     text: _count(v.totalFolders, 'folder'),
-                    style: CruType.text.tabular.tint(c.accentText),
+                    style: CruType.text.tabular.tint(c.label2),
                   ),
                 ],
               ],
@@ -97,37 +98,30 @@ class FilesHeader extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    'Files',
-                    style: CruType.largeTitle
-                        .copyWith(fontSize: 28)
-                        .tint(c.label),
-                  ),
-                ),
-              ),
-              if (onTransfers != null)
-                CruCapsuleButton(
-                  label: _transfersLabel,
-                  icon: CruIcons.importExport,
-                  onPressed: onTransfers,
+          // New folder lives beside the folder path below.
+          PhonePageHeader(
+            title: 'Files',
+            line: sub,
+            actions: [
+              if (onAddFiles != null)
+                (
+                  icon: CruIcons.plus,
+                  label: 'Add files',
+                  onTap: onAddFiles,
+                  primary: true,
                 ),
             ],
           ),
-          const SizedBox(height: CruSpace.s2),
-          sub,
-          if (onAddFiles != null) ...[
-            const SizedBox(height: CruSpace.s14),
-            // Thumb-sized. New folder lives beside the folder path below.
-            CruButton(
-              label: 'Add files',
-              icon: CruIcons.plus,
-              expand: true,
-              onPressed: onAddFiles,
+          if (onTransfers != null) ...[
+            const SizedBox(height: CruSpace.s12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: CruButton(
+                label: _transfersLabel,
+                kind: CruButtonKind.secondary,
+                icon: CruIcons.importExport,
+                onPressed: onTransfers,
+              ),
             ),
           ],
         ],

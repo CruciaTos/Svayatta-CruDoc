@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,15 +80,21 @@ class MedicineDetailScreen extends ConsumerWidget {
                   children: [
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: CruLink(
-                        label: 'Inventory',
-                        leading: CruIcon(
-                          CruIcons.chevronLeft,
-                          size: 16,
-                          color: c.accentText,
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                      ),
+                      child: cruIsPhone(context)
+                          ? FloatingRound(
+                              icon: CruIcons.chevronLeft,
+                              label: 'Back',
+                              onTap: () => Navigator.pop(context),
+                            )
+                          : CruLink(
+                              label: 'Inventory',
+                              leading: CruIcon(
+                                CruIcons.chevronLeft,
+                                size: 16,
+                                color: c.accentText,
+                              ),
+                              onPressed: () => Navigator.pop(context),
+                            ),
                     ),
                     const SizedBox(height: CruSpace.s12),
                     DentalPageHeader(

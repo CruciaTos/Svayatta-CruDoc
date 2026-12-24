@@ -373,7 +373,7 @@ class FilesList extends ConsumerWidget {
 
   Widget _header(BuildContext context, String text) => Text(
     text,
-    style: CruType.caption.w600.tint(context.cru.accentText),
+    style: CruType.caption.w600.tint(context.cru.label2),
     maxLines: 1,
   );
 }
@@ -901,15 +901,10 @@ class _FolderTileCard extends ConsumerWidget {
                 height: FilesSize.tilePreview,
                 alignment: Alignment.center,
                 decoration: ShapeDecoration(
-                  color: entry.folder.isShared ? c.tealTint : c.inset,
+                  color: FolderTile.toneOf(entry.folder.isShared).wash(c),
                   shape: cruShape(FilesSize.tileRadius - CruSpace.s12),
                 ),
-                child: CruIcon(
-                  FileIcons.folder,
-                  size: 40,
-                  strokeWidth: 1.5,
-                  color: entry.folder.isShared ? c.tealText : c.label3,
-                ),
+                child: FolderTile(shared: entry.folder.isShared, size: 52),
               ),
               const SizedBox(height: CruSpace.s10),
               Expanded(

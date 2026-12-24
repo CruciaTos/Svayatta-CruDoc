@@ -234,9 +234,9 @@ class _ReferralsScreenState extends ConsumerState<ReferralsScreen> {
                             'Showing completed. Tap for sent',
                         },
                         onPressed: () => setState(
-                          () => _tab = _ReferralTab
-                              .values[(_tab.index + 1) %
-                              _ReferralTab.values.length],
+                          () => _tab =
+                              _ReferralTab.values[(_tab.index + 1) %
+                                  _ReferralTab.values.length],
                         ),
                       ),
                     ),
@@ -370,7 +370,7 @@ class _ReferralListRow extends ConsumerWidget {
           ] else ...[
             // Date
             SizedBox(
-              width: 80,
+              width: 96,
               child: Text(
                 DentalFormat.date(r.recordedAt),
                 style: CruType.caption.tabular.tint(c.label2),

@@ -1,3 +1,5 @@
+import 'package:doctor_management_app/core/ui/tone_tile.dart';
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -492,13 +494,14 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
             style: CruType.body,
           ),
           actions: [
-            TextButton(
+            CruButton(
+              label: 'Reload latest',
+              kind: CruButtonKind.inset,
               onPressed: () => Navigator.pop(ctx, 'reload'),
-              child: const Text('Reload latest'),
             ),
-            FilledButton(
+            CruButton(
+              label: 'Overwrite',
               onPressed: () => Navigator.pop(ctx, 'overwrite'),
-              child: const Text('Overwrite'),
             ),
           ],
         ),
@@ -689,16 +692,55 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
 
     if (_controller.template.tooNew) {
       return Scaffold(
-        appBar: AppBar(title: Text(_controller.template.name)),
-        body: Center(
+        body: SafeArea(
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(PhosphorIconsRegular.arrowCircleUp, size: 48, color: c.amberText),
-              const SizedBox(height: 16),
-              Text(
-                'Update CruDoc to edit this template',
-                style: CruType.headline.tint(c.label),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CruSpace.s16,
+                  CruSpace.s12,
+                  CruSpace.s16,
+                  0,
+                ),
+                child: Row(
+                  children: [
+                    FloatingRound(
+                      icon: CruIcons.chevronLeft,
+                      label: 'Back',
+                      onTap: () => Navigator.of(context).maybePop(),
+                    ),
+                    const SizedBox(width: CruSpace.s12),
+                    Expanded(
+                      child: Text(
+                        _controller.template.name,
+                        style: CruType.headline.tint(c.label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(CruSpace.s24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const EmptyTile(
+                          CruIconData.glyph(PhosphorIconsRegular.arrowCircleUp),
+                        ),
+                        const SizedBox(height: CruSpace.s16),
+                        Text(
+                          'Update CruDoc to edit this template',
+                          textAlign: TextAlign.center,
+                          style: CruType.headline.tint(c.label),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -985,16 +1027,17 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
               height: CruSize.searchBar + CruSpace.s12,
               child: Row(
                 children: [
-                  const SizedBox(width: CruSpace.s4),
-                  CruIconButton(
+                  const SizedBox(width: CruSpace.s16),
+                  FloatingRound(
                     icon: CruIcons.chevronLeft,
-                    semanticLabel: 'Back',
-                    onPressed: () async {
+                    label: 'Back',
+                    onTap: () async {
                       if (await _onWillPop() && mounted) {
                         Navigator.of(context).pop();
                       }
                     },
                   ),
+                  const SizedBox(width: CruSpace.s12),
                   Expanded(
                     child: Text(
                       t.name,

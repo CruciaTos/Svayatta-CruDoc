@@ -182,6 +182,7 @@ class MobileRevenueScreen extends ConsumerWidget {
         title: 'Revenue',
         subtitle: o?.subtitle,
         trailing: MobileCircleButton(
+          primary: true,
           icon: CruIcons.plus,
           semanticLabel: 'Record a payment, expense or invoice',
           onPressed: () => _add(context),
@@ -476,18 +477,7 @@ Widget _txnRow(BuildContext context, TxnRow t) {
   final c = context.cru;
   return MobileRow(
     leading: t.moneyOut
-        ? Container(
-            width: 38,
-            height: 38,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: c.redTint, shape: BoxShape.circle),
-            child: CruIcon(
-              CruIcons.arrowUp,
-              size: 18,
-              strokeWidth: 1.8,
-              color: c.redText,
-            ),
-          )
+        ? const MobileIconTile(icon: CruIcons.arrowUp, tone: MobileTone.slate)
         : const MobileIconTile(
             icon: CruIcons.arrowDown,
             tone: MobileTone.green,
@@ -499,7 +489,7 @@ Widget _txnRow(BuildContext context, TxnRow t) {
     trailing: Text(
       t.amount,
       style: MobileType.callout.tabular.tint(
-        t.moneyOut ? c.redText : mobileTone(c, MobileTone.green).$2,
+        t.moneyOut ? c.label : mobileTone(c, MobileTone.green).$2,
       ),
     ),
     onTap: () => pushMobile(context, TransactionDetailsPage(entry: t.entry)),

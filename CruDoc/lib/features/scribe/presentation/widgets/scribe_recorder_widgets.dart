@@ -187,9 +187,9 @@ class ScribeStepsStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cru;
     const steps = [
-      (CruIcons.mic, 'Talk with the patient'),
-      (CruIcons.sparkle, 'AI writes the session notes'),
-      (CruIcons.fileText, 'Saved to the patient record'),
+      (CruIcons.mic, 'Talk with the patient', TileTone.story),
+      (CruIcons.sparkle, 'AI writes the session notes', TileTone.ai),
+      (CruIcons.fileText, 'Saved to the patient record', TileTone.treat),
     ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -203,10 +203,7 @@ class ScribeStepsStrip extends StatelessWidget {
           Expanded(
             child: Column(
               children: [
-                CruIconTile(
-                  icon: steps[i].$1,
-                  tone: i == 1 ? CruTileTone.accent : CruTileTone.neutral,
-                ),
+                ToneTile(icon: steps[i].$1, tone: steps[i].$3),
                 const SizedBox(height: CruSpace.s8),
                 Text(
                   steps[i].$2,

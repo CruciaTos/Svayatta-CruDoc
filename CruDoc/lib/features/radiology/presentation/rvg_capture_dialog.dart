@@ -325,12 +325,12 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Row(
                   children: [
-                    CruIcon(
-                      RadIcons.referrer,
-                      size: 20,
-                      color: context.cru.accent,
+                    const ToneTile(
+                      icon: RadIcons.referrer,
+                      tone: TileTone.story,
+                      size: 32,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: CruSpace.s8),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

@@ -62,7 +62,7 @@ class PatientsHeader extends ConsumerWidget {
                           total == null
                               ? ''
                               : DashFormat.plural(total!, 'patient'),
-                          style: CruType.text.tabular.tint(c.accentText),
+                          style: CruType.text.tabular.tint(c.label2),
                           maxLines: 1,
                         ),
                         if (newThisMonth > 0) ...[
@@ -71,18 +71,18 @@ class PatientsHeader extends ConsumerWidget {
                             '•',
                             style: CruType.text.tabular
                                 .copyWith(fontSize: 18, height: 1)
-                                .tint(c.accentText),
+                                .tint(c.label2),
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(width: CruSpace.s6),
                           Text(
                             '$newThisMonth',
-                            style: CruType.text.tabular.tint(c.accentText),
+                            style: CruType.text.tabular.tint(c.label2),
                           ),
                           const SizedBox(width: CruSpace.s4),
                           Text(
                             'new this month',
-                            style: CruType.text.tabular.tint(c.accentText),
+                            style: CruType.text.tabular.tint(c.label2),
                           ),
                         ],
                       ],

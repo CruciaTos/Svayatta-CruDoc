@@ -334,7 +334,7 @@ class _FormBuilderDialogState extends ConsumerState<FormBuilderDialog> {
                         CruIcon(CruIcons.box, size: 16, color: c.accent),
                         const SizedBox(width: CruSpace.s8),
                         Text(
-                          'LIVE PREVIEW',
+                          'Live preview',
                           style: CruType.micro.w600.tint(c.accent),
                         ),
                       ],

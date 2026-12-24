@@ -328,11 +328,10 @@ class _MeasureTab extends StatelessWidget {
           ),
           child: Row(
             children: [
-              CruIcon(
-                RadViewerIcons.calibrate,
-                size: 18,
-                strokeWidth: 1.8,
-                color: c.label2,
+              const ToneTile(
+                icon: RadViewerIcons.calibrate,
+                tone: TileTone.range,
+                size: 32,
               ),
               const SizedBox(width: CruSpace.s10),
               Expanded(

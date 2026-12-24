@@ -379,7 +379,7 @@ class _PreopDialogState extends ConsumerState<PreopDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'ALLERGY ALERT',
+                          'Allergy alert',
                           style: CruType.caption.w600.tint(c.redText),
                         ),
                         Text(
@@ -411,9 +411,11 @@ class _PreopDialogState extends ConsumerState<PreopDialog> {
                     children: [
                       CruIcon(CruIcons.warning, size: 16, color: c.amberText),
                       const SizedBox(width: CruSpace.s8),
-                      Text(
-                        'PRE-OPERATIVE CLINICAL ALERTS',
-                        style: CruType.caption.w600.tint(c.amberText),
+                      Expanded(
+                        child: Text(
+                          'Pre-operative clinical alerts',
+                          style: CruType.caption.w600.tint(c.amberText),
+                        ),
                       ),
                     ],
                   ),
@@ -660,7 +662,7 @@ class _PreopDialogState extends ConsumerState<PreopDialog> {
               CruButton(
                 label: 'Start case now',
                 icon: CruIcons.arrowUpRight,
-                kind: CruButtonKind.primary,
+                kind: CruButtonKind.tinted,
                 onPressed: _busy ? null : _startCase,
               ),
             ],

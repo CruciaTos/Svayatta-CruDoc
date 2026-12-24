@@ -3,6 +3,31 @@ import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
+/// The colour of the page around a widget, for its empty state and tiles.
+class PageTone extends InheritedWidget {
+  const PageTone({super.key, required this.tone, required super.child});
+
+  final TileTone tone;
+
+  static TileTone of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PageTone>()?.tone ??
+      TileTone.story;
+
+  @override
+  bool updateShouldNotify(PageTone oldWidget) => tone != oldWidget.tone;
+}
+
+/// What an empty page says, under a tile in the page's colour.
+class EmptyTile extends StatelessWidget {
+  const EmptyTile(this.icon, {super.key});
+
+  final CruIconData icon;
+
+  @override
+  Widget build(BuildContext context) =>
+      ToneTile(icon: icon, tone: PageTone.of(context), size: 60);
+}
+
 /// A page lit from the top by its part's colour.
 class ToneWashPage extends StatelessWidget {
   const ToneWashPage({super.key, required this.tone, required this.child});
@@ -35,7 +60,7 @@ class ToneWashPage extends StatelessWidget {
               ],
             ),
           ),
-          child: child,
+          child: PageTone(tone: tone, child: child),
         ),
       ),
     );

@@ -673,7 +673,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     final ways = <Widget>[
       // Cash is a way like the others, recorded at a tap.
       _WayRow(
-        leading: _cashTile(c),
+        leading: _cashTile(),
         title: 'Mark collected',
         detail: cashLabel,
         open: false,
@@ -924,14 +924,16 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
                   ),
                   child: Row(
                     children: [
-                      CruButton(
-                        label: 'Cancel',
-                        kind: CruButtonKind.secondary,
-                        expand: true,
-                        large: true,
-                        onPressed: _saving
-                            ? null
-                            : () => Navigator.of(context).maybePop(),
+                      Expanded(
+                        child: CruButton(
+                          label: 'Cancel',
+                          kind: CruButtonKind.secondary,
+                          expand: true,
+                          large: true,
+                          onPressed: _saving
+                              ? null
+                              : () => Navigator.of(context).maybePop(),
+                        ),
                       ),
                     ],
                   ),
@@ -945,16 +947,8 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   }
 
   /// Cash's tile, in the size of the brand marks beside it.
-  Widget _cashTile(CruColors c) => Container(
-    width: _tile,
-    height: _tile,
-    alignment: Alignment.center,
-    decoration: ShapeDecoration(
-      color: c.inset,
-      shape: cruShape(CruRadius.iconTile),
-    ),
-    child: CruIcon(CruIcons.rupee, color: c.label2),
-  );
+  Widget _cashTile() =>
+      const ToneTile(icon: CruIcons.rupee, tone: TileTone.treat, size: _tile);
 
   static final _money = <TextInputFormatter>[
     // A pasted "1,500" would otherwise be cut to 1.

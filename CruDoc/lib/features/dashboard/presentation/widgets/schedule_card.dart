@@ -64,19 +64,10 @@ class _ScheduleCardState extends State<ScheduleCard> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: ShapeDecoration(
-                        color: c.accentTint,
-                        shape: cruShape(CruRadius.control),
-                      ),
-                      child: CruIcon(
-                        CruIcons.calendar,
-                        size: 20,
-                        color: c.accentText,
-                      ),
+                    const ToneTile(
+                      icon: CruIcons.calendar,
+                      tone: TileTone.story,
+                      size: 40,
                     ),
                     const SizedBox(width: CruSpace.s12),
                     Column(
@@ -300,7 +291,7 @@ class ScheduleRow extends StatelessWidget {
       scaleOnPress: false,
       builder: (context, hovered) {
         final fill = isNow
-            ? (c.isEvening ? const Color(0x2E4973F8) : const Color(0xFFEFF6FF))
+            ? c.accentTint
             : (hovered ? c.inset : c.inset.withValues(alpha: 0));
         return AnimatedContainer(
           duration: CruMotion.of(context, CruMotion.fast),
@@ -450,14 +441,14 @@ class _StatusLabel extends StatelessWidget {
       ScheduleStatus.booked => CruPill(
         text: text,
         icon: CruIcons.calendar,
-        background: c.isEvening ? c.inset : const Color(0xFFF1F5F9),
+        background: c.inset,
         foreground: c.label2,
         borderColor: c.hairline,
         borderWidth: 1.0,
       ),
       _ => CruPill(
         text: text,
-        background: c.isEvening ? c.inset : const Color(0xFFF1F5F9),
+        background: c.inset,
         foreground: c.label3,
         borderColor: c.hairline,
         borderWidth: 1.0,

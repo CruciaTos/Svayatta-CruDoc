@@ -187,7 +187,9 @@ class _PerioPatientsScreenState extends ConsumerState<PerioPatientsScreen> {
     );
 
     return Padding(
-      padding: CruSpace.mainPadding,
+      padding: cruIsPhone(context)
+          ? CruSpace.mainPaddingPhone
+          : CruSpace.mainPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

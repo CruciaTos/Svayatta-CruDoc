@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/homeopathy/data/materia_medica_data.dart';
@@ -112,17 +113,17 @@ class RemedyComparePage extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: CruSpace.s12,
+                      horizontal: CruSpace.s16,
                       vertical: CruSpace.s8,
                     ),
                     child: Row(
                       children: [
-                        CruIconButton(
+                        FloatingRound(
                           icon: CruIcons.chevronLeft,
-                          onPressed: () => Navigator.pop(context),
-                          semanticLabel: 'Back',
+                          label: 'Back',
+                          onTap: () => Navigator.pop(context),
                         ),
-                        const SizedBox(width: CruSpace.s4),
+                        const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Text(
                             'Compare remedies',

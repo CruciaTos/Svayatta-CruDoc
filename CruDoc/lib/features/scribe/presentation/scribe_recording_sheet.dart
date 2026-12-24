@@ -290,7 +290,7 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
       children: [
         const ScribeStepsStrip(),
         const SizedBox(height: CruSpace.s24),
-        Text('PATIENT CONSENT', style: CruType.groupLabel.tint(c.label3)),
+        Text('Patient consent', style: CruType.groupLabel.tint(c.label3)),
         const SizedBox(height: CruSpace.s8),
         ScribeConsentCard(
           value: _session.consentGiven,
@@ -298,10 +298,7 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
         ),
         if (_session.error != null) ...[
           const SizedBox(height: CruSpace.s14),
-          ScribeNotice(
-            tone: ScribeNoticeTone.danger,
-            message: _session.error!,
-          ),
+          ScribeNotice(tone: ScribeNoticeTone.danger, message: _session.error!),
         ],
         const SizedBox(height: CruSpace.s20),
         ScribeStartButton(
@@ -318,7 +315,7 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('BEFORE YOU BEGIN', style: CruType.groupLabel.tint(c.label3)),
+        Text('Before you begin', style: CruType.groupLabel.tint(c.label3)),
         const SizedBox(height: CruSpace.s8),
         Text(
           'Ask the patient if this consultation can be recorded. The '
@@ -329,10 +326,7 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
         ),
         if (_session.error != null) ...[
           const SizedBox(height: CruSpace.s14),
-          ScribeNotice(
-            tone: ScribeNoticeTone.danger,
-            message: _session.error!,
-          ),
+          ScribeNotice(tone: ScribeNoticeTone.danger, message: _session.error!),
         ],
         const SizedBox(height: CruSpace.s20),
         CruButton(
@@ -386,7 +380,7 @@ class _LastSessionTile extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              CruIcon(CruIcons.clock, size: 18, color: c.label2),
+              const ToneTile(icon: CruIcons.clock, tone: TileTone.tests),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

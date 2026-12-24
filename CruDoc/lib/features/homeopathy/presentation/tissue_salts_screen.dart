@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/homeopathy/data/tissue_salts.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
@@ -66,15 +67,12 @@ class _TissueSaltsScreenState extends State<TissueSaltsScreen> {
                     ),
                     child: Row(
                       children: [
-                        IconButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: CruIcon(
-                            CruIcons.chevronLeft,
-                            size: 20,
-                            color: c.label2,
-                          ),
-                          tooltip: 'Back',
+                        FloatingRound(
+                          icon: CruIcons.chevronLeft,
+                          label: 'Back',
+                          onTap: () => Navigator.of(context).pop(),
                         ),
+                        const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -84,8 +82,7 @@ class _TissueSaltsScreenState extends State<TissueSaltsScreen> {
                                 style: CruType.title2.tint(c.label),
                               ),
                               Text(
-                                'The twelve biochemic salts, as Schuessler '
-                                'numbered them',
+                                'Schuessler\'s twelve biochemic salts',
                                 style: CruType.caption.tint(c.label2),
                               ),
                             ],

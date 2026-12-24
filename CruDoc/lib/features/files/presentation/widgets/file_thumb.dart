@@ -127,33 +127,41 @@ class _IconBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (width == CruSize.iconTile && height == CruSize.iconTile) {
-      return CruIconTile(icon: fileKindIcon(kind), tone: CruTileTone.neutral);
+      return ToneTile(icon: fileKindIcon(kind), tone: fileKindTone(kind));
     }
     final c = context.cru;
     return Container(
       width: width,
       height: height,
       alignment: Alignment.center,
-      decoration: ShapeDecoration(color: c.inset, shape: cruShape(radius)),
-      child: CruIcon(
-        fileKindIcon(kind),
-        size: 32,
-        strokeWidth: 1.6,
-        color: c.label3,
+      decoration: ShapeDecoration(
+        color: fileKindTone(kind).wash(c),
+        shape: cruShape(radius),
+      ),
+      child: ToneTile(
+        icon: fileKindIcon(kind),
+        tone: fileKindTone(kind),
+        size: (height * 0.44).clamp(CruSize.iconTile, 52),
       ),
     );
   }
 }
 
-/// A folder's icon tile: teal when shared, so shared folders stand out.
+/// A folder's icon tile: blue when shared, so shared folders stand out.
 class FolderTile extends StatelessWidget {
-  const FolderTile({super.key, required this.shared});
+  const FolderTile({
+    super.key,
+    required this.shared,
+    this.size = CruSize.iconTile,
+  });
 
   final bool shared;
+  final double size;
+
+  static TileTone toneOf(bool shared) =>
+      shared ? TileTone.range : TileTone.nerves;
 
   @override
-  Widget build(BuildContext context) => CruIconTile(
-    icon: FileIcons.folder,
-    tone: shared ? CruTileTone.teal : CruTileTone.neutral,
-  );
+  Widget build(BuildContext context) =>
+      ToneTile(icon: FileIcons.folder, tone: toneOf(shared), size: size);
 }

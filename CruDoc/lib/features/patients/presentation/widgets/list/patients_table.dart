@@ -302,7 +302,7 @@ class _TableHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final style = CruType.caption.w600.tint(c.accentText);
+    final style = CruType.caption.w600.tint(c.label2);
     Text t(String s, [TextAlign align = TextAlign.start]) => Text(
       s,
       style: style,

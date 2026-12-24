@@ -991,6 +991,7 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
                   final n => '$n open tasks',
                 },
           trailing: MobileCircleButton(
+            primary: true,
             icon: CruIcons.plus,
             semanticLabel: 'Add',
             onPressed: () => _openAddSheet(
@@ -1319,28 +1320,14 @@ class _RecentActivityCard extends StatelessWidget {
 
     // The card looks like the work it's at now (a scan becomes a report
     // card once reading is done), not where the task started.
-    final (icon, top, bottom) = switch (t.stage.source) {
-      TaskSource.scan => (
-        RadIcons.worklist,
-        const Color(0xFF3960FB),
-        const Color(0xFF1E3A8A),
-      ),
-      TaskSource.report => (
-        RadIcons.report,
-        const Color(0xFF4F46E5),
-        const Color(0xFF1E1B4B),
-      ),
-      TaskSource.plan => (
-        DentalIcons.plan,
-        const Color(0xFF2563EB),
-        const Color(0xFF0C4A6E),
-      ),
-      TaskSource.lab => (
-        CruIcons.box,
-        const Color(0xFF1D4ED8),
-        const Color(0xFF172554),
-      ),
+    final (icon, tone) = switch (t.stage.source) {
+      TaskSource.scan => (RadIcons.worklist, MobileTone.indigo.tile),
+      TaskSource.report => (RadIcons.report, MobileTone.sky.tile),
+      TaskSource.plan => (DentalIcons.plan, MobileTone.blue.tile),
+      TaskSource.lab => (CruIcons.box, MobileTone.slate.tile),
     };
+    final top = tone.deep;
+    final bottom = Color.lerp(tone.deep, CruBrand.ink900, 0.55)!;
 
     final subtitle = [
       if (t.title.isNotEmpty) t.title,

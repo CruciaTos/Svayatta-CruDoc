@@ -80,7 +80,7 @@ class TransactionRow extends StatelessWidget {
             const SizedBox(width: CruSpace.s12),
             CruIconTile(
               icon: row.moneyOut ? RevenueIcons.receipt : CruIcons.rupee,
-              tone: row.moneyOut ? CruTileTone.red : CruTileTone.green,
+              tone: row.moneyOut ? CruTileTone.neutral : CruTileTone.green,
             ),
             const SizedBox(width: CruSpace.s12),
             Expanded(
@@ -107,7 +107,7 @@ class TransactionRow extends StatelessWidget {
             Text(
               row.amount,
               style: CruType.row.tabular.tint(
-                row.moneyOut ? c.redText : c.greenText,
+                row.moneyOut ? c.label : c.greenText,
               ),
             ),
           ],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:intl/intl.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -189,7 +190,7 @@ class _LabCasesScreenState extends ConsumerState<LabCasesScreen> {
                         selected: _view,
                         onChanged: (v) => setState(() => _view = v),
                       ),
-                      const SizedBox(width: CruSpace.s16),
+                      const SizedBox(width: CruSpace.s10),
                       if (_view == _CaseViewMode.list) ...[
                         // The same inset menu button as the worklist's type.
                         PopupMenuButton<LabCaseStage?>(
@@ -215,16 +216,14 @@ class _LabCasesScreenState extends ConsumerState<LabCasesScreen> {
                       ],
                       // On the desktop the search fills the row, as on
                       // every list.
-                      if (phone) ...[
-                        const Spacer(),
-                        SizedBox(width: 280, child: search),
-                      ] else ...[
+                      if (!phone) ...[
                         if (_view == _CaseViewMode.list)
                           const SizedBox(width: CruSpace.s12),
                         Expanded(child: search),
                       ],
                     ],
                   ),
+                  if (phone) ...[const SizedBox(height: CruSpace.s10), search],
                   const SizedBox(height: CruSpace.cardGap),
 
                   // Content: List or Board
@@ -304,6 +303,14 @@ class _LabCaseListRow extends ConsumerWidget {
         ? '—'
         : lc.teeth.map((t) => toothLabel(t, numbering)).join(', ');
 
+    final phone = cruIsPhone(context);
+    final name =
+        patient?.fullName ?? 'Patient #${lc.patientId.substring(0, 4)}';
+    final tile = CruIconTile(
+      icon: CruIcons.box,
+      tone: isOverdue ? CruTileTone.amber : CruTileTone.neutral,
+    );
+
     return DentalListRow(
       semanticLabel: '${lc.type} - ${patient?.fullName ?? 'Patient'}',
       onTap: () => showDialog<void>(
@@ -314,72 +321,97 @@ class _LabCaseListRow extends ConsumerWidget {
       minHeight: 56,
       child: Row(
         children: [
-          const CruIconTile(icon: CruIcons.box, tone: CruTileTone.neutral),
+          tile,
           const SizedBox(width: CruSpace.s12),
 
-          // Due date
-          SizedBox(
-            width: 84,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  DentalFormat.date(lc.due),
-                  style: CruType.caption.w600.tabular.tint(
-                    isOverdue ? c.amberText : c.label,
+          if (phone)
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CruType.callout.tint(c.label),
                   ),
-                ),
-                Text('Due', style: CruType.micro.tint(c.label3)),
-              ],
+                  Text(
+                    '${DateFormat('d MMM').format(lc.due)} · ${lc.type}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CruType.subhead.tabular.tint(
+                      isOverdue ? c.amberText : c.label2,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            // Due date
+            SizedBox(
+              width: 100,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    DentalFormat.date(lc.due),
+                    style: CruType.caption.w600.tabular.tint(
+                      isOverdue ? c.amberText : c.label,
+                    ),
+                  ),
+                  Text('Due', style: CruType.micro.tint(c.label3)),
+                ],
+              ),
             ),
-          ),
 
-          // Patient name
-          SizedBox(
-            width: 140,
-            child: Text(
-              patient?.fullName ?? 'Patient #${lc.patientId.substring(0, 4)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CruType.callout.w600.tint(c.label),
+            // Patient name
+            SizedBox(
+              width: 140,
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CruType.callout.w600.tint(c.label),
+              ),
             ),
-          ),
-          const SizedBox(width: CruSpace.s12),
+            const SizedBox(width: CruSpace.s12),
 
-          // Restoration type & Material
-          SizedBox(
-            width: 150,
-            child: Text(
-              '${lc.type} · ${lc.material}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CruType.callout.tint(c.label),
+            // Restoration type & Material
+            SizedBox(
+              width: 150,
+              child: Text(
+                '${lc.type} · ${lc.material}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CruType.callout.tint(c.label),
+              ),
             ),
-          ),
-          const SizedBox(width: CruSpace.s12),
+            const SizedBox(width: CruSpace.s12),
 
-          // Teeth
-          SizedBox(
-            width: 90,
-            child: Text(
-              teethStr,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CruType.note.tabular.tint(c.label2),
+            // Teeth
+            SizedBox(
+              width: 90,
+              child: Text(
+                teethStr,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CruType.note.tabular.tint(c.label2),
+              ),
             ),
-          ),
-          const SizedBox(width: CruSpace.s12),
+            const SizedBox(width: CruSpace.s12),
 
-          // Lab name
-          Expanded(
-            child: Text(
-              lc.labName.isNotEmpty ? lc.labName : 'Dental Lab',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CruType.caption.tint(c.label2),
+            // Lab name
+            Expanded(
+              child: Text(
+                lc.labName.isNotEmpty ? lc.labName : 'Dental Lab',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CruType.caption.tint(c.label2),
+              ),
             ),
-          ),
+          ],
           const SizedBox(width: CruSpace.s8),
 
           // Files chip (if has 3D scans)
@@ -401,7 +433,7 @@ class _LabCaseListRow extends ConsumerWidget {
           const SizedBox(width: CruSpace.s8),
 
           // Send to lab button
-          if (patient != null)
+          if (patient != null && !phone)
             CruCapsuleButton(
               label: 'Send',
               icon: CruIcons.arrowUpRight,
@@ -420,6 +452,8 @@ class _LabCaseListRow extends ConsumerWidget {
                     value: 'stage_${st.name}',
                     child: Text('Move to ${st.label}'),
                   ),
+              if (phone && patient != null)
+                const PopupMenuItem(value: 'send', child: Text('Send to lab')),
               const PopupMenuItem(value: 'pdf', child: Text('Print Rx (PDF)')),
               const PopupMenuItem(
                 value: 'export',
@@ -438,6 +472,8 @@ class _LabCaseListRow extends ConsumerWidget {
                   nextStage,
                   patient: patient,
                 );
+              } else if (action == 'send') {
+                sendLabCaseToLab(context, ref, lc, patient!);
               } else if (action == 'pdf') {
                 if (patient != null) {
                   await LabRxPdfService.printOrPreview(
@@ -479,10 +515,7 @@ class _LabCaseListRow extends ConsumerWidget {
 // ───────────────────────────── Board View with Drag & Drop ─────────────────────────────
 
 class _LabCaseBoardView extends ConsumerWidget {
-  const _LabCaseBoardView({
-    required this.cases,
-    required this.patientsById,
-  });
+  const _LabCaseBoardView({required this.cases, required this.patientsById});
 
   final List<LabCase> cases;
   final Map<String, Patient> patientsById;

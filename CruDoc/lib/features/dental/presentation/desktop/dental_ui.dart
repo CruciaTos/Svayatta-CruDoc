@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/phone_page_header.dart';
+import 'package:doctor_management_app/core/ui/tone_tile.dart';
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
@@ -483,8 +485,20 @@ class DentalPageHeader extends StatelessWidget {
     final back = PageBackScope.of(context);
 
     if (cruIsPhone(context)) {
-      // Phone: title and subtitle on their own lines, the buttons in one
-      // row under them that slides sideways when they don't fit.
+      // Phone: the page's one "add" is a round button beside its title; other
+      // buttons keep their words, in a row under it that slides sideways.
+      final adds = [
+        for (final a in actions)
+          if (pageTabs == null &&
+              a is CruButton &&
+              a.kind == CruButtonKind.primary &&
+              identical(a.icon, CruIcons.plus))
+            a,
+      ];
+      final others = [
+        for (final a in actions)
+          if (!adds.contains(a)) a,
+      ];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -546,7 +560,7 @@ class DentalPageHeader extends StatelessWidget {
               own(
                 Text(
                   subtitle,
-                  style: CruType.subhead.tabular.tint(c.accentText),
+                  style: CruType.subhead.tabular.tint(c.label2),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -556,26 +570,21 @@ class DentalPageHeader extends StatelessWidget {
           ],
           if (pageTabs != null)
             SwipePinned(child: pageTabs)
-          else
-            Semantics(
-              header: true,
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CruType.largeTitle.copyWith(fontSize: 28).tint(c.label),
-              ),
+          else if (pageHeading == null)
+            PhonePageHeader(
+              title: title,
+              subtitle: subtitle,
+              actions: [
+                for (final b in adds)
+                  (
+                    icon: b.icon!,
+                    label: b.label,
+                    onTap: b.onPressed,
+                    primary: true,
+                  ),
+              ],
             ),
-          if (subtitle.isNotEmpty && pageTabs == null) ...[
-            const SizedBox(height: CruSpace.s2),
-            Text(
-              subtitle,
-              style: CruType.subhead.tabular.tint(c.accentText),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          if (actions.isNotEmpty && pageHeading == null) ...[
+          if (others.isNotEmpty && pageHeading == null) ...[
             const SizedBox(height: CruSpace.s14),
             own(
               SingleChildScrollView(
@@ -583,9 +592,9 @@ class DentalPageHeader extends StatelessWidget {
                 clipBehavior: Clip.none,
                 child: Row(
                   children: [
-                    for (var i = 0; i < actions.length; i++) ...[
+                    for (var i = 0; i < others.length; i++) ...[
                       if (i > 0) const SizedBox(width: CruSpace.s8),
-                      actions[i],
+                      others[i],
                     ],
                   ],
                 ),
@@ -628,7 +637,7 @@ class DentalPageHeader extends StatelessWidget {
                 const SizedBox(height: CruSpace.s2),
                 Text(
                   subtitle,
-                  style: CruType.text.tabular.tint(c.accentText),
+                  style: CruType.text.tabular.tint(c.label2),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -662,7 +671,7 @@ class DentalPageHeader extends StatelessWidget {
           own(
             Text(
               subtitle,
-              style: CruType.text.tabular.tint(c.accentText),
+              style: CruType.text.tabular.tint(c.label2),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -910,8 +919,8 @@ class DentalEmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CruIconTile(icon: icon, tone: CruTileTone.accent),
-          const SizedBox(height: CruSpace.s14),
+          EmptyTile(icon),
+          const SizedBox(height: CruSpace.s16),
           Text(
             title,
             style: CruType.headline.tint(c.label),

@@ -1,9 +1,12 @@
-
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:doctor_management_app/core/ui/floating_round.dart';
+import 'package:doctor_management_app/core/ui/tone_tile.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -104,7 +107,8 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
       // Prefer the last used one; else an external one; else the first.
       _selected =
           cams.where((c) => c.name == last).firstOrNull ??
-          cams.where((c) => c.lensDirection == CameraLensDirection.external)
+          cams
+              .where((c) => c.lensDirection == CameraLensDirection.external)
               .firstOrNull ??
           cams.first;
       await _open(_selected!);
@@ -183,9 +187,9 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
       if (mounted) setState(() => _shots.add(_Shot(bytes, _tooth)));
     } on CameraException {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Photo failed. Try again.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo failed. Try again.')),
+        );
       }
     } finally {
       if (mounted) setState(() => _capturing = false);
@@ -211,17 +215,14 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
       for (var i = 0; i < _shots.length; i++) {
         final s = _shots[i];
         final tag = s.tooth == null ? 'full mouth' : 'tooth ${s.tooth}';
-        await FilesRepository.instance.addFiles(
-          [
-            FileSource(
-              name: 'Intraoral · $tag · ${stamp + i}.jpg',
-              sizeBytes: s.bytes.length,
-              bytes: s.bytes,
-              teeth: [if (s.tooth != null) s.tooth!],
-            ),
-          ],
-          patientId: widget.patient.id,
-        );
+        await FilesRepository.instance.addFiles([
+          FileSource(
+            name: 'Intraoral · $tag · ${stamp + i}.jpg',
+            sizeBytes: s.bytes.length,
+            bytes: s.bytes,
+            teeth: [if (s.tooth != null) s.tooth!],
+          ),
+        ], patientId: widget.patient.id);
         if (mounted) setState(() => _saved = i + 1);
       }
       if (!mounted) return;
@@ -232,15 +233,15 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
       final n = _shots.length;
       _shots.clear();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$n photo${n == 1 ? '' : 's'} saved to Files.'),
-        ),
+        SnackBar(content: Text('$n photo${n == 1 ? '' : 's'} saved to Files.')),
       );
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save. Nothing was lost; try again.')),
+        const SnackBar(
+          content: Text('Could not save. Nothing was lost; try again.'),
+        ),
       );
     }
   }
@@ -278,10 +279,11 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
                 onPick: (t) => Navigator.pop(ctx, t == null ? 'none' : '$t'),
               ),
               const SizedBox(height: 8),
-              TextButton.icon(
+              CruButton(
+                label: 'Delete photo',
+                icon: const CruIconData.glyph(PhosphorIconsRegular.trash),
+                kind: CruButtonKind.inset,
                 onPressed: () => Navigator.pop(ctx, 'delete'),
-                icon: const Icon(PhosphorIconsRegular.trash),
-                label: const Text('Delete photo'),
               ),
             ],
           ),
@@ -326,72 +328,115 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
         onKeyEvent: _onKey,
         child: Scaffold(
           backgroundColor: c.canvas,
-          appBar: AppBar(
-            backgroundColor: c.canvas,
-            title: Text('Intraoral camera · ${widget.patient.firstName} ${widget.patient.lastName}'),
-            actions: [
-              if (_cameras.length > 1)
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: DropdownButton<CameraDescription>(
-                    value: _selected,
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      for (var i = 0; i < _cameras.length; i++)
-                        DropdownMenuItem(
-                          value: _cameras[i],
-                          child: Text(
-                            _label(_cameras[i], i),
-                            overflow: TextOverflow.ellipsis,
+          body: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: c.isEvening
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  _header(c),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: wide
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(child: preview),
+                                      const SizedBox(width: 12),
+                                      SizedBox(
+                                        width: 420,
+                                        child: SingleChildScrollView(
+                                          child: picker,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    children: [
+                                      Expanded(child: preview),
+                                      const SizedBox(height: 8),
+                                      SizedBox(
+                                        height: 150,
+                                        child: SingleChildScrollView(
+                                          child: picker,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                           ),
-                        ),
-                    ],
-                    onChanged: (cam) {
-                      if (cam != null) _open(cam);
-                    },
+                          const SizedBox(height: 8),
+                          _strip(c),
+                          const SizedBox(height: 8),
+                          _actions(c),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-            ],
-          ),
-          body: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                Expanded(
-                  child: wide
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: preview),
-                            const SizedBox(width: 12),
-                            SizedBox(
-                              width: 420,
-                              child: SingleChildScrollView(child: picker),
-                            ),
-                          ],
-                        )
-                      : Column(
-                          children: [
-                            Expanded(child: preview),
-                            const SizedBox(height: 8),
-                            SizedBox(
-                              height: 150,
-                              child: SingleChildScrollView(child: picker),
-                            ),
-                          ],
-                        ),
-                ),
-                const SizedBox(height: 8),
-                _strip(c),
-                const SizedBox(height: 8),
-                _actions(c),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _header(CruColors c) => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      CruSpace.s16,
+      CruSpace.s8,
+      CruSpace.s16,
+      0,
+    ),
+    child: Row(
+      children: [
+        FloatingRound(
+          icon: CruIcons.close,
+          label: 'Close',
+          onTap: () => Navigator.of(context).maybePop(),
+        ),
+        const SizedBox(width: CruSpace.s12),
+        Expanded(
+          child: Text(
+            'Intraoral camera · ${widget.patient.firstName} ${widget.patient.lastName}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: CruType.headline.tint(c.label),
+          ),
+        ),
+        if (_cameras.length > 1) ...[
+          const SizedBox(width: CruSpace.s12),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 140),
+            child: DropdownButton<CameraDescription>(
+              value: _selected,
+              isExpanded: true,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (var i = 0; i < _cameras.length; i++)
+                  DropdownMenuItem(
+                    value: _cameras[i],
+                    child: Text(
+                      _label(_cameras[i], i),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (cam) {
+                if (cam != null) _open(cam);
+              },
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
 
   Widget _preview(CruColors c) {
     final cam = _controller;
@@ -403,8 +448,10 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(PhosphorIconsRegular.videoCameraSlash, size: 40, color: c.label2),
-            const SizedBox(height: 8),
+            const EmptyTile(
+              CruIconData.glyph(PhosphorIconsRegular.videoCameraSlash),
+            ),
+            const SizedBox(height: CruSpace.s8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
@@ -414,7 +461,7 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            FilledButton(onPressed: _start, child: const Text('Retry')),
+            CruButton(label: 'Retry', onPressed: _start),
           ],
         ),
       );
@@ -427,7 +474,7 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
       );
     }
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(CruRadius.control),
       child: ColoredBox(
         color: Colors.black,
         child: SizedBox.expand(child: child),
@@ -463,7 +510,7 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
             child: Stack(
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(CruRadius.iconTile),
                   child: Image.memory(
                     s.bytes,
                     width: 112,
@@ -480,17 +527,13 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
                       horizontal: 6,
                       vertical: 2,
                     ),
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: c.accent,
-                      borderRadius: BorderRadius.circular(6),
+                      shape: const StadiumBorder(),
                     ),
                     child: Text(
                       s.tooth == null ? 'Mouth' : '${s.tooth}',
-                      style: TextStyle(
-                        color: c.onAccent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: CruType.caption.w600.tabular.tint(c.onAccent),
                     ),
                   ),
                 ),
@@ -505,40 +548,30 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
   Widget _actions(CruColors c) {
     return Row(
       children: [
-        FilledButton.icon(
+        CruButton(
+          label: 'Capture',
+          icon: const CruIconData.glyph(PhosphorIconsRegular.camera),
           onPressed: (_controller == null || _capturing || _saving)
               ? null
               : _capture,
-          icon: const Icon(PhosphorIconsRegular.camera),
-          label: const Text('Capture'),
         ),
         const SizedBox(width: 12),
-        Text(
-          _tooth == null ? 'Full mouth' : 'Tooth $_tooth',
-          style: TextStyle(color: c.label2),
-        ),
-        const Spacer(),
-        if (_saving)
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Text(
-              'Saving $_saved of ${_shots.length}',
-              style: TextStyle(color: c.label2),
-            ),
+        Expanded(
+          child: Text(
+            _tooth == null ? 'Full mouth' : 'Tooth $_tooth',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: c.label2),
           ),
-        FilledButton(
+        ),
+        CruButton(
+          label: _saving
+              ? 'Saving $_saved of ${_shots.length}'
+              : _shots.isEmpty
+              ? 'Save to patient'
+              : 'Save ${_shots.length} to patient',
+          kind: CruButtonKind.tinted,
           onPressed: (_shots.isEmpty || _saving) ? null : _save,
-          child: _saving
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(
-                  _shots.isEmpty
-                      ? 'Save to patient'
-                      : 'Save ${_shots.length} to patient',
-                ),
         ),
       ],
     );
@@ -559,23 +592,21 @@ class _ToothPicker extends StatelessWidget {
       runSpacing: 3,
       children: [
         for (final t in teeth)
-          ChoiceChip(
-            label: Text('$t', style: const TextStyle(fontSize: 12)),
+          DentalChoiceChip(
+            label: '$t',
+            tabular: true,
             selected: selected == t,
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-            onSelected: (_) => onPick(t),
+            onTap: () => onPick(t),
           ),
       ],
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ChoiceChip(
-          label: const Text('No tooth / full mouth'),
+        DentalChoiceChip(
+          label: 'No tooth / full mouth',
           selected: selected == null,
-          onSelected: (_) => onPick(null),
+          onTap: () => onPick(null),
         ),
         const SizedBox(height: 6),
         row(_upperTeeth),

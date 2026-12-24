@@ -160,15 +160,10 @@ class CollectionsCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(
-                  color: c.accentTint,
-                  shape: cruShape(CruRadius.control),
-                ),
-                child: CruIcon(CruIcons.rupee, size: 16, color: c.accentText),
+              const ToneTile(
+                icon: CruIcons.rupee,
+                tone: TileTone.treat,
+                size: 34,
               ),
               const SizedBox(width: CruSpace.s10),
               Expanded(
@@ -183,7 +178,7 @@ class CollectionsCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: ShapeDecoration(
-                  color: c.isEvening ? c.inset : const Color(0xFFF1F5F9),
+                  color: c.inset,
                   shape: cruShape(CruRadius.full),
                 ),
                 child: Text(
@@ -299,12 +294,10 @@ class _Bar extends StatelessWidget {
                           : LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              colors: c.isEvening
-                                  ? const [Color(0xFF334155), Color(0xFF1E293B)]
-                                  : [
-                                      c.accentTint,
-                                      c.accentTint.withValues(alpha: 0.5),
-                                    ],
+                              colors: [
+                                c.accentTint,
+                                c.accentTint.withValues(alpha: 0.5),
+                              ],
                             ));
                 final Color? barColor = closed ? c.track : null;
 

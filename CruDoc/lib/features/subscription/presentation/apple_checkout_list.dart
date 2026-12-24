@@ -216,19 +216,19 @@ class _AppleCheckoutListState extends ConsumerState<AppleCheckoutList> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  TextButton(
-                    onPressed: _restore,
-                    child: Text(
-                      'Restore purchases',
-                      style: CruType.caption.tint(c.accentText),
+                  Flexible(
+                    child: CruLink(
+                      label: 'Restore purchases',
+                      onPressed: _restore,
+                      style: CruType.caption,
                     ),
                   ),
                   const SizedBox(width: CruSpace.s16),
-                  TextButton(
-                    onPressed: _manageSubscriptions,
-                    child: Text(
-                      'Manage subscriptions',
-                      style: CruType.caption.tint(c.accentText),
+                  Flexible(
+                    child: CruLink(
+                      label: 'Manage subscriptions',
+                      onPressed: _manageSubscriptions,
+                      style: CruType.caption,
                     ),
                   ),
                 ],

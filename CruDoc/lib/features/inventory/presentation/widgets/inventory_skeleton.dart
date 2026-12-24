@@ -50,13 +50,17 @@ class _RowSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox(
+    final phone = cruIsPhone(context);
+    return SizedBox(
       height: CruSize.tableRow,
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: CruSpace.s16),
+        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
         child: Row(
           children: [
-            SkeletonBox(width: CruSize.iconTile, height: CruSize.iconTile),
+            const SkeletonBox(
+              width: CruSize.iconTile,
+              height: CruSize.iconTile,
+            ),
             SizedBox(width: CruSpace.s12),
             Expanded(
               child: Column(
@@ -85,14 +89,16 @@ class _RowSkeleton extends StatelessWidget {
                 ],
               ),
             ),
-            SizedBox(width: InventorySize.columnGap),
-            SizedBox(
-              width: InventorySize.lastsColumn,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: SkeletonBox(width: 80, height: 12),
+            if (!phone) ...const [
+              SizedBox(width: InventorySize.columnGap),
+              SizedBox(
+                width: InventorySize.lastsColumn,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SkeletonBox(width: 80, height: 12),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

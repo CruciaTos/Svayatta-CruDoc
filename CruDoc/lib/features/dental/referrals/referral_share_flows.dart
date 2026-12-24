@@ -453,17 +453,19 @@ Future<Patient?> fileSharedReferral(
         'until you choose.',
       ),
       actions: [
-        TextButton(
+        CruButton(
+          label: 'Cancel',
+          kind: CruButtonKind.secondary,
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('Cancel'),
         ),
-        TextButton(
+        CruButton(
+          label: 'Existing patient',
+          kind: CruButtonKind.secondary,
           onPressed: () => Navigator.pop(ctx, 'pick'),
-          child: const Text('Existing patient'),
         ),
-        FilledButton(
+        CruButton(
+          label: 'New patient',
           onPressed: () => Navigator.pop(ctx, 'new'),
-          child: const Text('New patient'),
         ),
       ],
     ),

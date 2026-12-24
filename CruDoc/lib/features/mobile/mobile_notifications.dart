@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/advisor/presentation/advice_icon.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
@@ -122,7 +123,7 @@ class _MobileNotificationsScreenState
             for (final a in advice)
               MobileRow(
                 leading: MobileIconTile(
-                  icon: CruIcons.clock,
+                  icon: adviceIcon(a.kind),
                   tone: a.urgency == AdviceUrgency.now
                       ? MobileTone.amber
                       : MobileTone.blue,
@@ -255,9 +256,7 @@ class _MobileNotificationsScreenState
         ),
     ];
     return ListView(
-      padding: EdgeInsets.only(
-        bottom: MobileMetrics.bottom(context),
-      ),
+      padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
       children: [
         const MobileHeader(pushed: true, title: 'Notifications'),
         const SizedBox(height: CruSpace.s16),

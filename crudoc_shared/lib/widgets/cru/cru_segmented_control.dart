@@ -42,7 +42,8 @@ class CruSegmentedControl<T> extends StatelessWidget {
         height: CruSize.segmentHeight,
         padding: const EdgeInsets.all(3),
         decoration: ShapeDecoration(
-          color: c.inset,
+          // Ink, thinly: shows on a white card and on the page alike.
+          color: c.isEvening ? c.inset : c.label.withValues(alpha: 0.06),
           shape: cruShape(CruRadius.segmentOuter),
         ),
         // Scales down only when the labels can't fit (large system text on
@@ -155,8 +156,6 @@ class _Segment extends StatelessWidget {
         color: selected || hovered ? c.label : c.label2,
       ),
     );
-    return fill
-        ? FittedBox(fit: BoxFit.scaleDown, child: text)
-        : text;
+    return fill ? FittedBox(fit: BoxFit.scaleDown, child: text) : text;
   }
 }

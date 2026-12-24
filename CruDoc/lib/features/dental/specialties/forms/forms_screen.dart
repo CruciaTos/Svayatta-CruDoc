@@ -192,12 +192,12 @@ class _FormsScreenState extends ConsumerState<FormsScreen> {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 680),
                         child: Padding(
-                          padding: const EdgeInsets.all(CruSpace.s24),
+                          padding: const EdgeInsets.only(top: CruSpace.s16),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               DentalEmptyState(
-                                icon: CruIcons.box,
+                                icon: RecIcons.checklist,
                                 title: 'No custom forms designed yet',
                                 body:
                                     'Design specialized symptom questionnaires, medical intake, or oral medicine screening forms for your clinic.',
@@ -215,33 +215,14 @@ class _FormsScreenState extends ConsumerState<FormsScreen> {
                               const SizedBox(height: CruSpace.s24),
 
                               // Starter presets
-                              Container(
+                              CruCard(
                                 padding: const EdgeInsets.all(CruSpace.s16),
-                                decoration: BoxDecoration(
-                                  color: c.surface,
-                                  borderRadius: BorderRadius.circular(
-                                    CruRadius.control,
-                                  ),
-                                  border: Border.all(color: c.hairline),
-                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      children: [
-                                        CruIcon(
-                                          CruIcons.sparkle,
-                                          size: 16,
-                                          color: c.accent,
-                                        ),
-                                        const SizedBox(width: CruSpace.s8),
-                                        Text(
-                                          'OR START WITH A CLINICAL TEMPLATE',
-                                          style: CruType.micro.w600.tint(
-                                            c.accent,
-                                          ),
-                                        ),
-                                      ],
+                                    Text(
+                                      'Ready-made',
+                                      style: CruType.headline.tint(c.label),
                                     ),
                                     const SizedBox(height: CruSpace.s12),
                                     _presetRow(
@@ -425,7 +406,7 @@ class _TemplateRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const CruIconTile(icon: CruIcons.box, tone: CruTileTone.accent),
+          const CruIconTile(icon: RecIcons.checklist, tone: CruTileTone.accent),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(

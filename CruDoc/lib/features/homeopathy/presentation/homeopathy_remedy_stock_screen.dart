@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -66,27 +67,29 @@ class _HomeopathyRemedyStockScreenState
               centred(
                 Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s12,
+                    horizontal: CruSpace.s16,
                     vertical: CruSpace.s8,
                   ),
                   child: Row(
                     children: [
-                      CruIconButton(
+                      FloatingRound(
                         icon: CruIcons.chevronLeft,
-                        onPressed: () => Navigator.pop(context),
-                        semanticLabel: 'Back',
+                        label: 'Back',
+                        onTap: () => Navigator.pop(context),
                       ),
-                      const SizedBox(width: CruSpace.s4),
+                      const SizedBox(width: CruSpace.s12),
                       Expanded(
                         child: Text(
                           'Remedy stock',
                           style: CruType.title2.tint(c.label),
                         ),
                       ),
-                      CruButton(
+                      FloatingRound(
                         label: 'Add stock',
                         icon: CruIcons.plus,
-                        onPressed: () => showHomeoSheet<void>(
+                        iconSize: 20,
+                        primary: true,
+                        onTap: () => showHomeoSheet<void>(
                           context,
                           (_) => const _AddStockSheet(),
                         ),
@@ -98,9 +101,9 @@ class _HomeopathyRemedyStockScreenState
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(
-                    CruSpace.s20,
+                    CruSpace.s16,
                     CruSpace.s8,
-                    CruSpace.s20,
+                    CruSpace.s16,
                     CruSpace.s32,
                   ),
                   physics: const ClampingScrollPhysics(),

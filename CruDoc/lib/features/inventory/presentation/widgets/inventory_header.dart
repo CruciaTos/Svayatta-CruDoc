@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/phone_page_header.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/skeleton.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/inventory/domain/inventory_format.dart';
@@ -42,87 +43,56 @@ class InventoryHeader extends StatelessWidget {
               children: [
                 TextSpan(
                   text: InventoryFormat.plural(v.all.length, 'item'),
-                  style: CruType.text.tabular.tint(c.accentText),
+                  style: CruType.text.tabular.tint(c.label2),
                 ),
                 if (v.hasPrices) ...[
                   TextSpan(
                     text: ' · ',
-                    style: CruType.text.tabular.tint(c.accentText),
+                    style: CruType.text.tabular.tint(c.label2),
                   ),
                   TextSpan(
                     text: '${InventoryFormat.rupees(v.stockValue)} in stock',
-                    style: CruType.text.tabular.tint(c.accentText),
+                    style: CruType.text.tabular.tint(c.label2),
                   ),
                 ],
               ],
             ),
-            maxLines: 1,
+            maxLines: cruIsPhone(context) ? 2 : 1,
             overflow: TextOverflow.ellipsis,
           );
 
     if (cruIsPhone(context)) {
-      // Phone: title and count on left, scan and sterilization at top right,
-      // and whole-width Add item button above the screen switch.
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        'Inventory',
-                        style: CruType.largeTitle
-                            .copyWith(fontSize: 26)
-                            .tint(c.label),
-                      ),
-                    ),
-                    const SizedBox(height: CruSpace.s2),
-                    SizedBox(
-                      height: CruType.text.fontSize! * CruType.text.height!,
-                      child:
-                          subtitle ??
-                          const Align(
-                            alignment: Alignment.centerLeft,
-                            child: SkeletonBox(width: 130, height: 12),
-                          ),
-                    ),
-                  ],
-                ),
+      return PhonePageHeader(
+        title: 'Inventory',
+        line:
+            subtitle ??
+            SizedBox(
+              height: CruType.text.fontSize! * CruType.text.height!,
+              child: const Align(
+                alignment: Alignment.centerLeft,
+                child: SkeletonBox(width: 130, height: 12),
               ),
-              if (onSterilization != null) ...[
-                const SizedBox(width: CruSpace.s8),
-                CruSquareButton(
-                  icon: DentalIcons.shield,
-                  secondary: true,
-                  semanticLabel: 'Sterilization',
-                  tooltip: 'Sterilization',
-                  onPressed: onSterilization,
-                ),
-              ],
-              const SizedBox(width: CruSpace.s8),
-              CruSquareButton(
-                icon: InventoryIcons.camera,
-                secondary: true,
-                semanticLabel: 'Scan item or bill',
-                tooltip: 'Scan item',
-                onPressed: onScan,
-              ),
-            ],
-          ),
-          const SizedBox(height: CruSpace.s14),
-          CruButton(
-            label: 'Add item',
+            ),
+        actions: [
+          if (onSterilization != null)
+            (
+              icon: DentalIcons.shield,
+              label: 'Sterilization',
+              onTap: onSterilization,
+              primary: false,
+            ),
+          if (onScan != null)
+            (
+              icon: InventoryIcons.camera,
+              label: 'Scan item or bill',
+              onTap: onScan,
+              primary: false,
+            ),
+          (
             icon: CruIcons.plus,
-            expand: true,
-            onPressed: onAddItem,
+            label: 'Add item',
+            onTap: onAddItem,
+            primary: true,
           ),
         ],
       );

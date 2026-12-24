@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_totality.dart';
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
@@ -114,17 +115,17 @@ class _HomeopathyTotalityScreenState
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s12,
+                    horizontal: CruSpace.s16,
                     vertical: CruSpace.s8,
                   ),
                   child: Row(
                     children: [
-                      CruIconButton(
+                      FloatingRound(
                         icon: CruIcons.chevronLeft,
-                        onPressed: () => Navigator.pop(context),
-                        semanticLabel: 'Back',
+                        label: 'Back',
+                        onTap: () => Navigator.pop(context),
                       ),
-                      const SizedBox(width: CruSpace.s4),
+                      const SizedBox(width: CruSpace.s12),
                       Expanded(
                         child: Text(
                           'Totality',

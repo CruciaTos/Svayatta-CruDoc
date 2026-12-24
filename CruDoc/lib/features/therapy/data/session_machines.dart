@@ -97,6 +97,7 @@ class SessionMachineLog {
             params: const {},
             note: '',
           ),
+          'reason': ?(now.data['reasons'] as Map?)?[k],
           ...?_removed.remove(k),
           ...link,
         }, at: now.recordedAt),

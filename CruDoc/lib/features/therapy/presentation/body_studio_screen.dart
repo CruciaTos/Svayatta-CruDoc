@@ -11,12 +11,17 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/features/therapy/body/body_view.dart';
+import 'package:doctor_management_app/features/therapy/data/body_places.dart';
 import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
+import 'package:doctor_management_app/features/therapy/data/health_check.dart';
 import 'package:doctor_management_app/features/therapy/data/session_machines.dart';
 import 'package:doctor_management_app/features/therapy/data/session_supplies.dart';
+import 'package:doctor_management_app/features/therapy/data/treatment_safety.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/send_session_dialog.dart';
 import 'package:doctor_management_app/features/therapy/presentation/supplies_dialog.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/treatment_safety_view.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens the full-screen 3D body, on [visitId]'s session or today's.
@@ -50,6 +55,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
   late final BodySessionBook _book;
   late final SupplyStore _supplies = ref.read(supplyStoreProvider);
   late String? _key = widget.visitId;
+  late HealthCheck _health;
   bool _loaded = false;
   (bool, EdgeInsets)? _frame;
 
@@ -84,8 +90,55 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
   Future<void> _load() async {
     await _book.load();
     if (!mounted) return;
+    _health = await readHealthCheck(ref, widget.patient);
+    if (!mounted) return;
     _loaded = true;
+    _body.call('safety', safetyTable(_health));
     _show();
+  }
+
+  Future<void> _checkHealth() async {
+    if (!await showHealthCheck(context, ref, widget.patient) || !mounted) {
+      return;
+    }
+    _health = await readHealthCheck(ref, widget.patient);
+    if (mounted) _body.call('safety', safetyTable(_health));
+  }
+
+  /// A treatment the health check speaks against needs a reason before it is
+  /// written down.
+  Future<void> _treatments(
+    BodySession s,
+    List<Map<String, dynamic>> list,
+  ) async {
+    final had = {for (final t in s.treatments) t.key};
+    final keep = <Map<String, dynamic>>[], reasons = <String, String>{};
+    for (final t in list) {
+      final key = treatmentKey(t);
+      final safety = treatmentSafety(
+        _health,
+        t['id'] as String? ?? '',
+        BodyPlace.ofTreatment(t),
+      );
+      if (had.contains(key) || safety.level != SafetyLevel.avoid) {
+        keep.add(t);
+        continue;
+      }
+      final why = await askSafetyReason(
+        context,
+        treatment: SessionTreatment(t).name,
+        safety: safety,
+      );
+      if (!mounted) return;
+      if (why == null) continue;
+      reasons[key] = why;
+      keep.add(t);
+    }
+    _book.setTreatments(s, keep, reasons: reasons);
+    if (keep.length != list.length) return _show();
+    _body.keep('session', _payload(_session));
+    _showSupplies();
+    setState(() {});
   }
 
   bool get _canEdit =>
@@ -159,6 +212,10 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       unawaited(_editSupplies(list.firstOrNull));
       return;
     }
+    if (type == 'health') {
+      unawaited(_checkHealth());
+      return;
+    }
     final s = _session;
     // From here on it is this session, even if today gains a visit.
     _key = s.key;
@@ -168,10 +225,10 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       case 'exercises':
         _book.setExercises(s, list);
       case 'treatments':
-        _book.setTreatments(s, list);
+        unawaited(_treatments(s, list));
+        return;
     }
     _body.keep('session', _payload(_session));
-    if (type == 'treatments') _showSupplies();
     setState(() {});
   }
 

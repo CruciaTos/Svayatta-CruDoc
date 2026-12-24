@@ -26,7 +26,13 @@ const uses=(t,i)=>{const u=used?.[useKey(t)];return used&&(u||edit)?`<button cla
 /* what the patient had last time and does not have now: offered one by one, never added by itself */
 const hintE=()=>edit?last.exercises.filter(e=>!P.list.includes(e.exerciseId)&&ALL.some(a=>a.id===e.exerciseId&&a.def)):[];
 const hintT=()=>edit?last.treatments.filter(t=>TREATS.some(x=>x.id===t.id)&&!Q.list.some(q=>useKey(q)===useKey(t))):[];
-const hints=(l,k,text)=>l.length?`<h4>From last time, ${esc(last.title)}</h4>`+l.map((h,i)=>`<button class="line hint" data-${k}="${i}" aria-label="Add ${esc(h.name)}"><span><b>${esc(h.name)}</b><small>${esc(text(h))}</small></span><em>Add</em></button>`).join(''):'';
+const hints=(l,k,text)=>l.length?`<h4>From last time, ${esc(last.title)}</h4>`+l.map((h,i)=>`<button class="line hint" data-${k}="${i}" aria-label="Add ${esc(h.name)}"><span><b>${esc(h.name)}</b><small>${esc(text(h))}${k==='ht'?hook.safeTag(h):''}</small></span><em>Add</em></button>`).join(''):'';
+
+/* whether a treatment suits this patient, in the app's words. Nothing until the app has said */
+let safety=null;
+hook.safe=t=>{const m=safety?.at[t.id],i=m?.[`${t.area||t.near}|${t.side}`];return i==null?null:{level:safety.texts[i][0],text:safety.texts[i][1]}};
+hook.safeTag=t=>{const s=hook.safe(t);return s?.level==='avoid'?'<small class="stop">Do not use</small>':s?.level==='care'?'<small class="care">Take care</small>':''};
+hook.safeBox=t=>{const s=hook.safe(t);return s?`<div class="safe ${s.level}">${esc(s.text)}${s.level==='unknown'&&edit?'<button data-health>Check now</button>':''}</div>`:''};
 
 /* ---------- the card on the chart ---------- */
 const CH='<svg class="ch" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -42,7 +48,7 @@ hook.card=()=>{const K=$('#card');if(!K)return;const f=app.sel;K.scrollTop=0;
   K.innerHTML=`<div class="top"><h2>${title||'This session'}</h2><button class="nm"><b>${title||'This session'}${CH}</b><small>${sum||(hintE().length+hintT().length?'See what they had last time':edit?'Tap the body to add a finding':'Nothing recorded')}</small></button>${send&&sum.match(/exer|treat/)?'<button class="go" id="send">Send</button>':''}${choose?'<button class="go" id="other">Change</button>':''}</div>
   <div class="sec"><h3>Findings</h3></div>${F.map((f,i)=>line('f',i,label(S.byId.get(f.id)),[f.issue,f.pain?`Pain ${f.pain} of 10`:'',f.treat].filter(Boolean).join(' · '),`<em class="${f.status==='resolved'?'ok':f.status==='improving'?'':'bad'}">${STATUS[f.status]}</em>`)).join('')}${edit||!F.length?`<p class="note">${edit?'Tap a muscle, bone, ligament or nerve to add one.':'Nothing recorded.'}</p>`:''}
   <div class="sec"><h3>Exercises</h3>${edit?'<button data-go="exercise">Add</button>':''}</div>${P.list.map((id,i)=>line('e',i,ALL.find(x=>x.id===id).name,dose(ALL.find(x=>x.id===id)))).join('')||(hintE().length?'':'<p class="note">None yet.</p>')}${hints(hintE(),'he',h=>h.text)}
-  <div class="sec"><h3>Treatments</h3>${edit?'<button data-go="treat">Add</button>':''}</div>${Q.list.map((t,i)=>line('t',i,TREATS.find(x=>x.id===t.id).name,where(t))+uses(t,i)).join('')||(hintT().length?'':'<p class="note">None yet.</p>')}${hints(hintT(),'ht',where)}`;
+  <div class="sec"><h3>Treatments</h3>${edit?'<button data-go="treat">Add</button>':''}</div>${Q.list.map((t,i)=>line('t',i,TREATS.find(x=>x.id===t.id).name,where(t)+hook.safeTag(t))+uses(t,i)).join('')||(hintT().length?'':'<p class="note">None yet.</p>')}${hints(hintT(),'ht',where)}`;
   const snd=$('#send');if(snd)snd.onclick=()=>say({type:'send'});const oth=$('#other');if(oth)oth.onclick=()=>say({type:'sessions'});K.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>app.choose(F[+b.dataset.f]));
   K.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const id=P.list[+b.dataset.e];P.tab='plan';setMode('exercise');rows();open(id)});
   K.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{const t=Q.list[+b.dataset.t];Q.tab='plan';setMode('treat');T.openGiven(t)});
@@ -84,7 +90,7 @@ const view=v=>{$('#rail').toggleAttribute('data-open',v);$('#viewB').setAttribut
 $('#viewB').onclick=()=>view(!$('#rail').hasAttribute('data-open'));
 $('#gl').addEventListener('pointerdown',tidy,true);
 $$('#modes button').forEach(b=>b.addEventListener('click',()=>{tidy();if(b.dataset.mode==='exercise')rows()}));
-$('#stage').addEventListener('click',e=>{const c=s=>e.target.closest(s);if(c('#bar .nm,#card .nm'))more(!document.body.hasAttribute('data-more'));else if(c('#ls,#tls'))openList(!$('#list').hasAttribute('data-open'));else if(c('#list .nm'))openList(false);else if(c('#card .line:not(.hint),#card .x,#pt,#tsh'))tidy();else if(c('#out'))say({type:'back'})});
+$('#stage').addEventListener('click',e=>{const c=s=>e.target.closest(s);if(c('#bar .nm,#card .nm'))more(!document.body.hasAttribute('data-more'));else if(c('#ls,#tls'))openList(!$('#list').hasAttribute('data-open'));else if(c('#list .nm'))openList(false);else if(c('#card .line:not(.hint),#card .x,#pt,#tsh'))tidy();else if(c('[data-health]'))say({type:'health'});else if(c('#out'))say({type:'back'})});
 sliceBox({open:innerWidth>1180&&!mq.matches,redraw:T.step,reframe:()=>{if(hook.mode==='treat')T.shot(300)}});
 
 
@@ -97,6 +103,8 @@ window.body={
  frame(o){const r=document.documentElement.style;r.setProperty('--st',(o.top||0)+'px');r.setProperty('--sb',(o.bottom||0)+'px');choose=!!o.own;send=!!o.send;$('#out').hidden=!o.own;hook.card();fitted()},
  /* what the patient had last time: {title, exercises, treatments} */
  suggest(o){last=o;if(!app.sel)hook.card()},
+ /* whether each treatment suits this patient: {texts: [[level, text]], at: {treatment: {'area|side': index}}} */
+ safety(o){safety=o;if(!app.sel)hook.card();if(hook.mode==='treat'){T.rows();T.info()}},
  /* what each treatment used up: {key: text} */
  supplies(o){used=o;if(!app.sel)hook.card()},
  /* one session: its findings, exercises and treatments */

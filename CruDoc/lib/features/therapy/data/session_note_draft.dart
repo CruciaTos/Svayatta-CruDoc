@@ -43,6 +43,8 @@ String sessionNoteDraft(
         line(t.name, [
           t.where,
           settings[t.key] ?? '',
+          if (session.reasons[t.key] case final why?)
+            'given against the health check, because: $why',
           suppliesLine([
             for (final s in session.supplies[t.key] ?? const <Supply>[])
               if (!s.open) s,

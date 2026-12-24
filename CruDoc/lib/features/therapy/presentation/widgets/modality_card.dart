@@ -12,6 +12,7 @@ import 'package:doctor_management_app/features/therapy/domain/modality_models.da
 import 'package:doctor_management_app/features/therapy/presentation/treatment_demo_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/treatment_safety_view.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card: the electrotherapy and thermal treatments given,
@@ -47,45 +48,22 @@ class ModalityCard extends ConsumerWidget {
     ];
 
     return CruCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
       semanticLabel: 'Electrotherapy and modalities',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              CruIconTile(
-                icon: CruIcons.sparkleSingle,
-                tone: incomplete.isNotEmpty
-                    ? CruTileTone.amber
-                    : CruTileTone.neutral,
-              ),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Electrotherapy',
-                      style: CruType.headline.w600.tint(c.label),
-                    ),
-                    const SizedBox(height: CruSpace.s2),
-                    Text(
-                      apps.isEmpty
-                          ? 'TENS, IFT, ultrasound and the rest, with their '
-                                'settings'
-                          : (incomplete.isNotEmpty
-                                ? '${incomplete.length} logged without full '
-                                      'settings'
-                                : tally!),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: CruType.caption.tabular.tint(
-                        incomplete.isNotEmpty ? c.amberText : c.label2,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          PhysioCardHead(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.waveSine),
+            tone: PhysioTone.range,
+            title: 'Electrotherapy',
+            line: apps.isEmpty
+                ? 'TENS, IFT, ultrasound and the rest'
+                : (incomplete.isNotEmpty
+                      ? '${incomplete.length} logged without full settings'
+                      : tally!),
+            lineColor: incomplete.isNotEmpty ? c.amberText : null,
+            actions: [
               CruCapsuleButton(
                 label: 'Show',
                 semanticLabel: 'Show the patient a treatment',
@@ -101,7 +79,6 @@ class ModalityCard extends ConsumerWidget {
                       ),
                     ),
               ),
-              const SizedBox(width: CruSpace.s8),
               CruCapsuleButton(
                 label: apps.isEmpty ? 'Log' : '+ Log',
                 icon: apps.isEmpty ? CruIcons.plus : null,
@@ -394,15 +371,10 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
                 'reason': _reason.text.trim(),
               },
             )
-          : DentalRecord.create(
-              widget.patient.id,
-              RecKind.physioModality,
-              {
-                ...data,
-                if (_reason.text.trim().isNotEmpty)
-                  'reason': _reason.text.trim(),
-              },
-            ),
+          : DentalRecord.create(widget.patient.id, RecKind.physioModality, {
+              ...data,
+              if (_reason.text.trim().isNotEmpty) 'reason': _reason.text.trim(),
+            }),
     );
     if (mounted) Navigator.of(context).pop();
   }

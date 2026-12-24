@@ -6,26 +6,26 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/denta
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_assess_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
-import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 
 /// Bottom sheet listing the regions; opens the chosen region's screen.
 Future<void> pickRomRegion(BuildContext context, Patient patient) async {
-  final region = await showModalBottomSheet<RomRegion>(
-    context: context,
-    showDragHandle: true,
-    builder: (ctx) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
+  final region = await showPhysioForm<RomRegion>(
+    context,
+    Builder(
+      builder: (ctx) => PhysioFormSheet(
+        title: 'Which part?',
+        children: physioRows([
           for (final r in kRomRegions)
-            ListTile(
-              title: Text(r.label),
+            PhysioLinkRow(
+              label: r.label,
               onTap: () => Navigator.of(ctx).pop(r),
             ),
-        ],
+        ]),
       ),
     ),
+    tone: PhysioTone.range,
   );
   if (region == null || !context.mounted) return;
   openRomRegion(context, patient, region);
@@ -59,6 +59,7 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
   final Map<String, FocusNode> _focus = {};
   final _note = TextEditingController();
   bool _busy = false;
+  bool _strength = false;
 
   /// The saved assessment being edited, or null for a new one.
   DentalRecord? _editing;
@@ -161,7 +162,6 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
     final prev = history
         .where((a) => editDate == null || a.date.isBefore(editDate))
         .firstOrNull;
-    final since = prev == null ? '' : DentalFormat.shortDate(prev.date);
     final moves = widget.region.moves;
 
     String? delta(String move, String field, String unit) {
@@ -177,290 +177,312 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
       final now = _val(move, field);
       if (oldV == null || now == null) return null;
       final d = now - oldV;
-      return '${d > 0 ? '+' : ''}$d$unit since $since';
+      return d == 0 ? 'Same' : '${d > 0 ? '+' : ''}$d$unit';
     }
 
-    Widget field(
-      String move,
-      String field,
-      String label, {
-      required bool deg,
-      required bool last,
-    }) {
-      final d = delta(move, field, deg ? '°' : '');
-      return Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: CruSpace.s4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: CruType.micro.tint(c.label2)),
-              const SizedBox(height: CruSpace.s2),
-              TextField(
-                controller: _c(move, field),
-                focusNode: _f(move, field),
-                keyboardType: TextInputType.number,
-                textInputAction: last
-                    ? TextInputAction.done
-                    : TextInputAction.next,
-                inputFormatters: deg
-                    ? [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(3),
-                      ]
-                    : [
-                        FilteringTextInputFormatter.allow(RegExp('[0-5]')),
-                        LengthLimitingTextInputFormatter(1),
-                      ],
-                onChanged: (_) => setState(() {}),
-                style: CruType.body.tint(c.label),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  fillColor: c.inset,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: CruSpace.s8,
-                    vertical: CruSpace.s12,
+    // One thing at a time: how far first, then how strong.
+    Widget degrees(String move, String field, String side) => SizedBox(
+      width: 84,
+      child: Column(
+        children: [
+          Semantics(
+            label: '$move, $side, degrees',
+            child: TextField(
+              controller: _c(move, field),
+              focusNode: _f(move, field),
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              textInputAction: field == 'rDeg' && move == moves.last.name
+                  ? TextInputAction.done
+                  : TextInputAction.next,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(3),
+              ],
+              onChanged: (_) => setState(() {}),
+              style: CruType.headline.tabular.tint(c.label),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: c.inset,
+                hintText: '–',
+                hintStyle: CruType.headline.tint(c.label3),
+                suffixText: _val(move, field) == null ? null : '°',
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: CruSpace.s8,
+                  vertical: CruSpace.s12,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(CruRadius.control),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          if (delta(move, field, '°') case final d?)
+            Padding(
+              padding: const EdgeInsets.only(top: CruSpace.s4),
+              child: Text(d, style: CruType.caption.tabular.tint(c.label2)),
+            ),
+        ],
+      ),
+    );
+
+    Widget grades(String move, String field, String side) => Row(
+      children: [
+        SizedBox(
+          width: 48,
+          child: Text(side, style: CruType.text.tint(c.label2)),
+        ),
+        for (var g = 0; g <= 5; g++)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(left: CruSpace.s4),
+              child: Semantics(
+                selected: _val(move, field) == g,
+                child: CruPressable(
+                  semanticLabel: '$move, $side, strength $g of 5',
+                  // Tapping the grade again clears it back to not tested.
+                  onTap: () => setState(
+                    () => _c(move, field).text = _val(move, field) == g
+                        ? ''
+                        : '$g',
                   ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(CruRadius.control),
-                    borderSide: BorderSide.none,
+                  builder: (context, _) => AnimatedContainer(
+                    duration: CruMotion.of(context, CruMotion.fast),
+                    curve: CruMotion.curve,
+                    height: CruSize.control,
+                    alignment: Alignment.center,
+                    decoration: ShapeDecoration(
+                      color: _val(move, field) == g ? c.label : c.inset,
+                      shape: cruShape(CruRadius.control),
+                    ),
+                    child: Text(
+                      '$g',
+                      style: CruType.row.tabular.tint(
+                        _val(move, field) == g ? c.surface : c.label2,
+                      ),
+                    ),
                   ),
                 ),
               ),
-              SizedBox(
-                height: 16,
-                child: d == null
-                    ? null
-                    : FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(d, style: CruType.micro.tint(c.label2)),
-                      ),
-              ),
-            ],
+            ),
           ),
-        ),
-      );
-    }
+      ],
+    );
 
-    return MobileBackdropPage(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          scrolledUnderElevation: 0,
-
-          title: Text('${widget.region.label} · ${widget.patient.fullName}'),
+    final head = CruType.caption.w600.tint(c.label2);
+    return PhysioPageFrame(
+      tone: PhysioTone.range,
+      title: widget.region.label,
+      line: _editing == null
+          ? widget.patient.fullName
+          : 'Changing ${DentalFormat.date(_editing!.recordedAt)}',
+      pinned: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s16),
+        child: CruSegmentedControl<bool>(
+          expand: true,
+          segments: const [
+            CruSegment(false, 'Range'),
+            CruSegment(true, 'Strength'),
+          ],
+          selected: _strength,
+          onChanged: (v) {
+            FocusScope.of(context).unfocus();
+            setState(() => _strength = v);
+          },
         ),
-        body: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(CruSpace.s16),
-                children: [
-                  Text(
-                    'ACTIVE ROM (degrees) AND STRENGTH (MMT 0-5)',
-                    style: CruType.micro.w600.tint(c.label2),
-                  ),
-                  if (_editing != null) ...[
-                    const SizedBox(height: CruSpace.s8),
-                    Row(
+      ),
+      action: _busy ? 'Saving…' : 'Save',
+      onAction: _busy ? null : _save,
+      children: [
+        CruCard(
+          padding: const EdgeInsets.symmetric(
+            horizontal: CruSpace.s16,
+            vertical: CruSpace.s4,
+          ),
+          child: AnimatedSwitcher(
+            duration: CruMotion.of(context),
+            switchInCurve: CruMotion.curve,
+            switchOutCurve: CruMotion.curve,
+            layoutBuilder: (now, before) => Stack(children: [?now]),
+            child: Column(
+              key: ValueKey(_strength),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!_strength)
+                  Padding(
+                    padding: const EdgeInsets.only(top: CruSpace.s12),
+                    child: Row(
                       children: [
-                        Expanded(
+                        const Spacer(),
+                        SizedBox(
+                          width: 84,
                           child: Text(
-                            'Editing the assessment from ${DentalFormat.date(_editing!.recordedAt)}',
-                            style: CruType.caption.tint(c.label2),
+                            'Left',
+                            textAlign: TextAlign.center,
+                            style: head,
                           ),
                         ),
-                        CruCapsuleButton(
-                          label: 'New instead',
-                          onPressed: _stopEditing,
+                        const SizedBox(width: CruSpace.s8),
+                        SizedBox(
+                          width: 84,
+                          child: Text(
+                            'Right',
+                            textAlign: TextAlign.center,
+                            style: head,
+                          ),
                         ),
                       ],
                     ),
-                  ],
-                  const SizedBox(height: CruSpace.s8),
+                  ),
+                ...physioRows([
                   for (final m in moves)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                      child: CruCard(
-                        padding: const EdgeInsets.all(CruSpace.s12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: CruSpace.s12,
+                      ),
+                      child: _strength
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  m.name,
+                                  style: CruType.body.w600.tint(c.label),
+                                ),
+                                const SizedBox(height: CruSpace.s8),
+                                grades(m.name, 'lMmt', 'Left'),
+                                const SizedBox(height: CruSpace.s6),
+                                grades(m.name, 'rMmt', 'Right'),
+                              ],
+                            )
+                          : Row(
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    m.name,
-                                    style: CruType.body.w600.tint(c.label),
-                                  ),
-                                ),
-                                Text(
-                                  'normal ${m.normal}°',
-                                  style: CruType.micro.tint(c.label3),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: CruSpace.s8),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                field(
-                                  m.name,
-                                  'lDeg',
-                                  'L °',
-                                  deg: true,
-                                  last: false,
-                                ),
-                                field(
-                                  m.name,
-                                  'rDeg',
-                                  'R °',
-                                  deg: true,
-                                  last: false,
-                                ),
-                                field(
-                                  m.name,
-                                  'lMmt',
-                                  'L /5',
-                                  deg: false,
-                                  last: false,
-                                ),
-                                field(
-                                  m.name,
-                                  'rMmt',
-                                  'R /5',
-                                  deg: false,
-                                  last: m == moves.last,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: CruSpace.s4),
-                  CruMoreFields(
-                    label: 'Note',
-                    open: _note.text.isNotEmpty,
-                    children: [
-                      CruTextField(
-                        label: 'Note',
-                        controller: _note,
-                        optional: true,
-                      ),
-                    ],
-                  ),
-                  if (history.isNotEmpty) ...[
-                    const SizedBox(height: CruSpace.s24),
-                    Text(
-                      'EARLIER ASSESSMENTS (TAP TO EDIT)',
-                      style: CruType.micro.w600.tint(c.label2),
-                    ),
-                    const SizedBox(height: CruSpace.s8),
-                    for (final a in history)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                        child: CruCard(
-                          padding: const EdgeInsets.fromLTRB(
-                            CruSpace.s16,
-                            CruSpace.s12,
-                            CruSpace.s4,
-                            CruSpace.s12,
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(
-                                    CruRadius.control,
-                                  ),
-                                  onTap: () => _load(a),
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        DentalFormat.date(a.date),
+                                        m.name,
                                         style: CruType.body.w600.tint(c.label),
                                       ),
-                                      const SizedBox(height: CruSpace.s4),
-                                      for (final r in a.rows)
-                                        Text(
-                                          _rowText(r),
-                                          style: CruType.caption.tint(c.label2),
+                                      Text(
+                                        'Normal ${m.normal}°',
+                                        style: CruType.caption.tabular.tint(
+                                          c.label2,
                                         ),
-                                      if (a.note.isNotEmpty)
-                                        Text(
-                                          a.note,
-                                          style: CruType.caption.tint(c.label2),
-                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: 'Delete',
-                                icon: Icon(
-                                  PhosphorIconsRegular.trash,
-                                  size: 20,
-                                  color: c.label2,
+                                degrees(m.name, 'lDeg', 'left'),
+                                const SizedBox(width: CruSpace.s8),
+                                degrees(m.name, 'rDeg', 'right'),
+                              ],
+                            ),
+                    ),
+                ]),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: CruSpace.s16),
+        CruMoreFields(
+          label: 'Note',
+          open: _note.text.isNotEmpty,
+          children: [
+            CruTextField(label: 'Note', controller: _note, optional: true),
+          ],
+        ),
+        if (_editing != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: CruLink(
+              label: 'Start a new one instead',
+              onPressed: _stopEditing,
+            ),
+          ),
+        if (history.isNotEmpty) ...[
+          const PhysioHeading('Earlier'),
+          CruCard(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s16,
+              CruSpace.s4,
+              CruSpace.s4,
+              CruSpace.s4,
+            ),
+            child: Column(
+              children: physioRows([
+                for (final a in history)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: CruPressable(
+                          semanticLabel: 'Change ${DentalFormat.date(a.date)}',
+                          onTap: () => _load(a),
+                          builder: (context, _) => Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: CruSpace.s12,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  DentalFormat.date(a.date),
+                                  style: CruType.body.w600.tabular.tint(
+                                    c.label,
+                                  ),
                                 ),
-                                onPressed: () async {
-                                  final ok = await confirmDental(
-                                    context,
-                                    title: 'Delete this assessment?',
-                                    body:
-                                        'The ${widget.region.label.toLowerCase()} assessment from ${DentalFormat.date(a.date)} will be removed.',
-                                    action: 'Delete',
-                                  );
-                                  if (!ok) return;
-                                  if (_editing?.id == a.record.id) {
-                                    _stopEditing();
-                                  }
-                                  await deleteDentalRecord(ref, a.record);
-                                },
-                              ),
-                            ],
+                                for (final t in [
+                                  for (final r in a.rows) _rowText(r),
+                                  if (a.note.isNotEmpty) a.note,
+                                ])
+                                  Text(
+                                    t,
+                                    style: CruType.text.tabular.tint(c.label2),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                  ],
-                ],
-              ),
+                      IconButton(
+                        tooltip: 'Delete',
+                        icon: Icon(
+                          PhosphorIconsRegular.trash,
+                          size: 20,
+                          color: c.label2,
+                        ),
+                        onPressed: () async {
+                          final ok = await confirmDental(
+                            context,
+                            title: 'Delete this assessment?',
+                            body:
+                                'The ${widget.region.label.toLowerCase()} assessment from ${DentalFormat.date(a.date)} will be removed.',
+                            action: 'Delete',
+                          );
+                          if (!ok) return;
+                          if (_editing?.id == a.record.id) _stopEditing();
+                          await deleteDentalRecord(ref, a.record);
+                        },
+                      ),
+                    ],
+                  ),
+              ]),
             ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.all(CruSpace.s16),
-                child: CruButton(
-                  label: _editing != null
-                      ? 'Update assessment'
-                      : 'Save assessment',
-                  expand: true,
-                  onPressed: _busy ? null : _save,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        ],
+      ],
     );
   }
 }
 
+/// "Flexion: left 120° 4/5, right 135° 5/5".
 String _rowText(RomRow r) {
-  String pair(String unit, int? l, int? rt) =>
-      (l == null && rt == null) ? '' : '${l ?? '-'}/${rt ?? '-'}$unit';
-  final deg = pair('°', r.lDeg, r.rDeg);
-  final mmt = pair('', r.lMmt, r.rMmt);
-  return [
-    r.move,
-    if (deg.isNotEmpty) 'ROM L/R $deg',
-    if (mmt.isNotEmpty) 'MMT L/R $mmt',
-  ].join(' · ');
+  String side(String name, int? deg, int? mmt) => deg == null && mmt == null
+      ? ''
+      : [name, if (deg != null) '$deg°', if (mmt != null) '$mmt/5'].join(' ');
+  return '${r.move}: '
+      '${[side('left', r.lDeg, r.lMmt), side('right', r.rDeg, r.rMmt)].where((t) => t.isNotEmpty).join(', ')}';
 }

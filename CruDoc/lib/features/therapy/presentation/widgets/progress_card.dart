@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/therapy/presentation/discharge_su
 import 'package:doctor_management_app/features/therapy/presentation/patient_outcome_share.dart';
 import 'package:doctor_management_app/features/therapy/presentation/progress_report.dart';
 import 'package:doctor_management_app/features/therapy/presentation/progress_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card for physiotherapists: pain and function over time.
@@ -34,6 +35,7 @@ class ProgressCard extends ConsumerWidget {
         entries.length > 1 && a != b ? '$label $a → $b' : '$label $b';
 
     return CruCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
       child: InkWell(
         borderRadius: BorderRadius.circular(CruRadius.control),
         onTap: () => Navigator.of(context, rootNavigator: true).push(
@@ -44,40 +46,14 @@ class ProgressCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: c.inset,
-                    borderRadius: BorderRadius.circular(CruRadius.control),
-                  ),
-                  child: Icon(
-                    PhosphorIconsRegular.chartLine,
-                    size: 18,
-                    color: c.label2,
-                  ),
-                ),
-                const SizedBox(width: CruSpace.s12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Progress',
-                        style: CruType.headline.w600.tint(c.label),
-                      ),
-                      const SizedBox(height: CruSpace.s2),
-                      Text(
-                        last == null
-                            ? 'Track pain and daily function'
-                            : '${entries.length} score${entries.length == 1 ? '' : 's'} · ${DentalFormat.date(last.date)}',
-                        style: CruType.caption.tint(c.label2),
-                      ),
-                    ],
-                  ),
-                ),
+            PhysioCardHead(
+              icon: const CruIconData.glyph(PhosphorIconsRegular.chartLineUp),
+              tone: PhysioTone.opinion,
+              title: 'Progress',
+              line: last == null
+                  ? 'Track pain and daily function'
+                  : '${entries.length} score${entries.length == 1 ? '' : 's'}, ${DentalFormat.date(last.date)}',
+              actions: [
                 if (last != null) ...[
                   CruCapsuleButton(
                     label: 'Report',
@@ -93,7 +69,6 @@ class ProgressCard extends ConsumerWidget {
                       }
                     },
                   ),
-                  const SizedBox(width: CruSpace.s8),
                   // The patient's own copy, next to the clinician's one.
                   CruCapsuleButton(
                     label: 'For patient',
@@ -109,7 +84,6 @@ class ProgressCard extends ConsumerWidget {
                       }
                     },
                   ),
-                  const SizedBox(width: CruSpace.s8),
                   CruCapsuleButton(
                     label: 'Discharge',
                     icon: CruIcons.fileText,
@@ -124,7 +98,6 @@ class ProgressCard extends ConsumerWidget {
                       }
                     },
                   ),
-                  const SizedBox(width: CruSpace.s8),
                 ],
                 CruCapsuleButton(
                   label: last == null ? 'Log first score' : 'Log',

@@ -6,115 +6,59 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/data/neuro_screen.dart';
 import 'package:doctor_management_app/features/therapy/domain/neuro_screen_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// Patient Details card: the neurological screen, and what it points at.
+/// The latest screen of each region: a patient may have both limbs screened,
+/// and the newer one must not hide the other.
+Map<NeuroRegion, NeuroScreen> latestNeuro(Iterable<DentalRecord> records) {
+  final latest = <NeuroRegion, NeuroScreen>{};
+  for (final s in neuroScreens(records)) {
+    latest.putIfAbsent(s.region, () => s);
+  }
+  return latest;
+}
+
+/// The neurological screens done, and what each points at.
 ///
 /// Amber, never red, when something points above the nerve root. Red in
 /// CruDoc belongs to allergies and the red-flag banner, and a screen finding
 /// is a reason to refer rather than a reason to stop everything on the spot
 /// — the actual stop-now questions live in the screening module.
-class NeuroScreenCard extends ConsumerWidget {
-  const NeuroScreenCard({super.key, required this.patient});
+class NeuroSheet extends ConsumerWidget {
+  const NeuroSheet({super.key, required this.patient});
 
   final Patient patient;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.cru;
-    final recs = ref.watch(
-      patientRecordsProvider((
-        patientId: patient.id,
-        kind: RecKind.physioNeuroScreen,
-      )),
+    final latest = latestNeuro(
+      ref
+              .watch(
+                patientRecordsProvider((
+                  patientId: patient.id,
+                  kind: RecKind.physioNeuroScreen,
+                )),
+              )
+              .value ??
+          const [],
     );
-    final screens = neuroScreens(recs.value ?? const <DentalRecord>[]);
-
-    // The latest screen of each region: a patient may have both limbs
-    // screened, and the newer one must not hide the other.
-    final latest = <NeuroRegion, NeuroScreen>{};
-    for (final s in screens) {
-      latest.putIfAbsent(s.region, () => s);
-    }
-    final concern = latest.values.any((s) => s.hasUpperMotorConcern);
-
-    return CruCard(
-      semanticLabel: 'Neurological screen',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              CruIconTile(
-                icon: CruIcons.scan,
-                tone: concern ? CruTileTone.amber : CruTileTone.neutral,
-              ),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Neuro screen',
-                      style: CruType.headline.w600.tint(c.label),
-                    ),
-                    const SizedBox(height: CruSpace.s2),
-                    Text(
-                      latest.isEmpty
-                          ? 'Power, sensation and reflexes by level'
-                          : '${latest.length} region'
-                                '${latest.length == 1 ? '' : 's'} screened',
-                      style: CruType.caption.tabular.tint(c.label2),
-                    ),
-                  ],
-                ),
-              ),
-              CruCapsuleButton(
-                label: latest.isEmpty ? 'Screen' : '+ Screen',
-                icon: latest.isEmpty ? CruIcons.plus : null,
-                onPressed: () => pickNeuroRegion(context, ref, patient),
-              ),
-            ],
-          ),
-          for (final region in NeuroRegion.values)
-            if (latest[region] case final s?)
-              InkWell(
-                borderRadius: BorderRadius.circular(CruRadius.control),
-                onTap: () =>
-                    showNeuroScreenSheet(context, ref, patient, region, s),
-                child: Padding(
-                  padding: const EdgeInsets.only(top: CruSpace.s12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              region.label,
-                              style: CruType.body.w600.tint(c.label),
-                            ),
-                            Text(
-                              neuroScreenSummary(s),
-                              style: CruType.caption.tint(
-                                s.hasUpperMotorConcern ? c.amberText : c.label2,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: CruSpace.s12),
-                      Text(
-                        DentalFormat.date(s.date),
-                        style: CruType.caption.tabular.tint(c.label3),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-        ],
-      ),
+    return PhysioFormSheet(
+      title: 'Neuro screen',
+      action: 'Screen again',
+      onAction: () => pickNeuroRegion(context, ref, patient),
+      children: physioRows([
+        for (final region in NeuroRegion.values)
+          if (latest[region] case final s?)
+            PhysioLinkRow(
+              label: region.label,
+              line: neuroScreenSummary(s),
+              lineColor: s.hasUpperMotorConcern ? context.cru.amberText : null,
+              value: DentalFormat.date(s.date),
+              onTap: () =>
+                  showNeuroScreenSheet(context, ref, patient, region, s),
+            ),
+      ]),
     );
   }
 }
@@ -125,50 +69,22 @@ Future<void> pickNeuroRegion(
   WidgetRef ref,
   Patient patient,
 ) async {
-  final region = await showModalBottomSheet<NeuroRegion>(
-    context: context,
-    showDragHandle: true,
-    builder: (ctx) {
-      final c = ctx.cru;
-      return SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            CruSpace.s16,
-            0,
-            CruSpace.s16,
-            CruSpace.s16,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Which limb?', style: CruType.headline.tint(c.label)),
-              const SizedBox(height: CruSpace.s16),
-              for (final r in NeuroRegion.values)
-                InkWell(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                  onTap: () => Navigator.of(ctx).pop(r),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(r.label, style: CruType.body.w600.tint(c.label)),
-                        Text(
-                          '${r.subtitle} · '
-                          '${neuroLevelsOf(r).length} levels',
-                          style: CruType.caption.tint(c.label2),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      );
-    },
+  final region = await showPhysioForm<NeuroRegion>(
+    context,
+    Builder(
+      builder: (ctx) => PhysioFormSheet(
+        title: 'Which limb?',
+        children: physioRows([
+          for (final r in NeuroRegion.values)
+            PhysioLinkRow(
+              label: r.label,
+              line: '${r.subtitle}, ${neuroLevelsOf(r).length} levels',
+              onTap: () => Navigator.of(ctx).pop(r),
+            ),
+        ]),
+      ),
+    ),
+    tone: PhysioTone.nerves,
   );
   if (region == null || !context.mounted) return;
   await showNeuroScreenSheet(context, ref, patient, region, null);
@@ -181,12 +97,10 @@ Future<void> showNeuroScreenSheet(
   Patient patient,
   NeuroRegion region,
   NeuroScreen? existing,
-) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  showDragHandle: true,
-  builder: (_) =>
-      _NeuroSheet(patient: patient, region: region, existing: existing),
+) => showPhysioForm<void>(
+  context,
+  _NeuroSheet(patient: patient, region: region, existing: existing),
+  tone: PhysioTone.nerves,
 );
 
 class _NeuroSheet extends ConsumerStatefulWidget {
@@ -281,149 +195,71 @@ class _NeuroSheetState extends ConsumerState<_NeuroSheet> {
       ),
     );
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          CruSpace.s16,
-          0,
-          CruSpace.s16,
-          CruSpace.s16,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '${widget.region.label} neuro screen',
-              style: CruType.headline.tint(c.label),
-            ),
-            const SizedBox(height: CruSpace.s4),
-            Text(
-              'Leave anything you did not test blank. Not tested and normal '
-              'are different answers.',
-              style: CruType.caption.tint(c.label2),
-            ),
-            const SizedBox(height: CruSpace.s12),
-            CruSegmentedControl<NeuroSide>(
-              segments: const [
-                CruSegment(NeuroSide.left, 'Left'),
-                CruSegment(NeuroSide.right, 'Right'),
-              ],
-              selected: _side,
-              onChanged: (s) => setState(() => _side = s),
-            ),
-            const SizedBox(height: CruSpace.s16),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final level in levels)
-                      _LevelBlock(
-                        level: level,
-                        finding: _of(level.id),
-                        onChanged: (f) => _set(level.id, f),
-                      ),
-                    const SizedBox(height: CruSpace.s8),
-                    Text(
-                      'SIGNS ABOVE THE NERVE ROOT',
-                      style: CruType.groupLabel.tint(c.label2),
-                    ),
-                    const SizedBox(height: CruSpace.s4),
-                    Text(
-                      'Present on either side. One of these changes the '
-                      'plan whatever the levels showed.',
-                      style: CruType.caption.tint(c.label3),
-                    ),
-                    const SizedBox(height: CruSpace.s8),
-                    for (final sign in kUpperMotorSigns)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: CruSpace.s8),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(
-                            CruRadius.control,
-                          ),
-                          onTap: () => setState(() {
-                            if (!_signs.remove(sign.id)) _signs.add(sign.id);
-                          }),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(
-                                _signs.contains(sign.id)
-                                    ? PhosphorIconsFill.checkSquare
-                                    : PhosphorIconsRegular.square,
-                                size: 20,
-                                color: _signs.contains(sign.id)
-                                    ? c.amberText
-                                    : c.label3,
-                              ),
-                              const SizedBox(width: CruSpace.s8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      sign.label,
-                                      style: CruType.callout.tint(c.label),
-                                    ),
-                                    Text(
-                                      sign.how,
-                                      style: CruType.caption.tint(c.label3),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: CruSpace.s8),
-                    // Said once, pointing at where the stop-now questions
-                    // actually live rather than asking them again here.
-                    Text(
-                      'Bladder or bowel change, saddle numbness, worsening '
-                      'weakness and symptoms down both legs are in the red '
-                      'and yellow flag screening, not here.',
-                      style: CruType.caption.tint(c.label3),
-                    ),
-                    const SizedBox(height: CruSpace.s12),
-                    CruTextField(
-                      label: 'Note',
-                      controller: _note,
-                      hint: 'Anything that affected the testing',
-                      optional: true,
-                      maxLines: 2,
-                      textCapitalization: TextCapitalization.sentences,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: CruSpace.s12),
-            Container(
-              padding: const EdgeInsets.all(CruSpace.s12),
-              decoration: BoxDecoration(
-                color: preview.hasUpperMotorConcern ? c.amberTint : c.inset,
-                borderRadius: BorderRadius.circular(CruRadius.control),
-              ),
-              child: Text(
-                neuroScreenSummary(preview),
-                style: CruType.caption.tint(
-                  preview.hasUpperMotorConcern ? c.amberText : c.label,
-                ),
-              ),
-            ),
-            const SizedBox(height: CruSpace.s12),
-            CruButton(
-              label: _saving ? 'Saving…' : 'Save screen',
-              expand: true,
-              onPressed: _saving ? null : _save,
-            ),
-          ],
-        ),
+    return PhysioFormSheet(
+      title: '${widget.region.label} neuro screen',
+      line: 'Leave what you did not test blank',
+      pinned: CruSegmentedControl<NeuroSide>(
+        expand: true,
+        segments: const [
+          CruSegment(NeuroSide.left, 'Left'),
+          CruSegment(NeuroSide.right, 'Right'),
+        ],
+        selected: _side,
+        onChanged: (s) => setState(() => _side = s),
       ),
+      action: _saving ? 'Saving…' : 'Save',
+      onAction: _saving ? null : _save,
+      children: [
+        ...physioRows([
+          for (final level in levels)
+            _LevelBlock(
+              level: level,
+              finding: _of(level.id),
+              onChanged: (f) => _set(level.id, f),
+            ),
+        ]),
+        const SizedBox(height: CruSpace.s24),
+        Text(
+          'Signs above the nerve root',
+          style: CruType.headline.tint(c.label),
+        ),
+        const SizedBox(height: CruSpace.s4),
+        Text(
+          'On either side. One of these changes the plan. Bladder, bowel and '
+          'saddle numbness are asked in the screening.',
+          style: CruType.caption.tint(c.label2),
+        ),
+        const SizedBox(height: CruSpace.s8),
+        ...physioRows([
+          for (final sign in kUpperMotorSigns)
+            PhysioCheckRow(
+              label: sign.label,
+              line: sign.how,
+              selected: _signs.contains(sign.id),
+              onTap: () => setState(() {
+                if (!_signs.remove(sign.id)) _signs.add(sign.id);
+              }),
+            ),
+        ]),
+        const SizedBox(height: CruSpace.s16),
+        CruTextField(
+          label: 'Note',
+          controller: _note,
+          hint: 'Anything that affected the testing',
+          optional: true,
+          maxLines: 2,
+          textCapitalization: TextCapitalization.sentences,
+        ),
+        if (preview.started) ...[
+          const SizedBox(height: CruSpace.s16),
+          Text(
+            neuroScreenSummary(preview),
+            style: CruType.callout.w600.tint(
+              preview.hasUpperMotorConcern ? c.amberText : c.label,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -445,16 +281,13 @@ class _LevelBlock extends StatelessWidget {
     final c = context.cru;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: CruSpace.s16),
+      padding: const EdgeInsets.symmetric(vertical: CruSpace.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text(
-                level.label,
-                style: CruType.callout.w600.tabular.tint(c.label),
-              ),
+              Text(level.label, style: CruType.headline.tabular.tint(c.label)),
               const SizedBox(width: CruSpace.s8),
               if (finding.isInvolved)
                 CruPill(
@@ -472,7 +305,7 @@ class _LevelBlock extends StatelessWidget {
             children: [
               SizedBox(
                 width: 64,
-                child: Text('Power', style: CruType.caption.tint(c.label3)),
+                child: Text('Power', style: CruType.caption.tint(c.label2)),
               ),
               Expanded(
                 child: Wrap(
@@ -480,10 +313,9 @@ class _LevelBlock extends StatelessWidget {
                   runSpacing: CruSpace.s6,
                   children: [
                     for (var g = 5; g >= 0; g--)
-                      DentalChoiceChip(
+                      PhysioChip(
                         label: '$g',
                         selected: finding.power == g,
-                        tabular: true,
                         onTap: () => onChanged(
                           NeuroLevelFinding(
                             levelId: finding.levelId,
@@ -504,7 +336,7 @@ class _LevelBlock extends StatelessWidget {
           const SizedBox(height: CruSpace.s8),
 
           // Sensation.
-          Text(level.sensationArea, style: CruType.caption.tint(c.label3)),
+          Text(level.sensationArea, style: CruType.caption.tint(c.label2)),
           const SizedBox(height: CruSpace.s4),
           Wrap(
             spacing: CruSpace.s6,
@@ -512,7 +344,7 @@ class _LevelBlock extends StatelessWidget {
             children: [
               for (final r in SensationResult.values)
                 if (r != SensationResult.notTested)
-                  DentalChoiceChip(
+                  PhysioChip(
                     label: r.label,
                     selected: finding.sensation == r,
                     onTap: () => onChanged(
@@ -535,7 +367,7 @@ class _LevelBlock extends StatelessWidget {
             const SizedBox(height: CruSpace.s8),
             Text(
               '${level.reflex} reflex',
-              style: CruType.caption.tint(c.label3),
+              style: CruType.caption.tint(c.label2),
             ),
             const SizedBox(height: CruSpace.s4),
             Wrap(
@@ -544,7 +376,7 @@ class _LevelBlock extends StatelessWidget {
               children: [
                 for (final r in ReflexResult.values)
                   if (r != ReflexResult.notTested)
-                    DentalChoiceChip(
+                    PhysioChip(
                       label: r.label,
                       selected: finding.reflex == r,
                       onTap: () => onChanged(

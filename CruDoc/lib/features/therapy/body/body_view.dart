@@ -205,8 +205,11 @@ class _BodyViewState extends State<BodyView> {
       'mid': hex(c.amberText),
       'ok': hex(c.greenText),
       'stop': hex(c.redText),
-      'top': hex(c.inset),
-      'bottom': hex(Color.lerp(c.inset, c.track, 0.6)!),
+      // The full screen lights its own stage.
+      'top': hex(widget.studio ? c.inset : c.accentTint),
+      'bottom': hex(
+        widget.studio ? Color.lerp(c.inset, c.track, 0.6)! : c.surface,
+      ),
       if (widget.studio) ...{
         'inset': hex(c.inset),
         'line': hex(c.track),

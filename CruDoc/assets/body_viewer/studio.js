@@ -3,8 +3,8 @@
    positions and the physio's picks cross over, never who the patient is. */
 const say=m=>window.flutter_inappwebview?.callHandler?window.flutter_inappwebview.callHandler('body',JSON.stringify(m)):(window.said??=[]).push(m);
 try{
-const {hook,app,stage3:S,PAD,setGround}=await import('./app.js');
-const {setMode,P,open,rows,info,bar,ALL,dose,given}=await import('./play.js');
+const {hook,app,stage3:S,PAD,setGround,tintGround}=await import('./app.js');
+const {setMode,P,open,rows,info,bar,ALL,dose,given,art,fill}=await import('./play.js');
 const T=await import('./treat.js');
 const {sliceBox}=await import('./slice.js');
 const {TREATS,GROUPS,AREAS}=await import('./treats.js');
@@ -26,16 +26,19 @@ const uses=(t,i)=>{const u=used?.[useKey(t)];return used&&(u||edit)?`<button cla
 /* what the patient had last time and does not have now: offered one by one, never added by itself */
 const hintE=()=>edit?last.exercises.filter(e=>!P.list.includes(e.exerciseId)&&ALL.some(a=>a.id===e.exerciseId&&a.def)):[];
 const hintT=()=>edit?last.treatments.filter(t=>TREATS.some(x=>x.id===t.id)&&!Q.list.some(q=>useKey(q)===useKey(t))):[];
-const hints=(l,k,text)=>l.length?`<h4>From last time, ${esc(last.title)}</h4>`+l.map((h,i)=>`<button class="line hint" data-${k}="${i}" aria-label="Add ${esc(h.name)}"><span><b>${esc(h.name)}</b><small>${esc(text(h))}${k==='ht'?hook.safeTag(h):''}</small></span><em>Add</em></button>`).join(''):'';
+const hints=(l,k,text)=>l.length?`<h4>From last time, ${esc(last.title)}</h4>`+l.map((h,i)=>`<button class="line hint" data-${k}="${i}" aria-label="Add ${esc(h.name)}">${art(h.exerciseId||h.id)}<span><b>${esc(h.name)}</b><small>${esc(text(h))}${k==='ht'?hook.safeTag(h):''}</small></span><em>Add</em></button>`).join(''):'';
 
 /* whether a treatment suits this patient, in the app's words. Nothing until the app has said */
 let safety=null;
 hook.safe=t=>{const m=safety?.at[t.id],i=m?.[`${t.area||t.near}|${t.side}`];return i==null?null:{level:safety.texts[i][0],text:safety.texts[i][1]}};
 hook.safeTag=t=>{const s=hook.safe(t);return s?.level==='avoid'?'<small class="stop">Do not use</small>':s?.level==='care'?'<small class="care">Take care</small>':''};
-hook.safeBox=t=>{const s=hook.safe(t);return s?`<div class="safe ${s.level}">${esc(s.text)}${s.level==='unknown'&&edit?'<button data-health>Check now</button>':''}</div>`:''};
+hook.safeBox=t=>{const s=hook.safe(t);return s?`<div class="safe ${s.level}"><span>${esc(s.text)}</span>${s.level==='unknown'&&edit?'<button data-health>Check</button>':''}</div>`:''};
 
 /* ---------- the card on the chart ---------- */
 const CH='<svg class="ch" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const BODY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="2"/><path d="M4 9.5c3 1 5 1.300 8 1.300s5-.3 8-1.300M12 10.800v3.700M12 14.500L8 21M12 14.500L16 21"/></svg>';
+const CAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.500" width="16" height="14.500" rx="3"/><path d="M4 10h16M8.500 3.500v3.500M15.500 3.500v3.500"/></svg>';
+const SEND='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 7.500L12 3.500l4 4M6 11.500v7A1.500 1.500 0 0 0 7.500 20h9a1.500 1.500 0 0 0 1.500-1.500v-7"/></svg>';
 const X='<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const changed=()=>{app.paint();app.tags();hook.card();saveFindings()};
 /* the card keeps its place, so several can be taken in a row */
@@ -43,22 +46,22 @@ const took=()=>{const y=$('#card').scrollTop;hook.listed();hook.card();$('#card'
 /* a tapped part becomes a finding with the first thing said about it */
 const make=f=>{if(app.find.includes(f))return f;f.status??='affected';f.issue??='';f.pain??=0;app.find.push(f);return f};
 hook.card=()=>{const K=$('#card');if(!K)return;const f=app.sel;K.scrollTop=0;
- if(!f){const F=app.find,line=(k,i,b,s,e='')=>`<button class="line" data-${k}="${i}"><span><b>${b}</b>${s?`<small>${s}</small>`:''}</span>${e}</button>`;
+ if(!f){const F=app.find,line=(k,i,b,s,e='',pic='')=>`<button class="line" data-${k}="${i}">${pic}<span><b>${b}</b>${s?`<small>${s}</small>`:''}</span>${e}</button>`;
   const n=(l,w)=>l.length?`${l.length} ${w}${l.length>1?'s':''}`:'',sum=[n(F,'finding'),n(P.list,'exercise'),n(Q.list,'treatment')].filter(Boolean).join(', ');
-  K.innerHTML=`<div class="top"><h2>${title||'This session'}</h2><button class="nm"><b>${title||'This session'}${CH}</b><small>${sum||(hintE().length+hintT().length?'See what they had last time':edit?'Tap the body to add a finding':'Nothing recorded')}</small></button>${send&&sum.match(/exer|treat/)?'<button class="go" id="send">Send</button>':''}${choose?'<button class="go" id="other">Change</button>':''}</div>
+  K.innerHTML=`<div class="top"><h2>${title||'This session'}</h2><button class="nm">${P.list[0]||Q.list[0]?art(P.list[0]||Q.list[0].id):`<i class="art none">${BODY}</i>`}<span><b>${title||'This session'}${CH}</b><small>${sum||(hintE().length+hintT().length?'See what they had last time':edit?'Tap the body to add a finding':'Nothing recorded')}</small></span></button>${choose?`<button class="ico" id="other" aria-label="Change session">${CAL}</button>`:''}${send&&sum.match(/exer|treat/)?`<button class="ico put" id="send" aria-label="Send to the patient">${SEND}</button>`:''}</div>
   <div class="sec"><h3>Findings</h3></div>${F.map((f,i)=>line('f',i,label(S.byId.get(f.id)),[f.issue,f.pain?`Pain ${f.pain} of 10`:'',f.treat].filter(Boolean).join(' · '),`<em class="${f.status==='resolved'?'ok':f.status==='improving'?'':'bad'}">${STATUS[f.status]}</em>`)).join('')}${edit||!F.length?`<p class="note">${edit?'Tap a muscle, bone, ligament or nerve to add one.':'Nothing recorded.'}</p>`:''}
-  <div class="sec"><h3>Exercises</h3>${edit?'<button data-go="exercise">Add</button>':''}</div>${P.list.map((id,i)=>line('e',i,ALL.find(x=>x.id===id).name,dose(ALL.find(x=>x.id===id)))).join('')||(hintE().length?'':'<p class="note">None yet.</p>')}${hints(hintE(),'he',h=>h.text)}
-  <div class="sec"><h3>Treatments</h3>${edit?'<button data-go="treat">Add</button>':''}</div>${Q.list.map((t,i)=>line('t',i,TREATS.find(x=>x.id===t.id).name,where(t)+hook.safeTag(t))+uses(t,i)).join('')||(hintT().length?'':'<p class="note">None yet.</p>')}${hints(hintT(),'ht',where)}`;
+  <div class="sec"><h3>Exercises</h3>${edit?'<button data-go="exercise">Add</button>':''}</div>${P.list.map((id,i)=>line('e',i,ALL.find(x=>x.id===id).name,dose(ALL.find(x=>x.id===id)),'',art(id))).join('')||(hintE().length?'':'<p class="note">None yet.</p>')}${hints(hintE(),'he',h=>h.text)}
+  <div class="sec"><h3>Treatments</h3>${edit?'<button data-go="treat">Add</button>':''}</div>${Q.list.map((t,i)=>line('t',i,TREATS.find(x=>x.id===t.id).name,where(t)+hook.safeTag(t),'',art(t.id))+uses(t,i)).join('')||(hintT().length?'':'<p class="note">None yet.</p>')}${hints(hintT(),'ht',where)}`;
   const snd=$('#send');if(snd)snd.onclick=()=>say({type:'send'});const oth=$('#other');if(oth)oth.onclick=()=>say({type:'sessions'});K.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>app.choose(F[+b.dataset.f]));
   K.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const id=P.list[+b.dataset.e];P.tab='plan';setMode('exercise');rows();open(id)});
   K.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{const t=Q.list[+b.dataset.t];Q.tab='plan';setMode('treat');T.openGiven(t)});
   K.querySelectorAll('[data-he]').forEach(b=>b.onclick=()=>{const e=hintE()[+b.dataset.he];P.list.push(e.exerciseId);P.dose.set(e.exerciseId,{sets:e.sets,reps:e.reps,holdSeconds:e.hold||0,perDay:e.perDay||1});took()});
   K.querySelectorAll('[data-ht]').forEach(b=>b.onclick=()=>{Q.list.push({...hintT()[+b.dataset.ht]});took()});
   K.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>say({type:'supplies',list:[Q.list[+b.dataset.u]]}));
-  K.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{P.tab=Q.tab='all';setMode(b.dataset.go);if(b.dataset.go==='exercise')rows();openList(true)});return}
+  K.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{goTo(b.dataset.go,true)});return}
  const p=S.byId.get(f.id),treat=app.mode==='treat',o=app.opts()[treat?'treatments':'issues'][p.k]||[],now=treat?f.treat:f.issue,all=now&&!o.includes(now)?[now,...o]:o,has=app.find.includes(f);
  const g=(app.sideOf(p)+low(app.group(p))).replace(/^./,c=>c.toUpperCase());
- K.innerHTML=`<div class="top"><button class="grp" title="Show the whole group">${g}</button><button class="nm"><b>${app.pickG?`${g}, whole group`:label(p)}${CH}</b><small>${[now||(treat?'What you are doing':'What is wrong?'),has&&f.pain&&!treat?`pain ${f.pain} of 10`:'',has?STATUS[f.status].toLowerCase():''].filter(Boolean).join(', ')}</small></button><button class="x" aria-label="Close">${X}</button></div><h2>${app.pickG?`${g}, whole group`:label(p)}</h2>
+ K.innerHTML=`<div class="top"><button class="grp" title="Show the whole group">${g}</button><button class="nm"><span><b>${app.pickG?`${g}, whole group`:label(p)}${CH}</b><small>${[now||(treat?'What you are doing':'What is wrong?'),has&&f.pain&&!treat?`pain ${f.pain} of 10`:'',has?STATUS[f.status].toLowerCase():''].filter(Boolean).join(', ')}</small></span></button><button class="x" aria-label="Close">${X}</button></div><h2>${app.pickG?`${g}, whole group`:label(p)}</h2>
  <div class="seg wide" role="group" aria-label="Issue or treatment"><button data-m="issue" class="${treat?'':'on'}">Issue</button><button data-m="treat" class="${treat?'on':''}">Treatment</button></div>
  <h3>${treat?'What you are doing':'What is wrong'}</h3>${edit?`<div class="pick">${all.map(x=>`<button data-i="${x}" class="${x===now?'on':''}">${x}</button>`).join('')}</div>`:`<p>${now||'Not recorded'}</p>`}
  ${has&&!treat?`<h3>Pain <span id="pv">${f.pain||0}</span> of 10</h3>${edit?`<input id="pain" type="range" min="0" max="10" value="${f.pain||0}" aria-label="Pain out of 10"><div class="seg wide" role="group" aria-label="Status">${Object.entries(STATUS).map(([k,n])=>`<button data-s="${k}" class="${f.status===k?'on':''}">${n}</button>`).join('')}</div>`:''}`:''}
@@ -67,40 +70,70 @@ hook.card=()=>{const K=$('#card');if(!K)return;const f=app.sel;K.scrollTop=0;
  K.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>app.setMode(b.dataset.m));
  K.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{make(f);const k=treat?'treat':'issue';f[k]=f[k]===b.dataset.i?'':b.dataset.i;changed()});
  K.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{f.status=b.dataset.s;changed()});
- const q=$('#pain');if(q){q.oninput=()=>{f.pain=+q.value;$('#pv').textContent=q.value};q.onchange=saveFindings}
+ const q=$('#pain');if(q){fill(q);q.oninput=()=>{f.pain=+q.value;fill(q);$('#pv').textContent=q.value};q.onchange=saveFindings}
  const c=K.querySelector('.clear');if(c)c.onclick=()=>{app.find.splice(app.find.indexOf(f),1);app.choose(null);app.tags();saveFindings()}};
 
 /* ---------- room for the panels: the body stays in the middle of what is left ---------- */
+let busy=false;
 const box=s=>{const e=$(s),r=e?.getBoundingClientRect();return r&&r.width?r:null};
 const room=()=>{const w=innerWidth,h=innerHeight,show=document.body.hasAttribute('data-show'),phone=mq.matches,I=box(hook.mode==='chart'?'#card':'#info'),L=box('#list'),B=box('#bar'),H=box('header'),p={l:0,t:0,r:0,b:0};
- if(show){p.t=phone?60:16;p.b=h-(box('.say')||B||{top:h}).top;return p}
- p.t=H?H.bottom:0;if(phone){document.documentElement.style.setProperty('--bh',(B?h-B.top:0)+'px');const J=box(hook.mode==='chart'?'#card':'#info');p.b=Math.max(J?h-J.top:0,B?h-B.top:0);return p}
+ if(show){p.t=phone?60:16;p.b=h-($('.say')?.offsetTop??B?.top??h);return p}
+ p.t=H?H.bottom:0;if(phone){document.documentElement.style.setProperty('--bh',(B?B.height:0)+'px');const J=box(hook.mode==='chart'?'#card':'#info');const low=h<=500,wide=low&&document.body.hasAttribute('data-more');if(wide){p.r=w-(B||J||{left:w}).left;return p}p.b=Math.max(J?h-J.top:0,B?h-B.top:0);return p}
  p.r=I?w-I.left:0;p.b=B?h-B.top:0;return p};
-hook.pads=()=>{const p=room();if('ltrb'.split('').every(k=>Math.abs(p[k]-PAD[k])<1))return false;Object.assign(PAD,p);const r=document.documentElement.style;r.setProperty('--l',p.l+'px');r.setProperty('--b',p.b+'px');S.redraw();return true};
-let due=0;const fitted=()=>{if(!hook.pads())return;clearTimeout(due);due=setTimeout(()=>{hook.mode==='chart'?app.size():hook.size?.()},30)};
+/* the body glides to its new place: what is worked out in this turn sees the place it ends in */
+let goal=null,glide=0;const calm=()=>document.body.hasAttribute('data-lite')||matchMedia('(prefers-reduced-motion:reduce)').matches;
+const mark=()=>{const m=$('#modes'),b=m.querySelector('.on');if(b?.offsetWidth){m.style.setProperty('--x',b.offsetLeft+'px');m.style.setProperty('--w',b.offsetWidth+'px')}};
+const drift=from=>{const id=++glide,t0=performance.now(),e={...goal};queueMicrotask(()=>{if(id!==glide)return;Object.assign(PAD,from);const go=t=>{if(id!==glide)return;const k=Math.min(1,(t-t0)/340),q=1-(1-k)**3;for(const c of'ltrb')PAD[c]=from[c]+(e[c]-from[c])*q;S.redraw();if(k<1)requestAnimationFrame(go)};requestAnimationFrame(go)})};
+hook.pads=()=>{mark();const p=room();if('ltrb'.split('').every(k=>Math.abs(p[k]-(goal??PAD)[k])<1))return false;const from={...PAD},first=!goal;goal=p;Object.assign(PAD,p);if(!first&&!calm())drift(from);const r=document.documentElement.style;r.setProperty('--l',p.l+'px');r.setProperty('--b',p.b+'px');S.redraw();return true};
+const refit=()=>{const at={...PAD};if(goal)Object.assign(PAD,goal);hook.ease=calm()?0:340;hook.mode==='chart'?app.size():hook.size?.();hook.ease=0;Object.assign(PAD,at)};
+let due=0;const fitted=()=>{if(busy||!hook.pads())return;clearTimeout(due);due=setTimeout(refit,30)};
 const ro=new ResizeObserver(fitted);['#stage','#card','#info','#bar','#list'].forEach(s=>ro.observe($(s)));
 
 /* ---------- phone: how the body is drawn sits behind one button ---------- */
-const mq=matchMedia('(max-width:820px),(max-height:500px)'),place=()=>{mq.matches?$('#rail').prepend($('#looks')):$('#viewB').before($('#looks'))};mq.addEventListener('change',place);place();
-const more=v=>document.body.toggleAttribute('data-more',v);
-const openList=v=>{const L=$('#list');L.toggleAttribute('data-open',v);if(v){view(false);if(mq.matches)more(false);L.querySelector('.row.on')?.scrollIntoView({block:'center'})}};
+const mq=matchMedia('(max-width:820px),(max-height:500px)'),place=()=>{if(mq.matches){$('#rail').prepend($('#looks'));$('#rail').append($('#layB'),$('#credit'));$('#stage').append($('#modes'))}else{$('#viewB').before($('#modes'),$('#looks'));$('#stage').append($('#layB'),$('#credit'))}};mq.addEventListener('change',place);place();
+/* the small player grows into the whole one, and goes back into itself */
+const has=()=>document.body.hasAttribute('data-more'),EASE='cubic-bezier(.32,.72,0,1)';let runs=[],closing=false;
+const parts=()=>hook.mode==='chart'?[$('#card')]:[$('#bar'),$('#info')];
+const stop=()=>{runs.forEach(a=>a.cancel());runs=[];busy=closing=false};
+const slide=(a,b,done)=>{busy=true;runs=parts().map(e=>e.animate([{transform:`translateY(${a}px)`},{transform:`translateY(${b}px)`}],{duration:360,easing:EASE,fill:'both'}));runs[0].onfinish=()=>{stop();done?.();fitted()}};
+const more=(v=!has(),quick=false,from=0)=>{const set=q=>document.body.toggleAttribute('data-more',q),top=()=>parts()[0].getBoundingClientRect().top;
+ if(v===has()&&!closing&&!from)return;if(!v&&closing&&!quick)return;stop();if(!mq.matches||quick||calm()){set(v);return}
+ if(v){const y=has()?null:top();set(true);const d=y===null?from:y-top();if(hook.pads())refit();T.Q.on&&T.step();slide(d,0);return}
+ const y=top();set(false);const d=top()-y;if(hook.pads())refit();set(true);closing=true;slide(from,d,()=>set(false));closing=true};
+let shut=null;const openList=v=>{const L=$('#list');shut?.cancel();shut=null;if(!v&&L.hasAttribute('data-open')&&mq.matches&&!calm()){shut=L.animate([{transform:'none'},{transform:'translateY(100%)'}],{duration:300,easing:EASE,fill:'both'});shut.onfinish=()=>{L.toggleAttribute('data-open',false);shut?.cancel();shut=null};return}L.toggleAttribute('data-open',v);if(v){view(false);if(mq.matches)more(false);L.querySelector('.row.on')?.scrollIntoView({block:'center'})}};
 /* on a phone the details close whenever something else is picked */
 const tidy=()=>{view(false);openList(false);if(mq.matches)more(false)};
 const view=v=>{$('#rail').toggleAttribute('data-open',v);$('#viewB').setAttribute('aria-expanded',v);if(v&&mq.matches)more(false)};
 $('#viewB').onclick=()=>view(!$('#rail').hasAttribute('data-open'));
 $('#gl').addEventListener('pointerdown',tidy,true);
-$$('#modes button').forEach(b=>b.addEventListener('click',()=>{tidy();if(b.dataset.mode==='exercise')rows()}));
-$('#stage').addEventListener('click',e=>{const c=s=>e.target.closest(s);if(c('#bar .nm,#card .nm'))more(!document.body.hasAttribute('data-more'));else if(c('#ls,#tls'))openList(!$('#list').hasAttribute('data-open'));else if(c('#list .nm'))openList(false);else if(c('#card .line:not(.hint),#card .x,#pt,#tsh'))tidy();else if(c('[data-health]'))say({type:'health'});else if(c('#out'))say({type:'back'})});
+/* to the exercises or treatments. With none in this session yet it opens on the list, at the place last marked on the body */
+const RG={neck:'neck',neckc:'neck',shoulder:'shoulder',upback:'upperBack',elbow:'elbowWrist',forearm:'elbowWrist',hand:'elbowWrist',lowback:'lowBack',hip:'hip',thigh:'knee',ham:'knee',knee:'knee',calf:'ankleFoot',ankle:'ankleFoot',heel:'ankleFoot',foot:'ankleFoot'};
+const goTo=(m,add)=>{const ex=m==='exercise',none=ex?!P.list.length:!Q.list.length,f=app.find.includes(app.sel)?app.sel:app.find.filter(f=>f.status!=='resolved').at(-1),pick=m!=='chart'&&edit&&(add||none);
+ const side=f&&(f.at.x>.01?'L':'R'),a=pick&&f&&T.areaAt(f.at,side);tidy();if(pick)P.tab=Q.tab='all';if(ex&&a)P.reg=RG[a];setMode(m);
+ if(ex){if($('#reg'))$('#reg').value=P.reg||'';rows();if(a&&none)open(ALL.find(x=>x.def&&x.region===P.reg)?.id||P.e.x.id)}else if(m==='treat'&&a){Q.side=side;T.open(Q.x.id,{area:a});T.bar()}
+ if(pick)openList(true)};
+$$('#modes button').forEach(b=>b.onclick=()=>goTo(b.dataset.mode));
+$('#stage').addEventListener('click',e=>{const c=s=>e.target.closest(s);if(c('#bar .nm,#card .nm'))more();else if(c('#list .done'))openList(false);else if(c('#ls,#tls,#libB'))openList(!$('#list').hasAttribute('data-open'));else if(c('#list .nm'))openList(false);else if(c('#pt,#tsh')){more(false,true);tidy()}else if(c('#card .line:not(.hint),#card .x'))tidy();else if(c('[data-health]'))say({type:'health'});else if(c('#out'))say({type:'back'})});
+/* pull the player up, push it down */
+{let y=null,d=0;for(const e of['#bar','#card'].map($)){
+ e.addEventListener('touchstart',v=>{const t=v.target;d=0;y=!mq.matches||busy||t.closest('input,select,.pick')||(e.id==='card'&&e.scrollTop>4)?null:v.touches[0].clientY},{passive:true});
+ e.addEventListener('touchmove',v=>{if(y===null)return;d=v.touches[0].clientY-y;if(!has()){if(d<-14){y=null;more(true)}return}if(d>6&&!calm()){v.preventDefault();for(const p of parts())p.style.transform=`translateY(${d}px)`}},{passive:false});
+ const end=()=>{if(y===null)return;y=null;for(const p of parts())p.style.transform='';if(has()&&d>6)more(d<70,false,d)};e.addEventListener('touchend',end);e.addEventListener('touchcancel',end)}}
+$('#layB').addEventListener('click',()=>view(false));
 sliceBox({open:innerWidth>1180&&!mq.matches,redraw:T.step,reframe:()=>{if(hook.mode==='treat')T.shot(300)}});
 
 
 /* ---------- what the app can ask for ---------- */
 const col=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
 const spot=p=>{const c=V(...p.c),q=V();let b=null,d=1e9;for(let i=0;i<p.vc;i+=Math.max(1,p.vc>>9)){S.vert(p,i,q);const e=q.distanceToSquared(c)-Math.abs(q.z)*.002;if(e<d){d=e;b=q.clone()}}return b||c};
+const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);let look=null,hue=null,now0=true,wash=0;
+/* the stage takes the colour of what is on it; plain when that is only the chart */
+const ground=(c,plain)=>{const lit=col(look.panel)[0]>.5,h=col(c),k=plain?.1:lit?.34:.07;return[mix(col(look.top),lit?mix([1,1,1],h,plain?0:.12):h,lit?.6:plain?.1:.13),mix(col(look.bottom),h,k)]};
+hook.tone=c=>{const plain=!c;now0=plain;hue=c||look?.accent||'#3155e0';document.documentElement.style.setProperty('--hue',hue);if(!look)return;const to=ground(hue,plain),from=wash&&wash.at||to,w=wash={at:from},t0=performance.now();const go=t=>{if(w!==wash)return;const q=calm()?1:Math.min(1,(t-t0)/450);w.at=to.map((v,i)=>mix(from[i],v,q));tintGround(...w.at);if(q<1)requestAnimationFrame(go)};go(t0)};
 window.body={
- theme(t){const r=document.documentElement.style;for(const k in t)if(k!=='top'&&k!=='bottom')r.setProperty('--'+k,t[k]);r.colorScheme=col(t.panel)[0]<.5?'dark':'light';r.setProperty('--veil',t.panel+'99');setGround([col(t.top),col(t.bottom)])},
+ theme(t){const r=document.documentElement.style;for(const k in t)if(k!=='top'&&k!=='bottom')r.setProperty('--'+k,t[k]);r.colorScheme=col(t.panel)[0]<.5?'dark':'light';r.setProperty('--veil',t.panel+'99');look=t;if(now0)hue=t.accent||'#3155e0';wash=0;setGround(ground(hue,now0))},
  /* full screen on a phone: room for the status bar, and its own back and session buttons */
- frame(o){const r=document.documentElement.style;r.setProperty('--st',(o.top||0)+'px');r.setProperty('--sb',(o.bottom||0)+'px');choose=!!o.own;send=!!o.send;$('#out').hidden=!o.own;hook.card();fitted()},
+ frame(o){const r=document.documentElement.style;document.body.toggleAttribute('data-lite',!!o.lite);r.setProperty('--st',(o.top||0)+'px');r.setProperty('--sb',(o.bottom||0)+'px');choose=!!o.own;send=!!o.send;$('#out').hidden=!o.own;hook.card();fitted()},
  /* what the patient had last time: {title, exercises, treatments} */
  suggest(o){last=o;if(!app.sel)hook.card()},
  /* whether each treatment suits this patient: {texts: [[level, text]], at: {treatment: {'area|side': index}}} */

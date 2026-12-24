@@ -52,6 +52,7 @@ class BodyAssetServer {
       'json' => ContentType.json,
       'glb' => ContentType('model', 'gltf-binary'),
       'txt' => ContentType.text,
+      'webp' => ContentType('image', 'webp'),
       _ => ContentType.binary,
     };
   }

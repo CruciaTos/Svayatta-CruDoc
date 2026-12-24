@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/data/physio_flags.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Intake screening: the red and yellow flags, and the banner a present red
@@ -107,66 +107,6 @@ class ScreeningBanner extends ConsumerWidget {
   }
 }
 
-/// Patient Details card: the state of the screening, and the way into it.
-class ScreeningCard extends ConsumerWidget {
-  const ScreeningCard({super.key, required this.patient});
-
-  final Patient patient;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.cru;
-    final recs = ref.watch(
-      patientRecordsProvider((
-        patientId: patient.id,
-        kind: RecKind.physioScreening,
-      )),
-    );
-    final s = screeningOf(recs.value ?? const <DentalRecord>[]);
-    final red = s.presentOf(FlagKind.red).length;
-    final yellow = s.presentOf(FlagKind.yellow).length;
-
-    return CruCard(
-      semanticLabel: 'Screening',
-      child: Row(
-        children: [
-          CruIconTile(
-            icon: CruIcons.warning,
-            tone: red > 0
-                ? CruTileTone.red
-                : (yellow > 0 ? CruTileTone.amber : CruTileTone.neutral),
-          ),
-          const SizedBox(width: CruSpace.s12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Screening',
-                  style: CruType.headline.w600.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s2),
-                Text(
-                  !s.started
-                      ? 'Red and yellow flags not screened yet'
-                      : '$red red · $yellow yellow · '
-                            '${s.unanswered} not asked',
-                  style: CruType.caption.tabular.tint(c.label2),
-                ),
-              ],
-            ),
-          ),
-          CruCapsuleButton(
-            label: s.started ? 'Review' : 'Screen',
-            icon: s.started ? null : CruIcons.plus,
-            onPressed: () => showScreeningSheet(context, ref, patient),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// The checklist. Each flag is asked and answered, and "not asked" stays
 /// visible until it is: a half-finished screening must look half-finished.
 Future<void> showScreeningSheet(
@@ -182,11 +122,10 @@ Future<void> showScreeningSheet(
   );
   if (!context.mounted) return;
   final existing = screeningOf(recs);
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => _ScreeningSheet(patient: patient, existing: existing),
+  await showPhysioForm<void>(
+    context,
+    _ScreeningSheet(patient: patient, existing: existing),
+    tone: PhysioTone.safety,
   );
 }
 
@@ -236,107 +175,66 @@ class _ScreeningSheetState extends ConsumerState<_ScreeningSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    FlagAnswer answer(String id) => _answers[id] ?? FlagAnswer.notAsked;
 
-    Widget row(PhysioFlag f) {
-      final a = answer(f.id);
-      return Padding(
-        padding: const EdgeInsets.only(bottom: CruSpace.s12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(f.label, style: CruType.callout.tint(c.label)),
-            if (f.why.isNotEmpty)
-              Text(f.why, style: CruType.caption.tint(c.label3)),
-            const SizedBox(height: CruSpace.s8),
-            Row(
-              children: [
-                for (final option in [FlagAnswer.absent, FlagAnswer.present])
-                  Padding(
-                    padding: const EdgeInsets.only(right: CruSpace.s8),
-                    child: DentalChoiceChip(
-                      label: option == FlagAnswer.present ? 'Yes' : 'No',
-                      selected: a == option,
-                      // Tapping the chosen answer again clears it back to
-                      // not asked, so a mis-tap can be undone honestly.
-                      onTap: () => setState(() {
-                        if (a == option) {
-                          _answers.remove(f.id);
-                        } else {
-                          _answers[f.id] = option;
-                        }
-                      }),
-                    ),
-                  ),
-                if (a == FlagAnswer.notAsked)
-                  Text('Not asked', style: CruType.caption.tint(c.label3)),
-              ],
+    PhysioStep page(FlagKind kind, String title, String line) {
+      final flags = physioFlagsOf(kind).toList();
+      final left = [
+        for (final f in flags)
+          if (_answers[f.id] == null || _answers[f.id] == FlagAnswer.notAsked)
+            f,
+      ].length;
+      return PhysioStep(
+        title: title,
+        // Left blank is "not asked", never "no": say how many still are.
+        line: left == 0 || left == flags.length ? line : '$left not asked yet',
+        children: [
+          ...physioRows([
+            for (final f in flags)
+              PhysioYesNoRow(
+                label: f.label,
+                line: f.why,
+                yes: kind == FlagKind.red ? c.redText : c.amberText,
+                value: switch (_answers[f.id]) {
+                  FlagAnswer.present => true,
+                  FlagAnswer.absent => false,
+                  _ => null,
+                },
+                onChanged: (v) => setState(() {
+                  if (v == null) {
+                    _answers.remove(f.id);
+                  } else {
+                    _answers[f.id] = v ? FlagAnswer.present : FlagAnswer.absent;
+                  }
+                }),
+              ),
+          ]),
+          if (kind == FlagKind.yellow) ...[
+            const SizedBox(height: CruSpace.s16),
+            CruTextField(
+              label: 'Note',
+              controller: _note,
+              optional: true,
+              maxLines: 2,
+              textCapitalization: TextCapitalization.sentences,
             ),
           ],
-        ),
+        ],
       );
     }
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          CruSpace.s16,
-          0,
-          CruSpace.s16,
-          CruSpace.s16,
+    return PhysioSteps(
+      saving: _saving,
+      saveEarly: true,
+      canSave: _answers.isNotEmpty || widget.existing.started,
+      onSave: _save,
+      steps: [
+        page(FlagKind.red, 'Is it safe to treat?', 'A yes means refer first'),
+        page(
+          FlagKind.yellow,
+          'What could slow recovery?',
+          'A yes changes how you treat',
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Screening', style: CruType.headline.tint(c.label)),
-            const SizedBox(height: CruSpace.s4),
-            Text(
-              'Ask each one. A flag left unanswered is recorded as not '
-              'asked, not as absent.',
-              style: CruType.caption.tint(c.label2),
-            ),
-            const SizedBox(height: CruSpace.s16),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final kind in FlagKind.values) ...[
-                      Text(
-                        kind.label.toUpperCase(),
-                        style: CruType.groupLabel.tint(
-                          kind == FlagKind.red ? c.redText : c.amberText,
-                        ),
-                      ),
-                      Text(
-                        kind.meaning,
-                        style: CruType.caption.tint(c.label3),
-                      ),
-                      const SizedBox(height: CruSpace.s12),
-                      for (final f in physioFlagsOf(kind)) row(f),
-                      const SizedBox(height: CruSpace.s8),
-                    ],
-                    CruTextField(
-                      label: 'Note',
-                      controller: _note,
-                      hint: 'Anything else worth recording',
-                      maxLines: 2,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: CruSpace.s16),
-            CruButton(
-              label: _saving ? 'Saving…' : 'Save screening',
-              expand: true,
-              onPressed: _saving ? null : _save,
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }

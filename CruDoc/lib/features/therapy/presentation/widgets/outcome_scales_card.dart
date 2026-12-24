@@ -8,6 +8,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/therapy/data/outcome_scale.dart';
 import 'package:doctor_management_app/features/therapy/data/outcome_scale_registry.dart';
 import 'package:doctor_management_app/features/therapy/domain/outcome_score_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Patient Details card: the outcome measures taken, and what they show.
@@ -50,33 +51,19 @@ class OutcomeScalesCard extends ConsumerWidget {
       ..sort((a, b) => used[b]!.last.takenAt.compareTo(used[a]!.last.takenAt));
 
     return CruCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
       semanticLabel: 'Outcome measures',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              CruIconTile(icon: CruIcons.arrowDown, tone: CruTileTone.neutral),
-              const SizedBox(width: CruSpace.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Outcome measures',
-                      style: CruType.headline.w600.tint(c.label),
-                    ),
-                    const SizedBox(height: CruSpace.s2),
-                    Text(
-                      ordered.isEmpty
-                          ? 'Scored questionnaires and timed tests'
-                          : '${ordered.length} measure'
-                                '${ordered.length == 1 ? '' : 's'} tracked',
-                      style: CruType.caption.tabular.tint(c.label2),
-                    ),
-                  ],
-                ),
-              ),
+          PhysioCardHead(
+            icon: const CruIconData.glyph(PhosphorIconsRegular.listChecks),
+            tone: PhysioTone.nerves,
+            title: 'Outcome measures',
+            line: ordered.isEmpty
+                ? 'Scored questionnaires and timed tests'
+                : '${ordered.length} measure${ordered.length == 1 ? '' : 's'} tracked',
+            actions: [
               CruCapsuleButton(
                 label: ordered.isEmpty ? 'Measure' : '+ Measure',
                 icon: ordered.isEmpty ? CruIcons.plus : null,

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/therapy/data/body_places.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Where on the body: tap the parts, then the side on an arm or leg.
@@ -38,7 +38,7 @@ class PlacePicker extends StatelessWidget {
           runSpacing: CruSpace.s8,
           children: [
             for (final z in BodyZone.values)
-              DentalChoiceChip(
+              PhysioChip(
                 label: z.label,
                 selected: zones.contains(z),
                 onTap: () => onChanged(
@@ -64,7 +64,7 @@ class PlacePicker extends StatelessWidget {
                   for (final (s, name) in const [('L', 'Left'), ('R', 'Right')])
                     Padding(
                       padding: const EdgeInsets.only(left: CruSpace.s8),
-                      child: DentalChoiceChip(
+                      child: PhysioChip(
                         label: name,
                         selected: places.contains(BodyPlace(z, s)),
                         onTap: () => side(z, s),
@@ -97,14 +97,14 @@ class ChipQuestion<T> extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: CruType.callout.w600.tint(context.cru.label)),
-      const SizedBox(height: CruSpace.s8),
+      Text(label, style: CruType.headline.tint(context.cru.label)),
+      const SizedBox(height: CruSpace.s12),
       Wrap(
         spacing: CruSpace.s8,
         runSpacing: CruSpace.s8,
         children: [
           for (final e in options.entries)
-            DentalChoiceChip(
+            PhysioChip(
               label: e.value,
               selected: selected.contains(e.key),
               onTap: () => onTap(e.key),
@@ -114,60 +114,3 @@ class ChipQuestion<T> extends StatelessWidget {
     ],
   );
 }
-
-/// The frame of a physio form: a title, the scrolling questions, one button.
-class PhysioFormSheet extends StatelessWidget {
-  const PhysioFormSheet({
-    super.key,
-    required this.title,
-    required this.action,
-    required this.onAction,
-    required this.children,
-  });
-
-  final String title;
-  final String action;
-  final VoidCallback? onAction;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        CruSpace.s16,
-        0,
-        CruSpace.s16,
-        CruSpace.s16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: CruType.headline.tint(context.cru.label)),
-          const SizedBox(height: CruSpace.s16),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
-            ),
-          ),
-          const SizedBox(height: CruSpace.s16),
-          CruButton(label: action, expand: true, onPressed: onAction),
-        ],
-      ),
-    ),
-  );
-}
-
-Future<T?> showPhysioForm<T>(BuildContext context, Widget child) =>
-    showModalBottomSheet<T>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (_) => child,
-    );

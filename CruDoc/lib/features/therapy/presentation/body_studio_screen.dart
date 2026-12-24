@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -25,19 +26,30 @@ import 'package:doctor_management_app/features/therapy/presentation/widgets/heal
 import 'package:doctor_management_app/features/therapy/presentation/widgets/treatment_safety_view.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
+/// The full screen is open. One 3D page at a time: a body inside another page
+/// closes until it comes back.
+final bodyStudioOpen = ValueNotifier(false);
+
 /// Opens the full-screen 3D body, on [visitId]'s session or today's.
 Future<void> openBodyStudio(
   BuildContext context,
   Patient patient, {
   String? visitId,
-}) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) => Theme(
-      data: Theme.of(context),
-      child: BodyStudioScreen(patient: patient, visitId: visitId),
-    ),
-  ),
-);
+}) async {
+  bodyStudioOpen.value = true;
+  try {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Theme(
+          data: Theme.of(context),
+          child: BodyStudioScreen(patient: patient, visitId: visitId),
+        ),
+      ),
+    );
+  } finally {
+    bodyStudioOpen.value = false;
+  }
+}
 
 /// The full-screen 3D body. The physio charts what is wrong, and gives the
 /// exercises and treatments of one session. Every change saves at once.
@@ -350,6 +362,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
         'send': phone && _canEdit,
         'top': phone ? pad.top : 0,
         'bottom': phone ? pad.bottom : 0,
+        'lite': LowEndMode.enabled.value,
       });
     }
 

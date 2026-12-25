@@ -5,6 +5,8 @@ import './studio.css';
 import { CONDITIONS, GUIDES, MATERIALS, TIES, TREATMENTS } from '../data/treatments.js';
 import { arrange, isDone, nameOf, viewOf, whereOf } from '../treatments/plan.js';
 import { ARCH_ORDER, archOfFdi } from '../treatments/effective.js';
+import { MOUTH_ISSUES, MOUTH_PARTS, WATCH, mouthPart, isJoint } from '../data/mouth.js';
+import { MOUTH_CARE, careFor, siteFor } from '../treatments/mouthCare.js';
 import { esc, fill } from './dom.js';
 import { gumWords } from './markers.js';
 
@@ -16,6 +18,8 @@ const GROUPS = [
   { name: 'Gums', hue: '#d9668b', ids: ['scaling', 'deepClean', 'gumGraft', 'flapSurgery', 'gumDisease'] },
   { name: 'Straighten', hue: '#4aa584', ids: ['braces', 'aligners'] },
   { name: 'Look', hue: '#d3a83c', ids: ['whitening', 'veneer'] },
+  { name: 'Mouth and tongue', hue: '#c4607a', ids: ['ulcerCare', 'biopsy', 'lesionRemoval', 'tongueClean', 'tongueTie', 'lipTie', 'stoneRemoval'] },
+  { name: 'Jaw', hue: '#5f8fb8', ids: ['nightGuard', 'mouthOpening'] },
 ];
 const ALL = GROUPS.flatMap((g) => g.ids);
 const infoOf = (id) => TREATMENTS.find((t) => t.id === id) || GUIDES.find((g) => g.id === id);
@@ -55,6 +59,7 @@ const HTML = `
     <button id="out" class="pill" aria-label="Back" hidden>${I.back}</button>
     <div class="seg" id="modes" role="group" aria-label="Section"><button data-mode="chart">${TOOTH}Chart</button><button data-mode="plan">${I.plan}Plan</button><button data-mode="treat">${I.treat}Treatments</button></div>
     <div class="seg" id="looks" role="group" aria-label="Look"><button data-look="pbr">Natural</button><button data-look="xray">X-ray</button><button data-look="heatmap">Status</button></div>
+    <div class="seg" id="zone" role="group" aria-label="Teeth or mouth"><button data-z="teeth">Teeth</button><button data-z="mouth">Mouth</button></div>
     <button id="libB" class="pill" aria-label="All treatments">${I.find}</button><button id="viewB" class="pill" aria-expanded="false" aria-label="View">${I.dots}</button>
   </header>
   <div id="rail">
@@ -67,6 +72,7 @@ const HTML = `
     <label>Move the parts apart<input id="apart" type="range" min="0" max="100" value="0"></label>
     <label>Picture</label><div class="seg" id="qual" role="group" aria-label="Picture"><button data-q="low">Fast</button><button data-q="medium">Good</button><button data-q="high">Best</button></div>
     <button id="fitB">Fit to patient</button>
+    <p id="credit">Jaw joint from Z-Anatomy, CC BY-SA 4.0</p>
   </div>
   <section id="list" aria-label="All treatments"></section>
   <aside id="info"></aside>
@@ -97,7 +103,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   };
   const surfacesOf = (t) => t.chart?.surfaces || t.conditions?.find((c) => c.surfaces)?.surfaces || [];
   const others = (t) => (t.conditions || []).map((c) => c.type).filter((c) => !['caries', 'fracture', 'abscess', 'impacted', 'missing'].includes(c)).map((c) => CONDITIONS.find((x) => x.id === c)?.label).filter(Boolean);
-  const sameWork = (a, b) => a.type === b.type && JSON.stringify((a.teeth || []).map(Number).sort()) === JSON.stringify((b.teeth || []).map(Number).sort()) && jaws(a) === jaws(b);
+  const sameWork = (a, b) => a.type === b.type && a.site === b.site && JSON.stringify((a.teeth || []).map(Number).sort()) === JSON.stringify((b.teeth || []).map(Number).sort()) && jaws(a) === jaws(b);
   const jaws = (t) => (t.teeth?.length ? '' : (t.arches?.length ? [...t.arches].sort().join() : 'lower,upper'));
 
   // The state colour of a tooth, by the same rule as the app's snapshot.
@@ -126,10 +132,10 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   let made = 0;
   function addToPlan(what) {
     realAgain();
-    const s = store.get(), t = { id: `new_${++made}`, origin: 'chart', type: what.type, teeth: what.teeth || [], ...(what.arches ? { arches: what.arches } : {}), ...(what.material ? { material: what.material } : {}), surfaces: [], status: 'planned', visit: 1 };
+    const s = store.get(), t = { id: `new_${++made}`, origin: 'chart', type: what.type, teeth: what.teeth || [], ...(what.arches ? { arches: what.arches } : {}), ...(what.site ? { site: what.site } : {}), ...(what.material ? { material: what.material } : {}), surfaces: [], status: 'planned', visit: 1 };
     const list = [...s.treatments, t];
     actions.applyStateSnapshot({ treatments: list, ...(s.visits.length ? {} : { visits: [{ id: 1, label: 'Planned treatment' }] }), teeth: Object.fromEntries(t.teeth.map((f) => [f, { status: 'planned' }])) });
-    say('PLAN_ADD', { id: t.id, type: t.type, teeth: t.teeth, arches: t.arches || [], material: t.material || null });
+    say('PLAN_ADD', { id: t.id, type: t.type, teeth: t.teeth, arches: t.arches || [], material: t.material || null, ...(t.site ? { site: t.site } : {}) });
     return t;
   }
   function dropFromPlan(t, f = null) {
@@ -138,8 +144,52 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     const s = store.get(), rest = (t.teeth || []).map(Number).filter((x) => x !== f), one = f && rest.length && t.type !== 'bridge';
     const list = one ? s.treatments.map((x) => (x.id === t.id ? { ...x, teeth: rest } : x)) : s.treatments.filter((x) => x.id !== t.id);
     actions.applyStateSnapshot({ treatments: list, teeth: Object.fromEntries((one ? [f] : t.teeth || []).map((x) => [x, { status: statusOf(x, s.teeth[x], list) }])) });
-    if (t.origin !== 'viewer') say('PLAN_REMOVE', { id: t.id, type: t.type, teeth: t.teeth || [], arches: t.arches || [], ...(one ? { fdi: f } : {}) });
+    if (t.origin !== 'viewer') say('PLAN_REMOVE', { id: t.id, type: t.type, teeth: t.teeth || [], arches: t.arches || [], ...(t.site ? { site: t.site } : {}), ...(one ? { fdi: f } : {}) });
   }
+
+  /* ---------- the tongue, cheeks, palate and jaw joints ---------- */
+  const found = (id) => store.get().mouth.findings[id] || [];
+  const parted = () => MOUTH_PARTS.filter((p) => found(p.id).length);
+  const saidOf = (id) => found(id).map((x) => MOUTH_ISSUES[x]).join(', ');
+  const ALL_MOUTH = { dir: [0, 0.03, 1], target: [0, -13, 0], halfW: 41, halfH: 43, jaw: 1 };
+  let gape = 0; // the jaw opening and closing, to show how a joint moves
+  let looked = null; // how the teeth were shown before the mouth: X-ray, see-through gums or a hidden jaw would leave parts of it out
+  function mouthLook(on) {
+    if (on === !!looked) return;
+    const s = store.get(), l = looked;
+    looked = on ? { mode: s.mode, gumStyle: s.gumStyle, layers: { ...s.layers } } : null;
+    store.set(on ? { mode: 'pbr', gumStyle: 'solid', layers: { gums: true, upper: true, lower: true } } : l);
+  }
+  actions.teethLook = () => looked || (player.isPlaying && player.currentTreatment?.site ? player.before : null);
+  // the app sends the saved look again after every finding: it is for the teeth, so it waits
+  store.subscribe((s, changed) => {
+    if (!changed.has('gumStyle') || s.gumStyle === 'solid') return;
+    const l = actions.teethLook();
+    if (l) { l.gumStyle = s.gumStyle; store.set({ gumStyle: 'solid' }); }
+  });
+  function zone(on, part = null, ms = 650) {
+    const s = store.get(), was = s.mouth.on;
+    gape = 0;
+    mouthLook(on);
+    if (on || was) store.set({ mouth: { ...s.mouth, on, part: on ? part : null }, ...(on && (s.selectedId || '').startsWith('tooth') ? { selectedId: null } : {}) });
+    if (on) { const v = part ? mouthPart(part).view : ALL_MOUTH; if (part && isJoint(part)) store.set({ jawOpen: 0 }); cameraRig.look(v, ms); } else if (was) { store.set({ jawOpen: 0 }); }
+    $$('#zone button').forEach((b) => { const q = (b.dataset.z === 'mouth') === on; b.classList.toggle('on', q); b.setAttribute('aria-pressed', q); });
+  }
+  function mark1(id, issue) {
+    const s = store.get(), l = found(id), next = issue === null ? [] : l.includes(issue) ? l.filter((x) => x !== issue) : [...l, issue];
+    const findings = { ...s.mouth.findings, [id]: next };
+    if (!next.length) delete findings[id];
+    store.set({ mouth: { ...s.mouth, findings } });
+    say('CHART_MOUTH', { part: id, issues: next });
+  }
+  stage.addTicker((dt) => {
+    if (!gape) return false;
+    const id = store.get().mouth.part, max = found(id).some((x) => x === 'limited' || x === 'locked') ? 0.38 : 1;
+    gape += dt / 2.1;
+    store.set({ jawOpen: gape >= 3 ? 0 : max * (0.5 - 0.5 * Math.cos((gape - 1) * Math.PI * 2)) });
+    if (gape >= 3) gape = 0;
+    return true;
+  });
 
   /* ---------- the card on the chart ---------- */
   let doing = false; // the picked tooth: what is wrong, or what will be done
@@ -151,21 +201,27 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   }
   function card() {
     if (mini) return;
-    const K = $('#card'), s = store.get(), part = s.selectedId ? registry.parts.get(s.selectedId) : null, y = K._id === s.selectedId ? K.scrollTop : 0;
-    K._id = s.selectedId;
+    const K = $('#card'), s = store.get(), part = s.selectedId ? registry.parts.get(s.selectedId) : null, key = s.mouth.on ? `mouth_${s.mouth.part}` : s.selectedId, y = K._id === key ? K.scrollTop : 0;
+    K._id = key;
     const f = part?.fdi;
-    if (f) toothCard(K, s, f); else if (part) gumCard(K, part); else sessionCard(K, s);
+    if (s.mouth.on && s.mouth.part) mouthCard(K, s.mouth.part); else if (s.mouth.on) mouthList(K); else if (f) toothCard(K, s, f); else if (part) gumCard(K, part); else sessionCard(K, s);
     K.scrollTop = y;
     fitted();
+  }
+  // the whole mouth: every part by name, so none has to be found by tapping
+  function mouthList(K) {
+    const l = parted(), groups = [...new Set(MOUTH_PARTS.map((p) => p.group))];
+    K.innerHTML = `${top('Mouth', l.length ? l.map((p) => p.name).join(', ') : edit ? 'Tap a part to add a finding' : 'Nothing recorded')}<h2>Mouth</h2>
+      <div class="plain">${groups.map((g) => `<h3>${esc(g)}</h3>${MOUTH_PARTS.filter((p) => p.group === g).map((p) => line('p', p.id, p.name, saidOf(p.id))).join('')}`).join('')}</div>`;
   }
   function sessionCard(K, s) {
     const teeth = Object.entries(s.teeth).map(([f, t]) => ({ f: +f, t, issue: issueOf(t), more: others(t) }));
     const F = teeth.filter((x) => (x.issue && !['restored', 'rootCanal'].includes(x.issue)) || x.more.length);
     const gums = teeth.filter((x) => gumWords(x.t).length), deep = [...gums].sort((a, b) => b.t.pocket - a.t.pocket)[0];
     const plan = planned(), done = real().filter((t) => isDone(t) && infoOf(t.type));
-    const sum = [count(F.length, 'finding'), count(plan.length, 'treatment')].filter(Boolean).join(', ') || (edit ? 'Tap a tooth to add a finding' : 'Nothing recorded');
+    const sum = [count(F.length + parted().length, 'finding'), count(plan.length, 'treatment')].filter(Boolean).join(', ') || (edit ? 'Tap a tooth to add a finding' : 'Nothing recorded');
     K.innerHTML = `${top(title, sum, plan[0] ? art(plan[0].type) : `<i class="art none">${TOOTH}</i>`, choose ? `<button class="ico" id="other" aria-label="Change visit">${I.cal}</button>` : '')}<h2>${esc(title)}</h2>
-      <div class="sec"><h3>Findings</h3></div>${F.map((x) => { const n = toothName(x.f), w = surfacesOf(x.t).filter(() => x.issue === 'caries' || x.issue === 'fractured').map((q) => low(surfaceName(x.f, q))); return line('f', x.f, `${n.name} ${x.f}`, [[ISSUES[x.issue], ...x.more].filter(Boolean).join(', '), w.length ? w.join(', ') : n.side].join(' · ')); }).join('')}${gums.length ? line('f', deep.f, `Gums, ${count(gums.length, 'place')}`, deep.t.pocket ? `Deepest pocket ${deep.t.pocket} mm, tooth ${deep.f}` : gumWords(deep.t)[0]) : ''}${edit ? '<p class="note">Tap a tooth to add one.</p>' : F.length + gums.length ? '' : '<p class="note">Nothing recorded.</p>'}
+      <div class="sec"><h3>Findings</h3></div>${F.map((x) => { const n = toothName(x.f), w = surfacesOf(x.t).filter(() => x.issue === 'caries' || x.issue === 'fractured').map((q) => low(surfaceName(x.f, q))); return line('f', x.f, `${n.name} ${x.f}`, [[ISSUES[x.issue], ...x.more].filter(Boolean).join(', '), w.length ? w.join(', ') : n.side].join(' · ')); }).join('')}${gums.length ? line('f', deep.f, `Gums, ${count(gums.length, 'place')}`, deep.t.pocket ? `Deepest pocket ${deep.t.pocket} mm, tooth ${deep.f}` : gumWords(deep.t)[0]) : ''}${parted().map((p) => line('p', p.id, p.name, saidOf(p.id))).join('')}${edit ? '<p class="note">Tap a tooth to add one.</p>' : F.length + gums.length + parted().length ? '' : '<p class="note">Nothing recorded.</p>'}
       <div class="sec"><h3>Treatments</h3>${edit ? '<button data-add>Add</button>' : ''}</div>${plan.map((t) => line('t', t.id, nameOf(t), sub(t), '', art(t.type))).join('') || '<p class="note">None planned.</p>'}
       ${done.length ? `<h4>Already done</h4>${done.map((t) => line('t', t.id, nameOf(t), sub(t), '', art(t.type))).join('')}` : ''}`;
     if (fitChip) K.append(fitChip);
@@ -188,6 +244,17 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     match.sync(s);
     if (inApp) K.insertAdjacentHTML('beforeend', '<button class="clear" data-full>Open the full tooth record</button>');
   }
+  // one part of the mouth: more than one thing can be wrong there
+  function mouthCard(K, id) {
+    const p = mouthPart(id), on = found(id), plan = planned().filter((t) => t.site === id), can = [...new Set([...careFor(id, on), ...plan.map((t) => t.type)])], extra = on.filter((x) => !p.issues.includes(x));
+    const chips = (l, is, k) => `<div class="pick">${l.map(([v, x]) => `<button data-${k}="${v}" class="${is(v) ? 'on' : ''}" aria-pressed="${is(v)}">${esc(x)}</button>`).join('')}</div>`;
+    K.innerHTML = `${top(p.name, saidOf(id) || 'What do you see?', '', `<button class="x" aria-label="Close">${I.x}</button>`)}<div class="grp">${esc(p.group)}</div><h2>${esc(p.name)}</h2>
+      <h3>What you see</h3>${edit ? chips([...p.issues, ...extra].map((x) => [x, MOUTH_ISSUES[x]]), (x) => on.includes(x), 'see') : `<p>${esc(saidOf(id) || 'Nothing recorded')}</p>`}
+      ${on.some((x) => WATCH.includes(x)) ? '<p class="note">Look again in two weeks. If it has not healed, test it.</p>' : ''}
+      ${isJoint(id) ? '<button class="line" data-gape><span><b>Open and close the jaw</b><small>See how the joint and its disc move</small></span></button>' : ''}
+      ${can.length ? `<h3>What can be done</h3><div class="works">${can.map((x) => { const t = plan.find((q) => q.type === x); return line('care', x, infoOf(x).label, t ? 'In the plan · see how it is done' : 'See how it is done', '', art(x)); }).join('')}</div>` : ''}
+      ${on.length && edit ? '<button class="clear" data-heal>Remove findings</button>' : ''}`;
+  }
   function gumCard(K, part) {
     const upper = part.arch === 'upper' || /upper/.test(part.nodeId || part.displayName.toLowerCase()), jaw = upper ? 'upper' : 'lower';
     K.innerHTML = `${top(part.displayName, 'See how it is treated', '', `<button class="x" aria-label="Close">${I.x}</button>`)}<h2>${esc(part.displayName)}</h2>
@@ -199,6 +266,11 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     if (!b || match.el.contains(b) || b.closest('.fit-chip')) return;
     if (b.id === 'other') say('SESSIONS');
     else if (b.classList.contains('x')) { tidy(); pick(null); }
+    else if (d.p) { tidy(); pick(`mouth_${d.p}`); }
+    else if (d.see) mark1(s.mouth.part, d.see);
+    else if ('heal' in d) mark1(s.mouth.part, null);
+    else if ('gape' in d) { gape = gape ? 0 : 1; stage.invalidate(); if (phone()) more(false); }
+    else if (d.care) { const site = s.mouth.part, t = planned().find((x) => x.type === d.care && x.site === site); tidy(); setMode('treat', t ? { given: t } : { id: d.care, site }); }
     else if (d.f) { tidy(); pick(`tooth_${d.f}`); }
     else if (d.t) { const t = real().find((x) => x.id === d.t); tidy(); if (t) { D.tab = 'plan'; setMode('treat', { given: t }); } }
     else if (d.g) { tidy(); setMode('treat', { id: d.g, arches: [$('#card')._jaw] }); }
@@ -212,7 +284,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   });
 
   /* ---------- a treatment, on a tooth or a jaw ---------- */
-  const D = { id: 'filling', tooth: null, arches: ['upper', 'lower'], tab: 'all', q: '' };
+  const D = { id: 'filling', tooth: null, site: null, arches: ['upper', 'lower'], tab: 'all', q: '' };
   const firstKind = (id) => infoOf(id).materials?.find((m) => m !== 'guttaPercha') || null;
   // the false tooth and the nearest teeth that can hold it
   function span(f) {
@@ -224,7 +296,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   }
   const START = { filling: 36, sealant: 36, bonding: 11, rct: 46, crown: 46, veneer: 11, extraction: 48, implant: 36, bridge: 36, gumGraft: 43 };
   const NEEDS = { filling: 'caries', rct: 'periapicalLesion', bonding: 'fractured', crown: 'fractured', implant: 'missing', bridge: 'missing', extraction: 'impacted' };
-  const scopeOf = (id) => (infoOf(id).scope === 'arch' ? 'arch' : 'tooth');
+  const scopeOf = (id) => ({ arch: 'arch', mouth: 'mouth' })[infoOf(id).scope] || 'tooth';
   function suits(id, f) {
     const t = store.get().teeth[f];
     if (id === 'implant' || id === 'bridge') return f % 10 < 8;
@@ -237,6 +309,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   }
   const what = () => {
     const kind = player.isPlaying && player.kinds.includes(player.kind) ? player.kind : firstKind(D.id);
+    if (scopeOf(D.id) === 'mouth') return { type: D.id, teeth: [], site: D.site };
     if (scopeOf(D.id) === 'arch') return { type: D.id, teeth: [], arches: D.arches, ...(kind ? { material: kind } : {}) };
     return { type: D.id, teeth: D.id === 'bridge' ? span(D.tooth) : [D.tooth], ...(kind ? { material: kind } : {}) };
   };
@@ -249,9 +322,10 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     hue(hueOf(D.id));
     if (D.id === 'gumDisease') return player.play('learn:gumDisease');
     if (t) {
-      if (t.teeth?.length) D.tooth = +t.teeth[t.type === 'bridge' ? 1 : 0]; else D.arches = t.arches?.length ? t.arches : ['upper', 'lower'];
+      if (t.site) D.site = t.site; else if (t.teeth?.length) D.tooth = +t.teeth[t.type === 'bridge' ? 1 : 0]; else D.arches = t.arches?.length ? t.arches : ['upper', 'lower'];
       if (player.play(t.id)) return true;
     }
+    if (scopeOf(D.id) === 'mouth') D.site = siteFor(D.id, store.get().mouth.findings, o.site);
     if (scopeOf(D.id) === 'tooth') D.tooth = toothFor(D.id, o.tooth || D.tooth);
     const w = { ...what(), ...(firstKind(D.id) ? { material: firstKind(D.id) } : {}) }, at = planned().find((x) => sameWork(x, w));
     if (at && player.play(at.id)) return true;
@@ -280,7 +354,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     if (!again || !had) { P.i = P.t = 0; P.run = !!a; P.layers = { ...s.layers }; from = s.currentVisit; }
     P.i = Math.max(0, Math.min(P.i, P.steps.length - 1));
     P.arranged = a?.treatments || s.treatments;
-    if (!a) { P.run = false; stand(null); cameraRig.preset('front'); hue(null); return; }
+    if (!a) { P.run = false; if (s.mouth.on) zone(false); stand(null); cameraRig.preset('front'); hue(null); return; }
     actions.real = { treatments: s.treatments, visits: s.visits, currentVisit: from };
     store.set({ treatments: a.treatments, visits: a.visits, currentVisit: Math.min(s.currentVisit, a.visits.length) });
     toStep(P.i, P.t);
@@ -295,6 +369,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   }
   function endPlan() {
     P.run = false;
+    mouthLook(false);
     stand(null);
     P.steps = [];
     if (!actions.real) return;
@@ -311,8 +386,13 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     P.i = i; P.t = t;
     const s = P.steps[i], tr = s.tr;
     timeline.animateToVisit(s.visit);
+    const near = !!tr?.site;
+    mouthLook(false);
     stand(tr);
-    if (tr?.teeth?.length) cameraRig.flyTo(`tooth_${tr.teeth[tr.type === 'bridge' ? 1 : 0]}`, 700, 0.22); else cameraRig.preset('front', 700);
+    mouthLook(near);
+    if (store.get().mouth.on !== near || near) store.set({ mouth: { ...store.get().mouth, on: near, part: tr?.site || null } });
+    if (near) cameraRig.look(mouthPart(tr.site).view, 700); else store.set({ jawOpen: 0 });
+    if (near) ; else if (tr?.teeth?.length) cameraRig.flyTo(`tooth_${tr.teeth[tr.type === 'bridge' ? 1 : 0]}`, 700, 0.22); else cameraRig.preset('front', 700);
     hue(tr ? hueOf(tr.type) : null);
     changed();
   }
@@ -349,7 +429,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
       <div class="mid"><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position"><div class="tm"><span id="tl"></span><span id="tr"></span></div></div>
       <button class="sk pv" aria-label="Previous ${d.w}">${I.prev}</button><button class="sk nx" aria-label="Next ${d.w}">${I.next}</button>
       <div class="uts"><button id="sp" class="ut x2"><b>${d.speed}×</b><span>Speed</span></button>${
-      tooth ? sel('tooth', 'Tooth', Object.values(ARCH_ORDER).flat().filter((f) => f === D.tooth || suits(D.id, f)).map((f) => [f, f]), D.tooth) : mode === 'treat' && !guide ? sel('jaws', 'Jaw', [['upper,lower', 'Both'], ['upper', 'Upper'], ['lower', 'Lower']], D.arches.join()) : ''}${
+      tooth ? sel('tooth', 'Tooth', Object.values(ARCH_ORDER).flat().filter((f) => f === D.tooth || suits(D.id, f)).map((f) => [f, f]), D.tooth) : mode === 'treat' && scopeOf(D.id) === 'mouth' ? (MOUTH_CARE[D.id].sites.length > 1 ? sel('site', 'Place', MOUTH_CARE[D.id].sites.map((x) => [x, mouthPart(x).name]), D.site) : '') : mode === 'treat' && !guide ? sel('jaws', 'Jaw', [['upper,lower', 'Both'], ['upper', 'Upper'], ['lower', 'Lower']], D.arches.join()) : ''}${
       kinds.length > 1 ? sel('kind', 'Type', kinds.map((k) => [k, shortOf(k)]), player.kind) : ''}${
       mode === 'plan' && P.steps.length ? '<button id="hold" class="ut x2"><b>Before</b><span>Hold</span></button>' : ''}<button id="pt" class="ut x2">${I.show}<span>Show patient</span></button></div>${
       mode === 'treat' && edit && !guide ? `<button class="ico put${t ? ' in' : ''}" aria-label="${t ? 'Remove from' : 'Add to'} the plan">${t ? I.ok : I.add}</button>` : ''}<button id="ls" class="ico" aria-label="All treatments">${I.list}</button>`;
@@ -405,6 +485,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   $('#bar').addEventListener('change', (e) => {
     const v = e.target.value;
     if (e.target.id === 'tooth') { D.tooth = +v; open(D.id, { tooth: +v }); }
+    else if (e.target.id === 'site') open(D.id, { site: v });
     else if (e.target.id === 'jaws') { D.arches = v.split(','); open(D.id); }
     else if (e.target.id === 'kind') player.setKind(v);
   });
@@ -415,7 +496,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     $('#bar').addEventListener('pointerdown', (e) => { if (!e.target.closest('#hold') || at !== null) return; e.preventDefault(); at = P.run; P.run = false; timeline.snapToVisit(0); });
     for (const k of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(k, back);
   }
-  const give = () => { const t = mine(); if (t) dropFromPlan(t); else { const w = player.currentTreatment; addToPlan({ type: w.type, teeth: w.teeth, arches: w.arches, material: player.kinds.length ? player.kind : null }); } changed(); };
+  const give = () => { const t = mine(); if (t) dropFromPlan(t); else { const w = player.currentTreatment; addToPlan({ type: w.type, teeth: w.teeth, arches: w.arches, site: w.site, material: player.kinds.length ? player.kind : null }); } changed(); };
   $('#info').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -467,6 +548,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   });
   // where + puts it: on the picked tooth, or on one that needs it
   function toPlan(id) {
+    if (scopeOf(id) === 'mouth') return { type: id, teeth: [], site: siteFor(id, store.get().mouth.findings, store.get().mouth.part || (mode === 'treat' && id === D.id ? D.site : null)) };
     if (scopeOf(id) === 'arch') return { type: id, teeth: [], arches: ['upper', 'lower'], material: firstKind(id) };
     const f = toothFor(id, last || (mode === 'treat' ? D.tooth : null));
     return { type: id, teeth: id === 'bridge' ? span(f) : [f], material: firstKind(id) };
@@ -517,7 +599,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
 
   /* ---------- phone: how the teeth are drawn sits behind one button ---------- */
   function place() {
-    if (phone()) { $('#rail').prepend($('#looks')); $('#rail').append($('#more')); el.append($('#modes')); } else { $('#libB').before($('#modes'), $('#looks')); el.append($('#more')); }
+    if (phone()) { $('#rail').prepend($('#looks')); $('#rail').append($('#more')); el.append($('#modes')); } else { $('#libB').before($('#modes'), $('#looks'), $('#zone')); el.append($('#more')); }
     if (mini) $('#rail').prepend($('#looks'));
     fitted();
   }
@@ -560,15 +642,19 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   // on a phone the details close whenever something else is picked
   const tidy = () => { view(false); openList(false); if (phone()) more(false); };
 
+  let zoneWas = false; // the mouth was open on the chart before a treatment or the plan was shown
   function setMode(m, o = {}) {
+    if (m === 'treat' && mode === 'chart') D.back = store.get().mouth.part;
     const was = mode;
     if (m === 'treat' && was === 'plan') endPlan();
     if (m === 'plan' && was === 'plan' && !o.again) return;
     if (m !== 'treat') { mode = m; if (player.isPlaying) player.close({ stay: true }); }
     if (was === 'plan' && m === 'chart') endPlan();
+    const inMouth = store.get().mouth.on;
+    if (m !== 'chart' && inMouth) { zoneWas = true; zone(false); }
     mode = m; body.dataset.mode = m; drawn = shown = listed = lit = '';
     $$('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
-    if (m === 'chart') { hue(null); if (store.get().selectedId) cameraRig.flyTo(store.get().selectedId); else if (was !== 'chart') cameraRig.preset('front'); card(); }
+    if (m === 'chart') { hue(null); if (zoneWas || (was !== 'chart' && inMouth)) { const part = was === 'treat' ? D.back : null; zoneWas = false; zone(true, part); } else if (store.get().selectedId) cameraRig.flyTo(store.get().selectedId); else if (was !== 'chart') cameraRig.preset('front'); card(); }
     else {
       actions.select(null);
       if (m === 'plan') startPlan();
@@ -629,6 +715,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     $('#eg').onchange = (e) => { if (e.target.value) { setMode('chart'); actions.loadPreset(e.target.value); } };
   }
   function looks(s) {
+    body.toggleAttribute('data-mouth', !!(s.mouth.on || s.preview?.mouth)); // the choices about teeth and gums step aside
     const on = (l, k, v) => $$(`${l} button`).forEach((b) => { const q = v(b.dataset[k]); b.classList.toggle('on', q); b.setAttribute('aria-pressed', q); });
     on('#looks', 'look', (x) => x === s.mode);
     on('#gums', 'g', (x) => (s.layers.gums ? x === s.gumStyle : x === 'off'));
@@ -651,15 +738,21 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  $$('#zone button').forEach((b) => { b.onclick = () => { const on = b.dataset.z === 'mouth'; tidy(); actions.select(null); zone(on); if (!on) cameraRig.preset('front'); card(); }; });
   function pick(id) {
     doing = false;
+    const mp = id && registry.parts.get(id)?.mouth;
+    if (mp || (store.get().mouth.on && !id)) { if (store.get().selectedId) actions.select(null); zone(true, mp || null); return card(); }
+    if (store.get().mouth.on) zone(false);
     last = (id && registry.parts.get(id)?.fdi) || null;
     actions.select(id);
     if (id) cameraRig.flyTo(id);
   }
   // a tap on the picture
   function tap(id) {
-    const f = id && registry.parts.get(id)?.fdi;
+    const f = id && registry.parts.get(id)?.fdi, M = store.get().mouth, mp = id && registry.parts.get(id)?.mouth;
+    // with the mouth open only its parts are picked: a near miss on a tooth must not close it
+    if (mode === 'chart' && M.on) { if (mp && mp !== M.part) pick(id); return true; }
     if (mode === 'chart') { if ((store.get().selectedId || null) !== id) doing = false; last = f || null; actions.select(id); return true; }
     if (mode === 'treat' && f && !body.hasAttribute('data-show') && scopeOf(D.id) === 'tooth' && f !== D.tooth && suits(D.id, f)) open(D.id, { tooth: f });
     return false;
@@ -668,7 +761,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   store.subscribe((s, ch) => {
     if (ch.size === 1 && (ch.has('hoveredId') || (ch.has('preview') && s.preview?.quick))) return;
     looks(s);
-    if (mode === 'chart' && ['teeth', 'treatments', 'selectedId', 'profile'].some((k) => ch.has(k))) card();
+    if (mode === 'chart' && ['teeth', 'treatments', 'selectedId', 'profile', 'mouth'].some((k) => ch.has(k))) card();
     // the one playing was taken out somewhere else: it stays as a demo
     if (mode === 'treat' && ch.has('treatments')) { if (!player.isPlaying && D.id) open(D.id); changed(); }
     // the app sent the chart anew while the plan plays: play what it says now

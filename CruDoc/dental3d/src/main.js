@@ -9,6 +9,7 @@ import { loadModel } from './engine/loader.js';
 import { createRegistry } from './engine/registry.js';
 import { createGums } from './engine/gums.js';
 import { createAppearance } from './engine/modes.js';
+import { createMouth } from './engine/mouth.js';
 import { createExplode } from './engine/explode.js';
 import { applyShape } from './engine/shape.js';
 import { createVisuals } from './treatments/visuals.js';
@@ -65,14 +66,15 @@ async function boot() {
   const visuals = createVisuals(registry, store, stage, gums);
   visuals.rebuild();
   explode.onMove = () => visuals.follow();
+  const mouth = createMouth({ stage, registry, store, gums });
   const cameraRig = createCameraRig(stage, registry, store);
   const actions = createActions({ store, registry, cameraRig });
-  createPicking(stage, registry, { select: (id) => studio.tap(id), hover: (id) => actions.hover(id), fly: (id) => { if (studio.mode === 'chart') actions.flyTo(id); },
+  createPicking(stage, registry, { select: (id) => studio.tap(id), hover: (id) => actions.hover(id), fly: (id) => { if (studio.mode === 'chart' && !store.get().mouth.on) actions.flyTo(id); },
     // a tap (not a drag) on a tooth tells the host to open that tooth's form
     tap: (id) => {
       const part = id && registry.parts.get(id);
-      if (part && part.fdi) window.App3DBridge?.emit('TOOTH_TAPPED', { fdi: part.fdi });
-    } });
+      if (part && part.fdi && !store.get().mouth.on) window.App3DBridge?.emit('TOOTH_TAPPED', { fdi: part.fdi });
+    } }, () => mouth.targets());
 
   const player = createPlayer({ store, registry, stage, cameraRig, gums, visuals, appearance });
   let studio = null;
@@ -112,6 +114,7 @@ async function boot() {
     store, registry, stage, gums, explode, cameraRig, actions, quality, appearance,
     placeholder,
     visuals,
+    mouth,
     timeline,
     player,
     markers,
@@ -127,6 +130,7 @@ async function boot() {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   overlay.classList.add('gone');
   markReady();
+  if (!isCompact) setTimeout(mouth.warm, 1200);
 }
 
 boot().catch(fail);

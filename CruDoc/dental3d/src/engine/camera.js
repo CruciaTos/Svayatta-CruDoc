@@ -145,6 +145,13 @@ export function createCameraRig(stage, registry, store) {
       startFlight(new THREE.Vector3().fromArray(p.target), new THREE.Vector3().fromArray(p.dir), dist, ms);
       if (withJaw && p.jaw !== null) store.set({ jawOpen: p.jaw });
     },
+    // a view of its own, given like the presets above
+    look(p, ms = 650) {
+      applyPresetLayers(p);
+      const dist = frame(() => Math.min(controls.maxDistance, Math.max(controls.minDistance, fitDistanceBox(p.halfW, p.halfH))));
+      startFlight(new THREE.Vector3().fromArray(p.target), new THREE.Vector3().fromArray(p.dir), dist, ms);
+      if (p.jaw != null) store.set({ jawOpen: p.jaw });
+    },
     reset(ms = 650) { api.preset(DEFAULT_PRESET, ms, false); },
     // The free room changed: the same view, nearer or further away by as much as the room grew or shrank.
     refit(ms = 340) {

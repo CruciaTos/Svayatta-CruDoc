@@ -1,12 +1,14 @@
 // The whole plan, played from today to the finished mouth: one step for each treatment.
 import { TREATMENTS } from '../data/treatments.js';
 import { isOrtho, outOfLine } from './effective.js';
+import { mouthPart } from '../data/mouth.js';
 
 const info = (t) => TREATMENTS.find((x) => x.id === t.type);
 export const isDone = (t) => t.status === 'completed';
 // The app's own name for it when it has one ("Zirconia crown").
 export const nameOf = (t) => t.name || info(t)?.label || t.type;
 export function whereOf(t) {
+  if (t.site) return mouthPart(t.site)?.name || '';
   const n = (t.teeth || []).map(Number), a = t.arches || [];
   if (t.type === 'bridge' && n.length > 2) return `Teeth ${n[0]} to ${n[n.length - 1]}`;
   if (n.length) return `${n.length > 1 ? 'Teeth' : 'Tooth'} ${n.join(', ')}`;

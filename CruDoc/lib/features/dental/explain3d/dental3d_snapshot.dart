@@ -4,6 +4,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
+import 'package:doctor_management_app/features/dental/explain3d/mouth_parts.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/perio_chart_screen.dart';
 
@@ -15,12 +16,14 @@ import 'package:doctor_management_app/features/dental/records/perio_chart_screen
 /// treatment-plan items), since chart rows carry no planned flag.
 /// [perioExam] is the newest perio exam: its readings go on the teeth.
 /// [latest] is each tooth's row as the loaded visit shows it; without it the
-/// newest of [entries].
+/// newest of [entries]. [mouthExam] is the newest mouth exam the loaded visit
+/// can see.
 Map<String, dynamic> buildDental3dSnapshot(
   List<ToothChartEntryModel> entries, {
   List<TreatmentPlanLineItemModel> plan = const [],
   String? savedJson,
   DentalRecord? perioExam,
+  DentalRecord? mouthExam,
   Map<String, ToothChartEntryModel>? latest,
 }) {
   final teeth = <String, Map<String, dynamic>>{};
@@ -203,6 +206,25 @@ Map<String, dynamic> buildDental3dSnapshot(
   for (final i in plan) {
     if (i.isDeleted) continue;
     final s = TreatmentPlanItemStatus.fromString(i.status);
+    final mouth = mouthPlanOf(i.procedureName);
+    if (mouth != null) {
+      if (s != TreatmentPlanItemStatus.proposed &&
+          s != TreatmentPlanItemStatus.accepted) {
+        continue;
+      }
+      treatments.add({
+        'id': 'plan_${i.id}',
+        'origin': 'chart',
+        'type': mouth.type,
+        'site': mouth.site,
+        'teeth': <int>[],
+        'surfaces': <String>[],
+        'status': 'planned',
+        'visit': 1,
+      });
+      describe(i, mouth.type);
+      continue;
+    }
     // Gum work first: "Deep Cleaning (Scaling ...)" is more than scaling.
     final gum = DentalChart.gumTreatmentFor('', i.procedureName);
     final other = gum ?? DentalChart.lookTreatmentFor(i.procedureName);
@@ -354,6 +376,8 @@ Map<String, dynamic> buildDental3dSnapshot(
     'schema': 1,
     'teeth': teeth,
     'treatments': treatments,
+    // Always there, so that what was taken away goes from the page too.
+    'mouth': mouthFindings(mouthExam?.data['findings']),
     if (open)
       'visits': [
         {'id': 1, 'label': 'Planned treatment'},

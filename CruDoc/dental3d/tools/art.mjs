@@ -11,6 +11,8 @@ const AT = {
   filling: ['drill_cavity', 0.5, 0.8], bonding: ['show_defect', 1, 0.5], sealant: ['apply_sealant', 0.9, 0.8], rct: ['clean_canals', 0.9, 0.55], crown: ['seat_crown', 0.45, 0.6, 46],
   extraction: ['lift_tooth', 0.4, 0.5], implant: ['place_abutment', 1, 0.5], bridge: ['seat_bridge', 0.4, 0.62, 36], scaling: ['clean_above', 0.5, 0.52], deepClean: ['clean_below', 0.5, 0.52],
   gumGraft: ['place_graft', 0.8, 0.7], flapSurgery: ['flap_clean', 0.4, 0.55], gumDisease: ['gum_bone', 1, 0.5], braces: ['add_ties', 1, 0.62], aligners: ['place_aligner', 0.55, 0.68], whitening: ['whiten', 1, 0.62], veneer: ['seat_veneer', 0.4, 0.6],
+  ulcerCare: ['m_gel', 0.72, 0.62], biopsy: ['m_punch', 0.45, 0.8], lesionRemoval: ['m_cutOut', 0.36, 0.85], tongueClean: ['m_scrape', 0.5, 0.9], tongueTie: ['m_release', 0.5, 0.9], lipTie: ['m_lipRelease', 0.5, 1],
+  stoneRemoval: ['m_openDuct', 0.5, 0.8], mouthOpening: ['m_wider', 1, 1], nightGuard: ['m_guardOn', 0.5, 0.8],
 };
 const only = process.argv.slice(2), ids = Object.keys(AT).filter((id) => !only.length || only.includes(id)), N = 3;
 fs.mkdirSync(out, { recursive: true });

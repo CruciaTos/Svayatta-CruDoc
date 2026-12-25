@@ -386,3 +386,16 @@ body[data-mini] #rail[data-open]{max-height:calc(100% - 66px)}
 #card .x:after{content:'';position:absolute;inset:-6px}
 /* above the soft fade at the bottom of the stage */
 #card{z-index:1}
+
+/* Teeth or mouth: on the chart only */
+#zone button.on{color:var(--accentText)}
+body:not([data-mode=chart]) #zone,body[data-mini] #zone{display:none}
+@media (max-width:820px),(max-height:500px){
+ #zone{position:absolute;left:50%;transform:translateX(-50%);top:0;border-radius:22px;padding:2px}
+ #zone button{min-height:40px;border-radius:20px;padding:0 16px}
+ #zone:active{transform:translateX(-50%)}
+}
+body[data-mouth] :is(#looks,#rail>.opt,#fitB){display:none!important}
+body:not([data-mouth]) #credit{display:none}
+#credit{margin:10px 0 0;font-size:11px;color:var(--soft)}
+.plain .line+.line:before{left:0}

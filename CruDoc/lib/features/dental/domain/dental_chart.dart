@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/dental/explain3d/mouth_parts.dart';
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
@@ -458,6 +459,7 @@ abstract final class DentalChart {
   /// The 3D viewer's name for the work in a plan item called [name]; null
   /// when it draws none.
   static String? viewerTreatmentFor(String name) =>
+      mouthPlanOf(name)?.type ??
       gumTreatmentFor('', name) ??
       lookTreatmentFor(name) ??
       treatmentForProcedure('', name)?.name;

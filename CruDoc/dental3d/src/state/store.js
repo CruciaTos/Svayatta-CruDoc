@@ -24,6 +24,7 @@ export function createStore() {
     quality: 'medium',
     selectedId: null,
     hoveredId: null,
+    mouth: { on: false, part: null, findings: {} }, // the soft parts and jaw joints (data/mouth.js)
     preview: null, // explainer only: { id, on, progress?, brackets?, quick? }
     profile: def.profile,
     treatments: def.treatments,

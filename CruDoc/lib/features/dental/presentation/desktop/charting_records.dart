@@ -3,6 +3,7 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/features/dental/explain3d/mouth_parts.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/clinical_forms.dart';
@@ -1114,6 +1115,7 @@ class RecentRecords extends ConsumerWidget {
   /// this list does not know never reaches the screen under a made-up name.
   static const _known = <String, (String, CruIconData)>{
     RecKind.perio: ('Perio exam', RecIcons.perio),
+    RecKind.mouthExam: ('Mouth', RecIcons.frankl),
     RecKind.srp: ('Root planing', RecIcons.srp),
     RecKind.endo: ('Endo', RecIcons.endo),
     RecKind.consent: ('Consent', RecIcons.consent),
@@ -1139,7 +1141,12 @@ class RecentRecords extends ConsumerWidget {
         const <String, List<DentalRecord>>{};
     final items = <DentalRecord>[
       for (final e in byKind.entries)
-        if (_known.containsKey(e.key)) ...e.value,
+        if (_known.containsKey(e.key))
+          for (final r in e.value)
+            // A mouth with everything cleared has nothing to say.
+            if (e.key != RecKind.mouthExam ||
+                mouthFindings(r.data['findings']).isNotEmpty)
+              r,
     ]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
     if (items.isEmpty) return const SizedBox.shrink();
 
@@ -1169,16 +1176,31 @@ class RecentRecords extends ConsumerWidget {
                   builder: (context) {
                     final r = shown[i];
                     final (name, icon) = _known[r.kind]!;
+                    final found = r.kind == RecKind.mouthExam
+                        ? mouthFindingsText(mouthFindings(r.data['findings']))
+                        : null;
                     return Row(
                       children: [
                         CruIconTile(icon: icon, tone: CruTileTone.neutral),
                         const SizedBox(width: CruSpace.s12),
                         Expanded(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: CruType.callout.tint(c.label),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: CruType.callout.tint(c.label),
+                              ),
+                              if (found != null)
+                                Text(
+                                  found,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: CruType.note.tint(c.label2),
+                                ),
+                            ],
                           ),
                         ),
                         const SizedBox(width: CruSpace.s8),

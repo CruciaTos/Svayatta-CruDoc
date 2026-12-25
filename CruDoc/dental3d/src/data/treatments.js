@@ -213,6 +213,92 @@ export const TREATMENTS = [
       { title: 'Retainer', text: 'A clear retainer keeps the teeth in their new place.', visual: 'place_retainer' },
     ],
   },
+  // The tongue, cheeks, lips, palate and jaw joints (treatments/mouthCare.js draws them)
+  {
+    id: 'ulcerCare', label: 'Ulcer care', scope: 'mouth',
+    summary: 'We take away what causes the sore and protect it while it heals.',
+    steps: [
+      { title: 'The sore', text: 'A small open spot. It hurts when you eat, drink or talk.', visual: 'm_see' },
+      { title: 'Protect it', text: 'We look for the cause, such as a sharp tooth, and smooth it. A gel covers the sore and eases the pain.', visual: 'm_gel' },
+      { title: 'It heals', text: 'Most ulcers heal in one to two weeks. If it is still there after two weeks, come back so we can check it.', visual: 'm_soreHeals' },
+    ],
+  },
+  {
+    id: 'biopsy', label: 'Biopsy (test a small piece)', scope: 'mouth',
+    summary: 'We send a tiny piece to the lab to find out exactly what it is.',
+    steps: [
+      { title: 'The spot', text: 'By looking alone we cannot be sure what this is.', visual: 'm_see' },
+      { title: 'Numb the area', text: 'A small injection, so you do not feel pain.', visual: 'm_numb' },
+      { title: 'Take a tiny piece', text: 'We take a piece of a few millimetres from the edge.', visual: 'm_punch' },
+      { title: 'Close', text: 'One or two small stitches. The lab looks at the piece under a microscope, and we tell you the result.', visual: 'm_stitch' },
+    ],
+  },
+  {
+    id: 'lesionRemoval', label: 'Remove a lump or patch', scope: 'mouth',
+    summary: 'We take the whole lump or patch out and close the place with stitches.',
+    steps: [
+      { title: 'The lump or patch', text: 'It is in the way, keeps getting bitten, or should be tested.', visual: 'm_see' },
+      { title: 'Numb the area', text: 'A small injection, so you do not feel pain.', visual: 'm_numb' },
+      { title: 'Take it out', text: 'We cut around it and lift it out. It goes to the lab to be checked.', visual: 'm_cutOut' },
+      { title: 'Close', text: 'Small stitches hold the edges together.', visual: 'm_close' },
+      { title: 'It heals', text: 'The stitches come out or dissolve in about a week.', visual: 'm_healed' },
+    ],
+  },
+  {
+    id: 'tongueClean', label: 'Tongue cleaning', scope: 'mouth',
+    summary: 'We clean the coating off the tongue, a common cause of bad breath.',
+    steps: [
+      { title: 'The coating', text: 'Food, germs and dead cells collect on the back of the tongue.', visual: 'm_coat' },
+      { title: 'Clean', text: 'A tongue cleaner is pulled gently from the back to the tip, a few times.', visual: 'm_scrape' },
+      { title: 'Clean tongue', text: 'Do this once a day, when you brush.', visual: 'm_cleaned' },
+    ],
+  },
+  {
+    id: 'tongueTie', label: 'Tongue-tie release', scope: 'mouth',
+    summary: 'We free the short band under the tongue so it can move.',
+    steps: [
+      { title: 'A short band', text: 'The band under the tongue holds the tip down. This can make feeding, speech or cleaning the teeth harder.', visual: 'm_tied' },
+      { title: 'Free the band', text: 'The area is numb. We open the band with a laser or fine scissors.', visual: 'm_release' },
+      { title: 'The tongue moves', text: 'It can lift and reach out. Simple exercises keep it free while it heals.', visual: 'm_free' },
+    ],
+  },
+  {
+    id: 'lipTie', label: 'Lip-tie release', scope: 'mouth',
+    summary: 'We free the band between the upper lip and the gum.',
+    steps: [
+      { title: 'A tight band', text: 'The band reaches down between the front teeth. It can pull on the gum or keep a gap open.', visual: 'm_lipTied' },
+      { title: 'Free the band', text: 'The area is numb. We open the band with a laser or a small cut.', visual: 'm_lipRelease' },
+      { title: 'The lip is free', text: 'It heals in a week or two.', visual: 'm_lipFree' },
+    ],
+  },
+  {
+    id: 'stoneRemoval', label: 'Saliva stone removal', scope: 'mouth',
+    summary: 'We take out the small stone that blocks the saliva.',
+    steps: [
+      { title: 'A stone in the way', text: 'It blocks the saliva under the tongue. The area swells and hurts, mostly at meals.', visual: 'm_stone' },
+      { title: 'Open over the stone', text: 'The area is numb. We make a small opening right over it.', visual: 'm_openDuct' },
+      { title: 'Take it out', text: 'The stone comes out and saliva flows again.', visual: 'm_stoneOut' },
+      { title: 'It heals', text: 'Drink plenty of water. The place closes in a week or two.', visual: 'm_ductHeals' },
+    ],
+  },
+  {
+    id: 'mouthOpening', label: 'Mouth opening exercises', scope: 'mouth',
+    summary: 'Gentle stretching, so the mouth can open wider.',
+    steps: [
+      { title: 'It opens too little', text: 'The cheek or the joint is stiff, so the mouth cannot open fully.', visual: 'm_tight' },
+      { title: 'Stretch a little more', text: 'Open, hold, and rest, several times a day. We measure how far it opens at each visit.', visual: 'm_stretch' },
+      { title: 'Wider, step by step', text: 'It takes weeks to months. Stopping tobacco, gutkha and supari matters most.', visual: 'm_wider' },
+    ],
+  },
+  {
+    id: 'nightGuard', label: 'Night guard', scope: 'mouth',
+    summary: 'A clear guard worn at night takes the load off the jaw joint and teeth.',
+    steps: [
+      { title: 'Clenching', text: 'Clenching or grinding at night presses on the joint in front of the ear and on the teeth.', visual: 'm_clench' },
+      { title: 'Put the guard in', text: 'It is made to fit your teeth and snaps on before you sleep.', visual: 'm_guardOn' },
+      { title: 'The joint rests', text: 'The teeth no longer grind on each other, and the joint is pressed less.', visual: 'm_rest' },
+    ],
+  },
 ];
 
 // Explained without being a treatment: what gum disease does when it is left alone.

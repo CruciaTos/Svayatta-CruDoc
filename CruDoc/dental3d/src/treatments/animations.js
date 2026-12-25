@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import { MATERIALS, SHADES } from '../data/treatments.js';
 import { setTint } from '../engine/toothMaterial.js';
 import { focusTooth, GUM_STAGES } from './gumCare.js';
+import { mouthFrame, isMouthCare } from './mouthCare.js';
 import { archOfFdi, inAppliance, orthoCovers } from './effective.js';
 
 export const FLAP = 7.5; // mm the gum is folded back
 const stageBetween = (a, b, k) => Object.fromEntries(Object.keys(GUM_STAGES[b]).map((key) => [key, THREE.MathUtils.lerp(GUM_STAGES[a][key], GUM_STAGES[b][key], k)]));
 // How long each step moves, in ms. The player adds time to read (tests/studio.mjs compares these with the real thing).
 export const LENGTH = {
+  m_see: 600, m_numb: 3200, m_gel: 3600, m_soreHeals: 3200, m_punch: 3600, m_stitch: 2400, m_cutOut: 4800, m_close: 2600, m_healed: 3000, m_coat: 600, m_scrape: 6000, m_cleaned: 600,
+  m_tied: 2600, m_release: 3800, m_free: 4200, m_lipTied: 1800, m_lipRelease: 3800, m_lipFree: 2600, m_stone: 600, m_openDuct: 3600, m_stoneOut: 3000, m_ductHeals: 2800,
+  m_tight: 2600, m_stretch: 9000, m_wider: 4200, m_clench: 5200, m_guardOn: 3800, m_rest: 4200,
   show_caries: 900, show_grooves: 800, show_defect: 800, drill_cavity: 2200, fill_material: 2200, apply_sealant: 2200, build_up: 2200, polish: 1400,
   xray_show_pulp: 900, access_opening: 1600, clean_canals: 2400, fill_canals: 2400, close_access: 1600,
   prep_crown: 2200, prep_veneer: 2200, scan_flash: 1600, seat_crown: 1800, seat_veneer: 1800, seat_bridge: 1800, loosen_tooth: 1800, lift_tooth: 1800,
@@ -134,6 +138,12 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
       stage.invalidate();
     };
 
+    if (isMouthCare(treatment)) { // each step is a whole picture of its own
+      if (instant) return;
+      const show = (raw, quick) => { const m = mouthFrame(visual, raw, treatment, store.get().mouth.findings); setPreview({ mouth: m, quick }); if (m.jaw != null) store.set({ jawOpen: m.jaw }); };
+      startTicker(LENGTH[visual], (_, raw) => show(raw, true), () => show(1, false));
+      return;
+    }
     switch (visual) {
       // 1. CARIES & GROOVES
       case 'show_caries': {

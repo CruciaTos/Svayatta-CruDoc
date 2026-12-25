@@ -7,7 +7,7 @@ const IN_APP = new URLSearchParams(location.search).get('app') === '1';
 
 // Click selects (only if the pointer moved < 5 px); hover raycasts at most once
 // per animation frame, never while a button is down and never for touch.
-export function createPicking(stage, registry, handlers) {
+export function createPicking(stage, registry, handlers, extra = () => []) {
   const { canvas, camera } = stage;
   const raycaster = new THREE.Raycaster();
   raycaster.firstHitOnly = true;
@@ -26,7 +26,7 @@ export function createPicking(stage, registry, handlers) {
       if (!isVisibleDeep(obj)) continue;
       for (const m of obj.userData.meshes) out.push(m);
     }
-    return out;
+    return out.concat(extra());
   }
 
   function pickAt(clientX, clientY) {
@@ -34,7 +34,9 @@ export function createPicking(stage, registry, handlers) {
     ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects(targets(), false);
-    return hits.length ? hits[0].object.userData.ownerId : null;
+    if (!hits.length) return null;
+    const { partAt, ownerId } = hits[0].object.userData;
+    return partAt ? partAt(hits[0]) : ownerId;
   }
 
   canvas.addEventListener('pointerdown', (e) => {

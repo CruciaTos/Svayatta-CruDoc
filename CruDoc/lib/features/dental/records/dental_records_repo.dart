@@ -28,6 +28,11 @@ abstract final class RecKind {
   static const checklist = 'checklist';
   static const meta = 'meta';
 
+  /// What the 3D view found on the tongue, cheeks, lips, palate and jaw
+  /// joints `{visitId, findings: {partId: [issueId]}}` (patientId = patient,
+  /// one per visit, updated in place, holding everything known by then).
+  static const mouthExam = 'mouthExam';
+
   /// Oral medicine history (one per patient, updated in place).
   static const omHistory = 'omHistory';
 

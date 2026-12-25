@@ -34,6 +34,7 @@
  * @property {string} type                id from TREATMENTS
  * @property {number[]} teeth             FDI numbers ([] for arch-wide: scaling, whitening, braces)
  * @property {('upper'|'lower')[]} [arches]  for arch-wide treatments
+ * @property {string} [site]              for the soft parts and jaw joints: id from MOUTH_PARTS (data/mouth.js)
  * @property {string[]} [surfaces]        for fillings
  * @property {string} [material]          key of MATERIALS
  * @property {'planned'|'inProgress'|'completed'} status
@@ -46,6 +47,7 @@
  * @property {1} schema
  * @property {{baseShade:string, archWidth:number, archDepth:number}} profile   arch multipliers (1 = average); gumExam = date of the gum chart shown
  * @property {Object<string, Partial<ToothState>>} teeth   keyed by FDI number
+ * @property {Object<string, string[]>} mouth   what was found in the soft parts and jaw joints: MOUTH_PARTS id -> MOUTH_ISSUES ids
  * @property {Treatment[]} treatments
  * @property {Array<{id:number, label:string, date?:string, note?:string}>} visits
  * @property {number} currentVisit        0 = today (before any treatment) … visits.length = final result
@@ -61,7 +63,7 @@ export const defaultToothState = () => ({
 export const defaultSnapshot = () => ({
   schema: 1,
   profile: { baseShade: 'A2', archWidth: 1, archDepth: 1 },
-  teeth: {}, treatments: [], visits: [], currentVisit: 0,
+  teeth: {}, mouth: {}, treatments: [], visits: [], currentVisit: 0,
 });
 
 export const ALL_FDI = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28, 48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];

@@ -40,6 +40,7 @@ export function createPulpMaterial() {
 // Two small tiling pictures drawn once: the orange-peel dimples of firm gum (8 mm tile),
 // and the fine vessels + uneven colour of the loose lining (32 mm tile).
 let gumMaps = null;
+export const gumTextures = () => drawGumMaps();
 function drawGumMaps() {
   if (gumMaps) return gumMaps;
   let seed = 7;
@@ -106,7 +107,9 @@ export function createGumMaterial() {
     clearcoat: 0.45, clearcoatRoughness: 0.34, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#FFB9AE'),
     transparent: true, depthWrite: true, side: THREE.FrontSide,
   });
+  m.userData.solid = { value: 0 }; // 1: lips and cheeks cover its far edge, so it need not dissolve
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.uSolid = m.userData.solid;
     shader.uniforms.uDimple = { value: maps.dimple };
     shader.uniforms.uVessel = { value: maps.vessel };
     shader.vertexShader = shader.vertexShader
@@ -114,7 +117,7 @@ export function createGumMaterial() {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvD = gumD; vMm = uv; vFlat = position.xz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D uDimple; uniform sampler2D uVessel;
+uniform float uSolid; uniform sampler2D uDimple; uniform sampler2D uVessel;
 varying float vD; varying vec2 vMm; varying vec2 vFlat;
 float gLoose; float gFirm;
 // walls carry their own unrolled map; the roof of the mouth is mapped from below, so no seam shows where they meet
@@ -143,7 +146,8 @@ vec3 srgb(float r, float g, float b) { return pow(vec3(r, g, b) / 255.0, vec3(2.
       gumC = mix(gumC, srgb(186.0, 34.0, 44.0), red * 0.72);
       gumC *= mix(1.0, 0.3, smoothstep(0.0, 0.75, -vD)); // the shaded groove against the tooth
       diffuseColor.rgb = gumC;
-      diffuseColor.a *= vColor.a;`)
+      diffuseColor.a *= mix(vColor.a, 1.0, uSolid * vColor.b) * (1.0 - uSolid * (1.0 - vColor.b) * smoothstep(9.0, 12.5, vD));
+      if (diffuseColor.a < 0.01) discard;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(0.5, 0.3, gLoose);`)
       .replace('#include <normal_fragment_maps>', `
@@ -165,10 +169,10 @@ vec3 srgb(float r, float g, float b) { return pow(vec3(r, g, b) / 255.0, vec3(2.
       totalEmissiveRadiance += diffuseColor.rgb * (vec3(0.13, 0.05, 0.04) + vec3(0.2, 0.15, 0.14) * (1.0 - smoothstep(0.3, 3.0, vD))); // light carried through soft tissue`)
       // the dissolving far edge faces away from the camera: kill its grazing-angle reflections so it fades to nothing, not to white
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-      float fadeK = smoothstep(0.7, 1.0, vColor.a) * (1.0 - smoothstep(0.0, 0.5, -vD));
+      float fadeK = smoothstep(0.7, 1.0, mix(vColor.a, 1.0, uSolid * vColor.b)) * (1.0 - smoothstep(0.0, 0.5, -vD));
       material.clearcoat *= fadeK * mix(0.75, 1.0, gLoose); material.specularF90 *= fadeK; material.sheenColor *= fadeK; material.specularColor *= fadeK;`);
   };
-  m.customProgramCacheKey = () => 'gum-real-v6';
+  m.customProgramCacheKey = () => 'gum-real-v9';
   return m;
 }
 

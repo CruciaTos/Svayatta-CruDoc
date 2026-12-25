@@ -431,5 +431,7 @@ export function buildGeometry(S, kind) {
   g.computeVertexNormals();
   g.computeBoundingSphere();
   g.computeBoundingBox();
+  // the roof of the mouth as a grid, row 0 at the back: the soft palate hangs from it
+  if (upper) g.userData.vault = { rows, cols: PAL_M, at: (r, m) => (m === 0 ? r * R + attachIdx : m === PAL_M ? (N - r) * R + attachIdx : nRing + r * (PAL_M - 1) + (m - 1)) };
   return g;
 }

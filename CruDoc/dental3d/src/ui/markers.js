@@ -126,7 +126,7 @@ export function createMarkers({ stage, registry, store, actions, player }) {
 
   function layout() {
     const s = store.get();
-    if (player?.isPlaying || s.preview) { el.classList.add('off'); return; }
+    if (player?.isPlaying || s.preview || s.mouth.on) { el.classList.add('off'); return; }
     el.classList.remove('off');
     if (dirty) rebuild();
     if (!items.length) { svg.replaceChildren(); return; }

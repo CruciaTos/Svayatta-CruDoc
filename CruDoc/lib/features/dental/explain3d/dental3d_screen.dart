@@ -227,9 +227,12 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
 
   RecKey get _perioKey => (patientId: widget.patientId, kind: RecKind.perio);
 
-  /// The newest perio exam from before [cutoff] (null: the newest of all).
-  Future<DentalRecord?> _perioExam(DateTime? cutoff) async {
-    final exams = await ref.read(patientRecordsProvider(_perioKey).future);
+  RecKey get _mouthKey =>
+      (patientId: widget.patientId, kind: RecKind.mouthExam);
+
+  /// The newest exam of [key] from before [cutoff] (null: the newest of all).
+  Future<DentalRecord?> _exam(RecKey key, DateTime? cutoff) async {
+    final exams = await ref.read(patientRecordsProvider(key).future);
     return exams
         .where((e) => cutoff == null || e.recordedAt.isBefore(cutoff))
         .firstOrNull;
@@ -252,9 +255,10 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     final timeline = ref.read(chartTimelineProvider(widget.patientId));
     final loaded = ref.read(chartSessionProvider(widget.patientId));
     final session = timeline.isSession(loaded) ? loaded : null;
-    DentalRecord? perio;
+    DentalRecord? perio, mouth;
     try {
-      perio = await _perioExam(timeline.cutoff(session));
+      perio = await _exam(_perioKey, timeline.cutoff(session));
+      mouth = await _exam(_mouthKey, timeline.cutoff(session));
     } on Object {
       // The chart alone is still worth showing.
     }
@@ -277,6 +281,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       plan: plan,
       savedJson: saved,
       perioExam: perio,
+      mouthExam: mouth,
     );
   }
 
@@ -419,6 +424,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
           'SESSIONS' ||
           'OPEN_TOOTH' ||
           'CHART_TOOTH' ||
+          'CHART_MOUTH' ||
           'PLAN_ADD' ||
           'PLAN_REMOVE':
         final payload = msg['payload'];
@@ -447,7 +453,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       _started = true;
       unawaited(_load());
     }
-    // A finding, visit, plan item or perio exam changed, or another visit was
+    // A finding, visit, plan item, perio or mouth exam changed, or another visit was
     // loaded: update in place.
     ref.listen(
       chartTimelineProvider(widget.patientId),
@@ -459,6 +465,10 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     );
     ref.listen(
       patientRecordsProvider(_perioKey),
+      (previous, next) => _scheduleRefresh(),
+    );
+    ref.listen(
+      patientRecordsProvider(_mouthKey),
       (previous, next) => _scheduleRefresh(),
     );
     if (widget.showPlan) {
@@ -653,6 +663,7 @@ class _Dental3dScreenState extends ConsumerState<Dental3dScreen> {
   final _view = GlobalKey<_Dental3dViewState>();
   late final _records = Dental3dRecords(
     repo: ref.read(dentalRepositoryProvider),
+    records: ref.read(dentalRecordsRepoProvider),
     doctorId: ref.read(dentalDoctorIdProvider),
     patientId: widget.patientId,
   );

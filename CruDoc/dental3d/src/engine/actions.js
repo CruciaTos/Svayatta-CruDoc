@@ -1,3 +1,4 @@
+import { MOUTH_ISSUES, MOUTH_PARTS } from '../data/mouth.js';
 import { MODES } from './modes.js';
 import { QUALITY_LEVELS } from './quality.js';
 import { PRESET_NAMES } from './camera.js';
@@ -142,7 +143,7 @@ export function createActions({ store, registry, cameraRig }) {
         treatments: JSON.parse(JSON.stringify(real.treatments.filter((t) => !t.demo))),
         visits: JSON.parse(JSON.stringify(real.visits)),
         currentVisit: real.currentVisit,
-        gumStyle: s.gumStyle,
+        gumStyle: (actions.teethLook?.() || s).gumStyle, // the mouth shows solid gums for a while; that is not a choice to keep
       };
     },
     applyStateSnapshot(snap) {
@@ -192,6 +193,11 @@ export function createActions({ store, registry, cameraRig }) {
       if (snap.layers && typeof snap.layers === 'object') {
         patch.layers = {};
         for (const k of Object.keys(store.get().layers)) if (k in snap.layers) patch.layers[k] = !!snap.layers[k];
+      }
+      if (snap.mouth && typeof snap.mouth === 'object') {
+        const findings = {};
+        for (const p of MOUTH_PARTS) { const l = Array.isArray(snap.mouth[p.id]) ? snap.mouth[p.id].filter((x) => MOUTH_ISSUES[x]) : []; if (l.length) findings[p.id] = l; }
+        if (JSON.stringify(findings) !== JSON.stringify(store.get().mouth.findings)) patch.mouth = { ...store.get().mouth, findings };
       }
       if (/^\d{4}-\d{2}-\d{2}$/.test(snap.gumExam || '')) snap = { ...snap, profile: { ...snap.profile, gumExam: snap.gumExam } };
       if (snap.profile && typeof snap.profile === 'object') {

@@ -10,7 +10,9 @@ import 'package:doctor_management_app/features/dental/domain/chart_timeline.dart
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_snapshot.dart';
+import 'package:doctor_management_app/features/dental/explain3d/mouth_parts.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_dialogs.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 
 const _uuid = Uuid();
 
@@ -67,17 +69,19 @@ String _plainName(String type, String? material) {
   return '$made ${name.toLowerCase()}';
 }
 
-/// Saves what the dentist does on the 3D teeth into the tooth chart and the
-/// treatment plan, one write at a time in the order it was done. Lives as long
+/// Saves what the dentist does in the 3D view into the tooth chart, the mouth
+/// exam and the treatment plan, one write at a time in the order it was done. Lives as long
 /// as the full screen.
 class Dental3dRecords {
   Dental3dRecords({
     required this.repo,
+    required this.records,
     required this.doctorId,
     required this.patientId,
   });
 
   final DentalRepository repo;
+  final DentalRecordsRepository records;
   final String doctorId;
   final String patientId;
 
@@ -98,8 +102,8 @@ class Dental3dRecords {
     } while (!identical(waited, _queue));
   }
 
-  /// One `CHART_TOOTH`, `PLAN_ADD` or `PLAN_REMOVE` message from the page.
-  /// [visit] is where a chart change goes, as things were when it was made.
+  /// One `CHART_TOOTH`, `CHART_MOUTH`, `PLAN_ADD` or `PLAN_REMOVE` message
+  /// from the page. [visit] is where a chart change goes, as things were when it was made.
   Future<void> apply(
     String type,
     Map<dynamic, dynamic> payload, {
@@ -122,6 +126,13 @@ class Dental3dRecords {
             visit,
             visits,
           );
+        case 'CHART_MOUTH':
+          await _chartMouth(
+            '${payload['part']}',
+            list<String>('issues'),
+            visit,
+            visits,
+          );
         case 'PLAN_ADD':
           await _planAdd(
             tempId: payload['id']?.toString(),
@@ -129,6 +140,7 @@ class Dental3dRecords {
             teeth: list<num>('teeth'),
             arches: list<String>('arches'),
             material: payload['material'] as String?,
+            site: payload['site'] as String?,
           );
         case 'PLAN_REMOVE':
           final id = payload['id']?.toString();
@@ -247,6 +259,63 @@ class Dental3dRecords {
     _rows[key] = id;
   }
 
+  /// [issues] is everything now on [part]. It goes into the visit's one mouth
+  /// exam, which starts as a copy of the newest earlier one, so older
+  /// findings carry forward and older visits stay as they were.
+  Future<void> _chartMouth(
+    String part,
+    List<String> issues,
+    Visit? visit,
+    List<Visit> visits,
+  ) async {
+    if (!mouthPartNames.containsKey(part)) return;
+    final now = DateTime.now();
+    final visitId = visit?.id ?? '';
+    final cutoff = ChartTimeline(
+      visits,
+      await repo.getToothChartForPatient(patientId),
+      now: now,
+    ).cutoff(visit?.id);
+    final exams = await records.forPatient(
+      doctorId,
+      patientId,
+      RecKind.mouthExam,
+    );
+    // Without a visit, the day's own.
+    final own = exams
+        .where(
+          (e) =>
+              e.str('visitId') == visitId &&
+              (visit != null || DateUtils.isSameDay(e.recordedAt, now)),
+        )
+        .firstOrNull;
+    final shown =
+        own ??
+        exams
+            .where((e) => cutoff == null || e.recordedAt.isBefore(cutoff))
+            .firstOrNull;
+    final findings = mouthFindings(shown?.data['findings']);
+    final next = mouthFindings({part: issues})[part] ?? const <String>[];
+    if (setEquals(next.toSet(), {...?findings[part]})) return;
+    if (next.isEmpty) {
+      findings.remove(part);
+    } else {
+      findings[part] = next;
+    }
+    // Kept even when empty: that is what says it has all gone.
+    final data = {'visitId': visitId, 'findings': findings};
+    await records.save(
+      doctorId,
+      own?.copyWith(data: data) ??
+          DentalRecord.create(
+            patientId,
+            RecKind.mouthExam,
+            data,
+            at: visit?.scheduledStart ?? now,
+          ),
+    );
+  }
+
   /// A proposed plan item, priced from the clinic's list when one entry there
   /// is clearly this work, and at nothing otherwise.
   Future<void> _planAdd({
@@ -255,9 +324,13 @@ class Dental3dRecords {
     required List<num> teeth,
     required List<String> arches,
     required String? material,
+    required String? site,
   }) async {
-    if (!_names.containsKey(type)) return;
-    final on = _archOnly.contains(type)
+    final mouth = mouthTreatmentNames.containsKey(type);
+    if (mouth ? !mouthPartNames.containsKey(site) : !_names.containsKey(type)) {
+      return;
+    }
+    final on = mouth || _archOnly.contains(type)
         ? const <String>[]
         : {
             for (final t in teeth)
@@ -265,9 +338,9 @@ class Dental3dRecords {
                   !DentalChart.isPrimary('${t.toInt()}'))
                 '${t.toInt()}',
           }.toList();
-    if (on.isEmpty && !_jawWide.contains(type)) return;
+    if (on.isEmpty && !mouth && !_jawWide.contains(type)) return;
     final upper = arches.contains('upper'), lower = arches.contains('lower');
-    final jaw = on.isNotEmpty
+    final jaw = mouth || on.isNotEmpty
         ? null
         : upper == lower
         ? OrthoJaw.both
@@ -283,6 +356,7 @@ class Dental3dRecords {
         return false;
       }
       if (DentalChart.viewerTreatmentFor(i.procedureName) != type) return false;
+      if (mouth) return mouthPlanOf(i.procedureName)?.site == site;
       final theirs = {for (final t in i.toothNumbers) t.trim()};
       if (jaw == null) return setEquals(theirs, on.toSet());
       if (theirs.isNotEmpty && !_archOnly.contains(type)) return false;
@@ -295,7 +369,11 @@ class Dental3dRecords {
 
     final matching = [
       for (final p in await repo.getProcedureCatalog(doctorId))
-        if (DentalChart.viewerTreatmentFor(p.name) == type) p,
+        if (DentalChart.viewerTreatmentFor(p.name) == type ||
+            // The list's "Biopsy" names no place, and still prices one.
+            p.name.trim().toLowerCase() ==
+                mouthTreatmentNames[type]?.toLowerCase())
+          p,
     ];
     var entry = matching.length == 1 ? matching.single : null;
     if (entry == null && material != null) {
@@ -311,7 +389,10 @@ class Dental3dRecords {
       if (stated != null && stated != material) entry = null;
     }
 
-    var name = entry?.name ?? _plainName(type, material);
+    // A place is said in our own words, so that it can be read back.
+    var name = mouth
+        ? mouthPlanName(type, site!)
+        : entry?.name ?? _plainName(type, material);
     if (type == 'braces') {
       final kind = switch (material) {
         'bracesMetal' => BracesKind.metal,

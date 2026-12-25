@@ -50,7 +50,10 @@ export function registerSarvam(app: FastifyInstance, deps: GatewayDeps): void {
     const mode = header(req, "x-mode") === "dictation" ? "dictation" : "";
     const form = new FormData();
     form.set("model", deps.sarvam.model);
-    form.set("language_code", deps.sarvam.language);
+    form.set("language_code", mode ? deps.sarvam.language : deps.sarvam.commandLanguage);
+    // Commands in any language, with the English words in English letters:
+    // "dashboard दिखाओ", never "डैशबोर्ड दिखाओ". The app matches on those.
+    if (!mode && deps.sarvam.model.startsWith("saaras:v4")) form.set("mode", "codemix");
     const terms = keyterms(hints, mode);
     if (terms.length && deps.sarvam.model.startsWith("saaras:v4")) {
       form.set("keyterms", JSON.stringify(terms));

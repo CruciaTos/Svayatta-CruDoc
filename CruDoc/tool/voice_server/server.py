@@ -16,7 +16,8 @@ Settings come from the environment or tool/voice_server/.env:
     STT_ENGINE        sarvam (default) | whisper
     SARVAM_API_KEY    required for sarvam
     SARVAM_STT_MODEL  default saaras:v4
-    SARVAM_LANGUAGE   default en-IN; "unknown" to auto-detect
+    SARVAM_LANGUAGE   dictation; default en-IN, "unknown" to auto-detect
+    SARVAM_COMMAND_LANGUAGE  spoken commands; default unknown (any language)
 
 To run by hand:
     .venv\\Scripts\\python server.py
@@ -82,6 +83,7 @@ SARVAM_WS = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 SARVAM_KEY = os.environ.get("SARVAM_API_KEY", "").strip()
 SARVAM_MODEL = os.environ.get("SARVAM_STT_MODEL", "saaras:v4").strip()
 SARVAM_LANGUAGE = os.environ.get("SARVAM_LANGUAGE", "en-IN").strip()
+SARVAM_COMMAND_LANGUAGE = os.environ.get("SARVAM_COMMAND_LANGUAGE", "unknown").strip()
 if ENGINE == "sarvam" and not SARVAM_KEY:
     sys.exit("SARVAM_API_KEY is not set: add it to tool/voice_server/.env")
 
@@ -259,8 +261,20 @@ def _multipart(fields: dict, wav: bytes) -> tuple:
     return out, f"multipart/form-data; boundary={boundary}"
 
 
+def _speech(mode: str) -> dict:
+    """Language, and how to write it. Commands come in any language, with the
+    English words in English letters ("dashboard दिखाओ"): the app matches on
+    those. Dictation keeps its own setting."""
+    if mode == "dictation":
+        return {"language_code": SARVAM_LANGUAGE}
+    fields = {"language_code": SARVAM_COMMAND_LANGUAGE}
+    if SARVAM_MODEL.startswith("saaras:v4"):
+        fields["mode"] = "codemix"
+    return fields
+
+
 def _sarvam(pcm: bytes, hints: str, mode: str) -> str:
-    fields = {"model": SARVAM_MODEL, "language_code": SARVAM_LANGUAGE}
+    fields = {"model": SARVAM_MODEL, **_speech(mode)}
     terms = _keyterms(hints, mode)
     if terms and SARVAM_MODEL.startswith("saaras:v4"):
         fields["keyterms"] = json.dumps(terms)
@@ -347,9 +361,12 @@ async def _relay(client):
     except Exception:
         return
     hints, mode = cfg.get("hints", ""), cfg.get("mode", "")
+    speech = _speech(mode)
+    if speech["language_code"] == "unknown":
+        speech["language_code"] = "auto"
     query = {
         "model": SARVAM_MODEL,
-        "language_code": "auto" if SARVAM_LANGUAGE == "unknown" else SARVAM_LANGUAGE,
+        **speech,
         # The app decides when an utterance starts and ends (talk key,
         # pauses), so Sarvam's own VAD stays off.
         "endpointing": "manual",

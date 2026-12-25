@@ -71,6 +71,8 @@ test("stream: one utterance relayed to Sarvam with the PC voice server's protoco
     const q = new URLSearchParams(sarvam.seen.url.split("?")[1]);
     assert.equal(q.get("endpointing"), "manual");
     assert.equal(q.get("stream_type"), "fast");
+    // A command: any language, English words in English letters.
+    assert.deepEqual([q.get("language_code"), q.get("mode")], ["auto", "codemix"]);
     assert.ok(JSON.parse(q.get("keyterms") ?? "[]").includes("Ramesh"));
     assert.equal(sarvam.seen.audioBytes, audio.length);
     assert.equal(sarvam.seen.events[0], "speech_start");

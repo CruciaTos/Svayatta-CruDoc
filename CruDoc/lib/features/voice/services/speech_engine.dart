@@ -49,6 +49,16 @@ class VoiceTranscript {
   /// A quick-lane partial that has held for 250 ms with nothing newer, or
   /// the lane's last words on release: take it as what was said so far.
   final bool settled;
+
+  /// The same update saying [text] instead.
+  VoiceTranscript withText(String text) => VoiceTranscript(
+    text,
+    isFinal: isFinal,
+    latencyMs: latencyMs,
+    source: source,
+    dictation: dictation,
+    settled: settled,
+  );
 }
 
 /// Speech-to-text for the Windows demo build: through
@@ -1114,6 +1124,9 @@ class SpeechEngine {
   /// and drop the "Thank you." it sometimes invents from silence.
   static String _clean(String text, {bool keepCase = false}) {
     final t = keepCase ? text.trim() : text.trim().toLowerCase();
+    // Said in an Indian language: nothing Whisper made up, and nothing here
+    // to compare.
+    if (RegExp('[\u0900-\u0D7F]').hasMatch(t)) return t;
     final bare = t.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), '').trim();
     const invented = {
       'thank you',

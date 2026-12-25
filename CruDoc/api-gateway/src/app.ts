@@ -24,7 +24,10 @@ import {registerSarvamStream} from "./routes/sarvam-stream";
 export interface SarvamConfig {
   apiKey: string;
   model: string;
+  /** Dictation: a consultation being written down. */
   language: string;
+  /** Spoken commands: "unknown" hears any language, or a mix. */
+  commandLanguage: string;
   restUrl: string;
   wsUrl: string;
   /** Opens the upstream realtime socket; replaced in tests. */

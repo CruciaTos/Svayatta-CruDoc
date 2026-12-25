@@ -146,6 +146,7 @@ export async function makeApp(opts: {
       apiKey: "sarvam-test-key",
       model: "saaras:v4",
       language: "en-IN",
+      commandLanguage: "unknown",
       restUrl: "https://sarvam.test/speech-to-text",
       wsUrl: opts.sarvamWsUrl ?? "ws://127.0.0.1:9/never",
       connect: (url, headers) => new WebSocket(url, {headers}),

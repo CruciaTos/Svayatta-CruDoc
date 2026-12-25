@@ -175,7 +175,7 @@ Rules:
 - Never invent clinical facts, doses, fees or dates the user did not give.
 - If a tool says the user declined, stop and say so.
 - If you lack a tool for something, say what the user can open instead.
-- Answer in one or two short sentences, in the user's language (English, Hindi or Marathi).
+- Answer in one or two short sentences, in the user's language, whichever Indian language or English that is.
 - Times are 24-hour HH:MM in tool calls; dates are YYYY-MM-DD.
 ${ctx.screen == null ? '' : 'The user is on the "${ctx.screen}" screen.'}
 ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}; "this patient" means them.'}

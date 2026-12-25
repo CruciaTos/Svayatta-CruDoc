@@ -8,7 +8,7 @@ import {sarvamApiKeySecret} from "./scan-extract";
  * `voiceTranscribe`: the phone's fallback for Sarvam speech-to-text when the
  * live relay (tool/voice_relay) can't be used. One utterance of 16 kHz mono
  * PCM16 (at most 30 s), wrapped as WAV and sent to Sarvam saaras with
- * en-IN and the command keyterms, like `_sarvam()` in
+ * the command keyterms, in whatever language was spoken, like `_sarvam()` in
  * tool/voice_server/server.py. Returns `{text}`.
  *
  * Nothing the doctor said is logged or stored; usage counters only (seconds
@@ -16,7 +16,10 @@ import {sarvamApiKeySecret} from "./scan-extract";
  */
 const SARVAM_URL = "https://api.sarvam.ai/speech-to-text";
 const SARVAM_MODEL = "saaras:v4";
-const SARVAM_LANGUAGE = "en-IN";
+/** Auto-detect: doctors give commands in any Indian language, or a mix. */
+const SARVAM_LANGUAGE = "unknown";
+/** English words in English letters ("dashboard दिखाओ"): the app matches on them. */
+const SARVAM_MODE = "codemix";
 const SAMPLE_RATE = 16000;
 /** 30 s of 16 kHz PCM16, a little over 1 MB: the most one call takes. */
 export const MAX_PCM_BYTES = SAMPLE_RATE * 2 * 30;
@@ -117,6 +120,7 @@ export async function handleVoiceTranscribe(
   const form = new FormData();
   form.append("model", SARVAM_MODEL);
   form.append("language_code", SARVAM_LANGUAGE);
+  form.append("mode", SARVAM_MODE);
   form.append("keyterms", JSON.stringify(keyterms(hints)));
   form.append("file", new Blob([new Uint8Array(wav(pcm))], {type: "audio/wav"}), "audio.wav");
 

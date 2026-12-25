@@ -29,6 +29,7 @@ test("speech-to-text: the clip goes to Sarvam with the key in a header, and the 
   const terms = JSON.parse(String(form.get("keyterms")));
   assert.deepEqual(terms.slice(0, 2), ["Ramesh Kumar", "Sita"]);
   assert.ok(terms.includes("pain score"), "dictation words for X-Mode: dictation");
+  assert.deepEqual([form.get("language_code"), form.get("mode")], ["en-IN", null], "dictation as before");
 
   assert.equal(audit.records.length, 1);
   const r = audit.records[0];
@@ -39,6 +40,14 @@ test("speech-to-text: the clip goes to Sarvam with the key in a header, and the 
   assert.equal(r.bytesIn, 32_000);
   // Bodies are never in the audit record.
   assert.ok(!JSON.stringify(r).includes("hello"));
+});
+
+test("speech-to-text: a command is heard in any language, English words in English letters", async () => {
+  const {app, calls} = await makeApp();
+  const res = await app.inject({method: "POST", url: "/v1/sarvam/stt", headers: pcmHeaders(MEMBER), payload: tone(1)});
+  assert.equal(res.statusCode, 200);
+  const form = calls[0].init.body as FormData;
+  assert.deepEqual([form.get("language_code"), form.get("mode")], ["unknown", "codemix"]);
 });
 
 test("speech-to-text: silence is answered without calling Sarvam", async () => {

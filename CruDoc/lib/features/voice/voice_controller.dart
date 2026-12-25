@@ -53,6 +53,7 @@ import 'package:doctor_management_app/features/therapy/data/supplies_used.dart';
 import 'package:doctor_management_app/features/voice/domain/early_action.dart';
 import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
+import 'package:doctor_management_app/features/voice/domain/spoken_words.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_navigation.dart';
 import 'package:doctor_management_app/features/voice/forms/voice_form_filler.dart';
@@ -313,6 +314,9 @@ class VoiceController {
 
   String _gateKey = '';
   List<String>? _screenHotwords;
+
+  /// [_patients] for [plainSpeech], built when a sentence first needs it.
+  Map<String, String>? _nameSounds;
   final _usage = <String, int>{};
   bool _usageLoaded = false;
 
@@ -386,6 +390,7 @@ class VoiceController {
     } catch (_) {
       _patients = _ref.read(patientsStreamProvider).value ?? const [];
     }
+    _nameSounds = null;
     _policy.patients = _patients;
     SpeechEngine.instance.hints = [
       for (final p in _patients) p.fullName.trim(),
@@ -418,6 +423,12 @@ class VoiceController {
     VoiceTiming.transcript(t);
     // A consultation the scribe is writing down, not a command.
     if (t.dictation || VoiceBus.perioListening.value) return;
+    // Hindi, Tamil, Marathi… or a mix: from here on in the parsers' words.
+    final said = plainSpeech(
+      t.text,
+      names: () => _nameSounds ??= nameSounds(_patients.map((p) => p.fullName)),
+    );
+    if (said != t.text) t = t.withText(said);
     // An inventory item, payment or invoice form: everything said goes
     // into it, read once the doctor stops.
     final form = _fieldsForm;

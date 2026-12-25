@@ -136,15 +136,19 @@ function relay(client: WebSocket, req: FastifyRequest, deps: GatewayDeps, policy
 
       const hints = str(cfg.hints);
       const mode = cfg.mode === "dictation" ? "dictation" : "";
+      const language = mode ? deps.sarvam.language : deps.sarvam.commandLanguage;
       const query = new URLSearchParams({
         model: deps.sarvam.model,
-        language_code: deps.sarvam.language === "unknown" ? "auto" : deps.sarvam.language,
+        language_code: language === "unknown" ? "auto" : language,
         // The app decides when an utterance starts and ends.
         endpointing: "manual",
         stream_type: mode === "dictation" ? "balanced" : "fast",
         prompt: prompt(hints, mode, str(cfg.context)),
         keyterms: JSON.stringify(keyterms(hints, mode)),
       });
+      // English words in English letters ("dashboard दिखाओ"). Sarvam does this
+      // for the final words only; partials come in the speaker's script.
+      if (!mode && deps.sarvam.model.startsWith("saaras:v4")) query.set("mode", "codemix");
       const up = deps.sarvam.connect(`${deps.sarvam.wsUrl}?${query}`, {
         "api-subscription-key": deps.sarvam.apiKey,
       });

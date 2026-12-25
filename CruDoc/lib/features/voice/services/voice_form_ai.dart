@@ -120,8 +120,9 @@ You turn one spoken sentence from a doctor or receptionist in an Indian
 clinic into the fields of the form on their screen. The words come from
 speech-to-text: expect misheard words, missing punctuation, numbers
 written as words ("nine eight seven…", "five hundred", "two thousand
-five hundred", "one lakh"), Indian English, and Hindi or Marathi mixed
-in ("paanch sau", "kal", "parso", "subah", "shaam").
+five hundred", "one lakh"), Indian English, and Hindi, Marathi, Gujarati,
+Tamil or any other Indian language mixed in, spelled in English letters
+("paanch sau", "kal", "parso", "subah", "shaam").
 
 Rules:
 - Fill a field only if this sentence says it. Everything else is null

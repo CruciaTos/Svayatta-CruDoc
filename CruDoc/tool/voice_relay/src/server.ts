@@ -7,7 +7,10 @@ import WebSocket, { RawData, WebSocketServer } from "ws";
 const PORT = Number(process.env.PORT || 8080);
 const SARVAM_WS = "wss://api.sarvam.ai/speech-to-text-realtime/ws";
 const SARVAM_MODEL = (process.env.SARVAM_STT_MODEL || "saaras:v4").trim();
+/** Dictation: a consultation being written down. */
 const SARVAM_LANGUAGE = (process.env.SARVAM_LANGUAGE || "en-IN").trim();
+/** Spoken commands: "unknown" hears any language, or a mix. */
+const SARVAM_COMMAND_LANGUAGE = (process.env.SARVAM_COMMAND_LANGUAGE || "unknown").trim();
 const SAMPLE_RATE = 16000;
 const BYTES_PER_SECOND = SAMPLE_RATE * 2;
 const AUTH_TIMEOUT_MS = 5000;
@@ -193,14 +196,18 @@ function handleConnection(client: WebSocket): void {
       return;
     }
 
+    const dictation = cfg.mode === "dictation";
+    const language = dictation ? SARVAM_LANGUAGE : SARVAM_COMMAND_LANGUAGE;
     const params = new URLSearchParams({
       model: SARVAM_MODEL,
-      language_code: SARVAM_LANGUAGE === "unknown" ? "auto" : SARVAM_LANGUAGE,
+      language_code: language === "unknown" ? "auto" : language,
       endpointing: "manual",
       stream_type: cfg.mode === "dictation" ? "balanced" : "fast",
       prompt: buildPrompt(cfg.hints, cfg.mode, cfg.context),
       keyterms: JSON.stringify(buildKeyterms(cfg.hints, cfg.mode)),
     });
+    // English words in English letters ("dashboard दिखाओ"), final words only.
+    if (!dictation && SARVAM_MODEL.startsWith("saaras:v4")) params.set("mode", "codemix");
 
     const upstream = new WebSocket(`${SARVAM_WS}?${params.toString()}`, {
       headers: { "api-subscription-key": sarvamKey },

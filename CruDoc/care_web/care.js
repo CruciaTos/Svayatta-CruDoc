@@ -56,7 +56,7 @@ function broken(){failed=true;$('#wait').hidden=true;if(want){const b=want;want=
 async function load3D(){
  const w=$('#wait'),bar=$('#load s'),seen=new MutationObserver(()=>{w.style.width=bar.style.width});w.hidden=false;seen.observe(bar,{attributes:true});
  try{
-  await import('./studio.js');if(failed||!window.body)throw 0;
+  await Promise.all([import('./studio.js'),import('./person.js')]);if(failed||!window.body)throw 0;
   [play,T]=await Promise.all([import('./play.js'),import('./treat.js')]);P=play.P;
   window.body.frame({own:true,top:0,bottom:0});
   if(want){const b=want;draw();tapped(b)}

@@ -876,7 +876,7 @@ function ribbonProp(o, cfg) {
   const paleLin = new THREE.Vector3(0.92, 0.92, 0.92);
 
   // Pre-allocated curve workspace
-  const tmpA = V(), tmpB = V(), tmpC = V(), tmpD = V(), tmpE = V(), tmpMat = new THREE.Matrix4();
+  const tmpA = V(), tmpB = V(), tmpC = V(), tmpD = V(), tmpE = V(), tmpG = V(), tmpG2 = V(), tmpG3 = V(), tmpMat = new THREE.Matrix4();
 
   function addHandWrap(idx, rig, s, adjPt, isEnd, outArr, nOut) {
     const gr = rig.grip(s);
@@ -913,10 +913,10 @@ function ribbonProp(o, cfg) {
     const archPt = tmpC.copy(mid).addScaledVector(down, 0.024);
     tmpE.copy(lat).sub(med).normalize();
     const latEdge = tmpD.copy(lat).addScaledVector(down, 0.012).addScaledVector(tmpE, 0.016);
-    const medEdge = tmpE.multiplyScalar(-0.016).add(med).addScaledVector(down, 0.012);
+    const medEdge = tmpG.copy(tmpE).multiplyScalar(-0.016).add(med).addScaledVector(down, 0.012); // its own vector: tmpE is used again below
     if (prevPt && nextPt) {
       // Choose entry side closer to prevPt
-      if (prevPt.distanceToSquared(latEdge) < prevPt.distanceToSquared(medEdge)) {
+      if (tmpG2.copy(prevPt).sub(nextPt).dot(tmpG3.copy(lat).sub(med)) > 0) { // the end that lies further out goes to the outer edge, so the strands never cross
         outArr[nOut++].copy(latEdge);
         outArr[nOut++].copy(archPt);
         outArr[nOut++].copy(medEdge);
@@ -1069,11 +1069,19 @@ function ribbonProp(o, cfg) {
           const q1 = ctrlPts[midIdx - 1].clone().lerp(ctrlPts[midIdx], 0.5);
           q1.y = Math.max(0.008, q1.y - maxSag * 0.35);
           // Smooth midpoint is already plenty with Catmull-Rom
-        } else if (slack > 0.01) {
-          for (let k = 1; k < nCtrl - 1; k++) {
-            const u = k / (nCtrl - 1);
-            ctrlPts[k].y = Math.max(0.008, ctrlPts[k].y - maxSag * 4 * u * (1 - u));
-          }
+        }
+        // With more than two points the ends or the loop are held: the hands take up the slack, so the strap never slips off a foot
+      }
+
+      // A band under pull runs straight between its two ends: hold the free stretch with two points on the line
+      if (N === 2 && !isClosed && !cfg.handles && (cfg.noSag || straightLen >= restLen)) {
+        const k = spanAnchors[0], pA = ctrlPts[k], pB = ctrlPts[k + 1];
+        if (k + 1 < nCtrl && nCtrl + 2 <= ctrlPts.length && pA.distanceTo(pB) > 0.12) {
+          tmpA.copy(pA); tmpB.copy(pB);
+          for (let j = nCtrl + 1; j > k + 2; j--) ctrlPts[j].copy(ctrlPts[j - 2]);
+          ctrlPts[k + 1].copy(tmpA).lerp(tmpB, 0.04);
+          ctrlPts[k + 2].copy(tmpA).lerp(tmpB, 0.96);
+          nCtrl += 2;
         }
       }
 
@@ -1216,9 +1224,9 @@ export const PROPS = {
       const curl = fingerCurl(pose, s);
       const squeeze = clamp((curl - 0.44) / 0.46, 0, 0.95);
       // Compress along palm-finger normal (Z) and slightly Y; bulge along X (out of palm)
-      const sz = 1 - 0.32 * squeeze;
-      const sy = 1 - 0.12 * squeeze;
-      const sx = 1 / (sz * sy);
+      const sz = 1 - 0.2 * squeeze;
+      const sy = 1 - 0.06 * squeeze;
+      const sx = 1 + 0.12 * squeeze;
       ds.mesh.scale.set(sx, sy, sz);
       if (squeeze > 0.05) {
         _contacts[0].dir.copy(dVec);

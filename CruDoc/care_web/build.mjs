@@ -9,6 +9,9 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 const here=path.dirname(fileURLToPath(import.meta.url)),viewer=path.join(here,'../assets/body_viewer'),out=path.join(here,'dist');
 const files=[];(function walk(d,to){for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=path.join(d,e.name),t=to+e.name;if(e.isDirectory())walk(f,t+'/');else if(!['index.html','studio.html','host.js','style.css'].includes(t))files.push([f,t])}})(viewer,'');
+// what a patient sees in place of the bare anatomy: the grey figure, and its own small pictures
+for(const f of['person.js','person.bin','person.json','fit.bin'])files.push([path.join(here,'person',f),f]);
+for(const f of files)if(f[1].startsWith('art/')){const own=path.join(here,f[1]);if(fs.existsSync(own))f[0]=own}
 files.push([path.join(here,'care.js'),'care.js'],[path.join(here,'care.css'),'care.css'],[path.join(here,'../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png'),'icon.png']);
 files.sort((a,b)=>a[1]<b[1]?-1:1);
 const h=createHash('sha256');for(const[f,t]of files)h.update(t).update(fs.readFileSync(f));const dir='v-'+h.digest('hex').slice(0,12);

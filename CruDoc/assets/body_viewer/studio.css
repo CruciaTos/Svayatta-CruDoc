@@ -395,6 +395,15 @@ button{transition:transform .18s cubic-bezier(.2,.8,.2,1),background-color .2s,c
 #tags{animation:fade .4s .1s backwards}
 #stage:after{content:'';position:absolute;left:0;right:0;bottom:0;height:190px;pointer-events:none;background:linear-gradient(#0000,color-mix(in srgb,var(--panel) 62%,transparent))}
 body:is([data-show],[data-look=focus]) #stage:after{display:none}
+/* in the patient's page the app draws its own few controls; these come in as the card grows */
+:is(header,#modes,#rail,#card,#bar,#info,#list,#layB,#sl,#credit),#stage:after{transition:opacity .24s ease-out,visibility .24s}
+body[data-mini] :is(header,#modes,#rail,#card,#bar,#info,#list,#layB,#sl,#credit){opacity:0!important;visibility:hidden;pointer-events:none!important;transition-duration:.14s}
+body[data-mini] :is(header,#modes,#rail,#card,#credit) *{pointer-events:none!important}
+body[data-mini] #stage:after{opacity:0}
+#cardCredit{position:absolute;left:10px;top:calc(var(--boxh,100%) - 8px);transform:translateY(-100%);max-width:150px;margin:0;font-size:11px;line-height:1.3;color:var(--soft);pointer-events:none;opacity:0;transition:opacity .14s}
+body[data-mini] #cardCredit{opacity:1}
+body[data-look=focus] #cardCredit{color:#c3d2d6}
+.ghost{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 /* a slow phone: no blur, nothing moving that does not have to */
 body[data-lite]{--glass:var(--panel);--blur:none}
 body[data-lite] *{animation:none!important;transition:none!important}

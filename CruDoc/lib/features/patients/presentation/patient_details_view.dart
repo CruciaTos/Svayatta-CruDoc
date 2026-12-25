@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as pkg_path;
+import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
 import 'package:doctor_management_app/core/services/access_audit_service.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/files/data/file_models.dart';
@@ -486,6 +487,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
         ],
       ],
       manage: [
+        // On PC the header's pill does this.
+        if (MediaQuery.sizeOf(context).width < _phoneWidth)
+          if (patientAbhaAction(context, p) case final abha?)
+            (label: abha.label, icon: abha.icon, onPressed: abha.onTap),
         if (canEdit) ...[
           (label: 'Edit details', icon: CruIcons.pen, onPressed: edit),
           (
@@ -740,10 +745,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   top: topChrome,
                   onPhoto: (photo) => _photo.value = photo,
                   summary: s,
-                  allergies: allergies,
                   canEdit: canEdit,
-                  onEditPending: () =>
-                      showEditPatientSheet(context, patient: p),
                   glance: PatientGlanceCard(
                     summary: s,
                     now: now,
@@ -1710,9 +1712,7 @@ class _PatientPosterSection extends ConsumerStatefulWidget {
   const _PatientPosterSection({
     super.key,
     required this.summary,
-    required this.allergies,
     required this.canEdit,
-    required this.onEditPending,
     required this.glance,
     this.onEditDetails,
     this.top = 0,
@@ -1724,9 +1724,7 @@ class _PatientPosterSection extends ConsumerStatefulWidget {
   /// Told the picture shown, whenever it changes.
   final ValueChanged<ImageProvider?>? onPhoto;
   final PatientSummary summary;
-  final KnownAllergies? allergies;
   final bool canEdit;
-  final VoidCallback onEditPending;
   final Widget glance;
   final VoidCallback? onEditDetails;
 
@@ -2079,9 +2077,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
 
     return PatientPosterHero(
       summary: widget.summary,
-      allergies: widget.allergies,
       photo: photo,
-      onEditPending: widget.onEditPending,
       glance: widget.glance,
       onEditName: widget.onEditDetails,
       onEditAge: widget.onEditDetails,

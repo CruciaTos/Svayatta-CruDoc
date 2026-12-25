@@ -15,7 +15,6 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_details_view.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// ABDM's gender codes as the patient form's choices.
@@ -49,57 +48,58 @@ Future<String?> linkAbhaToPatient(
   }
 }
 
+/// What a patient's ABHA offers now: adding one, verifying one typed by hand,
+/// or showing the verified one's card. Null when the person may not add one.
+({String label, CruIconData icon, VoidCallback onTap})? patientAbhaAction(
+  BuildContext context,
+  Patient p,
+) {
+  const icon = CruIconData.glyph(PhosphorIconsRegular.identificationCard);
+  final none = p.abhaNumber.trim().isEmpty && p.abhaAddress.trim().isEmpty;
+  if (!none && p.abhaVerifiedAt != null) {
+    return (
+      label: 'ABHA card',
+      icon: icon,
+      onTap: () => _viewSavedAbha(context, p),
+    );
+  }
+  final canEdit =
+      ClinicSession.instance.access?.can(ClinicPermission.patientsEdit) ?? true;
+  if (!canEdit) return null;
+  return (
+    label: none ? 'Add ABHA' : 'Verify ABHA',
+    icon: icon,
+    onTap: () => _addAbha(context, p),
+  );
+}
+
 /// The ABHA pill on a patient's header: the saved ABHA (a check once verified;
 /// a tap verifies or shows the card), or "Add ABHA". Null when there is
 /// nothing to show and the person may not add one.
-/// [poster]: on the phone's patient page, over their photo or not.
-Widget? patientAbhaPill(
-  BuildContext context,
-  Patient p, {
-  ({bool onPhoto})? poster,
-}) {
-  final canEdit =
-      ClinicSession.instance.access?.can(ClinicPermission.patientsEdit) ?? true;
+Widget? patientAbhaPill(BuildContext context, Patient p) {
+  final action = patientAbhaAction(context, p);
   final number = p.abhaNumber.trim();
   final address = p.abhaAddress.trim();
   if (number.isEmpty && address.isEmpty) {
-    if (!canEdit) return null;
+    if (action == null) return null;
     return CruPressable(
-      onTap: () => _addAbha(context, p),
+      onTap: action.onTap,
       semanticLabel: 'Add ABHA',
-      builder: (context, hovered) => poster != null
-          ? PosterPill(
-              text: 'Add ABHA',
-              icon: CruIcons.plus,
-              onPhoto: poster.onPhoto,
-            )
-          : const CruInfoPill(
-              text: 'Add ABHA',
-              icon: CruIcons.plus,
-              tone: CruInfoPillTone.outlined,
-            ),
+      builder: (context, hovered) => const CruInfoPill(
+        text: 'Add ABHA',
+        icon: CruIcons.plus,
+        tone: CruInfoPillTone.outlined,
+      ),
     );
   }
-  final verified = p.abhaVerifiedAt != null;
   return CruPressable(
-    // Typed by hand: the tap verifies it.
-    onTap: verified
-        ? () => _viewSavedAbha(context, p)
-        : canEdit
-        ? () => _addAbha(context, p)
-        : null,
-    builder: (context, hovered) => poster != null
-        ? PosterPill(
-            text: 'ABHA ${number.isNotEmpty ? number : address}',
-            icon: verified ? CruIcons.check : null,
-            onPhoto: poster.onPhoto,
-          )
-        : CruInfoPill(
-            text: 'ABHA ${number.isNotEmpty ? number : address}',
-            icon: verified ? CruIcons.check : null,
-            tone: CruInfoPillTone.outlined,
-            tabular: true,
-          ),
+    onTap: action?.onTap,
+    builder: (context, hovered) => CruInfoPill(
+      text: 'ABHA ${number.isNotEmpty ? number : address}',
+      icon: p.abhaVerifiedAt != null ? CruIcons.check : null,
+      tone: CruInfoPillTone.outlined,
+      tabular: true,
+    ),
   );
 }
 

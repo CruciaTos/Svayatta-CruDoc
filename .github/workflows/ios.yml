@@ -115,7 +115,9 @@ jobs:
 
   simulator:
     name: Launch on iOS Simulator
-    runs-on: macos-latest
+    # Intel, not macos-latest: the ML Kit text-recognition pods have no arm64
+    # simulator build, so linking fails on Apple-chip runners.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: CruDoc
@@ -127,6 +129,8 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+          # Its key hashes the whole checkout, which times out on this Mac.
+          pub-cache: 'false'
 
       - name: Write build config
         env:
@@ -161,6 +165,11 @@ jobs:
 
       - run: flutter pub get
 
+      # Build only the Intel slice, so the app and the ML Kit pods match.
+      # CI-only: nothing changes in the committed Xcode project.
+      - name: Limit the simulator build to x86_64
+        run: echo 'EXCLUDED_ARCHS[sdk=iphonesimulator*] = i386 arm64' >> ios/Flutter/Debug.xcconfig
+
       # Simulator builds need no signing at all.
       - name: Build for simulator
         run: flutter build ios --simulator --debug
@@ -174,30 +183,47 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
 
-      - name: Install and launch CruDoc
+      # This Mac is slow: a first start can take minutes. So keep watching,
+      # with a picture each time, and fail if the app closes by itself.
+      - name: Launch CruDoc and watch it
         run: |
           UDID='${{ steps.sim.outputs.udid }}'
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
-          xcrun simctl launch --console-pty "$UDID" com.crudoc.app 2>&1 | tee launch.log &
-          sleep 45
+          xcrun simctl launch --console-pty "$UDID" com.crudoc.app > launch.log 2>&1 &
+          seen=0
+          for i in $(seq -w 1 16); do
+            sleep 20
+            xcrun simctl io "$UDID" screenshot "crudoc-ios-$i.png" >/dev/null 2>&1 || true
+            if xcrun simctl spawn "$UDID" launchctl list | grep "com.crudoc.app" | grep -qE '^[0-9]+'; then
+              seen=$((seen + 1)); echo "$i $(date +%T) running"
+            else
+              echo "$i $(date +%T) not running"
+              if [ "$seen" -gt 0 ]; then echo "::error::CruDoc started, then closed."; exit 1; fi
+            fi
+            # About four minutes of running is enough.
+            if [ "$seen" -ge 10 ]; then break; fi
+          done
+          if [ "$seen" -eq 0 ]; then echo "::error::CruDoc never started."; exit 1; fi
 
-      - name: Screenshot what it looks like
+      - name: What the app logged
+        if: always()
         run: |
-          UDID='${{ steps.sim.outputs.udid }}'
-          xcrun simctl io "$UDID" screenshot crudoc-ios.png
-          ls -la crudoc-ios.png
+          grep -vE '^objc\[' launch.log | tail -60 || true
+          xcrun simctl spawn '${{ steps.sim.outputs.udid }}' log show --last 10m --style compact \
+            --predicate 'process == "Runner" AND (messageType == error OR messageType == fault OR eventMessage CONTAINS "flutter")' \
+            2>/dev/null | tail -60 || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: crudoc-on-ios-simulator
           path: |
-            CruDoc/crudoc-ios.png
+            CruDoc/crudoc-ios-*.png
             CruDoc/launch.log
           retention-days: 7
 
       - name: Crash log if it died
         if: always()
         run: |
-          find ~/Library/Logs/DiagnosticReports -name '*.ips' -newermt '-10 minutes' 2>/dev/null \
+          find ~/Library/Logs/DiagnosticReports -name 'Runner*.ips' -newermt '-10 minutes' 2>/dev/null \
             | head -3 | xargs -I{} sh -c 'echo "--- {} ---"; head -60 {}' || echo "(no crash reports)"

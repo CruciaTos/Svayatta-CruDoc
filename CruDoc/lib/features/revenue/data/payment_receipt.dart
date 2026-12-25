@@ -6,6 +6,7 @@
 /// from what was collected, and shares it.
 library;
 
+import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,7 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
+import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/core/pdf/services/medical_pdf_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
@@ -120,6 +122,65 @@ PdfInvoiceDocumentData paymentReceiptPdfData(PaymentReceipt r) {
         'Bank reference $ref',
     ].join('\n'),
   );
+}
+
+/// Why a receipt did not reach the patient, when nothing went wrong.
+enum ReceiptSkip {
+  /// The patient has no phone number on file.
+  noPhone,
+
+  /// The patient replied STOP.
+  optedOut,
+}
+
+/// What came of trying to send the receipt to the patient.
+class ReceiptSendResult {
+  const ReceiptSendResult({this.skip});
+
+  final ReceiptSkip? skip;
+
+  bool get sent => skip == null;
+}
+
+/// Sends the receipt to the patient's own WhatsApp.
+///
+/// The PDF is rendered here, from the clinic's letterhead and template, and
+/// handed to the server base64 encoded. Rendering it again on the server
+/// would be a second implementation of the same document, free to drift
+/// from the one the doctor just looked at.
+///
+/// Throws [CallableException] when WhatsApp refuses; the caller decides
+/// whether to fall back to the share sheet.
+Future<ReceiptSendResult> sendPaymentReceiptToPatient(
+  PaymentReceipt receipt, {
+  required String clinicName,
+}) async {
+  final patientId = receipt.patient?.id;
+  if (patientId == null || patientId.isEmpty) {
+    return const ReceiptSendResult(skip: ReceiptSkip.noPhone);
+  }
+
+  final data = paymentReceiptPdfData(receipt);
+  final rendered = await MedicalPdfService().render(data);
+
+  final result = await CallableClient().call(
+    'sendPaymentReceipt',
+    {
+      'patientId': patientId,
+      'fileName': data.fileName,
+      'amount': '\u20B9${receipt.amount.toStringAsFixed(2)}',
+      'clinicName': clinicName,
+      'pdfBase64': base64Encode(rendered.bytes),
+    },
+    timeout: const Duration(seconds: 90),
+  );
+
+  final skipped = (result is Map) ? result['skipped'] : null;
+  return switch (skipped) {
+    'no_phone' => const ReceiptSendResult(skip: ReceiptSkip.noPhone),
+    'opted_out' => const ReceiptSendResult(skip: ReceiptSkip.optedOut),
+    _ => const ReceiptSendResult(),
+  };
 }
 
 /// Renders the receipt and opens the share sheet. Throws if the PDF cannot

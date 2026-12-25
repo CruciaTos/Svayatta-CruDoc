@@ -16,7 +16,7 @@ Future<void> showCollectedTick(
   BuildContext context, {
   required String amount,
   required String detail,
-  Future<void> Function()? onShare,
+  Future<String?> Function()? onShare,
 }) {
   unawaited(HapticFeedback.mediumImpact());
   return showGeneralDialog<void>(
@@ -252,7 +252,10 @@ class _Tick extends StatefulWidget {
 
   final String amount;
   final String detail;
-  final Future<void> Function()? onShare;
+
+  /// Does the sending. Returns a line to show when it worked -- "Sent to
+  /// Rahul on WhatsApp" -- or null when there is nothing to say.
+  final Future<String?> Function()? onShare;
 
   @override
   State<_Tick> createState() => _TickState();
@@ -268,6 +271,7 @@ class _TickState extends State<_Tick> with SingleTickerProviderStateMixin {
   Timer? _close;
   bool _sharing = false;
   String? _shareError;
+  String? _shareNote;
 
   @override
   void initState() {
@@ -295,12 +299,20 @@ class _TickState extends State<_Tick> with SingleTickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           CruButton(
-            label: _sharing ? 'Preparing\u2026' : 'Share invoice',
+            label: _sharing ? 'Sending\u2026' : 'Send invoice',
             icon: CruIcons.share,
             expand: true,
             large: true,
             onPressed: _sharing ? null : _share,
           ),
+          if (_shareNote case final n?) ...[
+            const SizedBox(height: CruSpace.s8),
+            Text(
+              n,
+              textAlign: TextAlign.center,
+              style: CruType.subhead.tint(c.greenText),
+            ),
+          ],
           if (_shareError case final e?) ...[
             const SizedBox(height: CruSpace.s8),
             Text(
@@ -328,10 +340,16 @@ class _TickState extends State<_Tick> with SingleTickerProviderStateMixin {
     setState(() {
       _sharing = true;
       _shareError = null;
+      _shareNote = null;
     });
     try {
-      await share();
-      if (mounted) setState(() => _sharing = false);
+      final note = await share();
+      if (mounted) {
+        setState(() {
+          _sharing = false;
+          _shareNote = note;
+        });
+      }
     } catch (e) {
       debugPrint('share receipt failed: $e');
       if (!mounted) return;

@@ -670,7 +670,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   /// Builds and shares the receipt for money just taken. The patient and
   /// clinic are read here, not before the tick, so the screen appears the
   /// moment the money is recorded and the lookups only happen if asked for.
-  Future<void> _shareReceipt({
+  Future<String?> _shareReceipt({
     required String reference,
     required String patientId,
     required String patientName,
@@ -683,19 +683,38 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         .read(patientRepositoryProvider)
         .getPatient(patientId);
     final clinic = ref.read(clinicDocSettingsProvider).value?.name;
-    await sharePaymentReceipt(
-      PaymentReceipt(
-        reference: reference,
-        patientName: patientName,
-        amount: amount,
-        mode: mode,
-        collectedAt: DateTime.now(),
-        lines: lines,
-        patient: patient,
-        note: note.isEmpty ? null : note,
-      ),
-      clinic: clinic,
+    final receipt = PaymentReceipt(
+      reference: reference,
+      patientName: patientName,
+      amount: amount,
+      mode: mode,
+      collectedAt: DateTime.now(),
+      lines: lines,
+      patient: patient,
+      note: note.isEmpty ? null : note,
     );
+
+    // Straight to the patient's own WhatsApp when we can. The share sheet
+    // is the fallback, not the first offer: it makes the doctor pick the
+    // patient out of their contacts for a receipt we already know belongs
+    // to one.
+    if (clinic != null && clinic.trim().isNotEmpty) {
+      try {
+        final result = await sendPaymentReceiptToPatient(
+          receipt,
+          clinicName: clinic.trim(),
+        );
+        if (result.sent) {
+          final first = patientName.split(' ').first;
+          return 'Sent to $first on WhatsApp';
+        }
+      } catch (e) {
+        debugPrint('receipt send failed, falling back to share: $e');
+      }
+    }
+
+    await sharePaymentReceipt(receipt, clinic: clinic);
+    return null;
   }
 
   void _toggle(_Way way) {

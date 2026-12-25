@@ -17,6 +17,13 @@ export {
 } from "./whatsapp/connect";
 
 /**
+ * The payment receipt send. Takes a patient id and never a phone number,
+ * and checks the patient belongs to the caller's clinic, so it cannot be
+ * turned into the open relay the removed endpoints above were.
+ */
+export {sendPaymentReceipt} from "./whatsapp/receipt";
+
+/**
  * WhatsApp appointment reminders, sent from one CruDoc number on behalf of
  * every clinic. See docs/whatsapp_shared_number.md.
  *

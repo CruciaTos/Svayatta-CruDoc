@@ -381,12 +381,25 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       });
     }
     if (widget.onShown case final shown? when mounted) {
-      // Two frames on, the chart is what the page has drawn.
-      await _callWeb(
-        'await new Promise((r) => '
-        'requestAnimationFrame(() => requestAnimationFrame(r)));',
-        const {},
-      );
+      // The page's own loader goes at once: the stage is still in front. Then
+      // two quick frames in a row mean the chart is drawn, not still on its
+      // way (or a second at most).
+      await _callWeb('''
+const loader = document.querySelector('.overlay.gone');
+if (loader) loader.style.display = 'none';
+await new Promise((done) => {
+  const began = performance.now();
+  let last = began, quick = -1;
+  const frame = () => {
+    const now = performance.now();
+    quick = now - last < 60 ? quick + 1 : 0;
+    last = now;
+    if (quick >= 2 || now - began > 1000) done();
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+});
+''', const {});
       if (!mounted) return;
       shown(true);
     }

@@ -266,8 +266,11 @@ class _Stage extends StatelessWidget {
               tween: Tween(begin: 0, end: 1),
               duration: const Duration(milliseconds: 1100),
               curve: const Interval(0.6, 1),
-              builder: (context, shown, child) =>
-                  Opacity(opacity: shown * opacity, child: child),
+              builder: (context, shown, child) => Opacity(
+                // Gone before the view shows through behind it.
+                opacity: shown * (opacity * 5 - 4).clamp(0.0, 1.0),
+                child: child,
+              ),
               child: SizedBox(
                 width: 160,
                 child: Column(
@@ -297,8 +300,9 @@ class _Stage extends StatelessWidget {
             alignment: Alignment.topLeft,
             child: Padding(
               padding: EdgeInsets.only(
-                left: CruSpace.s10,
-                top: pad.top + CruSpace.s8,
+                // Where both 3D pages draw theirs.
+                left: CruSpace.s12,
+                top: pad.top + CruSpace.s4,
               ),
               child: Opacity(opacity: opacity, child: back),
             ),

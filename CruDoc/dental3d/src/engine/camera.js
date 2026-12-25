@@ -9,6 +9,9 @@ const PRESETS = {
   front: { dir: [0, 0.07, 1], target: [0, 1, -2], halfW: 40, halfH: 38, jaw: 0 },
   upper: { dir: [0, -0.62, 0.78], target: [0, 4, 2], halfW: 36, halfH: 36, jaw: 1 },
   lower: { dir: [0, 0.78, 0.63], target: [0, -27, -14], halfW: 36, halfH: 34, jaw: 1, hideUpper: true },
+  // mouth open, both jaws in view: trays need room to go on (not one of the view buttons)
+  open: { dir: [0, 0.05, 1], target: [0, -15, -4], halfW: 38, halfH: 45, jaw: 1 },
+  palate: { dir: [-0.15, -1, 0.42], target: [0, 2, -5], halfW: 36, halfH: 36, jaw: 1 }, // roof of the mouth, from below
   left: { dir: [1, 0.08, 0.1], target: [0, 0, -4], halfW: 46, halfH: 38, jaw: null },
   right: { dir: [-1, 0.08, 0.1], target: [0, 0, -4], halfW: 46, halfH: 38, jaw: null },
 };
@@ -24,8 +27,9 @@ export function createCameraRig(stage, registry, store) {
   const tmpQ = new THREE.Quaternion();
 
   function halfAngles() {
-    const v = THREE.MathUtils.degToRad(camera.fov / 2);
-    const h = Math.atan(Math.tan(v) * camera.aspect);
+    // the explainer's card covers part of the picture: fit the teeth into what is left
+    const v = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * stage.free);
+    const h = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * (1 - (stage.side || 0) / stage.size.w));
     return { v, h };
   }
 
@@ -74,11 +78,35 @@ export function createCameraRig(stage, registry, store) {
     else if (!p.hideUpper && autoHidUpper) { autoHidUpper = false; store.set({ layers: { upper: true } }); }
   }
 
+  function aim(obj, nodeId, ms, size) {
+    obj.updateWorldMatrix(true, true);
+    box.makeEmpty().setFromObject(obj, true);
+    if (box.isEmpty()) return false;
+    const centre = box.getCenter(new THREE.Vector3());
+    box.getBoundingSphere(sphere);
+    const part = obj.userData.part;
+    const dir = new THREE.Vector3().fromArray(part.cameraFocusOffset || [0, 0, 1]);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    // lower-jaw parts move with the hinge
+    if (part.arch === 'lower' || nodeId.endsWith('_lower') || (part.fdi >= 31 && part.fdi <= 48)) {
+      registry.nodes.arch_lower.getWorldQuaternion(tmpQ);
+      dir.applyQuaternion(tmpQ);
+    }
+    const { v, h } = halfAngles();
+    const half = Math.min(v, h);
+    const dist = Math.max(controls.minDistance + 4, sphere.radius / (size * Math.tan(half)));
+    startFlight(centre, dir, Math.min(dist, controls.maxDistance), ms);
+    return true;
+  }
+
   const api = {
     set timeScale(v) { timeScale = v; },
     presets: PRESETS,
     get flying() { return !!flight; },
     cancelFlight() { flight = null; },
+    // the explainer puts the layers back itself, and this with them
+    get autoHidUpper() { return autoHidUpper; },
+    set autoHidUpper(v) { autoHidUpper = v; },
     // factor < 1 moves closer, > 1 further away (zoom buttons and +/- keys)
     zoomBy(factor) {
       flight = null;
@@ -88,27 +116,14 @@ export function createCameraRig(stage, registry, store) {
       controls.update();
       stage.invalidate();
     },
-    flyTo(nodeId, ms = 650) {
+    // `size`: how much of the free half of the picture the part takes
+    flyTo(nodeId, ms = 650, size = 0.4) {
       const obj = registry.get(nodeId);
       if (!obj) return false;
-      obj.updateWorldMatrix(true, true);
-      box.makeEmpty().setFromObject(obj, true);
-      if (box.isEmpty()) return false;
-      const centre = box.getCenter(new THREE.Vector3());
-      box.getBoundingSphere(sphere);
-      const part = obj.userData.part;
-      const dir = new THREE.Vector3().fromArray(part.cameraFocusOffset || [0, 0, 1]);
-      if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
-      // lower-jaw parts move with the hinge
-      if (part.arch === 'lower' || nodeId.endsWith('_lower') || (part.fdi >= 31 && part.fdi <= 48)) {
-        registry.nodes.arch_lower.getWorldQuaternion(tmpQ);
-        dir.applyQuaternion(tmpQ);
-      }
-      const { v, h } = halfAngles();
-      const half = Math.min(v, h);
-      const dist = Math.max(controls.minDistance + 4, sphere.radius / (0.4 * Math.tan(half)));
-      startFlight(centre, dir, Math.min(dist, controls.maxDistance), ms);
-      return true;
+      // the jaw may still be on its way: aim at where the part will be
+      const hinge = registry.nodes.jaw_hinge, turned = hinge?.rotation.x;
+      if (hinge) { hinge.rotation.x = store.get().jawOpen * THREE.MathUtils.degToRad(registry.manifest.jawHinge.maxOpenDeg || 26); hinge.updateMatrixWorld(true); }
+      try { return aim(obj, nodeId, ms, size); } finally { if (hinge) { hinge.rotation.x = turned; hinge.updateMatrixWorld(true); } }
     },
     preset(name, ms = 650, withJaw = true) {
       const p = PRESETS[name] || PRESETS[DEFAULT_PRESET];

@@ -13,6 +13,7 @@ import 'package:doctor_management_app/features/dental/data/models/treatment_plan
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_server.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_snapshot.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Interactive 3D dental view (the web app in `assets/dental3d/`).
@@ -163,6 +164,14 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     }
   }
 
+  RecKey get _perioKey => (patientId: widget.patientId, kind: RecKind.perio);
+
+  /// The newest perio exam: the view shows the latest chart.
+  Future<DentalRecord?> _perioExam() async {
+    final exams = await ref.read(patientRecordsProvider(_perioKey).future);
+    return exams.firstOrNull;
+  }
+
   /// The chart (and plan, when shown) as the page's snapshot, plus the saved view.
   Future<Map<String, dynamic>> _buildSnapshot() async {
     final entries = await ref.read(
@@ -178,6 +187,12 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
         // The chart alone is still worth showing.
       }
     }
+    DentalRecord? perio;
+    try {
+      perio = await _perioExam();
+    } on Object {
+      // The chart alone is still worth showing.
+    }
     var saved = _pendingPersist != null
         ? jsonEncode(_pendingPersist)
         : _savedJson;
@@ -191,7 +206,12 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       }
     }
     _savedJson = saved;
-    return buildDental3dSnapshot(entries, plan: plan, savedJson: saved);
+    return buildDental3dSnapshot(
+      entries,
+      plan: plan,
+      savedJson: saved,
+      perioExam: perio,
+    );
   }
 
   /// Chart or plan changed (layer switch, a finding added): feed the page the
@@ -347,9 +367,13 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       _started = true;
       unawaited(_load());
     }
-    // A finding added or a plan item changed elsewhere: update the page in place.
+    // A finding, plan item or perio exam changed elsewhere: update in place.
     ref.listen(
       patientToothChartProvider(widget.patientId),
+      (previous, next) => _scheduleRefresh(),
+    );
+    ref.listen(
+      patientRecordsProvider(_perioKey),
       (previous, next) => _scheduleRefresh(),
     );
     if (widget.showPlan) {

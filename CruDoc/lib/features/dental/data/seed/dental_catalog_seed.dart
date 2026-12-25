@@ -96,6 +96,46 @@ class DentalCatalogSeed {
       'defaultDurationMinutes': 15,
       'requiresToothSelection': false,
     },
+    {
+      'code': 'BRACES',
+      'name': 'Braces (Upper & Lower)',
+      'category': 'orthodontics',
+      'defaultPrice': 35000.0,
+      'defaultDurationMinutes': 60,
+      'requiresToothSelection': false,
+    },
+    {
+      'code': 'ALIGNERS',
+      'name': 'Clear Aligners (Upper & Lower)',
+      'category': 'orthodontics',
+      'defaultPrice': 80000.0,
+      'defaultDurationMinutes': 45,
+      'requiresToothSelection': false,
+    },
+    {
+      'code': 'SRP',
+      'name': 'Deep Cleaning (Scaling & Root Planing)',
+      'category': 'periodontics',
+      'defaultPrice': 4000.0,
+      'defaultDurationMinutes': 45,
+      'requiresToothSelection': false,
+    },
+    {
+      'code': 'GUM_GRAFT',
+      'name': 'Gum Graft',
+      'category': 'periodontics',
+      'defaultPrice': 12000.0,
+      'defaultDurationMinutes': 60,
+      'requiresToothSelection': true,
+    },
+    {
+      'code': 'FLAP',
+      'name': 'Gum Flap Surgery',
+      'category': 'periodontics',
+      'defaultPrice': 10000.0,
+      'defaultDurationMinutes': 60,
+      'requiresToothSelection': false,
+    },
   ];
 
   /// Seeds default dental procedures for [doctorId] if missing.

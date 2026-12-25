@@ -28,7 +28,8 @@ void main() {
       for (final c in [null, ...ToothCondition.values]) {
         need(ToothPictures.card(s, condition: c));
       }
-      for (final t in ToothTreatment.values) {
+      // Cards are per tooth: there are none for braces or aligners.
+      for (final t in ToothTreatment.perTooth) {
         need(ToothPictures.card(s, treatment: t));
       }
       for (final c in [null, ...ToothCondition.values]) {

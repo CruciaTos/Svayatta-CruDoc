@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/dental/records/perio_chart_screen.dart';
 
 /// The state the 3D "show the patient" page starts from: every charted tooth,
 /// the work done and planned, and the dentist's saved view state.
@@ -10,16 +12,20 @@ import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 /// Charted treatments (a row with a `treatment`, `restored` or `rootCanal`)
 /// are completed work. Planned work comes from [plan] (proposed or accepted
 /// treatment-plan items), since chart rows carry no planned flag.
+/// [perioExam] is the newest perio exam: its readings go on the teeth.
 Map<String, dynamic> buildDental3dSnapshot(
   List<ToothChartEntryModel> entries, {
   List<TreatmentPlanLineItemModel> plan = const [],
   String? savedJson,
+  DentalRecord? perioExam,
 }) {
   final teeth = <String, Map<String, dynamic>>{};
   final treatments = <Map<String, dynamic>>[];
   // Per tooth: statuses of its treatments.
   final statuses = <String, List<String>>{};
   var scalingDone = false;
+  // Braces or aligners charted on teeth: one arch-wide treatment per type.
+  final charted = <ToothTreatment, ({String id, Set<String> teeth})>{};
 
   Map<String, dynamic> toothOf(String fdi) => teeth.putIfAbsent(
     fdi,
@@ -37,8 +43,24 @@ Map<String, dynamic> buildDental3dSnapshot(
     required List<String> on,
     required List<String> surfaces,
     required String status,
+    List<String>? arches,
+    String? material,
   }) {
     final visit = status == 'completed' ? 0 : 1;
+    if (arches != null) {
+      treatments.add({
+        'id': id,
+        'origin': 'chart',
+        'type': type,
+        'material': ?material,
+        'teeth': <int>[],
+        'arches': arches,
+        'surfaces': <String>[],
+        'status': status,
+        'visit': visit,
+      });
+      return;
+    }
     if (type == 'scaling') {
       treatments.add({
         'id': id,
@@ -102,8 +124,10 @@ Map<String, dynamic> buildDental3dSnapshot(
       case ToothCondition.boneLoss:
         // Depth only when the note states it ("bone loss 3.5 mm"): the page
         // shows the number, so none is invented.
-        final mm = RegExp(r'(\d+(?:\.\d+)?)\s*mm', caseSensitive: false)
-            .firstMatch(e.notes);
+        final mm = RegExp(
+          r'(\d+(?:\.\d+)?)\s*mm',
+          caseSensitive: false,
+        ).firstMatch(e.notes);
         final depth = mm == null ? null : double.tryParse(mm.group(1)!);
         if (depth != null && depth > 0) tooth['boneLoss'] = depth;
       case ToothCondition.periapicalLesion:
@@ -127,6 +151,13 @@ Map<String, dynamic> buildDental3dSnapshot(
       }
       continue;
     }
+    if (t.isOrtho) {
+      charted
+          .putIfAbsent(t, () => (id: 'chart_${e.id}', teeth: <String>{}))
+          .teeth
+          .add(fdi);
+      continue;
+    }
     addTreatment(
       id: 'chart_${e.id}',
       type: t.name,
@@ -137,21 +168,64 @@ Map<String, dynamic> buildDental3dSnapshot(
     if (t == ToothTreatment.extraction) tooth['present'] = false;
   }
 
+  for (final MapEntry(key: t, value: v) in charted.entries) {
+    addTreatment(
+      id: v.id,
+      type: t.name,
+      on: const [],
+      surfaces: const [],
+      status: 'completed',
+      arches: _arches(null, v.teeth),
+      material: t == ToothTreatment.braces ? 'bracesMetal' : 'alignClear',
+    );
+  }
+
   for (final i in plan) {
     if (i.isDeleted) continue;
     final s = TreatmentPlanItemStatus.fromString(i.status);
-    if (s != TreatmentPlanItemStatus.proposed &&
-        s != TreatmentPlanItemStatus.accepted) {
+    // Gum work first: "Deep Cleaning (Scaling ...)" is more than scaling.
+    final gum = DentalChart.gumTreatmentFor('', i.procedureName);
+    if (gum != null) {
+      if (s != TreatmentPlanItemStatus.proposed &&
+          s != TreatmentPlanItemStatus.accepted) {
+        continue;
+      }
+      final on = <String>[
+        for (final n in i.toothNumbers) ?_toFdi(n.trim(), 'fdi'),
+      ];
+      // Milk teeth only: not the whole mouth instead.
+      if (on.isEmpty && i.toothNumbers.isNotEmpty) continue;
+      for (final f in on) {
+        toothOf(f);
+      }
+      addTreatment(
+        id: 'plan_${i.id}',
+        type: gum,
+        on: on,
+        surfaces: const [],
+        status: 'planned',
+        arches: on.isEmpty
+            ? _arches(DentalChart.orthoJawIn(i.procedureName), on)
+            : null,
+      );
       continue;
     }
     final t = DentalChart.treatmentForProcedure('', i.procedureName);
     if (t == null) continue;
+    // Braces and aligners are billed at the start and worn for months after.
+    if (s != TreatmentPlanItemStatus.proposed &&
+        s != TreatmentPlanItemStatus.accepted &&
+        !(t.isOrtho && s == TreatmentPlanItemStatus.invoiced)) {
+      continue;
+    }
     final on = <String>[
       for (final n in i.toothNumbers) ?_toFdi(n.trim(), 'fdi'),
     ];
-    if (t != ToothTreatment.scaling && on.isEmpty) continue;
-    for (final f in on) {
-      toothOf(f);
+    if (t != ToothTreatment.scaling && !t.isOrtho && on.isEmpty) continue;
+    if (!t.isOrtho) {
+      for (final f in on) {
+        toothOf(f);
+      }
     }
     addTreatment(
       id: 'plan_${i.id}',
@@ -159,12 +233,75 @@ Map<String, dynamic> buildDental3dSnapshot(
       on: on,
       surfaces: const [],
       status: 'planned',
+      arches: t.isOrtho
+          ? _arches(DentalChart.orthoJawIn(i.procedureName), on)
+          : null,
+      material: t.isOrtho ? _material(t, i.procedureName) : null,
     );
+  }
+
+  // Gum readings, after chart and plan so an exam-only tooth gets only these.
+  final gumFindings = <String>{};
+  var examUsed = false;
+  final examTeeth = perioExam?.data['teeth'];
+  if (examTeeth is Map) {
+    // Pulled or replaced since the exam: it read the natural tooth.
+    final replaced = <String>{
+      for (final e in entries)
+        if (!e.isDeleted &&
+            e.recordedAt.isAfter(perioExam!.recordedAt) &&
+            const {
+              ToothTreatment.extraction,
+              ToothTreatment.implant,
+            }.contains(DentalChart.treatment(e.treatment)))
+          ?_toFdi(e.toothNumber, e.notationSystem),
+    };
+    for (final entry in examTeeth.entries) {
+      final fdi = _toFdi('${entry.key}', 'fdi');
+      if (fdi == null ||
+          replaced.contains(fdi) ||
+          teeth[fdi]?['present'] == false) {
+        continue;
+      }
+      final PerioTooth p;
+      try {
+        p = PerioTooth.fromJson(entry.value);
+      } on Object {
+        continue; // One badly formed value loses only its own tooth.
+      }
+      final read =
+          p.pd.any((v) => v != null) ||
+          p.rec.any((v) => v != null) ||
+          p.bop.contains(true) ||
+          p.sup.contains(true) ||
+          p.mobility != null ||
+          p.furcation != null;
+      if (p.missing || !read) continue;
+      examUsed = true;
+      final recession = p.rec.fold(0, (m, v) => v != null && v > m ? v : m);
+      final pocket = p.pd.fold(0, (m, v) => v != null && v > m ? v : m);
+      final bleeding = p.bop.where((b) => b).length / 6;
+      final pus = p.sup.contains(true);
+      final loose = (p.mobility ?? 0).clamp(0, 3);
+      teeth.putIfAbsent(fdi, () => <String, dynamic>{}).addAll({
+        'recession': recession,
+        'pocket': pocket,
+        'bleeding': bleeding,
+        'pus': pus,
+        'loose': loose,
+        'furcation': (p.furcation ?? 0).clamp(0, 4),
+      });
+      if (pocket >= 4 || bleeding > 0 || recession >= 1 || pus || loose >= 1) {
+        gumFindings.add(fdi);
+      }
+    }
   }
 
   for (final MapEntry(key: fdi, value: tooth) in teeth.entries) {
     final st = statuses[fdi] ?? const <String>[];
-    final hasCondition = (tooth['conditions'] as List).isNotEmpty;
+    final hasCondition =
+        ((tooth['conditions'] as List?)?.isNotEmpty ?? false) ||
+        gumFindings.contains(fdi);
     tooth['status'] = st.contains('inProgress')
         ? 'inProgress'
         : st.contains('planned')
@@ -194,7 +331,36 @@ Map<String, dynamic> buildDental3dSnapshot(
         {'id': 1, 'label': 'Planned treatment'},
       ],
     'currentVisit': 0,
+    if (examUsed)
+      'gumExam': perioExam!.recordedAt.toIso8601String().substring(0, 10),
     'saved': saved,
+  };
+}
+
+/// The viewer's material for braces or aligners, read from the plan [name].
+String _material(ToothTreatment t, String name) {
+  if (t == ToothTreatment.aligners) {
+    return DentalChart.alignerButtonsIn(name) ? 'alignButtons' : 'alignClear';
+  }
+  return switch (DentalChart.bracesKindIn(name) ?? BracesKind.metal) {
+    BracesKind.metal => 'bracesMetal',
+    BracesKind.ceramic => 'bracesCeramic',
+    BracesKind.coloured => 'bracesColour',
+  };
+}
+
+/// The viewer's arches for [jaw]; without one, the jaws [teeth] (FDI) are
+/// in, or both.
+List<String> _arches(OrthoJaw? jaw, Iterable<String> teeth) {
+  final upper = teeth.any((t) => t.startsWith('1') || t.startsWith('2'));
+  final lower = teeth.any((t) => t.startsWith('3') || t.startsWith('4'));
+  return switch (jaw) {
+    OrthoJaw.upper => ['upper'],
+    OrthoJaw.lower => ['lower'],
+    OrthoJaw.both => ['upper', 'lower'],
+    null when upper && !lower => ['upper'],
+    null when lower && !upper => ['lower'],
+    null => ['upper', 'lower'],
   };
 }
 

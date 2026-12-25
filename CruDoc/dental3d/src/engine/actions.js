@@ -5,6 +5,7 @@ import { FDI_LIST } from '../state/store.js';
 import { TREATMENTS } from '../data/treatments.js';
 import { LIMITS } from '../fit/solve.js';
 import { PRESETS } from '../data/presets.js';
+import { isOrtho, orthoEnd } from '../treatments/effective.js';
 
 export const STATUSES = ['normal', 'flagged', 'planned', 'inProgress', 'completed'];
 const VALID_TREATMENT_TYPES = new Set(TREATMENTS.map((t) => t.id));
@@ -18,7 +19,7 @@ const clampShift = (v) => clamp(v, -LIMITS.shift, LIMITS.shift, 0);
 const clampRotate = (v) => clamp(v, -LIMITS.rotate, LIMITS.rotate, 0);
 const clampScale = (v, def = 1) => clamp(v, LIMITS.min, LIMITS.max, def);
 const clampWear = (v) => clamp(v, 0, 4, 0);
-const clampRecession = (v) => clamp(v, 0, 8, 0);
+const clampRecession = (v) => clamp(v, 0, 20, 0); // as measured: the gum is drawn to 8 mm at most (gums.js)
 
 function sanitizeToothPatch(t, cur = {}) {
   const o = {};
@@ -33,6 +34,11 @@ function sanitizeToothPatch(t, cur = {}) {
   if ('inflammation' in t) o.inflammation = clamp01(t.inflammation);
   if ('calculus' in t) o.calculus = clamp01(t.calculus);
   if ('boneLoss' in t) o.boneLoss = clampRecession(t.boneLoss);
+  if ('pocket' in t) o.pocket = clamp(t.pocket, 0, 20, 0);
+  if ('bleeding' in t) o.bleeding = clamp01(t.bleeding);
+  if ('pus' in t) o.pus = !!t.pus;
+  if ('loose' in t) o.loose = clamp(t.loose, 0, 3, 0);
+  if ('furcation' in t) o.furcation = clamp(t.furcation, 0, 4, 0);
 
   if (t.shift && typeof t.shift === 'object') {
     const curShift = cur.shift || { md: 0, bl: 0, v: 0 };
@@ -64,6 +70,20 @@ function sanitizeToothPatch(t, cur = {}) {
     }));
   }
   return o;
+}
+
+// Braces and aligners run over several visits. The app only sends one ("Planned treatment"), so the
+// visits up to the end are added here (`auto`) and taken away again with the treatment.
+function coverOrtho(visits, treatments) {
+  const real = visits.filter((v) => !v.auto);
+  const open = treatments.filter((t) => isOrtho(t) && t.status !== 'completed');
+  const last = Math.max(0, ...open.map(orthoEnd));
+  const starts = new Set(open.map((t) => t.visit ?? 1));
+  const out = [...real];
+  for (let i = real.length + 1; i <= last; i++) {
+    out.push({ id: i, label: i === last ? 'Final result' : starts.has(i) ? 'Treatment starts' : 'Teeth moving', auto: true });
+  }
+  return out;
 }
 
 // Single entry point for every state change (UI, picking and the Flutter bridge).
@@ -126,14 +146,20 @@ export function createActions({ store, registry, cameraRig }) {
         const savedMap = new Map(savedTreatments.map((t) => [t.id, t]));
 
         actions.applyStateSnapshot(saved);
+        // The gum chart belongs to the app, which only sends the teeth it measured: readings of an
+        // older chart go, together with the red flag they gave a tooth with nothing else on it.
+        if (saved.profile?.gumExam) {
+          const flagged = (t) => t?.status === 'flagged' && !t.conditions?.length && (t.pocket >= 4 || t.loose > 0 || t.pus || t.furcation > 0 || t.bleeding > 0 || t.recession > 0);
+          actions.applyStateSnapshot({ profile: { gumExam: null }, teeth: Object.fromEntries(FDI_LIST.map((f) => [f, { recession: 0, pocket: 0, bleeding: 0, pus: false, loose: 0, furcation: 0, ...(flagged(saved.teeth?.[f]) ? { status: 'normal' } : {}) }])) });
+        }
 
         if (Array.isArray(current.treatments)) {
           const mergedTreatments = current.treatments
             .filter((t) => t && VALID_TREATMENT_TYPES.has(t.type))
             .map((t) => {
               const prev = savedMap.get(t.id);
-              if (prev && 'visit' in prev) return { ...t, visit: prev.visit };
-              return t;
+              if (!prev) return t;
+              return { ...t, ...('visit' in prev ? { visit: prev.visit } : {}), ...(prev.options ? { options: prev.options } : {}) };
             });
           const seenIds = new Set(mergedTreatments.map((t) => t.id));
           for (const st of savedTreatments) {
@@ -160,6 +186,7 @@ export function createActions({ store, registry, cameraRig }) {
         patch.layers = {};
         for (const k of Object.keys(store.get().layers)) if (k in snap.layers) patch.layers[k] = !!snap.layers[k];
       }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(snap.gumExam || '')) snap = { ...snap, profile: { ...snap.profile, gumExam: snap.gumExam } };
       if (snap.profile && typeof snap.profile === 'object') {
         patch.profile = { ...store.get().profile, ...snap.profile };
         if ('archWidth' in snap.profile) patch.profile.archWidth = clamp(snap.profile.archWidth, 0.5, 2.0, 1);
@@ -171,13 +198,15 @@ export function createActions({ store, registry, cameraRig }) {
           return { id: idx + 1, ...v };
         });
       }
-      const visitsLen = (patch.visits ?? store.get().visits).length;
-      if ('currentVisit' in snap) {
-        patch.currentVisit = clamp(Math.round(Number(snap.currentVisit) || 0), 0, visitsLen, 0);
-      }
       if (snap.treatments && Array.isArray(snap.treatments)) {
         patch.treatments = snap.treatments.filter((t) => t && typeof t === 'object' && VALID_TREATMENT_TYPES.has(t.type));
       }
+      if (patch.visits || patch.treatments) {
+        patch.visits = coverOrtho(patch.visits ?? store.get().visits, patch.treatments ?? store.get().treatments);
+      }
+      const visitsLen = (patch.visits ?? store.get().visits).length;
+      const visitNow = 'currentVisit' in snap ? Math.round(Number(snap.currentVisit) || 0) : store.get().currentVisit;
+      patch.currentVisit = clamp(visitNow, 0, visitsLen, 0);
       if (snap.teeth && typeof snap.teeth === 'object') {
         patch.teeth = {};
         const curTeeth = store.get().teeth;

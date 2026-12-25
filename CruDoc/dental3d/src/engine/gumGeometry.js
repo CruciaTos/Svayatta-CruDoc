@@ -84,7 +84,7 @@ export function sampleArch(teeth, upper) {
     infl: new Float32Array(N + 1), bl: new Float32Array(N + 1), cm: new Float32Array(N + 1),
     cms: new Float32Array(N + 1), nf: new Float32Array((N + 1) * NY), nl: new Float32Array((N + 1) * NY),
     pap: new Float32Array(N + 1), emin: new Float32Array(N + 1),
-    rl: new Float32Array(N + 1), bot: new Float32Array(N + 1), hn: new Float32Array(N + 1), tau: new Float32Array(N + 1),
+    rl: new Float32Array(N + 1), flap: new Float32Array(N + 1), bot: new Float32Array(N + 1), hn: new Float32Array(N + 1), tau: new Float32Array(N + 1),
   };
   // lean of each tooth's root: horizontal part of the long axis (along the outward normal) per mm of depth
   const lean = teeth.map((t, j) => {
@@ -93,7 +93,7 @@ export function sampleArch(teeth, upper) {
     return Math.max(-0.8, Math.min(0.8, h));
   });
   const T = teeth;
-  const m = T.map((t) => (t.present ? 1.0 - t.rec : M_GAP));
+  const m = T.map((t) => (t.present ? 1.0 - t.rec - (t.flap || 0) : M_GAP));
   const ant = T.map((t) => (t.cls === 'incisor' || t.cls === 'canine' ? 1 : 0));
   const eAt = (j, k) => {
     const t = T[j]; if (!t.present) return 0;
@@ -113,6 +113,7 @@ export function sampleArch(teeth, upper) {
     S.infl[k] = lerp(T[a].infl, T[b].infl, s);
     S.bl[k] = lerp(T[a].bl, T[b].bl, s);
     S.rl[k] = lerp(T[a].rl, T[b].rl, s);
+    S.flap[k] = lerp(T[a].flap || 0, T[b].flap || 0, s);
     S.hn[k] = lerp(lean[a], lean[b], s);
     const ue = Math.min(1, Math.min(k, N - k) * stepLen / END_TAPER);
     S.tau[k] = Math.sqrt(Math.max(0, 1 - (1 - ue) * (1 - ue)));
@@ -122,7 +123,7 @@ export function sampleArch(teeth, upper) {
       const d = al < ac ? (ac - al) / ac : (al - ac) / (1 - ac);
       const f = Math.pow(Math.max(0, 1 - d / 0.85), 1.6);
       const peak = lerp(3.3, 4.1, (ant[a] + ant[b]) / 2) // up to where the two teeth touch
-        - 0.5 * (T[a].rec + T[b].rec) / 2;
+        - 0.5 * (T[a].rec + T[b].rec) / 2 - ((T[a].flap || 0) + (T[b].flap || 0)) * 0.7;
       cm = lerp(cm, peak, f);
       S.pap[k] = f;
     }
@@ -200,7 +201,7 @@ const reachAt = (T, k, c) => {
 function fillGum(S, k, out) {
   const w = S.w[k], cm = S.cm[k], miss = S.miss[k], pap = S.pap[k], infl = S.infl[k];
   const E = Math.min(1, S.emin[k] * 2), rl = S.rl[k], hn = S.hn[k];
-  const tau = 0.04 + 0.96 * S.tau[k];
+  const tau = 0.04 + 0.96 * S.tau[k], fold = Math.min(1, S.flap[k] / 3); // folded back: lies outside the bone
   const cbot = S.bot[k] - 1.8, span = cm - cbot, halfRoot = 0.5 * rl;
   // outward half-width of the tissue at height c (root + soft tissue + eminence, rounded in at the base)
   const wall = (c, facial) => {
@@ -215,9 +216,10 @@ function fillGum(S, k, out) {
     if (near > 0) {
       const side = facial ? -hn * c : hn * c;                // walls are measured from the leaning root axis
       const hug = Math.max(reachAt(facial ? S.nf : S.nl, k, c) + side, 1.0);
-      rw = lerp(rw, hug, near);
+      rw = Math.max(lerp(rw, hug, near), rw * fold);
     }
     th -= 0.3 * pap * (1 - sm(0, 1.8, d)) * (1 - miss);
+    th = Math.max(th, 1.6 * fold);
     const env = sm(1.0, 3.0, d) * (1 - sm(halfRoot, rl, u));
     const em = (facial ? 0.5 : 0.15) * E * env;
     const x = (u - (-cbot - 4)) / 4;
@@ -259,7 +261,7 @@ function fillGum(S, k, out) {
 
 function fillBone(S, k, out) {
   const w = S.w[k], rl = S.rl[k], hn = S.hn[k], tau = 0.04 + 0.96 * S.tau[k];
-  const crest = Math.min(-2 - S.bl[k], S.cm[k] - 1.3);
+  const crest = Math.min(-2 - S.bl[k], S.cm[k] + S.flap[k] - 1.3); // a folded-back gum leaves the bone where it is
   const bbot = S.bot[k] - 1.4, span = crest - bbot;
   const wall = (c) => {
     const u = c < 0 ? -c : 0;
@@ -360,6 +362,10 @@ export function buildGeometry(S, kind) {
       for (let q = -9; q <= 9; q++) { const kk = Math.min(rows, Math.max(0, r + q)); s += pos[((side ? N - kk : kk) * R + attachIdx) * 3 + 1]; n++; }
       return s / n;
     };
+    // the vault stays under the top edge of the jaw's outer wall, or it would show above it from the front
+    let top = Infinity;
+    for (let k = 0; k <= N; k++) { let y = -Infinity; for (let i = 0; i < R; i++) y = Math.max(y, pos[(k * R + i) * 3 + 1]); top = Math.min(top, y); }
+    const under = (y) => { const from = top - 7; return y <= from ? y : from + 4 * (1 - Math.exp((from - y) / 4)); };
     for (let r = 0; r <= rows; r++) {
       const A = (r * R + attachIdx) * 3, B = ((N - r) * R + attachIdx) * 3;
       const span = Math.hypot(pos[B] - pos[A], pos[B + 2] - pos[A + 2]);
@@ -376,7 +382,7 @@ export function buildGeometry(S, kind) {
         const fold = gum ? sm(0.66, 0.74, front) * (1 - sm(0.84, 0.93, front)) * sm(0.03, 0.09, off) * (1 - sm(0.24, 0.36, off)) : 0;
         const wave = Math.sin(front * 74 + side + off * 9 + Math.sin(off * 21 + side * 3) * 0.7);
         const lift = 0.42 * fold * Math.max(0, wave) - (gum ? 0.3 * (1 - sm(0, 0.05, off)) * sm(0.1, 0.3, front) * (1 - sm(0.86, 0.95, front)) : 0);
-        pos[o + 1] = lerp(lerp(pos[A + 1], pos[B + 1], v), lerp(yA, yB, v), edge) - dir * rise * h + dir * lift;
+        pos[o + 1] = under(lerp(lerp(pos[A + 1], pos[B + 1], v), lerp(yA, yB, v), edge) - dir * rise * h) + dir * lift;
         pos[o + 2] = lerp(pos[A + 2], pos[B + 2], v);
         const t = gum ? [0, 0, 1] : BONE_TOP;
         if (gum) { const vv = vi(r, m); uv[vv * 2] = pos[o]; uv[vv * 2 + 1] = pos[o + 2]; dist[vv] = 4; }

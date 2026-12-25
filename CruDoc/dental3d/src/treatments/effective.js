@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { SURFACES, SHADES, MATERIALS } from '../data/treatments.js';
+import { ORTHO_EXAMPLE } from '../data/orthoExample.js';
+import { isGumCare, applyGumCare, gumLook, LOOSE } from './gumCare.js';
 
 export const ARCH_ORDER = {
   upper: [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28],
@@ -9,6 +11,51 @@ export const ARCH_ORDER = {
 export const archOfFdi = (fdi) => (ARCH_ORDER.upper.includes(+fdi) ? 'upper' : 'lower');
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+// ---- braces and aligners: both move a whole jaw of teeth into line
+export const isOrtho = (tr) => tr?.type === 'braces' || tr?.type === 'aligners';
+export const orthoCovers = (tr, arch) => (Array.isArray(tr.arches) && tr.arches.length ? tr.arches.includes(arch) : true);
+// First and last visit: put on at `visit`, off (teeth in line) at `endVisit`.
+export const orthoEnd = (tr) => Math.max((tr.visit ?? 1) + 1, tr.options?.endVisit ?? (tr.visit ?? 1) + 2);
+// Teeth that get a small button for the tray to grip.
+const BUTTONS = [14, 13, 23, 24, 44, 43, 33, 34];
+// Wisdom teeth are left out of the appliance.
+export const inAppliance = (fdi) => +fdi % 10 <= 7;
+
+// How far one treatment has moved the teeth of `arch` (0..1) and whether it is worn now; null = no effect.
+function orthoState(state, tr) {
+  const pv = state.preview;
+  if (pv && pv.id === tr.id) return { progress: clamp(pv.progress ?? 0, 0, 1), worn: !!pv.on && pv.brackets !== false };
+  if (tr.status === 'completed') return { progress: 1, worn: false };
+  const cur = state.currentVisit ?? 0, from = tr.visit ?? 1, to = orthoEnd(tr);
+  if (cur < from) return null;
+  return { progress: clamp((cur - from) / (to - from), 0, 1), worn: cur < to };
+}
+
+// Kind of braces or aligners, and the colour of the ties. The explainer can show another kind than planned.
+export const orthoKind = (state, tr) => (state.preview?.id === tr.id && state.preview.kind) || tr.material || (tr.type === 'braces' ? 'bracesMetal' : 'alignClear');
+export const tieColour = (state, tr) => (state.preview?.id === tr.id && state.preview.ties) || tr.options?.ties || 'mix';
+
+// The clear tray on a jaw (an aligner, or the retainer after either treatment): { progress: the tooth positions it is made for, lift: 0 seated .. 1 away }; null = none.
+export function trayOf(state, arch) {
+  for (const tr of state?.treatments || []) {
+    if (!isOrtho(tr) || !orthoCovers(tr, arch)) continue;
+    const pv = state.preview;
+    if (pv && pv.id === tr.id) {
+      if (!pv.on || pv.tray == null) continue;
+      return { id: tr.id, progress: pv.tray, lift: pv.lift || 0 };
+    }
+    if (tr.type !== 'aligners' || !orthoState(state, tr)?.worn) continue;
+    return { id: tr.id, progress: null, lift: 0 };
+  }
+  return null;
+}
+
+// True when the patient's own teeth in these jaws are recorded as out of line (fitted, or set by hand).
+export function outOfLine(state, tr) {
+  return Object.entries(state.teeth || {}).some(([fdi, t]) => t.present !== false && inAppliance(fdi) && orthoCovers(tr, archOfFdi(fdi))
+    && (Object.values(t.shift || {}).some((v) => Math.abs(v) > 0.3) || Object.values(t.rotate || {}).some((v) => Math.abs(v) > 3)));
+}
 
 export function effectiveTooth(state, fdi) {
   fdi = +fdi;
@@ -48,7 +95,9 @@ export function effectiveTooth(state, fdi) {
   t.veneer = false;
   t.implant = false;
   t.pontic = false;
-  t.brackets = false;
+  t.brackets = false; // braces on: { kind, ties }
+  t.buttons = false;
+  gumLook(t);
 
   const treatments = Array.isArray(state.treatments) ? state.treatments : [];
   // The explainer shows one treatment before / after its result: `preview` overrides when it counts.
@@ -57,34 +106,31 @@ export function effectiveTooth(state, fdi) {
     ? !!pv.on
     : tr.status === 'completed' || (tr.visit != null && tr.visit <= currentVisit));
 
-  // Pass 1: Orthodontic alignment (braces)
-  for (const tr of treatments) {
-    if (!tr) continue;
-    if (!inEffectOf(tr)) continue;
-
-    const includesArch = Array.isArray(tr.arches) ? tr.arches.includes(arch) : (!tr.teeth || !tr.teeth.length);
-    if (tr.type === 'braces' && includesArch) {
-      const visit = tr.visit ?? 1;
-      const endVisit = tr.options?.endVisit ?? (visit + 2);
-      const span = endVisit - visit + 1;
-      const previewing = pv && pv.id === tr.id;
-      const progress = previewing
-        ? clamp(pv.progress ?? 0, 0, 1)
-        : clamp((currentVisit - visit + 1) / (span || 1), 0, 1);
-      const factor = 1 - progress;
-
-      t.shift.md *= factor;
-      t.shift.bl *= factor;
-      t.shift.v *= factor;
-      t.rotate.tip *= factor;
-      t.rotate.torque *= factor;
-      t.rotate.spin *= factor;
-
-      if (previewing ? pv.brackets !== false : (visit <= currentVisit && currentVisit < endVisit)) {
-        t.brackets = true;
-      }
-    }
+  // The gum disease guide shows its own mouth, the same for every tooth.
+  if (pv?.sick && t.present !== false) {
+    Object.assign(t, pv.sick, { conditions: [] });
+    if (pv.wobble && LOOSE.includes(fdi)) t.rotate = { ...t.rotate, torque: t.rotate.torque + pv.wobble * (fdi % 2 ? 1 : 0.6) };
   }
+
+  // Pass 1: braces and aligners move the teeth into line. An implant is fused to the bone and stays.
+  const fused = (before) => treatments.some((x) => x?.type === 'implant' && (x.teeth || []).map(Number).includes(fdi)
+    && (x.status === 'completed' || (x.visit ?? 1) < before));
+  for (const tr of treatments) {
+    if (!isOrtho(tr) || !orthoCovers(tr, arch)) continue;
+    const o = orthoState(state, tr);
+    if (!o || fused(tr.visit ?? 1)) continue;
+    // No positions recorded for this patient: the explainer starts from the labelled example.
+    if (pv?.example && pv.id === tr.id) {
+      const ex = ORTHO_EXAMPLE[fdi];
+      if (ex) { t.shift = { ...ex.shift }; t.rotate = { ...ex.rotate }; }
+    }
+    for (const g of [t.shift, t.rotate]) for (const k of Object.keys(g)) g[k] *= 1 - o.progress;
+    if (tr.type === 'braces' && o.worn && t.present !== false && inAppliance(fdi)) t.brackets = { kind: orthoKind(state, tr), ties: tieColour(state, tr) };
+    if (tr.type === 'aligners' && o.worn && t.present !== false && BUTTONS.includes(fdi) && orthoKind(state, tr) === 'alignButtons') t.buttons = true;
+  }
+
+  // While one gum treatment is explained the others stay out of it, or they would clean away what it is about to show.
+  const careShown = pv && treatments.some((x) => x?.id === pv.id && isGumCare(x));
 
   // Pass 2: Tooth-specific & arch treatments
   for (const tr of treatments) {
@@ -94,11 +140,8 @@ export function effectiveTooth(state, fdi) {
     const includesTooth = Array.isArray(tr.teeth) && tr.teeth.map(Number).includes(fdi);
     const includesArch = Array.isArray(tr.arches) ? tr.arches.includes(arch) : (!tr.teeth || !tr.teeth.length);
 
-    // Scaling
-    if (tr.type === 'scaling' && (includesArch || includesTooth)) {
-      t.calculus = 0;
-      t.inflammation = 0;
-    }
+    // Cleaning and gum treatments
+    if (isGumCare(tr) && !pv?.sick && (!careShown || tr.id === pv.id)) applyGumCare(t, state, tr, fdi);
 
     // Extraction
     if (tr.type === 'extraction' && includesTooth) {

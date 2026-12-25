@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { h } from './dom.js';
 import { CONDITIONS, TREATMENTS } from '../data/treatments.js';
+import { effectiveTooth } from '../treatments/effective.js';
 
 // Floating labels on the 3D teeth, in the style of the physio body: a small
 // card beside the model, a thin line and a dot on the exact spot. One card per
@@ -29,7 +30,15 @@ function describe(s, fdi) {
     if (!c || !COND[c.type] || cured.has(c.type) || replaced) continue;
     flag(COND[c.type], c.type === 'caries' || c.type === 'fracture' ? (c.surfaces?.[0] || 'O') : c.type === 'abscess' ? 'apex' : ['calculus', 'recession', 'inflammation'].includes(c.type) ? 'neck' : 'B');
   }
-  if (t.boneLoss > 0) flag(`Bone loss ${t.boneLoss} mm`, 'neck');
+  // the gums as they are at the visit shown, so the card says what the picture shows
+  const g = effectiveTooth(s, fdi), mm = (v) => Math.round(v * 10) / 10;
+  if (g.loose > 0) flag(g.loose >= 2 ? 'Loose tooth' : 'Slightly loose', 'neck');
+  if (g.pus) flag('Pus from the gum', 'neck');
+  if (g.pocket >= 4) flag(`Gum pocket ${mm(g.pocket)} mm`, 'neck');
+  if (g.furcation > 0) flag('Bone loss between roots', 'neck');
+  if (g.bleeding > 0) flag('Bleeding gum', 'neck');
+  if (g.recession > 0 && !(t.conditions || []).some((c) => c?.type === 'recession')) flag(`Gum pulled back ${mm(g.recession)} mm`, 'neck');
+  if (g.boneLoss > 0) flag(`Bone loss ${mm(g.boneLoss)} mm`, 'neck');
   if (!t.present && !replaced) flag('Missing', 'gap');
   if (planned.length) { if (!words.length) tone = 'mid'; for (const tr of planned) words.push(`${TREAT[tr.type]} planned`); }
   for (const tr of done) words.push(`${TREAT[tr.type]} done`);
@@ -142,7 +151,8 @@ export function createMarkers({ stage, registry, store, actions, player, dock })
     for (const side of [0, 1]) {
       const L = cards.filter((o) => (selFdi ? (o.isPart ? 1 : 0) : o.x < w / 2 ? 0 : 1) === side).sort((a, b) => rank(a) - rank(b));
       let room = H - bottom - edge, fit = [];
-      for (const o of L) { if (room >= o.h) { fit.push(o); room -= o.h + 8; } else o.el.style.visibility = 'hidden'; }
+      // a phone has room for three beside each half of the jaw; the rest keep their dot, and tapping the tooth opens them
+      for (const o of L) { if (room >= o.h && (wide || fit.length < 3)) { fit.push(o); room -= o.h + 8; } else o.el.style.visibility = 'hidden'; }
       for (const o of L) if (!fit.includes(o)) lines += `<circle class="${o.tone}${o.behind ? ' far' : ''}" cx="${o.x | 0}" cy="${o.y | 0}" r="4"/>`;
       fit.sort((a, b) => a.y - b.y);
       // place from the top, then push back up from the bottom so none is lost

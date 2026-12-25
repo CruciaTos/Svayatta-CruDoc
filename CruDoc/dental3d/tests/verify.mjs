@@ -896,13 +896,12 @@ const animChecks = await ev(page, async () => {
   });
   b.playExplainer('t_braces_all');
   await new Promise((r) => setTimeout(r, 150));
-  player.next(); // place_braces
-  await new Promise((r) => setTimeout(r, 150));
-  player.next(); // align_teeth
-  await new Promise((r) => setTimeout(r, 150));
-  player.next(); // remove_braces
-  await new Promise((r) => setTimeout(r, 150));
-  const bracesPlaying = player.isPlaying;
+  // prep_teeth, bond_brackets, place_wire, add_ties, align_teeth, remove_braces, place_retainer
+  for (let i = 0; i < 7; i++) {
+    player.next();
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  const bracesPlaying = player.isPlaying && player.currentStep === 7;
   b.closeExplainer();
 
   b.loadPreset('healthy');

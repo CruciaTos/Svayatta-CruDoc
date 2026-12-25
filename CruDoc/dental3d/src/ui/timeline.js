@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SHADES } from '../data/treatments.js';
 import { effectiveTooth } from '../treatments/effective.js';
+import { poseOf } from '../engine/shape.js';
 
 export function createTimeline({ store, actions, registry, stage, gums, explode, visuals, applyShape }) {
   const el = h('div', { class: 'timeline-bar', role: 'region', 'aria-label': 'Treatment timeline' });
@@ -86,31 +87,14 @@ export function createTimeline({ store, actions, registry, stage, gums, explode,
       const t = effectiveTooth(nextState, fdi);
       if (!t) continue;
 
-      const shift = t.shift || { md: 0, bl: 0, v: 0 };
-      const rotate = t.rotate || { tip: 0, torque: 0, spin: 0 };
-      const td = part.frame.tangentDistal;
-      const fac = part.frame.facial;
-      const cor = part.frame.coronal;
-
-      const px = part.position[0] * profile.archWidth - td[0] * shift.md + fac[0] * shift.bl + cor[0] * shift.v;
-      const py = part.position[1] - td[1] * shift.md + fac[1] * shift.bl + cor[1] * shift.v;
-      const pz = part.position[2] * profile.archDepth - td[2] * shift.md + fac[2] * shift.bl + cor[2] * shift.v;
-
-      const q = new THREE.Quaternion(...part.quaternion);
-      const tipRad = -part.mesialSign * THREE.MathUtils.degToRad(rotate.tip || 0);
-      const torqueRad = THREE.MathUtils.degToRad(rotate.torque || 0);
-      const spinRad = THREE.MathUtils.degToRad(rotate.spin || 0);
-
-      q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), tipRad))
-       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), torqueRad))
-       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spinRad));
+      const { p, q } = poseOf(part, t, profile);
 
       const shadeKey = t.shade ?? profile.baseShade ?? 'A2';
       const hex = SHADES[shadeKey] || (/^#[0-9a-f]{6}$/i.test(shadeKey) ? shadeKey : SHADES.A2);
       const shadeCol = new THREE.Color(hex);
 
       targetData.set(fdi, {
-        p: new THREE.Vector3(px, py, pz),
+        p,
         q,
         shade: shadeCol,
         scale: t.scale || { w: 1, h: 1 },
@@ -148,6 +132,7 @@ export function createTimeline({ store, actions, registry, stage, gums, explode,
       }
 
       explode.apply();
+      visuals?.follow(); // wire and trays go along
       stage.invalidate();
 
       if (rawProgress >= 1) {

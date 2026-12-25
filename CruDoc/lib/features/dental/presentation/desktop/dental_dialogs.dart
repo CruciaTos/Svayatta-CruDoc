@@ -229,7 +229,7 @@ class _ToothFindingDialogState extends ConsumerState<_ToothFindingDialog> {
                 label: 'Treatment done',
                 optional: true,
                 child: DentalChipWrap<ToothTreatment?>(
-                  options: const [null, ...ToothTreatment.values],
+                  options: const [null, ...ToothTreatment.perTooth],
                   label: (t) =>
                       t == null ? 'None' : DentalChart.treatmentLabel(t),
                   isSelected: (t) => t == _treatment,
@@ -315,6 +315,7 @@ class _ProcedurePicker extends ConsumerWidget {
     required this.selectedId,
     required this.onPick,
     required this.onTyped,
+    required this.onSuggest,
   });
 
   final TextEditingController name;
@@ -322,11 +323,45 @@ class _ProcedurePicker extends ConsumerWidget {
   final ValueChanged<DentalProcedureCatalogModel> onPick;
   final VoidCallback onTyped;
 
+  /// A name picked that isn't in the clinic's list: no fee, no catalog id.
+  final ValueChanged<String> onSuggest;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final catalog = (ref.watch(dentalProcedureListProvider).value ?? const [])
+    final all = ref.watch(dentalProcedureListProvider).value;
+    final catalog = (all ?? const [])
         .where((p) => p.isActive && !p.isDeleted)
         .toList();
+    // Offered until the list has them; an archived one counts as having it.
+    final ortho = <String, ToothTreatment>{
+      if (all != null)
+        for (final (label, t) in const [
+          ('Braces', ToothTreatment.braces),
+          ('Clear aligners', ToothTreatment.aligners),
+        ])
+          if (!all.any(
+            (p) => DentalChart.treatmentForProcedure(p.code, p.name) == t,
+          ))
+            label: t,
+    };
+    final typed = selectedId == null
+        ? DentalChart.treatmentForProcedure('', name.text)
+        : null;
+    final gum = <String, String>{
+      if (all != null)
+        for (final (label, type) in const [
+          ('Deep Cleaning', 'deepClean'),
+          ('Gum Graft', 'gumGraft'),
+          ('Gum Flap Surgery', 'flapSurgery'),
+        ])
+          if (!all.any(
+            (p) => DentalChart.gumTreatmentFor(p.code, p.name) == type,
+          ))
+            label: type,
+    };
+    final typedGum = selectedId == null
+        ? DentalChart.gumTreatmentFor('', name.text)
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -340,6 +375,36 @@ class _ProcedurePicker extends ConsumerWidget {
               onTap: onPick,
             ),
           ),
+        if (ortho.isNotEmpty) ...[
+          if (catalog.isNotEmpty) const SizedBox(height: CruSpace.s12),
+          CruFieldFrame(
+            label: 'Orthodontics',
+            child: DentalChipWrap<String>(
+              options: ortho.keys.toList(),
+              label: (s) => s,
+              isSelected: (s) => ortho[s] == typed,
+              onTap: (s) => onSuggest(
+                DentalChart.withOrthoJaw(
+                  ortho[s] == ToothTreatment.aligners ? 'Clear Aligners' : s,
+                  OrthoJaw.both,
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (gum.isNotEmpty) ...[
+          if (catalog.isNotEmpty || ortho.isNotEmpty)
+            const SizedBox(height: CruSpace.s12),
+          CruFieldFrame(
+            label: 'Gum care',
+            child: DentalChipWrap<String>(
+              options: gum.keys.toList(),
+              label: (s) => s,
+              isSelected: (s) => gum[s] == typedGum,
+              onTap: onSuggest,
+            ),
+          ),
+        ],
         CruTextField(
           label: 'Procedure',
           controller: name,
@@ -361,6 +426,116 @@ String? _validateTeeth(String? v, {required bool required}) {
   if (r.invalid != null) return '"${r.invalid}" isn\'t a tooth number (FDI).';
   return null;
 }
+
+bool _isOrtho(String code, String name) =>
+    DentalChart.treatmentForProcedure(code, name)?.isOrtho ?? false;
+
+/// Braces and aligners go on a jaw, not on teeth: the choice is written into
+/// the procedure's [name].
+class _JawField extends StatelessWidget {
+  const _JawField({required this.name, required this.onChanged, this.teethJaw});
+
+  final TextEditingController name;
+
+  /// Shown when the name states no jaw: where the item's teeth are.
+  final OrthoJaw? teethJaw;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => CruFieldFrame(
+    label: 'Jaw',
+    child: CruSegmentedControl<OrthoJaw>(
+      semanticLabel: 'Jaw',
+      expand: true,
+      segments: [for (final j in OrthoJaw.values) CruSegment(j, j.label)],
+      selected: DentalChart.orthoJawIn(name.text) ?? teethJaw ?? OrthoJaw.both,
+      onChanged: (j) {
+        name.text = DentalChart.withOrthoJaw(name.text, j);
+        onChanged();
+      },
+    ),
+  );
+}
+
+bool _isBraces(String code, String name) =>
+    DentalChart.treatmentForProcedure(code, name) == ToothTreatment.braces;
+
+/// Metal, ceramic or coloured, written into the procedure's [name].
+class _BracesTypeField extends StatelessWidget {
+  const _BracesTypeField({required this.name, required this.onChanged});
+
+  final TextEditingController name;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => CruFieldFrame(
+    label: 'Type',
+    child: CruSegmentedControl<BracesKind>(
+      semanticLabel: 'Type',
+      expand: true,
+      segments: [for (final k in BracesKind.values) CruSegment(k, k.label)],
+      selected: DentalChart.bracesKindIn(name.text) ?? BracesKind.metal,
+      onChanged: (k) {
+        name.text = DentalChart.withBracesKind(name.text, k);
+        onChanged();
+      },
+    ),
+  );
+}
+
+bool _isAligners(String code, String name) =>
+    DentalChart.treatmentForProcedure(code, name) == ToothTreatment.aligners;
+
+/// Plain or with buttons, written into the procedure's [name].
+class _AlignerTypeField extends StatelessWidget {
+  const _AlignerTypeField({required this.name, required this.onChanged});
+
+  final TextEditingController name;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => CruFieldFrame(
+    label: 'Type',
+    child: CruSegmentedControl<bool>(
+      semanticLabel: 'Type',
+      expand: true,
+      segments: const [
+        CruSegment(false, 'Clear'),
+        CruSegment(true, 'With buttons'),
+      ],
+      selected: DentalChart.alignerButtonsIn(name.text),
+      onChanged: (b) {
+        name.text = DentalChart.withAlignerButtons(name.text, b);
+        onChanged();
+      },
+    ),
+  );
+}
+
+/// The jaw choice beside [other]; on a phone each takes its own line.
+Widget _jawRow(BuildContext context, Widget jaw, Widget other) =>
+    MediaQuery.sizeOf(context).shortestSide < kCruFormPhoneWidth
+    ? Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          jaw,
+          const SizedBox(height: CruSpace.s16),
+          other,
+        ],
+      )
+    : CruFieldRow(children: [jaw, other]);
+
+/// The saved name always says which jaw: [teethJaw] when it states none.
+String _orthoName(String name, OrthoJaw? teethJaw) =>
+    DentalChart.orthoJawIn(name) == null
+    ? DentalChart.withOrthoJaw(name, teethJaw ?? OrthoJaw.both)
+    : name;
+
+/// Whether braces or aligners saved as [saved] are still on the jaw they were
+/// opened with ([opened], else [teethJaw]), so their teeth still hold.
+bool _sameJaw(String saved, String opened, OrthoJaw? teethJaw) =>
+    DentalChart.orthoJawIn(saved) ==
+    (DentalChart.orthoJawIn(opened) ?? teethJaw ?? OrthoJaw.both);
 
 // ======================================================= log a procedure
 
@@ -403,6 +578,10 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
   String? _catalogId;
   String _catalogCode = '';
   bool _needsTeeth = false;
+
+  /// The teeth saved braces or aligners came with, and their jaw.
+  List<String> _orthoTeeth = const [];
+  OrthoJaw? _teethJaw;
   late DentalProcedureStatus _status;
   late DateTime _date;
   bool _saving = false;
@@ -425,6 +604,10 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
         ? DentalProcedureStatus.completed
         : DentalProcedureStatus.fromString(e.status);
     _date = e?.performedAt ?? DateTime.now();
+    if (e != null && _isOrtho('', e.procedureName)) {
+      _orthoTeeth = e.toothNumbers;
+      _teethJaw = DentalChart.orthoJawOfTeeth(_orthoTeeth, e.notationSystem);
+    }
   }
 
   @override
@@ -450,17 +633,30 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
     try {
       final repo = ref.read(dentalRepositoryProvider);
       final doctorId = ref.read(dentalDoctorIdProvider);
-      final teeth = DentalChart.parseTeeth(_teeth.text).teeth;
+      final ortho = _isOrtho(_catalogCode, _name.text);
       final now = DateTime.now();
       final e = widget.existing;
+      final name = ortho
+          ? _orthoName(_name.text.trim(), _teethJaw)
+          : _name.text.trim();
+      final keep =
+          ortho &&
+          _orthoTeeth.isNotEmpty &&
+          _sameJaw(name, e!.procedureName, _teethJaw);
+      final teeth = !ortho
+          ? DentalChart.parseTeeth(_teeth.text).teeth
+          : keep
+          ? _orthoTeeth
+          : const <String>[];
       final log = DentalProcedureLogModel(
         id: e?.id ?? _uuid.v4(),
         doctorId: doctorId,
         patientId: widget.patient.id,
         visitId: e?.visitId ?? chartWriteVisit(ref, widget.patient.id)?.id,
         procedureCatalogId: _catalogId,
-        procedureName: _name.text.trim(),
+        procedureName: name,
         toothNumbers: teeth,
+        notationSystem: keep ? e.notationSystem : 'fdi',
         status: _status.code,
         notes: _notes.text.trim(),
         materials: _materials.text.trim().isEmpty
@@ -483,7 +679,8 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
       );
       if (_status == DentalProcedureStatus.completed &&
           !wasCompleted &&
-          t != null) {
+          t != null &&
+          !t.isOrtho) {
         for (final tooth in teeth) {
           await repo.saveToothChartEntry(
             ToothChartEntryModel(
@@ -566,7 +763,8 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
       busy: _saving,
       dirty: _dirty,
       notice: _notice,
-      footerHint: _status == DentalProcedureStatus.completed && t != null
+      footerHint:
+          _status == DentalProcedureStatus.completed && t != null && !t.isOrtho
           ? 'Completing it marks ${DentalChart.treatmentLabel(t).toLowerCase()} on the chart.'
           : null,
       body: Form(
@@ -600,18 +798,26 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
                     });
                     _edited();
                   },
+                  onSuggest: (n) {
+                    setState(() {
+                      _catalogId = null;
+                      _catalogCode = '';
+                      _needsTeeth = false;
+                      _name.text = n;
+                    });
+                    _edited();
+                  },
                 ),
-                CruFieldRow(
-                  children: [
-                    CruTextField(
-                      label: 'Teeth',
-                      optional: !_needsTeeth,
-                      controller: _teeth,
-                      hint: '16, 17',
-                      tabular: true,
-                      validator: (v) =>
-                          _validateTeeth(v, required: _needsTeeth),
-                      onChanged: (_) => _edited(),
+                if (t?.isOrtho ?? false)
+                  _jawRow(
+                    context,
+                    _JawField(
+                      name: _name,
+                      teethJaw: _teethJaw,
+                      onChanged: () {
+                        setState(() {});
+                        _edited();
+                      },
                     ),
                     CruPickerField(
                       label: 'Date',
@@ -629,8 +835,57 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
                         }
                       },
                     ),
-                  ],
-                ),
+                  )
+                else
+                  CruFieldRow(
+                    children: [
+                      CruTextField(
+                        label: 'Teeth',
+                        optional: !_needsTeeth,
+                        controller: _teeth,
+                        hint: '16, 17',
+                        tabular: true,
+                        validator: (v) =>
+                            _validateTeeth(v, required: _needsTeeth),
+                        onChanged: (_) => _edited(),
+                      ),
+                      CruPickerField(
+                        label: 'Date',
+                        icon: CruIcons.calendar,
+                        value: DentalFormat.date(_date),
+                        placeholder: 'Pick a date',
+                        trailing: DentalFormat.sameDay(_date, DateTime.now())
+                            ? const CruInfoPill(text: 'Today')
+                            : null,
+                        onTap: () async {
+                          final d = await pickDentalDate(
+                            context,
+                            initial: _date,
+                          );
+                          if (d != null) {
+                            setState(() => _date = d);
+                            _edited();
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                if (_isAligners(_catalogCode, _name.text))
+                  _AlignerTypeField(
+                    name: _name,
+                    onChanged: () {
+                      setState(() {});
+                      _edited();
+                    },
+                  ),
+                if (_isBraces(_catalogCode, _name.text))
+                  _BracesTypeField(
+                    name: _name,
+                    onChanged: () {
+                      setState(() {});
+                      _edited();
+                    },
+                  ),
                 CruFieldFrame(
                   label: 'Status',
                   child: Align(
@@ -738,6 +993,10 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
   late final TextEditingController _price;
   String? _catalogId;
   DentalProcedureCatalogModel? _picked;
+
+  /// The teeth saved braces or aligners came with, and their jaw.
+  List<String> _orthoTeeth = const [];
+  OrthoJaw? _teethJaw;
   late TreatmentPlanItemStatus _status;
   bool _saving = false;
   bool _dirty = false;
@@ -761,6 +1020,10 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
     _status = e == null
         ? TreatmentPlanItemStatus.proposed
         : TreatmentPlanItemStatus.fromString(e.status);
+    if (e != null && _isOrtho('', e.procedureName)) {
+      _orthoTeeth = e.toothNumbers;
+      _teethJaw = DentalChart.orthoJawOfTeeth(_orthoTeeth);
+    }
   }
 
   @override
@@ -780,7 +1043,8 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
     final p = _picked;
     if (p == null || p.defaultPrice == null) return;
     final n = DentalChart.parseTeeth(_teeth.text).teeth.length;
-    final total = p.defaultPrice! * (p.requiresToothSelection && n > 1 ? n : 1);
+    final perTooth = p.requiresToothSelection && !_isOrtho(p.code, p.name);
+    final total = p.defaultPrice! * (perTooth && n > 1 ? n : 1);
     _price.text = total.round().toString();
   }
 
@@ -809,6 +1073,14 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
                 1;
       final now = DateTime.now();
       final e = widget.existing;
+      final ortho = _isOrtho(_picked?.code ?? '', _name.text);
+      final name = ortho
+          ? _orthoName(_name.text.trim(), _teethJaw)
+          : _name.text.trim();
+      final keep =
+          ortho &&
+          _orthoTeeth.isNotEmpty &&
+          _sameJaw(name, e!.procedureName, _teethJaw);
       await repo.saveTreatmentPlanLineItem(
         TreatmentPlanLineItemModel(
           id: e?.id ?? _uuid.v4(),
@@ -816,8 +1088,12 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
           patientId: widget.patient.id,
           treatmentPlanId: planId,
           procedureCatalogId: _catalogId,
-          procedureName: _name.text.trim(),
-          toothNumbers: DentalChart.parseTeeth(_teeth.text).teeth,
+          procedureName: name,
+          toothNumbers: !ortho
+              ? DentalChart.parseTeeth(_teeth.text).teeth
+              : keep
+              ? _orthoTeeth
+              : const [],
           estimatedPrice: double.tryParse(_price.text.trim()) ?? 0,
           sequence: e?.sequence ?? nextSeq,
           status: _status.code,
@@ -880,18 +1156,25 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
                     });
                     _edited();
                   },
+                  onSuggest: (n) {
+                    setState(() {
+                      // A fee filled from the list belongs to that entry.
+                      if (_picked != null) _price.clear();
+                      _catalogId = null;
+                      _picked = null;
+                      _name.text = n;
+                    });
+                    _edited();
+                  },
                 ),
-                CruFieldRow(
-                  children: [
-                    CruTextField(
-                      label: 'Teeth',
-                      optional: true,
-                      controller: _teeth,
-                      hint: '16, 17',
-                      tabular: true,
-                      validator: (v) => _validateTeeth(v, required: false),
-                      onChanged: (_) {
-                        setState(_suggestPrice);
+                if (_isOrtho(_picked?.code ?? '', _name.text))
+                  _jawRow(
+                    context,
+                    _JawField(
+                      name: _name,
+                      teethJaw: _teethJaw,
+                      onChanged: () {
+                        setState(() {});
                         _edited();
                       },
                     ),
@@ -908,8 +1191,53 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
                       ],
                       onChanged: (_) => _edited(),
                     ),
-                  ],
-                ),
+                  )
+                else
+                  CruFieldRow(
+                    children: [
+                      CruTextField(
+                        label: 'Teeth',
+                        optional: true,
+                        controller: _teeth,
+                        hint: '16, 17',
+                        tabular: true,
+                        validator: (v) => _validateTeeth(v, required: false),
+                        onChanged: (_) {
+                          setState(_suggestPrice);
+                          _edited();
+                        },
+                      ),
+                      CruTextField(
+                        label: 'Estimate',
+                        optional: true,
+                        controller: _price,
+                        prefix: '₹',
+                        hint: '0',
+                        tabular: true,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                        ],
+                        onChanged: (_) => _edited(),
+                      ),
+                    ],
+                  ),
+                if (_isAligners(_picked?.code ?? '', _name.text))
+                  _AlignerTypeField(
+                    name: _name,
+                    onChanged: () {
+                      setState(() {});
+                      _edited();
+                    },
+                  ),
+                if (_isBraces(_picked?.code ?? '', _name.text))
+                  _BracesTypeField(
+                    name: _name,
+                    onChanged: () {
+                      setState(() {});
+                      _edited();
+                    },
+                  ),
                 CruFieldFrame(
                   label: 'Status',
                   child: Align(

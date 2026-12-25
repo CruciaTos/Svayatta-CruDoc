@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { MATERIALS, SHADES } from '../data/treatments.js';
 import { setTint } from '../engine/toothMaterial.js';
+import { focusTooth, GUM_STAGES } from './gumCare.js';
+import { archOfFdi, inAppliance, orthoCovers } from './effective.js';
+
+export const FLAP = 7.5; // mm the gum is folded back
+const stageBetween = (a, b, k) => Object.fromEntries(Object.keys(GUM_STAGES[b]).map((key) => [key, THREE.MathUtils.lerp(GUM_STAGES[a][key], GUM_STAGES[b][key], k)]));
+export const TRAYS = 4; // trays shown one after the other (a real set has many more)
 
 // One function per step `visual`. Steps are cumulative: the player resets to the patient's
 // state, then replays steps 0..n-1 with `instant: true` (no camera move, jump to the end)
@@ -28,6 +34,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
     stage.invalidate();
   }
 
+  const preview = () => store.get().preview || {};
   const setPreview = (patch) => {
     const cur = store.get().preview;
     if (cur) store.set({ preview: { ...cur, ...patch } });
@@ -45,16 +52,26 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
     return mat;
   }
 
-  // Hides parts of a tooth (its own mesh, or treatment visuals) until the step that shows them.
-  function hide(toothObj, pred) {
-    const items = [];
-    if (pred === 'natural') items.push(...toothObj.userData.meshes);
-    else for (const c of toothObj.children) if (c.userData.isTreatmentVisual && pred(c)) items.push(c);
-    for (const o of items) {
+  const partOf = (toothObj, role) => toothObj?.children.find((c) => c.userData.role === role);
+
+  // Shows exactly these implant parts and hides the rest: earlier steps are replayed before the
+  // current one, so every step says what is there, not only what is still missing.
+  function showParts(toothObj, ...roles) {
+    for (const o of toothObj.children) {
+      if (!['fixture', 'abutment', 'cap'].includes(o.userData.role)) continue;
       const was = o.visible;
-      o.visible = false;
+      o.visible = roles.includes(o.userData.role);
       undo.push(() => { o.visible = was; });
     }
+  }
+
+  // An implant sits inside the jaw: the gum and bone turn to glass so it can be seen.
+  function seeInside() {
+    const { gumStyle, layers } = store.get();
+    if (gumStyle === 'glass' && layers.gums && layers.bone) return;
+    const prev = { ...layers };
+    store.set({ gumStyle: 'glass', layers: { gums: true, bone: true } });
+    undo.push(() => store.set({ gumStyle, layers: prev }));
   }
 
   function runVisual({ visual, treatment, targetFdi, instant = false }) {
@@ -64,8 +81,9 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
     const baseMesh = toothObj?.userData?.meshes?.[0];
     const mat = baseMesh?.userData?.natural;
     const cleanups = undo;
-    const fly = (id) => { if (!instant && id) cameraRig.flyTo(id, 600); };
+    const fly = (id, size) => { if (!instant && id) cameraRig.flyTo(id, 600, size); };
     const front = () => { if (!instant) cameraRig.preset('front', 600); };
+    const open = () => { if (!instant) cameraRig.preset('open', 600); };
     const teethOf = () => (treatment?.teeth?.length ? treatment.teeth.map(Number) : [+targetFdi]);
 
     // Runs onTick(k) over `duration` ms; with `instant` jumps straight to the end.
@@ -167,32 +185,13 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
         break;
       }
 
-      case 'show_calculus': {
-        if (toothObj) {
-          fly(toothObj?.name);
-          if (mat) {
-            const origTint = mat.userData.u?.uTint?.value?.clone();
-            startTicker(800, (k) => {
-              const pulse = Math.sin(k * Math.PI) * 0.4;
-              setTint(mat, '#D97706', pulse);
-            }, () => {
-              if (origTint) mat.userData.u.uTint.value.copy(origTint);
-            });
-            cleanups.push(() => {
-              if (origTint && mat.userData.u) mat.userData.u.uTint.value.copy(origTint);
-            });
-          }
-        }
-        break;
-      }
-
       case 'show_shade': {
         front();
         break;
       }
 
       case 'show_alignment': {
-        front();
+        if (treatment?.type === 'aligners') open(); else front();
         break;
       }
 
@@ -381,13 +380,13 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
       case 'seat_veneer':
       case 'seat_bridge': {
         // The player puts the finished work in place first (preview); here the caps slide on.
+        if (treatment?.type === 'implant') { seeInside(); showParts(toothObj, 'fixture', 'abutment', 'cap'); }
         fly(toothObj?.name);
         const caps = [];
         for (const f of (visual === 'seat_bridge' ? teethOf() : [+targetFdi])) {
           const obj = registry.teeth.get(f);
-          const cap = obj?.children.find((c) => c.userData.isTreatmentVisual && c.isMesh);
+          const cap = partOf(obj, 'cap');
           if (!cap) continue;
-          if (treatment?.type === 'implant') hide(obj, 'natural'); // the cap alone, not the old crown under it
           const origY = cap.position.y;
           cap.position.y = origY + 9.0;
           caps.push({ cap, origY });
@@ -452,90 +451,152 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
 
       // 5. IMPLANT
       case 'place_fixture': {
-        if (toothObj) {
-          fly(toothObj.name);
-          hide(toothObj, 'natural');
-          const fixture = toothObj.children.find((c) => c.userData.isTreatmentVisual && c.children?.length);
-          hide(toothObj, (c) => c !== fixture); // connector and cap come later
-          if (fixture) {
-            const origPos = fixture.position.clone();
-            const origRot = fixture.quaternion.clone();
-            const startY = origPos.y + 10.0;
-            startTicker(1000, (k) => {
-              fixture.position.y = THREE.MathUtils.lerp(startY, origPos.y, k);
-              fixture.rotation.y = (1.0 - k) * Math.PI * 4;
-            }, () => {
-              fixture.position.copy(origPos);
-              fixture.quaternion.copy(origRot);
-            });
-            cleanups.push(() => {
-              fixture.position.copy(origPos);
-              fixture.quaternion.copy(origRot);
-            });
-          }
-        }
+        const fixture = partOf(toothObj, 'fixture');
+        if (!fixture) break;
+        seeInside();
+        fly(toothObj.name);
+        showParts(toothObj, 'fixture');
+        const endY = fixture.position.y;
+        startTicker(1800, (k) => {
+          fixture.position.y = endY + 15 * (1 - k);
+          fixture.rotation.y = (1 - k) * Math.PI * 10;
+        });
+        cleanups.push(() => { fixture.position.y = endY; fixture.rotation.y = 0; });
         break;
       }
 
       case 'osseointegrate': {
-        if (toothObj) {
-          fly(toothObj.name);
-          hide(toothObj, 'natural');
-          const fixture = toothObj.children.find((c) => c.userData.isTreatmentVisual && c.children?.length);
-          hide(toothObj, (c) => c !== fixture);
-          if (!instant) {
-            // Look through the gum at the bone while it grips the implant.
-            const prevLayers = { ...store.get().layers };
-            store.set({ layers: { gums: false, bone: true } });
-            cleanups.push(() => { store.set({ layers: prevLayers }); });
-          }
-          const glow = (g) => fixture?.traverse((m) => {
-            if (m.isMesh && m.material.emissive) m.material.emissive.setRGB(0.96 * g, 0.62 * g, 0.04 * g);
-          });
-          startTicker(1000, (k) => glow(Math.sin(k * Math.PI) * 0.7), () => glow(0));
-          cleanups.push(() => glow(0));
-        }
+        const fixture = partOf(toothObj, 'fixture');
+        if (!fixture) break;
+        seeInside();
+        fly(toothObj.name);
+        showParts(toothObj, 'fixture');
+        // New bone closes in on the screw, all around it.
+        const bone = new THREE.Mesh(fixture.geometry, new THREE.MeshStandardMaterial({ color: '#E9D3A4', roughness: 0.9, transparent: true, depthWrite: false }));
+        bone.userData.isTreatmentVisual = true;
+        bone.userData.sharedGeom = true;
+        bone.position.copy(fixture.position);
+        toothObj.add(bone);
+        startTicker(2200, (k) => {
+          const wide = 2.5 - 1.25 * k;
+          bone.scale.set(wide, 1.02, wide);
+          bone.material.opacity = 0.5 * Math.min(1, k * 2);
+        });
+        cleanups.push(() => { bone.removeFromParent(); bone.material.dispose(); });
         break;
       }
 
       case 'place_abutment': {
-        if (toothObj) {
-          fly(toothObj.name);
-          hide(toothObj, 'natural');
-          hide(toothObj, (c) => c.isMesh); // the cap comes in the last step
-          const list = toothObj.children.filter((c) => c.userData.isTreatmentVisual);
-          const abutment = list[1] || list[0];
-          if (abutment) {
-            const origPos = abutment.position.clone();
-            const startY = origPos.y + 6.0;
-            startTicker(700, (k) => { abutment.position.y = THREE.MathUtils.lerp(startY, origPos.y, k); },
-              () => { abutment.position.copy(origPos); });
-            cleanups.push(() => { abutment.position.copy(origPos); });
-          }
-        }
+        const abutment = partOf(toothObj, 'abutment');
+        if (!abutment) break;
+        seeInside();
+        fly(toothObj.name);
+        showParts(toothObj, 'fixture', 'abutment');
+        const endY = abutment.position.y;
+        startTicker(1100, (k) => { abutment.position.y = endY + 9 * (1 - k); });
+        cleanups.push(() => { abutment.position.y = endY; });
         break;
       }
 
-      // 6. SCALING & WHITENING
-      case 'remove_calculus': {
-        front();
-        const orig = new Map();
-        for (const [f, o] of registry.teeth) {
-          const m = o.userData.meshes[0]?.userData?.natural;
-          if (m?.userData?.u) orig.set(f, m.userData.u.uCalculus.value);
-        }
-        const set = (f, v) => {
-          const m = registry.teeth.get(f)?.userData.meshes[0]?.userData?.natural;
-          if (m?.userData?.u) m.userData.u.uCalculus.value = v;
-        };
-        startTicker(800, (k) => { for (const [f, v] of orig) set(f, v * (1 - k)); });
-        cleanups.push(() => { for (const [f, v] of orig) set(f, v); });
+      // 6. GUMS. As with braces, the whole step is in `preview` (see gumCare.js and gumVisuals.js).
+      case 'show_gums':
+      case 'gum_healthy': {
+        if (!instant) front();
         break;
       }
 
-      // Healthy gums are the preview state itself (inflammation and tartar are gone).
-      case 'gum_heal': {
+      case 'probe_pocket': {
+        if (instant) break;
+        seeInside();
+        const at = focusTooth(store.get(), treatment);
+        // the probe of a lower tooth stands where the upper teeth are: the mouth has to be open
+        if (archOfFdi(at) === 'lower') { const { jawOpen } = store.get(); cleanups.push(() => store.set({ jawOpen })); store.set({ jawOpen: 0.8 }); }
+        fly(`tooth_${at}`);
+        startTicker(2200, (k) => setPreview({ probe: k, quick: true }), () => setPreview({ probe: 1, quick: false }));
+        break;
+      }
+
+      case 'clean_above': case 'clean_below': case 'flap_clean': case 'smooth_root': {
+        if (instant) break;
+        if (visual === 'clean_below' || visual === 'smooth_root') seeInside();
         front();
+        const cleans = visual !== 'smooth_root';
+        startTicker(9000, (_, raw) => setPreview({ tool: raw, ...(cleans ? { clean: raw } : {}), quick: true }),
+          () => setPreview({ tool: null, clean: 1, quick: false }));
+        break;
+      }
+
+      case 'gums_heal': {
+        if (instant) break;
+        front();
+        startTicker(3000, (k) => setPreview({ heal: k, ...(treatment.type === 'flapSurgery' ? { stitch: Math.max(0, 1 - 2.5 * k) } : {}), gumMoves: true, quick: true }),
+          () => setPreview({ heal: 1, stitch: 0, gumMoves: false, quick: false }));
+        break;
+      }
+
+      case 'flap_open': {
+        if (instant) break;
+        front();
+        startTicker(2600, (k) => setPreview({ open: FLAP * k, gumMoves: true, quick: true }), () => setPreview({ open: FLAP, gumMoves: false, quick: false }));
+        break;
+      }
+
+      case 'flap_close': {
+        if (instant) break;
+        front();
+        startTicker(2200, (k) => setPreview({ open: FLAP * (1 - k), gumMoves: true, quick: true }), () => {
+          setPreview({ open: 0, gumMoves: false, quick: false });
+          startTicker(1800, (k) => setPreview({ stitch: k, quick: true }), () => setPreview({ stitch: 1, quick: false }));
+        });
+        break;
+      }
+
+      case 'show_root': {
+        fly(`tooth_${focusTooth(store.get(), treatment)}`, 0.6);
+        break;
+      }
+
+      case 'take_graft': {
+        if (instant) break;
+        const { jawOpen, layers } = store.get();
+        cleanups.push(() => store.set({ jawOpen, layers: { lower: layers.lower } }));
+        store.set({ layers: { lower: false } });
+        cameraRig.preset('palate', 700);
+        startTicker(2600, (k, raw) => setPreview({ take: Math.max(0, (raw - 0.35) / 0.65) ** 2, quick: true }), () => setPreview({ take: 1, quick: false }));
+        break;
+      }
+
+      case 'place_graft': {
+        if (instant) break;
+        fly(`tooth_${focusTooth(store.get(), treatment)}`, 0.6);
+        startTicker(1800, (k) => setPreview({ graft: k, quick: true }),
+          () => startTicker(1400, (k) => setPreview({ stitch: k, quick: true }), () => setPreview({ graft: 1, stitch: 1, quick: false })));
+        break;
+      }
+
+      case 'graft_heals': {
+        if (instant) break;
+        fly(`tooth_${focusTooth(store.get(), treatment)}`, 0.6);
+        startTicker(3200, (k) => setPreview({ heal: k, stitch: Math.max(0, 1 - 2.5 * k), gumMoves: true, quick: true }),
+          () => setPreview({ heal: 1, stitch: 0, graft: null, gumMoves: false, quick: false }));
+        break;
+      }
+
+      // The gum disease guide: one stage grows into the next.
+      case 'gum_plaque': case 'gum_swollen': case 'gum_pocket': case 'gum_bone': {
+        const n = ['gum_healthy', 'gum_plaque', 'gum_swollen', 'gum_pocket', 'gum_bone'].indexOf(visual);
+        if (instant) break;
+        if (n >= 3) seeInside();
+        front();
+        startTicker(3000, (k) => setPreview({ sick: stageBetween(n - 1, n, k), gumMoves: true, quick: true }), () => setPreview({ sick: GUM_STAGES[n], gumMoves: false, quick: false }));
+        break;
+      }
+
+      case 'gum_loose': {
+        if (instant) break;
+        seeInside();
+        front();
+        startTicker(3600, (_, raw) => setPreview({ wobble: 5 * Math.sin(raw * Math.PI * 8) * (1 - raw * 0.4), quick: true }), () => setPreview({ wobble: 6, quick: false }));
         break;
       }
 
@@ -553,17 +614,125 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
         break;
       }
 
-      // 7. BRACES (brackets and wire come with the preview state)
-      case 'place_braces':
-      case 'remove_braces': {
+      // 7. BRACES AND ALIGNERS. The whole step is in `preview` (see effective.js), and the player
+      // starts each step from its own preview, so there is nothing to replay or undo.
+      // `quick` frames move teeth, wire and tray without rebuilding them.
+      case 'show_alignment': {
         front();
         break;
       }
 
-      case 'align_teeth': {
+      // Gel goes on every tooth and stays in view; the next step starts by washing it off.
+      case 'prep_teeth': {
+        if (instant) break;
         front();
-        // `quick` skips the heavy rebuild of brackets and wire while the teeth move.
-        startTicker(1400, (k) => setPreview({ progress: k, quick: k < 1 }), () => setPreview({ progress: 1, quick: false }));
+        startTicker(3200, (_, raw) => setPreview({ gel: raw, quick: true }), () => setPreview({ gel: 1, quick: false }));
+        break;
+      }
+
+      // One bracket after the other; the blue light hardens the glue as soon as each one sits.
+      case 'bond_brackets': {
+        if (instant) break;
+        front();
+        const lit = [...registry.teeth].filter(([f]) => inAppliance(f) && orthoCovers(treatment, archOfFdi(f))).map(([f, o]) => ({ m: o.userData.meshes[0].userData.natural, n: f % 10 })).filter((o) => o.m?.userData.u);
+        const glow = (put) => { for (const o of lit) setTint(o.m, '#3BA2FF', 0.75 * Math.sin(Math.PI * THREE.MathUtils.clamp((put * 9 - o.n - 0.95) / 0.95, 0, 1))); };
+        const dim = () => { glow(0); appearance.refresh(); }; // back to the colour of the mode
+        startTicker(900, (k) => setPreview({ gel: 1, rinse: k, quick: true }), () => {
+          startTicker(6000, (_, raw) => { setPreview({ gel: 0, rinse: 0, put: raw, quick: true }); glow(raw); }, () => { setPreview({ put: 1, quick: false }); dim(); });
+        });
+        cleanups.push(dim);
+        break;
+      }
+
+      case 'place_wire': {
+        if (instant) break;
+        front();
+        startTicker(2600, (k) => setPreview({ wire: k, quick: true }), () => setPreview({ wire: 1, quick: false }));
+        break;
+      }
+
+      case 'add_ties': {
+        if (instant) break;
+        front();
+        startTicker(4200, (_, raw) => setPreview({ tie: raw, quick: true }), () => setPreview({ tie: 1, quick: false }));
+        break;
+      }
+
+      case 'remove_braces': {
+        if (instant) break;
+        front();
+        startTicker(3600, (_, raw) => setPreview({ tie: Math.max(0, 1 - raw * 3), wire: THREE.MathUtils.clamp(2 - raw * 3, 0, 1), put: raw > 2 / 3 ? Math.min(0.99, 3 - raw * 3) : 1, quick: true }),
+          () => setPreview({ tie: 0, wire: 0, put: 0, quick: false }));
+        break;
+      }
+
+      case 'place_retainer': {
+        if (instant) break;
+        open();
+        startTicker(2000, (k) => setPreview({ lift: 1 - k, quick: true }), () => setPreview({ lift: 0, quick: false }));
+        break;
+      }
+
+      case 'place_buttons': {
+        if (instant) break;
+        front();
+        startTicker(2600, (_, raw) => setPreview({ buttons: raw, quick: true }), () => setPreview({ buttons: 1, quick: false }));
+        break;
+      }
+
+      case 'align_teeth': {
+        if (instant) break;
+        front();
+        startTicker(4200, (k) => setPreview({ progress: k, quick: true }), () => setPreview({ progress: 1, quick: false }));
+        break;
+      }
+
+      // A band of light passes over the teeth from one side to the other, as the scanner does.
+      case 'scan_arch': {
+        if (instant) break;
+        open();
+        const lit = [...registry.teeth.values()].filter((o) => !treatment.arches?.length || treatment.arches.includes(o.userData.part.arch))
+          .map((o) => ({ u: o.userData.meshes[0].userData.natural, x: o.userData.part.position[0] })).filter((o) => o.u?.userData.u);
+        // what the light has passed keeps a faint colour: scanned
+        const paint = (at) => { for (const o of lit) setTint(o.u, '#7DD3FC', Math.max(o.x < at ? 0.3 : 0, (1 - Math.abs(o.x - at) / 9) * 0.75)); };
+        startTicker(2200, (_, raw) => paint(-45 + 90 * raw));
+        cleanups.push(() => appearance.refresh());
+        break;
+      }
+
+      case 'place_aligner': {
+        if (instant) break;
+        open();
+        startTicker(2000, (k) => setPreview({ lift: 1 - k, quick: true }), () => setPreview({ lift: 0, quick: false }));
+        break;
+      }
+
+      case 'aligner_moves': {
+        if (instant) break;
+        open();
+        // Tray n is made for the next small move: the teeth go to it, it comes off, tray n + 1 goes on.
+        const MOVE = 1, SWAP = 1.1, turn = MOVE + SWAP, total = TRAYS * turn - SWAP;
+        const ease = (x) => x * x * (3 - 2 * x);
+        startTicker(total * 900, (_, raw) => {
+          const at = raw * total, n = Math.min(TRAYS - 1, Math.floor(at / turn)), x = at - n * turn;
+          const swap = Math.max(0, (x - MOVE) / SWAP);
+          setPreview({
+            progress: (n + ease(Math.min(1, x / MOVE))) / TRAYS,
+            tray: Math.min(1, (n + (swap > 0.5 ? 2 : 1)) / TRAYS),
+            lift: ease(swap < 0.5 ? swap * 2 : 2 - swap * 2),
+            quick: true,
+          });
+        }, () => setPreview({ progress: 1, tray: 1, lift: 0, quick: false }));
+        break;
+      }
+
+      case 'remove_aligner': {
+        if (instant) break;
+        open();
+        startTicker(1600, (k) => setPreview({ lift: k, quick: true }), () => {
+          setPreview({ tray: null, lift: 0, quick: false });
+          if (preview().buttons !== 0) startTicker(1400, (_, raw) => setPreview({ buttons: 1 - raw, quick: true }), () => setPreview({ buttons: 0, quick: false }));
+        });
         break;
       }
 

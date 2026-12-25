@@ -68,7 +68,23 @@ enum ToothTreatment {
   bridge,
   implant,
   scaling,
-  rct;
+  rct,
+  braces,
+  aligners;
+
+  /// Work on a whole jaw, never on one tooth.
+  bool get isOrtho => this == braces || this == aligners;
+
+  /// What can be done to one tooth.
+  static const perTooth = [
+    filling,
+    extraction,
+    crown,
+    bridge,
+    implant,
+    scaling,
+    rct,
+  ];
 
   static ToothTreatment? fromString(String? val) {
     if (val == null || val.trim().isEmpty) return null;

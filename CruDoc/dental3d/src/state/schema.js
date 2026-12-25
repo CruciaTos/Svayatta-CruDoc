@@ -19,6 +19,11 @@
  * @property {number} inflammation        0..1 gum redness/swelling next to this tooth
  * @property {number} calculus            0..1 tartar near the gum line
  * @property {number} boneLoss            mm of bone lost below the normal crest
+ * @property {number} pocket              mm, deepest space between gum and tooth in the gum chart (0 = none measured)
+ * @property {number} bleeding            0..1 share of the measured points that bleed
+ * @property {boolean} pus                pus seen at a pocket
+ * @property {number} loose               0..3 how loose the tooth is
+ * @property {number} furcation           0..4 bone loss between the roots
  * @property {Array<{type:string, surfaces?:string[]}>} conditions   ids from CONDITIONS; surfaces from SURFACES
  */
 
@@ -38,7 +43,7 @@
 /**
  * @typedef {Object} Snapshot
  * @property {1} schema
- * @property {{baseShade:string, archWidth:number, archDepth:number}} profile   arch multipliers (1 = average)
+ * @property {{baseShade:string, archWidth:number, archDepth:number}} profile   arch multipliers (1 = average); gumExam = date of the gum chart shown
  * @property {Object<string, Partial<ToothState>>} teeth   keyed by FDI number
  * @property {Treatment[]} treatments
  * @property {Array<{id:number, label:string, date?:string, note?:string}>} visits
@@ -48,7 +53,8 @@
 export const defaultToothState = () => ({
   present: true, status: 'normal', statusColor: null, shade: null, stain: 0,
   shift: { md: 0, bl: 0, v: 0 }, rotate: { tip: 0, torque: 0, spin: 0 }, scale: { w: 1, h: 1 },
-  wear: 0, chip: 0, recession: 0, inflammation: 0, calculus: 0, boneLoss: 0, conditions: [],
+  wear: 0, chip: 0, recession: 0, inflammation: 0, calculus: 0, boneLoss: 0,
+  pocket: 0, bleeding: 0, pus: false, loose: 0, furcation: 0, conditions: [],
 });
 
 export const defaultSnapshot = () => ({

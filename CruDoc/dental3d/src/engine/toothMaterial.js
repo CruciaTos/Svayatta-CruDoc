@@ -28,6 +28,7 @@ export function createToothMaterial(toothPart, { vertexColors = true } = {}) {
     uPrep: { value: 0 },
     uStain: { value: 0 },
     uCalculus: { value: 0 },
+    uDeep: { value: 0.5 }, // how far tartar goes down the root, mm
     uWear: { value: 0 },
     uChip: { value: 0 },
   };
@@ -83,7 +84,7 @@ uniform vec3 uShade; uniform vec3 uCementum; uniform vec3 uIncisal;
 uniform float uCrownH; uniform float uAnterior; uniform vec4 uTint;
 uniform float uMd; uniform float uBl; uniform float uMesialSign;
 uniform vec4 uSurfFill[5]; uniform float uSurfCaries[5]; uniform float uSurfMetal[5];
-uniform vec3 uNeck; uniform float uPrep; uniform float uStain; uniform float uCalculus; uniform float uWear; uniform float uChip;
+uniform vec3 uNeck; uniform float uPrep; uniform float uStain; uniform float uCalculus; uniform float uDeep; uniform float uWear; uniform float uChip;
 float gRootW;
 float gFillMetal;
 float gDecay;
@@ -125,8 +126,15 @@ void calcSurfaceWeights(in vec3 pos, in float signM, in float md, in float bl, i
       float incisal = smoothstep(0.88, 1.0, yN) * uAnterior;
       base = mix(base, uIncisal, incisal * 0.45);
       base = mix(base, vec3(0.45, 0.30, 0.14), clamp(uStain, 0.0, 1.0) * 0.6);
-      float calc = clamp(uCalculus, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.3, yN)) * step(-0.5, vLocalPos.y);
-      base = mix(base, vec3(0.55, 0.47, 0.30), calc * 0.7);
+      float calc = clamp(uCalculus, 0.0, 1.0);
+      if (calc > 0.0) { // a rough crust along the gum line; darker below the gum
+        float lump = noise3(vLocalPos * vec3(1.9, 1.5, 1.9)) * 0.65 + noise3(vLocalPos * 5.5) * 0.35;
+        float edge = 1.5 + (0.08 + 0.17 * calc) * uCrownH * (0.45 + lump); // the healthy gum ends 1 mm above the neck
+        calc *= (1.0 - smoothstep(edge * 0.75, edge, vLocalPos.y)) * smoothstep(-uDeep * 1.3 - 0.6, -uDeep * 0.35, vLocalPos.y + (lump - 0.5) * uDeep * 1.6) * smoothstep(0.18, 0.5, lump + 0.2 * calc);
+        vec3 crust = mix(vec3(0.60, 0.47, 0.24), vec3(0.30, 0.20, 0.10), smoothstep(0.6, -1.0, vLocalPos.y)) * (0.75 + 0.5 * lump);
+        crust = mix(vec3(0.82, 0.70, 0.36), crust, smoothstep(0.6, 0.95, uCalculus)); // soft pale film first, hard tartar later
+        base = mix(base, crust, min(1.0, calc * 1.15) * 0.9);
+      }
 
       float sWeights[5];
       calcSurfaceWeights(vLocalPos, uMesialSign, uMd, uBl, uCrownH, sWeights);
@@ -180,7 +188,7 @@ void calcSurfaceWeights(in vec3 pos, in float signM, in float md, in float bl, i
         metalnessFactor = mix(metalnessFactor, 0.85, gFillMetal);
       }`);
   };
-  mat.customProgramCacheKey = () => 'tooth-enamel-v12';
+  mat.customProgramCacheKey = () => 'tooth-enamel-v13';
   return mat;
 }
 
@@ -192,6 +200,7 @@ export function updateToothMaterial(mat, t, profile) {
   u.uShade.value.set(hex);
   u.uStain.value = Math.min(1, Math.max(0, Number(t.stain) || 0));
   u.uCalculus.value = Math.min(1, Math.max(0, Number(t.calculus) || 0));
+  u.uDeep.value = Math.min(4, Math.max(0.5, (Number(t.pocket) || 0) - 2.5));
   u.uWear.value = Math.min(4, Math.max(0, Number(t.wear) || 0));
   u.uChip.value = Math.min(1, Math.max(0, Number(t.chip) || 0));
   u.uPrep.value = 0;

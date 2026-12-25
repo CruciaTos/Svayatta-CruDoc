@@ -2,25 +2,30 @@ import { h } from './dom.js';
 import { CONDITIONS, TREATMENTS, MATERIALS, STATUS_COLORS, SURFACES } from '../data/treatments.js';
 import { archOfFdi, effectiveTooth } from '../treatments/effective.js';
 
+// Work on a whole jaw: offered on any tooth, and in the "Whole mouth" list when no tooth is picked.
+const JAW_TREATMENTS = ['braces', 'aligners', 'scaling', 'deepClean', 'flapSurgery'];
+const JAWS = [['both', 'Both jaws', ['upper', 'lower']], ['upper', 'Upper jaw', ['upper']], ['lower', 'Lower jaw', ['lower']]];
+
 export function createTreatmentPanel({ store, actions, registry, player }) {
   const el = h('div', { id: 'treatment-panel', class: 'treatment-panel' });
   let isAdding = false;
+  let lastId = null;
 
   function sync(s) {
     const id = s.selectedId;
     const part = id ? registry.parts.get(id) : null;
-    if (!part || part.kind !== 'tooth' || !part.fdi) {
+    if (id !== lastId) { isAdding = false; lastId = id; }
+    if (part && (part.kind !== 'tooth' || !part.fdi)) {
       el.replaceChildren();
       el.hidden = true;
-      isAdding = false;
       return;
     }
     el.hidden = false;
     el.replaceChildren();
 
-    const fdi = part.fdi;
-    const arch = archOfFdi(fdi);
-    const toothEff = effectiveTooth(s, fdi) || s.teeth[fdi] || {};
+    const fdi = part?.fdi ?? null; // null: nothing picked, so the whole mouth
+    const arch = fdi ? archOfFdi(fdi) : null;
+    const toothEff = fdi ? effectiveTooth(s, fdi) || s.teeth[fdi] || {} : {};
 
     // 1. Conditions on this tooth
     const activeConditions = [];
@@ -51,6 +56,36 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
     }
 
     // Numeric conditions
+    if (toothEff.pocket >= 4) {
+      activeConditions.push({
+        title: `Gum pocket ${toothEff.pocket} mm`,
+        desc: 'The gum has let go of the tooth and left a deep space. Up to 3 mm is healthy.',
+      });
+    }
+    if (toothEff.bleeding > 0) {
+      activeConditions.push({
+        title: 'Bleeding gum',
+        desc: 'The gum bleeds when it is touched. It is irritated by germs.',
+      });
+    }
+    if (toothEff.pus) {
+      activeConditions.push({
+        title: 'Pus from the gum',
+        desc: 'There is an infection in the space beside the tooth.',
+      });
+    }
+    if (toothEff.loose > 0) {
+      activeConditions.push({
+        title: toothEff.loose >= 3 ? 'Very loose tooth' : toothEff.loose >= 2 ? 'Loose tooth' : 'Slightly loose tooth',
+        desc: 'The bone and gum hold this tooth less firmly.',
+      });
+    }
+    if (toothEff.furcation > 0) {
+      activeConditions.push({
+        title: 'Bone loss between the roots',
+        desc: 'The place where the roots divide is no longer filled with bone, so germs collect there.',
+      });
+    }
     if (toothEff.recession > 0) {
       activeConditions.push({
         title: `${toothEff.recession} mm gum recession`,
@@ -63,7 +98,7 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
         desc: 'Hardened deposits have built up and irritate the gum.',
       });
     }
-    if (toothEff.inflammation > 0) {
+    if (toothEff.inflammation > 0 && !(toothEff.bleeding > 0)) {
       activeConditions.push({
         title: 'Swollen gum',
         desc: 'The gum around this tooth is red and inflamed.',
@@ -103,17 +138,19 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
     const allTreatments = Array.isArray(s.treatments) ? s.treatments : [];
     const toothTreatments = allTreatments.filter((tr) => {
       if (!tr) return false;
+      if (!fdi) return Array.isArray(tr.arches) && tr.arches.length > 0;
       if (Array.isArray(tr.teeth) && tr.teeth.map(Number).includes(fdi)) return true;
       if (Array.isArray(tr.arches) && tr.arches.includes(arch)) return true;
       return false;
     });
 
     if (toothTreatments.length > 0) {
-      el.append(h('div', { class: 'treat-section-title' }, 'Treatments'));
+      el.append(h('div', { class: 'treat-section-title' }, fdi ? 'Treatments' : 'Whole mouth'));
       for (const tr of toothTreatments) {
         const info = TREATMENTS.find((x) => x.id === tr.type) || { label: tr.type };
         const mat = tr.material ? (MATERIALS[tr.material]?.label || tr.material) : '';
         const surfs = tr.surfaces?.length ? ` (${tr.surfaces.join('')})` : '';
+        const jaw = tr.arches?.length ? JAWS.find((j) => j[2].length === tr.arches.length && j[2].every((a) => tr.arches.includes(a)))?.[1] : '';
         const visitTxt = tr.visit ? `Visit ${tr.visit}` : 'Visit 1';
 
         const statusColor = STATUS_COLORS[tr.status || 'planned'] || '#CBD5E1';
@@ -154,7 +191,7 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
             statusBtn
           ),
           h('div', { class: 'treat-meta-row' },
-            h('span', { class: 'treat-meta' }, [mat, visitTxt].filter(Boolean).join(' · ')),
+            h('span', { class: 'treat-meta' }, [jaw, mat, visitTxt].filter(Boolean).join(' · ')),
             h('div', { class: 'treat-actions-row' }, showBtn, rmBtn)
           )
         );
@@ -163,19 +200,23 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
     }
 
     // 3. Add treatment button & form
-    const interactiveActions = part.interactiveActions || ['filling', 'crown', 'rct', 'extraction', 'implant'];
+    const interactiveActions = [...(part ? [...(part.interactiveActions || ['filling', 'crown', 'rct', 'extraction', 'implant']), 'gumGraft'] : []), ...JAW_TREATMENTS];
     if (!isAdding) {
       const addBtn = h('button', {
         type: 'button',
         class: 'pill-btn wide treat-add-btn',
         onclick: () => { isAdding = true; sync(store.get()); },
-      }, '+ Add treatment');
+      }, fdi ? '+ Add treatment' : '+ Add braces, aligners or gum care');
       el.append(addBtn);
+      if (!fdi || toothEff.inflammation > 0 || toothEff.pocket >= 4 || toothEff.boneLoss > 0) {
+        el.append(h('button', { type: 'button', class: 'pill-btn wide', onclick: () => player.play('learn:gumDisease') }, 'How gum disease grows'));
+      }
     } else {
       let selectedType = interactiveActions[0] || 'filling';
       const selectedSurfs = new Set(['O']);
       let selectedMaterial = '';
       let selectedVisit = 1;
+      let selectedJaw = 'both';
 
       const typeSelect = h('select', {
         'aria-label': 'Treatment type',
@@ -193,6 +234,13 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
       function renderFormDetails() {
         formDetails.replaceChildren();
         const tInfo = TREATMENTS.find((x) => x.id === selectedType);
+
+        if (JAW_TREATMENTS.includes(selectedType)) {
+          const jawSelect = h('select', { 'aria-label': 'Jaw', onchange: () => { selectedJaw = jawSelect.value; } },
+            JAWS.map(([k, label]) => h('option', { value: k }, label)));
+          jawSelect.value = selectedJaw;
+          formDetails.append(h('div', { class: 'match-lbl' }, 'Jaw'), jawSelect);
+        }
 
         // Surfaces for fillings
         if (tInfo?.needsSurfaces || selectedType === 'filling') {
@@ -225,7 +273,7 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
             return h('option', { value: m }, mInfo?.label || m);
           }));
           formDetails.append(
-            h('div', { class: 'match-lbl' }, 'Material'),
+            h('div', { class: 'match-lbl' }, JAW_TREATMENTS.includes(selectedType) ? 'Type' : 'Material'),
             matSelect
           );
         } else {
@@ -233,7 +281,8 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
         }
 
         // Visit
-        const visits = s.visits || [];
+        const visits = (s.visits || []).filter((v) => !v?.auto);
+        selectedVisit = 1;
         const visitCount = Math.max(1, visits.length);
         const visitOptions = Array.from({ length: visitCount }, (_, i) => i + 1).map((vNum) => {
           const vObj = visits[vNum - 1];
@@ -259,7 +308,7 @@ export function createTreatmentPanel({ store, actions, registry, player }) {
           const newTr = {
             id: `viewer_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             type: selectedType,
-            teeth: [fdi],
+            ...(JAW_TREATMENTS.includes(selectedType) ? { teeth: [], arches: JAWS.find((j) => j[0] === selectedJaw)[2] } : { teeth: [fdi] }),
             status: 'planned',
             visit: selectedVisit,
             origin: 'viewer',

@@ -23,6 +23,18 @@ export const MATERIALS = {
   gold: { label: 'Gold', color: '#D4AF37', roughness: 0.25, metalness: 1 },
   titanium: { label: 'Titanium', color: '#9EA3A8', roughness: 0.38, metalness: 1 },
   guttaPercha: { label: 'Root filling', color: '#F08A5D', roughness: 0.6, metalness: 0 },
+  bracesMetal: { label: 'Metal' },
+  bracesCeramic: { label: 'Ceramic (tooth-coloured)' },
+  bracesColour: { label: 'Metal with coloured ties' },
+  alignClear: { label: 'Clear trays' },
+  alignButtons: { label: 'Clear trays with small buttons' },
+};
+
+// Elastic ties, as the patient picks them from the rack. `mix` gives neighbours different colours.
+export const TIES = {
+  mix: { label: 'Mixed', color: null }, blue: { label: 'Blue', color: '#2563EB' }, green: { label: 'Green', color: '#16A34A' },
+  red: { label: 'Red', color: '#DC2626' }, pink: { label: 'Pink', color: '#EC4899' }, purple: { label: 'Purple', color: '#7C3AED' },
+  orange: { label: 'Orange', color: '#F97316' }, teal: { label: 'Turquoise', color: '#06B6D4' }, yellow: { label: 'Yellow', color: '#FACC15' },
 };
 
 export const CONDITIONS = [
@@ -127,9 +139,41 @@ export const TREATMENTS = [
     id: 'scaling', label: 'Cleaning (scaling)', scope: 'arch',
     summary: 'We remove tartar and stains so the gums can heal.',
     steps: [
-      { title: 'Tartar', text: 'These hard deposits irritate the gum.', visual: 'show_calculus' },
-      { title: 'Clean', text: 'We remove the tartar from above and just below the gum line.', visual: 'remove_calculus' },
-      { title: 'Healthy gums', text: 'The gum becomes pink and firm again.', visual: 'gum_heal' },
+      { title: 'Tartar', text: 'Hard deposits sit at the gum line. The gum turns red and bleeds easily.', visual: 'show_gums' },
+      { title: 'Clean', text: 'A fine vibrating tip breaks the tartar off, tooth by tooth. Water washes it away.', visual: 'clean_above' },
+      { title: 'Healthy gums', text: 'In a week or two the gum is pink and firm again.', visual: 'gums_heal' },
+    ],
+  },
+  {
+    id: 'deepClean', label: 'Deep cleaning', scope: 'arch',
+    summary: 'We clean the roots under the gum, so the gum can hold on to the tooth again.',
+    steps: [
+      { title: 'Sore gums', text: 'Tartar and germs sit under the gum. The gum is red, swollen and bleeds.', visual: 'show_gums' },
+      { title: 'Measure', text: 'We measure the space between gum and tooth. Up to 3 mm is healthy.', visual: 'probe_pocket' },
+      { title: 'Clean under the gum', text: 'The area is numb. A fine tip removes the tartar from the root.', visual: 'clean_below' },
+      { title: 'Smooth the root', text: 'We make the root smooth, so germs cannot stick to it easily.', visual: 'smooth_root' },
+      { title: 'The gum heals', text: 'The swelling goes down and the space gets smaller. We measure again after some weeks.', visual: 'gums_heal' },
+    ],
+  },
+  {
+    id: 'gumGraft', label: 'Gum graft', scope: 'tooth',
+    summary: 'A thin piece of gum covers the root that is showing.',
+    steps: [
+      { title: 'Root showing', text: 'The gum has moved back. The root can feel cold and sweet things, and it wears faster.', visual: 'show_root' },
+      { title: 'Take a thin layer', text: 'The area is numb. We take a thin layer of gum, usually from the roof of the mouth.', visual: 'take_graft' },
+      { title: 'Cover the root', text: 'The layer is placed over the root and held with tiny stitches.', visual: 'place_graft' },
+      { title: 'It heals', text: 'Over some weeks it grows together with the gum around it.', visual: 'graft_heals' },
+    ],
+  },
+  {
+    id: 'flapSurgery', label: 'Gum flap surgery', scope: 'arch',
+    summary: 'We open the gum to clean places that deep cleaning cannot reach.',
+    steps: [
+      { title: 'Deep space', text: 'The space under the gum is too deep to clean from outside.', visual: 'probe_pocket' },
+      { title: 'Open the gum', text: 'The area is numb. We fold the gum back, so the root and bone can be seen.', visual: 'flap_open' },
+      { title: 'Clean', text: 'We remove the tartar and the infected tissue from the roots.', visual: 'flap_clean' },
+      { title: 'Close', text: 'The gum goes back in place and is held with small stitches.', visual: 'flap_close' },
+      { title: 'It heals', text: 'The stitches come out after about a week. The gum fits closely around the teeth again.', visual: 'gums_heal' },
     ],
   },
   {
@@ -141,13 +185,47 @@ export const TREATMENTS = [
     ],
   },
   {
-    id: 'braces', label: 'Braces', scope: 'arch',
+    id: 'braces', label: 'Braces', scope: 'arch', materials: ['bracesMetal', 'bracesCeramic', 'bracesColour'],
     summary: 'Brackets and a wire move the teeth slowly into line.',
     steps: [
       { title: 'Now', text: 'The teeth are out of line.', visual: 'show_alignment' },
-      { title: 'Brackets and wire', text: 'A bracket is bonded on each tooth and joined by a wire.', visual: 'place_braces' },
-      { title: 'Teeth move', text: 'Over months the wire guides each tooth into place.', visual: 'align_teeth' },
-      { title: 'Remove', text: 'The braces come off. A retainer keeps the result.', visual: 'remove_braces' },
+      { title: 'Clean and prepare', text: 'We polish and dry the teeth. A blue gel helps the glue hold, then we wash it off.', visual: 'prep_teeth' },
+      { title: 'Brackets', text: 'A bracket is glued on each tooth. A blue light sets the glue in seconds. It does not hurt.', visual: 'bond_brackets',
+        by: { bracesCeramic: 'A tooth-coloured bracket is glued on each tooth. A blue light sets the glue in seconds. It does not hurt.' } },
+      { title: 'Wire', text: 'A thin springy wire goes through all the brackets.', visual: 'place_wire' },
+      { title: 'Ties', text: 'A small elastic ring holds the wire in each bracket.', visual: 'add_ties',
+        by: { bracesCeramic: 'A small clear ring holds the wire in each bracket.', bracesColour: 'A small coloured ring holds the wire in each bracket. You pick the colours, and can change them at each visit.' } },
+      { title: 'Teeth move', text: 'Over months the wire guides each tooth into place. You visit every few weeks so we can adjust it.', visual: 'align_teeth' },
+      { title: 'Braces off', text: 'The brackets come off and the teeth are polished.', visual: 'remove_braces' },
+      { title: 'Retainer', text: 'A clear retainer keeps the teeth in their new place.', visual: 'place_retainer' },
+    ],
+  },
+  {
+    id: 'aligners', label: 'Clear aligners', scope: 'arch', materials: ['alignClear', 'alignButtons'],
+    summary: 'A set of clear trays, worn one after the other, moves the teeth into line.',
+    steps: [
+      { title: 'Now', text: 'The teeth are out of line.', visual: 'show_alignment' },
+      { title: 'Scan', text: 'We scan the teeth and plan each small move.', visual: 'scan_arch' },
+      { title: 'Small buttons', text: 'Tiny tooth-coloured bumps are glued on some teeth. They help the tray grip.', visual: 'place_buttons', only: 'alignButtons' },
+      { title: 'First tray', text: 'A thin clear tray clicks over the teeth. It comes out for meals and brushing.', visual: 'place_aligner' },
+      { title: 'Teeth move', text: 'You change to a new tray every week or two. Each one moves the teeth a little more.', visual: 'aligner_moves' },
+      { title: 'In line', text: 'The last tray comes off.', visual: 'remove_aligner', by: { alignButtons: 'The last tray comes off and the small buttons are polished away.' } },
+      { title: 'Retainer', text: 'A clear retainer keeps the teeth in their new place.', visual: 'place_retainer' },
+    ],
+  },
+];
+
+// Explained without being a treatment: what gum disease does when it is left alone.
+export const GUIDES = [
+  {
+    id: 'gumDisease', label: 'How gum disease grows', scope: 'arch',
+    steps: [
+      { title: 'Healthy gum', text: 'Pink and firm. It fits closely around each tooth.', visual: 'gum_healthy' },
+      { title: 'Plaque', text: 'A soft film of germs collects at the gum line every day.', visual: 'gum_plaque' },
+      { title: 'Swollen gum', text: 'The germs irritate the gum. It turns red, swells and bleeds when you brush. This can still heal fully.', visual: 'gum_swollen' },
+      { title: 'Tartar and pockets', text: 'The film hardens into tartar. The gum lets go of the tooth and a deep space forms.', visual: 'gum_pocket' },
+      { title: 'Bone is lost', text: 'Under the gum the bone shrinks away. It does not grow back by itself.', visual: 'gum_bone' },
+      { title: 'Loose teeth', text: 'With less bone to hold them, teeth can become loose. Treatment can stop this.', visual: 'gum_loose' },
     ],
   },
 ];

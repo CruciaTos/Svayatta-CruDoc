@@ -100,11 +100,11 @@ export function createAppearance(registry, store, stage, gums) {
       const id = m.name;
       const isGum = m.userData.kind === 'gum';
       const asGlass = s.gumStyle === 'glass' && !xray && L.gums;
-      m.visible = isGum ? L.gums : (L.bone && (!L.gums || xray || asGlass));
+      m.visible = isGum ? L.gums : (L.bone && (!L.gums || xray || asGlass || !!s.preview?.open));
       const sel = s.selectedId === id;
       const hov = s.hoveredId === id && !sel;
       const useGhost = xray && !sel;
-      m.material = useGhost ? ghost : asGlass ? glass[isGum ? 'gum' : 'bone'] : m.userData.natural;
+      m.material = useGhost ? ghost : asGlass && (isGum || !s.preview?.solidBone) ? glass[isGum ? 'gum' : 'bone'] : m.userData.natural;
       if (asGlass && isGum) glass.gum.uniforms.uSel.value = sel ? 1 : 0;
       if (useGhost || asGlass) ghostActive = true;
       const nat = m.userData.natural;

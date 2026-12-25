@@ -1201,6 +1201,33 @@ html.dark .stage {
   line-height: 1.45;
   color: var(--text);
 }
+.explainer-kinds[hidden],
+.explainer-ties[hidden] {
+  display: none;
+}
+.explainer-ties {
+  display: flex;
+  justify-content: space-between;
+  max-width: 340px;
+}
+.tie-dot {
+  width: 32px;
+  height: 32px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.tie-dot.on {
+  border-color: var(--accent);
+}
+.tie-dot span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
 .explainer-nav {
   display: flex;
   align-items: center;
@@ -1280,6 +1307,13 @@ html.dark .stage {
   }
   .sheet-open .dock {
     bottom: calc(55dvh + 12px);
+  }
+}
+/* phones: while a treatment is explained the 3D gets the room of the other bars */
+@media (max-width: 899px), (max-height: 520px) {
+  .dock.explaining > .toolbar,
+  .dock.explaining > .timeline-bar {
+    display: none;
   }
 }
 /* phone landscape: the explainer card floats top-left so the 3D keeps its height */

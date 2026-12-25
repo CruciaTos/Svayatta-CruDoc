@@ -39,7 +39,7 @@ export function createBridge({ store, actions, registry }) {
         if (hoverPending) { hoverPending = false; emit('PART_HOVERED', partPayload(store.get().hoveredId)); }
       }, 120);
     } else if (changed.has('hoveredId')) hoverPending = true;
-    const real = [...changed].some((k) => k !== 'hoveredId');
+    const real = [...changed].some((k) => k !== 'hoveredId' && k !== 'preview'); // the explainer's own frames are not part of the state
     if (real && !stateTimer) {
       stateTimer = setTimeout(() => { stateTimer = 0; emit('STATE_UPDATED', { ...store.snapshot(), persist: actions.getPersist() }); }, 80);
     }

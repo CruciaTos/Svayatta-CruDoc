@@ -2688,7 +2688,7 @@ abstract final class ToothArt {
           canvas.drawLine(b.topRight, b.bottomLeft, ink);
         case ToothTreatment.scaling:
           dashPath(canvas, smoothOpen(s.neck), ink, dash: 3, gap: 2.5);
-        case null:
+        case ToothTreatment.braces || ToothTreatment.aligners || null:
           dashPath(canvas, s.silhouette, ink);
       }
     }
@@ -3025,6 +3025,8 @@ abstract final class ToothArt {
         case ToothTreatment.crown ||
             ToothTreatment.bridge ||
             ToothTreatment.implant ||
+            ToothTreatment.braces ||
+            ToothTreatment.aligners ||
             null:
           canvas.drawPath(s.outline, wash);
           dashPath(canvas, s.outline, ink);

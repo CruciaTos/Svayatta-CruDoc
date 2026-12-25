@@ -65,8 +65,9 @@ async function boot() {
   createOutline(stage, registry, store);
   const explode = createExplode(registry, store, stage);
   applyShape(registry, store, explode, gums);
-  const visuals = createVisuals(registry, store, stage);
+  const visuals = createVisuals(registry, store, stage, gums);
   visuals.rebuild();
+  explode.onMove = () => visuals.follow();
   const cameraRig = createCameraRig(stage, registry, store);
   const actions = createActions({ store, registry, cameraRig });
   createPicking(stage, registry, { select: (id) => actions.select(id), hover: (id) => actions.hover(id), fly: (id) => actions.flyTo(id),
@@ -84,10 +85,13 @@ async function boot() {
   timeline.sync(store.get());
 
   store.subscribe((s, changed, changedTeeth) => {
+    // one frame of teeth moving in the explainer: move things, rebuild nothing
+    const moving = changed.has('preview') && !!s.preview?.quick;
     if (changed.has('teeth') || changed.has('profile') || changed.has('treatments') || changed.has('preview') || (changed.has('currentVisit') && !timeline.isAnimating)) {
-      applyShape(registry, store, explode, gums, changed.has('teeth') && !changed.has('profile') && !changed.has('treatments') && !changed.has('currentVisit') && !changed.has('preview') ? changedTeeth : null);
+      applyShape(registry, store, explode, gums, changed.has('teeth') && !changed.has('profile') && !changed.has('treatments') && !changed.has('currentVisit') && !changed.has('preview') ? changedTeeth : null, moving);
     }
-    if (changed.has('treatments') || (changed.has('currentVisit') && !timeline.isAnimating) || changed.has('teeth') || changed.has('profile') || (changed.has('preview') && !s.preview?.quick)) {
+    if (moving) visuals.follow();
+    else if (changed.has('treatments') || (changed.has('currentVisit') && !timeline.isAnimating) || changed.has('teeth') || changed.has('profile') || changed.has('preview')) {
       visuals.rebuild();
     }
     if (changed.has('quality')) quality.apply(s.quality);
@@ -105,7 +109,24 @@ async function boot() {
   const markers = createMarkers({ stage, registry, store, actions, player, dock });
   stageEl.append(markers.el, dock);
   // phones: the controls and the sheet cover the bottom, so the jaw is centred in what is left
-  stage.covered = (height) => (stageEl.clientWidth < 560 ? Math.max(0, height - toolbar.el.offsetTop - dock.offsetTop) : 0);
+  // while the explainer plays, its card covers more, on every screen
+  stage.covered = (height) => {
+    stage.side = 0;
+    if (!player.el.hidden) {
+      // a phone on its side: the card stands on the left, the teeth go beside it
+      if (getComputedStyle(player.el).position === 'fixed') {
+        stage.side = player.el.offsetWidth + 12;
+        const px = Math.max(0, height - dock.offsetTop - dock.offsetHeight);
+        stage.free = Math.max(0.35, 1 - px / height);
+        return px;
+      }
+      const px = Math.max(0, height - player.el.offsetTop - dock.offsetTop);
+      stage.free = Math.max(0.35, 1 - px / height);
+      return px;
+    }
+    stage.free = 1;
+    return stageEl.clientWidth < 560 ? Math.max(0, height - toolbar.el.offsetTop - dock.offsetTop) : 0;
+  };
   stage.resize();
   app.append(inspector.el);
 

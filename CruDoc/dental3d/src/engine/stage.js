@@ -59,6 +59,7 @@ export function createStage(container) {
     afterRender: new Set(),
     pixelRatioCap: 3,
     covered: () => 0, // px at the bottom hidden by controls
+    free: 1, // share of the height left to frame things in while the explainer's card is up
     size: { w: 1, h: 1 },
   };
 
@@ -92,6 +93,17 @@ export function createStage(container) {
   canvas.addEventListener('webglcontextrestored', () => invalidate());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) invalidate(); });
 
+  // Centres the model in the part of the picture that nothing covers.
+  function reframe() {
+    const { w, h } = stage.size;
+    const lift = Math.round(stage.covered(h) / 2);
+    const side = Math.round((stage.side || 0) / 2); // covered on the left
+    if (lift > 0 || side > 0) camera.setViewOffset(w, h, -side, lift, w, h); else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    invalidate();
+  }
+  stage.reframe = reframe;
+
   function resize() {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
@@ -99,10 +111,8 @@ export function createStage(container) {
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    const lift = Math.round(stage.covered(h) / 2);
-    if (lift > 0) camera.setViewOffset(w, h, 0, lift, w, h); else camera.clearViewOffset();
-    camera.updateProjectionMatrix();
     stage.size = { w, h };
+    reframe();
     for (const fn of stage.onResize) fn(w, h, pr);
     invalidate();
   }

@@ -455,6 +455,86 @@ abstract final class DentalChart {
     return null;
   }
 
+  /// The 3D viewer's name for the work in a plan item called [name]; null
+  /// when it draws none.
+  static String? viewerTreatmentFor(String name) =>
+      gumTreatmentFor('', name) ??
+      lookTreatmentFor(name) ??
+      treatmentForProcedure('', name)?.name;
+
+  /// The 3D viewer's veneer, sealant, bonding or whitening for a procedure;
+  /// null for anything else. Checked before [treatmentForProcedure].
+  static String? lookTreatmentFor(String name) {
+    final n = name.toLowerCase();
+    if (_gumVisit.hasMatch(n) || _notLook.hasMatch(n)) return null;
+    if (_veneer.hasMatch(n)) return 'veneer';
+    if (_sealant.hasMatch(n)) return 'sealant';
+    if (_whitening.hasMatch(n)) {
+      // One dead tooth or the gums, not the teeth of a jaw.
+      return _notJawWhitening.hasMatch(n) ? null : 'whitening';
+    }
+    return _bonding.hasMatch(n) && !_notBonding.hasMatch(n) ? 'bonding' : null;
+  }
+
+  static final _notLook = RegExp(
+    r'crown|bridge|implant|root canal|\brct\b|extraction|filling|brace|bracket|'
+    r'orthodont|aligner|denture|retainer|\bcore\b|remov|repair|re-?cement|'
+    r're-?bond|debond',
+  );
+  static final _veneer = RegExp(r'\bveneers?\b');
+  static final _sealant = RegExp(r'\bsealants?\b|fissure seal');
+  static final _whitening = RegExp(r'\bwhitening\b|\bbleaching\b');
+  static final _notJawWhitening = RegExp(r'internal|non[ -]?vital|gum|gingiv');
+  static final _bonding = RegExp(r'\bbonding\b');
+  static final _notBonding = RegExp(r'restoration|bonding agent');
+
+  /// The materials the 3D viewer offers for each kind of work.
+  static const viewerMaterials = {
+    'filling': ['composite', 'amalgam', 'gic'],
+    'crown': ['zirconia', 'emax', 'pfm', 'metal', 'gold'],
+    'veneer': ['emax', 'composite'],
+    'implant': ['zirconia', 'pfm', 'emax'],
+    'bridge': ['zirconia', 'pfm', 'metal'],
+  };
+
+  // In this order: "porcelain fused to metal" is not a metal crown.
+  static final _materialWords = {
+    'zirconia': RegExp('zirconia', caseSensitive: false),
+    'pfm': RegExp(r'\bpfm\b|porcelain|metal[ -]ceramic', caseSensitive: false),
+    'emax': RegExp(r'\be-?max\b|ceramic', caseSensitive: false),
+    'gold': RegExp(r'\bgold\b', caseSensitive: false),
+    'composite': RegExp('composite', caseSensitive: false),
+    'amalgam': RegExp(r'amalgam|\bsilver\b', caseSensitive: false),
+    'gic': RegExp(r'\bgic\b|glass[ -]ionomer', caseSensitive: false),
+    'metal': RegExp(r'\bmetal\b', caseSensitive: false),
+  };
+
+  /// The material [name] states, as the 3D viewer calls it, for a viewer
+  /// [type]; null when it states none.
+  static String? materialIn(String name, String type) {
+    if (type == 'aligners') {
+      return alignerButtonsIn(name) ? 'alignButtons' : null;
+    }
+    if (type == 'braces') {
+      return switch (bracesKindIn(name)) {
+        BracesKind.metal => 'bracesMetal',
+        BracesKind.ceramic => 'bracesCeramic',
+        BracesKind.coloured => 'bracesColour',
+        null => null,
+      };
+    }
+    final offered = viewerMaterials[type];
+    if (offered == null) return null;
+    for (final MapEntry(key: material, value: words)
+        in _materialWords.entries) {
+      if (!words.hasMatch(name)) continue;
+      // A porcelain veneer has no metal under it.
+      final m = type == 'veneer' && material == 'pfm' ? 'emax' : material;
+      return offered.contains(m) ? m : null;
+    }
+    return null;
+  }
+
   static final _gumVisit = RegExp(
     r'review|check|consult|follow|(?:suture|stitch) removal|remov\w* (?:of )?'
     r'(?:sutures|stitches)',

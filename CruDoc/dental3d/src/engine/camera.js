@@ -27,9 +27,10 @@ export function createCameraRig(stage, registry, store) {
   const tmpQ = new THREE.Quaternion();
 
   function halfAngles() {
-    // the explainer's card covers part of the picture: fit the teeth into what is left
-    const v = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * stage.free);
-    const h = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * (1 - (stage.side || 0) / stage.size.w));
+    // panels cover part of the picture: fit the teeth into what is left
+    const { l, t, r, b } = stage.goal, { w, h: H } = stage.size, tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const v = Math.atan(tan * Math.max(0.3, 1 - (t + b) / H));
+    const h = Math.atan(tan * camera.aspect * Math.max(0.3, 1 - (l + r) / w));
     return { v, h };
   }
 
@@ -37,6 +38,10 @@ export function createCameraRig(stage, registry, store) {
     const { v, h } = halfAngles();
     return Math.max(halfH / Math.tan(v), halfW / Math.tan(h)) / fill;
   }
+
+  // How far away the last view belongs in the room there is now (null: nothing framed yet).
+  let wants = null, wanted = 0;
+  const frame = (fn) => { wants = fn; wanted = fn(); return wanted; };
 
   function startFlight(toTarget, toDir, toDist, ms = 650) {
     const fromTarget = controls.target.clone();
@@ -67,6 +72,7 @@ export function createCameraRig(stage, registry, store) {
     return !!flight;
   });
   controls.addEventListener('start', () => { flight = null; });
+  stage.onResize.add(() => api.refit(1));
 
   // The upper arch sits directly above the lower one, so the 'lower' preset hides
   // it (and gives it back as soon as another preset / reset is used).
@@ -78,6 +84,8 @@ export function createCameraRig(stage, registry, store) {
     else if (!p.hideUpper && autoHidUpper) { autoHidUpper = false; store.set({ layers: { upper: true } }); }
   }
 
+  const tmpV = new THREE.Vector3();
+  let above = 0; // looks down on the biting surface by this much, for work done there
   function aim(obj, nodeId, ms, size) {
     obj.updateWorldMatrix(true, true);
     box.makeEmpty().setFromObject(obj, true);
@@ -87,15 +95,18 @@ export function createCameraRig(stage, registry, store) {
     const part = obj.userData.part;
     const dir = new THREE.Vector3().fromArray(part.cameraFocusOffset || [0, 0, 1]);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    if (above && part.frame?.coronal) dir.normalize().addScaledVector(tmpV.fromArray(part.frame.coronal), above);
     // lower-jaw parts move with the hinge
     if (part.arch === 'lower' || nodeId.endsWith('_lower') || (part.fdi >= 31 && part.fdi <= 48)) {
       registry.nodes.arch_lower.getWorldQuaternion(tmpQ);
       dir.applyQuaternion(tmpQ);
     }
-    const { v, h } = halfAngles();
-    const half = Math.min(v, h);
-    const dist = Math.max(controls.minDistance + 4, sphere.radius / (size * Math.tan(half)));
-    startFlight(centre, dir, Math.min(dist, controls.maxDistance), ms);
+    const radius = sphere.radius;
+    const dist = frame(() => {
+      const { v, h } = halfAngles();
+      return Math.min(controls.maxDistance, Math.max(controls.minDistance + 4, radius / (size * Math.tan(Math.min(v, h)))));
+    });
+    startFlight(centre, dir, dist, ms);
     return true;
   }
 
@@ -104,6 +115,7 @@ export function createCameraRig(stage, registry, store) {
     presets: PRESETS,
     get flying() { return !!flight; },
     cancelFlight() { flight = null; },
+    set above(v) { above = v; },
     // the explainer puts the layers back itself, and this with them
     get autoHidUpper() { return autoHidUpper; },
     set autoHidUpper(v) { autoHidUpper = v; },
@@ -129,11 +141,22 @@ export function createCameraRig(stage, registry, store) {
       const p = PRESETS[name] || PRESETS[DEFAULT_PRESET];
       applyPresetLayers(p);
       const ex = store.get().explode;
-      const dist = fitDistanceBox(p.halfW + 8 * ex, p.halfH + 36 * ex);
-      startFlight(new THREE.Vector3().fromArray(p.target), new THREE.Vector3().fromArray(p.dir), Math.min(dist, controls.maxDistance), ms);
+      const dist = frame(() => Math.min(controls.maxDistance, fitDistanceBox(p.halfW + 8 * ex, p.halfH + 36 * ex)));
+      startFlight(new THREE.Vector3().fromArray(p.target), new THREE.Vector3().fromArray(p.dir), dist, ms);
       if (withJaw && p.jaw !== null) store.set({ jawOpen: p.jaw });
     },
     reset(ms = 650) { api.preset(DEFAULT_PRESET, ms, false); },
+    // The free room changed: the same view, nearer or further away by as much as the room grew or shrank.
+    refit(ms = 340) {
+      if (!wants) return;
+      const was = wanted, k = (wanted = wants()) / was;
+      if (Math.abs(k - 1) < 0.004) return;
+      const near = (d) => THREE.MathUtils.clamp(d, controls.minDistance, controls.maxDistance);
+      if (flight) { flight.toDist = near(flight.toDist * k); return; }
+      const off = camera.position.clone().sub(controls.target);
+      startFlight(controls.target, off, near(off.length() * k), ms);
+      if (ms <= 1) flight.t = 1;
+    },
     // jump instantly (boot, tests)
     presetNow(name) {
       api.preset(name, 1, false);

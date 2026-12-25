@@ -182,6 +182,7 @@ flutter:
     # Patient-facing 3D dental viewer (web bundle built separately).
     - assets/dental3d/
     - assets/dental3d/assets/
+    - assets/dental3d/art/
     - assets/dental3d/models/
     - assets/dental3d/draco/
 

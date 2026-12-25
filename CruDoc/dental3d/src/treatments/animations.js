@@ -6,6 +6,17 @@ import { archOfFdi, inAppliance, orthoCovers } from './effective.js';
 
 export const FLAP = 7.5; // mm the gum is folded back
 const stageBetween = (a, b, k) => Object.fromEntries(Object.keys(GUM_STAGES[b]).map((key) => [key, THREE.MathUtils.lerp(GUM_STAGES[a][key], GUM_STAGES[b][key], k)]));
+// How long each step moves, in ms. The player adds time to read (tests/studio.mjs compares these with the real thing).
+export const LENGTH = {
+  show_caries: 900, show_grooves: 800, show_defect: 800, drill_cavity: 2200, fill_material: 2200, apply_sealant: 2200, build_up: 2200, polish: 1400,
+  xray_show_pulp: 900, access_opening: 1600, clean_canals: 2400, fill_canals: 2400, close_access: 1600,
+  prep_crown: 2200, prep_veneer: 2200, scan_flash: 1600, seat_crown: 1800, seat_veneer: 1800, seat_bridge: 1800, loosen_tooth: 1800, lift_tooth: 1800,
+  place_fixture: 1800, osseointegrate: 2200, place_abutment: 1100, probe_pocket: 2200, clean_above: 9000, clean_below: 9000, flap_clean: 9000, smooth_root: 9000,
+  gums_heal: 3000, flap_open: 2600, flap_close: 4000, take_graft: 2600, place_graft: 3200, graft_heals: 3200,
+  gum_plaque: 3000, gum_swollen: 3000, gum_pocket: 3000, gum_bone: 3000, gum_loose: 3600, whiten: 2600,
+  prep_teeth: 3200, bond_brackets: 6900, place_wire: 2600, add_ties: 4200, align_teeth: 4200, remove_braces: 3600, place_retainer: 2000,
+  place_buttons: 2600, scan_arch: 2200, place_aligner: 2000, aligner_moves: 6570, remove_aligner: 3000,
+};
 export const TRAYS = 4; // trays shown one after the other (a real set has many more)
 
 // One function per step `visual`. Steps are cumulative: the player resets to the patient's
@@ -13,10 +24,14 @@ export const TRAYS = 4; // trays shown one after the other (a real set has many 
 // and animates step n. Every change pushes an undo onto one list that `reset()` runs in
 // reverse, so stepping back or closing restores the exact starting look. Nothing here
 // loops: a ticker returns false when it is done and the stage stops rendering.
-export function createAnimationRunner({ stage, registry, store, gums, cameraRig, appearance, visuals }) {
+//
+// Time comes from `clock` ({ t in ms, held }), which the player drives: it can pause, run faster and jump.
+export function createAnimationRunner({ stage, registry, store, gums, cameraRig, appearance, visuals, clock }) {
   const activeCancels = new Set();
   const undo = [];
   let baselineMode = 'pbr';
+  let chain = null; // when a movement ends in the middle of a jump, the next one starts from there
+  let ended = false; // a movement of this step is over, so its clock cannot simply go back
 
   // Stops the running animation but leaves its changes in place.
   function stopMotion() {
@@ -74,16 +89,18 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
     undo.push(() => store.set({ gumStyle, layers: prev }));
   }
 
-  function runVisual({ visual, treatment, targetFdi, instant = false }) {
+  // `still`: the same step again from another moment, so the camera stays where it is.
+  function runVisual({ visual, treatment, targetFdi, instant = false, still = false }) {
     stopMotion();
+    ended = false;
 
     const toothObj = targetFdi ? registry.teeth.get(+targetFdi) : null;
     const baseMesh = toothObj?.userData?.meshes?.[0];
     const mat = baseMesh?.userData?.natural;
     const cleanups = undo;
-    const fly = (id, size) => { if (!instant && id) cameraRig.flyTo(id, 600, size); };
-    const front = () => { if (!instant) cameraRig.preset('front', 600); };
-    const open = () => { if (!instant) cameraRig.preset('open', 600); };
+    const fly = (id, size) => { if (!instant && !still && id) cameraRig.flyTo(id, 600, size); };
+    const front = () => { if (!instant && !still) cameraRig.preset('front', 600); };
+    const open = () => { if (!instant && !still) cameraRig.preset('open', 600); };
     const teethOf = () => (treatment?.teeth?.length ? treatment.teeth.map(Number) : [+targetFdi]);
 
     // Runs onTick(k) over `duration` ms; with `instant` jumps straight to the end.
@@ -93,24 +110,24 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
         if (onComplete) onComplete();
         return;
       }
-      const startTime = performance.now();
+      const startTime = chain ?? clock.t;
       let remove = null;
       let done = false;
       const tick = () => {
         if (done) return false;
-        const raw = Math.min(1, (performance.now() - startTime) / duration);
+        const raw = Math.min(1, (clock.t - startTime) / duration);
         const k = raw * raw * (3 - 2 * raw); // smoothstep
         onTick(k, raw);
         if (raw >= 1) {
-          done = true;
-          if (remove) {
-            remove();
-            activeCancels.delete(remove);
-          }
+          done = ended = true;
+          remove();
+          activeCancels.delete(remove);
+          chain = startTime + duration;
           if (onComplete) onComplete();
+          chain = null;
           return false;
         }
-        return true;
+        return !clock.held;
       };
       remove = stage.addTicker(tick);
       activeCancels.add(remove);
@@ -200,7 +217,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
           fly(toothObj?.name);
           const origCaries = [...mat.userData.u.uSurfCaries.value];
           const origFill = mat.userData.u.uSurfFill.value.map((v) => v.clone());
-          startTicker(900, (k) => {
+          startTicker(2200, (k) => {
             for (let i = 0; i < 5; i++) {
               mat.userData.u.uSurfCaries.value[i] = origCaries[i] * (1 - k);
               // Dark excavated hollow
@@ -232,8 +249,15 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
           const metal = isAmalgam ? 0.85 : 0;
           const origFill = mat.userData.u.uSurfFill.value.map((v) => v.clone());
           const origMetal = [...mat.userData.u.uSurfMetal.value];
+          // the broken edge grows back
+          const chip = mat.userData.u.uChip, broken = chip.value;
+          if (visual === 'build_up' && broken > 0) {
+            startTicker(2200, (k) => { chip.value = broken * (1 - k); });
+            cleanups.push(() => { chip.value = broken; });
+            break;
+          }
 
-          startTicker(900, (k) => {
+          startTicker(2200, (k) => {
             // Apply fill to surfaces (or occlusal if not specified)
             const surfs = treatment.surfaces || ['O'];
             const sMap = { M: 0, O: 1, D: 2, B: 3, L: 4 };
@@ -259,7 +283,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
         if (mat) {
           const origRough = mat.roughness;
           const origClearcoatRough = mat.clearcoatRoughness;
-          startTicker(700, (k) => {
+          startTicker(1400, (k) => {
             const dip = Math.sin(k * Math.PI);
             mat.roughness = THREE.MathUtils.lerp(origRough, 0.02, dip);
             mat.clearcoatRoughness = THREE.MathUtils.lerp(origClearcoatRough, 0.02, dip);
@@ -296,7 +320,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
         if (mat?.userData?.u) {
           fly(toothObj.name);
           const origFill = mat.userData.u.uSurfFill.value[1].clone();
-          startTicker(800, (k) => {
+          startTicker(1600, (k) => {
             // Small dark circle on O
             mat.userData.u.uSurfFill.value[1].set(0.05, 0.03, 0.02, k);
           });
@@ -316,7 +340,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
         if (pulpMat) {
           const from = visual === 'clean_canals' ? pulpMat.color.clone() : new THREE.Color('#FCE7F3');
           const to = visual === 'clean_canals' ? new THREE.Color('#FCE7F3') : new THREE.Color(MATERIALS.guttaPercha.color);
-          startTicker(900, (k) => { pulpMat.color.lerpColors(from, to, k); });
+          startTicker(2400, (k) => { pulpMat.color.lerpColors(from, to, k); });
         }
         break;
       }
@@ -330,7 +354,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
             cleanups.push(() => { store.set({ mode: prevMode }); });
           }
           const origFill = mat.userData.u.uSurfFill.value[1].clone();
-          startTicker(800, (k) => {
+          startTicker(1600, (k) => {
             mat.userData.u.uSurfFill.value[1].set(0.95, 0.93, 0.90, k);
           });
           cleanups.push(() => mat.userData.u.uSurfFill.value[1].copy(origFill));
@@ -353,7 +377,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
           meshes.push(m);
           cleanups.push(() => { m.userData.u.uPrep.value = origPrep; });
         }
-        startTicker(900, (k) => {
+        startTicker(2200, (k) => {
           for (const m of meshes) m.userData.u.uPrep.value = k * amount;
         });
         break;
@@ -363,7 +387,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
         if (mat) {
           fly(toothObj.name);
           const origTint = mat.userData.u?.uTint?.value?.clone();
-          startTicker(600, (k) => {
+          startTicker(1600, (k) => {
             const flash = Math.sin(k * Math.PI) * 0.85;
             setTint(mat, '#FFFFFF', flash);
           }, () => {
@@ -392,7 +416,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
           caps.push({ cap, origY });
           cleanups.push(() => { cap.position.y = origY; });
         }
-        startTicker(900, (k) => {
+        startTicker(1800, (k) => {
           for (const { cap, origY } of caps) cap.position.y = THREE.MathUtils.lerp(origY + 9.0, origY, k);
         }, () => {
           for (const { cap, origY } of caps) cap.position.y = origY;
@@ -407,7 +431,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
           const origRot = toothObj.quaternion.clone();
           const axis = new THREE.Vector3(0, 0, 1);
           const qWobble = new THREE.Quaternion();
-          startTicker(800, (k) => {
+          startTicker(1800, (k) => {
             const angle = Math.sin(k * Math.PI * 4) * 0.06 * (1 - k);
             qWobble.setFromAxisAngle(axis, angle);
             toothObj.quaternion.copy(origRot).multiply(qWobble);
@@ -426,7 +450,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
           const origOpac = mat?.opacity ?? 1;
           const origTransp = mat?.transparent ?? false;
           if (mat) { mat.transparent = true; mat.needsUpdate = true; }
-          startTicker(1000, (k) => {
+          startTicker(1800, (k) => {
             toothObj.position.copy(origPos).addScaledVector(coronal, 14.0 * k);
             if (mat) mat.opacity = 1.0 - k;
           });
@@ -609,7 +633,7 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
           if (m?.userData?.u?.uShade) orig.set(f, m.userData.u.uShade.value.clone());
         }
         const shade = (f) => registry.teeth.get(f)?.userData.meshes[0]?.userData?.natural?.userData?.u?.uShade;
-        startTicker(900, (k) => { for (const [f, col] of orig) shade(f)?.value.lerpColors(col, target, k); });
+        startTicker(2600, (k) => { for (const [f, col] of orig) shade(f)?.value.lerpColors(col, target, k); });
         cleanups.push(() => { for (const [f, col] of orig) shade(f)?.value.copy(col); });
         break;
       }
@@ -743,6 +767,6 @@ export function createAnimationRunner({ stage, registry, store, gums, cameraRig,
     }
   }
 
-  return { runVisual, reset, stopMotion, setBaselineMode(m) { baselineMode = m; } };
+  return { runVisual, reset, stopMotion, setBaselineMode(m) { baselineMode = m; }, get ended() { return ended; }, get busy() { return activeCancels.size > 0; } };
 }
 

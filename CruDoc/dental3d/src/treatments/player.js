@@ -1,283 +1,280 @@
-import { h, icon } from '../ui/dom.js';
-import { TREATMENTS, GUIDES, MATERIALS, TIES } from '../data/treatments.js';
-import { createAnimationRunner, TRAYS, FLAP } from './animations.js';
+import { TREATMENTS, GUIDES, MATERIALS } from '../data/treatments.js';
+import { createAnimationRunner, TRAYS, FLAP, LENGTH } from './animations.js';
 import { isOrtho, outOfLine, orthoKind, tieColour } from './effective.js';
+import { viewOf } from './plan.js';
 import { isGumCare, gumsCharted, gumNote, careTeeth, focusTooth, GUM_STAGES } from './gumCare.js';
 
-export function createPlayer({ store, actions, registry, stage, cameraRig, gums, explode, visuals, appearance }) {
-  const el = h('div', { class: 'explainer-card', role: 'region', 'aria-label': 'Treatment explainer' });
-  el.hidden = true;
+// Plays a treatment step by step on the 3D teeth. It draws no controls itself: ui/studio.js does, and hears
+// through onChange (another treatment, step or kind) and onTick (time passed).
+export const DEMO = 'demo'; // the id of a treatment shown without being in the plan
 
-  const runner = createAnimationRunner({ stage, registry, store, gums, cameraRig, appearance, visuals });
+// Visuals that show the finished work: from the first of these onward the treatment counts as done.
+// Each entry is how that step STARTS; its animation takes it from there.
+const RESULT = {
+  polish: {}, seat_crown: {}, seat_veneer: {}, seat_bridge: {}, place_fixture: {}, osseointegrate: {}, place_abutment: {},
+  heal_socket: {},
+  prep_teeth: { progress: 0, put: 0, wire: 0, tie: 0 },
+  bond_brackets: { progress: 0, put: 0, wire: 0, tie: 0 },
+  place_wire: { progress: 0, wire: 0, tie: 0 },
+  add_ties: { progress: 0, tie: 0 },
+  align_teeth: { progress: 0 },
+  remove_braces: { progress: 1 },
+  place_buttons: { progress: 0, buttons: 0 },
+  place_retainer: { progress: 1, put: 0, wire: 0, tie: 0, buttons: 0, tray: 1, lift: 1 },
+  // gums: how much is cleaned, healed and folded back
+  show_gums: {}, probe_pocket: { probe: 0, solidBone: true }, clean_above: { tool: 0 }, clean_below: { tool: 0, solidBone: true }, smooth_root: { clean: 1, tool: 0, solidBone: true },
+  flap_open: { open: 0 }, flap_clean: { open: FLAP, tool: 0 }, flap_close: { open: FLAP, clean: 1 }, gums_heal: { clean: 1 },
+  show_root: {}, take_graft: { take: 0 }, place_graft: { graft: 0 }, graft_heals: { graft: 1, stitch: 1 },
+  gum_healthy: { sick: GUM_STAGES[0] }, gum_plaque: { sick: GUM_STAGES[0] }, gum_swollen: { sick: GUM_STAGES[1] },
+  gum_pocket: { sick: GUM_STAGES[2], solidBone: true }, gum_bone: { sick: GUM_STAGES[3], solidBone: true }, gum_loose: { sick: GUM_STAGES[4], solidBone: true },
+  place_aligner: { progress: 0, tray: 1 / TRAYS, lift: 1 },
+  aligner_moves: { progress: 0, tray: 1 / TRAYS, lift: 0 },
+  remove_aligner: { progress: 1, tray: 1, lift: 0 },
+};
 
-  let curTreatment = null;
-  let curDef = null;
-  let curSteps = [];
-  let curStepIdx = 0;
-  let baselineMode = null;
-  let baselineLayers = null;
-  let baselineJaw = 0;
-  let baselineAutoHid = false;
-  let baselineCamPos = null;
-  let baselineControlsTarget = null;
-  let playing = false;
-  let example = false; // shown on an example: this patient's tooth positions or gums are not known
-  let kind = null; // braces or aligners: the kind being shown (the plan keeps its own)
-  let ties = 'mix';
-
-  // UI elements
-  const badge = h('span', { class: 'explainer-badge mono' });
-  const title = h('h4', { class: 'explainer-title' });
-  const closeBtn = h('button', {
-    type: 'button',
-    class: 'explainer-close',
-    'aria-label': 'Close explainer',
-    onclick: () => close(),
-  }, icon('close', 16));
-
-  const hdr = h('div', { class: 'explainer-hdr' },
-    h('div', { class: 'explainer-hdr-left' }, badge, title),
-    closeBtn
-  );
-
-  const text = h('p', { class: 'explainer-text' });
-
-  const dots = h('div', { class: 'explainer-dots' });
-  const prevBtn = h('button', {
-    type: 'button',
-    class: 'pill-btn explainer-btn',
-    onclick: () => prev(),
-  }, 'Back');
-
-  const nextBtn = h('button', {
-    type: 'button',
-    class: 'pill-btn on explainer-btn',
-    onclick: () => next(),
-  }, 'Next');
-
-  const nav = h('div', { class: 'explainer-nav' },
-    dots,
-    h('div', { class: 'explainer-btns' }, prevBtn, nextBtn)
-  );
-
-  // braces and aligners: compare the kinds, and try colours for the ties
-  const kinds = h('div', { class: 'chips explainer-kinds', role: 'group', 'aria-label': 'Type' });
-  const swatches = h('div', { class: 'explainer-ties', role: 'group', 'aria-label': 'Tie colour' });
-  const SHORT = { bracesMetal: 'Metal', bracesCeramic: 'Ceramic', bracesColour: 'Coloured', alignClear: 'Clear trays', alignButtons: 'With buttons' };
-  function syncKinds() {
-    const list = isOrtho(curTreatment) ? curDef.materials : [];
-    kinds.hidden = !list.length;
-    kinds.replaceChildren(...list.map((k) => h('button', { type: 'button', class: `chip${k === kind ? ' on' : ''}`, 'aria-pressed': String(k === kind), 'aria-label': MATERIALS[k].label, onclick: () => setKind(k) }, SHORT[k])));
-    swatches.hidden = kind !== 'bracesColour';
-    if (!swatches.hidden) {
-      swatches.replaceChildren(...Object.entries(TIES).map(([k, t]) => h('button', {
-        type: 'button', class: `tie-dot${k === ties ? ' on' : ''}`, title: t.label, 'aria-label': `${t.label} ties`, 'aria-pressed': String(k === ties), onclick: () => setTies(k),
-      }, h('span', { style: `background:${t.color || `conic-gradient(${Object.values(TIES).map((x) => x.color).filter(Boolean).join(',')})`}` }))));
+// What is drawn, labelled as an example, on a tooth that does not have the problem this treatment is for.
+function problemFor(tr, state) {
+  const teeth = (tr.teeth || []).map(Number), t = teeth.length ? state.teeth[teeth[0]] : null;
+  if (!t) return null;
+  const has = (...types) => (t.conditions || []).some((c) => types.includes(c.type));
+  switch (tr.type) {
+    case 'filling': return has('caries') ? null : { teeth, is: { conditions: [{ type: 'caries', surfaces: tr.surfaces?.length ? tr.surfaces : ['O'] }] } };
+    case 'rct': return has('abscess', 'caries') ? null : { teeth, is: { conditions: [{ type: 'caries', surfaces: ['O'] }, { type: 'abscess' }] } };
+    case 'bonding': return t.chip > 0 || t.wear > 0 ? null : { teeth, is: { chip: 0.8 } };
+    case 'veneer': return t.stain > 0 || t.chip > 0 || t.shade ? null : { teeth, is: { stain: 0.7 } };
+    case 'implant': return t.present === false ? null : { teeth, is: { present: false } };
+    case 'bridge': {
+      const gap = teeth.slice(1, -1).filter((f) => state.teeth[f]?.present !== false);
+      return gap.length ? { teeth: gap, is: { present: false } } : null;
     }
+    default: return null;
   }
-  const stepsOf = (def) => def.steps.filter((st) => !st.only || st.only === kind);
-  const show = (patch) => { const cur = store.get().preview; if (cur) store.set({ preview: { ...cur, ...patch, quick: false } }); };
-  function setKind(k) {
-    if (k === kind) return;
-    const visual = curSteps[curStepIdx].visual, was = curSteps.length;
-    kind = k;
-    curSteps = stepsOf(curDef);
-    const at = curSteps.findIndex((st) => st.visual === visual);
-    if (curSteps.length === was) { syncUI(); show({ kind }); } else runStep(at >= 0 ? at : Math.max(0, curStepIdx - 1));
-  }
-  function setTies(k) {
-    ties = k;
-    syncUI();
-    show({ ties });
-    // kept with the treatment, so the colour stays the one the patient picked
-    actions.applyStateSnapshot({ treatments: store.get().treatments.map((t) => (t.id === curTreatment.id ? { ...t, options: { ...t.options, ties: k } } : t)) });
-  }
+}
 
-  el.append(hdr, text, kinds, swatches, nav);
+export function createPlayer({ store, registry, stage, cameraRig, gums, visuals, appearance }) {
+  const clock = { t: 0, held: false };
+  let tr = null, def = null, steps = [], lens = [], idx = 0;
+  let open = false, run = false, speed = 1;
+  let example = false, problem = null;
+  let kind = null, ties = 'mix'; // braces or aligners: the kind being shown (the plan keeps its own)
+  let alone = false; // just taken out of the plan: it plays on as a demo
+  let kept = null; // the treatment as planned, while another material is being shown
+  let before = null; // how the picture was
+  const heard = { change: new Set(), tick: new Set() };
+  const tell = (what) => { for (const fn of heard[what]) fn(); };
 
-  function syncUI() {
-    if (!curTreatment || !curSteps.length) return;
-    const step = curSteps[curStepIdx];
-    const total = curSteps.length;
-
-    badge.textContent = `Step ${curStepIdx + 1} of ${total}${example ? ' · Example' : ''}`;
-    title.textContent = step.title;
-    text.textContent = (step.by?.[kind] || step.text)
-      + (!example && isGumCare(curTreatment) ? gumNote(store.get(), curTreatment, step.visual) : '')
-      + (example && curStepIdx === 0 ? ` This is an example, not your own ${isOrtho(curTreatment) ? 'teeth' : 'gums'}.` : '');
-    syncKinds();
-
-    if (dots.children.length !== total) {
-      dots.replaceChildren();
-      for (let i = 0; i < total; i++) {
-        dots.append(h('span', { class: 'explainer-dot' }));
-      }
+  // before the runner's own: the clock moves first, then what follows it
+  stage.addTicker((dt) => {
+    if (!open || !run) return false;
+    clock.t += dt * 1000 * speed;
+    if (clock.t >= lens[idx]) {
+      if (idx < steps.length - 1 && api.auto) runStep(idx + 1);
+      else { clock.t = lens[idx]; run = false; clock.held = true; tell('tick'); tell('change'); return false; }
     }
-    for (let i = 0; i < total; i++) {
-      dots.children[i]?.classList.toggle('on', i === curStepIdx);
-    }
+    tell('tick');
+    return true;
+  });
+  const runner = createAnimationRunner({ stage, registry, store, gums, cameraRig, appearance, visuals, clock });
 
-    prevBtn.disabled = curStepIdx === 0;
-    nextBtn.textContent = curStepIdx === total - 1 ? 'Done' : 'Next';
-    stage.reframe();
-  }
+  const stepsOf = (d) => d.steps.filter((st) => !st.only || st.only === kind);
+  const target = () => (isGumCare(tr) && focusTooth(store.get(), tr)) || tr.teeth?.[0] || (tr.arches?.includes('lower') && !tr.arches.includes('upper') ? 31 : 11);
+  const words = (i) => (steps[i].by?.[kind] || steps[i].text) + (!example && isGumCare(tr) ? gumNote(store.get(), tr, steps[i].visual) : '')
+    + (example && !i ? ` This is an example, not your own ${isOrtho(tr) ? 'teeth' : problem ? 'tooth' : 'gums'}.` : '');
+  // moving and reading go on at the same time
+  const lengthOf = (i) => Math.max(3500, (LENGTH[steps[i].visual] || 0) + 900, 1400 + 50 * words(i).length);
+  const settle = () => { steps = stepsOf(def); lens = steps.map((_, i) => lengthOf(i)); };
 
-  // Visuals that show the finished work: from the first of these onward the treatment counts as done.
-  // Each entry is how that step STARTS; its animation takes it from there.
-  const RESULT = {
-    seat_crown: {}, seat_veneer: {}, seat_bridge: {}, place_fixture: {}, osseointegrate: {}, place_abutment: {},
-    heal_socket: {},
-    prep_teeth: { progress: 0, put: 0, wire: 0, tie: 0 },
-    bond_brackets: { progress: 0, put: 0, wire: 0, tie: 0 },
-    place_wire: { progress: 0, wire: 0, tie: 0 },
-    add_ties: { progress: 0, tie: 0 },
-    align_teeth: { progress: 0 },
-    remove_braces: { progress: 1 },
-    place_buttons: { progress: 0, buttons: 0 },
-    place_retainer: { progress: 1, put: 0, wire: 0, tie: 0, buttons: 0, tray: 1, lift: 1 },
-    // gums: how much is cleaned, healed and folded back
-    show_gums: {}, probe_pocket: { probe: 0, solidBone: true }, clean_above: { tool: 0 }, clean_below: { tool: 0, solidBone: true }, smooth_root: { clean: 1, tool: 0, solidBone: true },
-    flap_open: { open: 0 }, flap_clean: { open: FLAP, tool: 0 }, flap_close: { open: FLAP, clean: 1 }, gums_heal: { clean: 1 },
-    show_root: {}, take_graft: { take: 0 }, place_graft: { graft: 0 }, graft_heals: { graft: 1, stitch: 1 },
-    gum_healthy: { sick: GUM_STAGES[0] }, gum_plaque: { sick: GUM_STAGES[0] }, gum_swollen: { sick: GUM_STAGES[1] },
-    gum_pocket: { sick: GUM_STAGES[2], solidBone: true }, gum_bone: { sick: GUM_STAGES[3], solidBone: true }, gum_loose: { sick: GUM_STAGES[4], solidBone: true },
-    place_aligner: { progress: 0, tray: 1 / TRAYS, lift: 1 },
-    aligner_moves: { progress: 0, tray: 1 / TRAYS, lift: 0 },
-    remove_aligner: { progress: 1, tray: 1, lift: 0 },
-  };
-  function previewFor(idx) {
+  function previewFor(i) {
     let spec = null;
-    for (let i = 0; i <= idx; i++) spec = RESULT[curSteps[i].visual] || spec;
+    for (let k = 0; k <= i; k++) spec = RESULT[steps[k].visual] || spec;
     return {
-      id: curTreatment.id, on: !!spec, ...(example ? { example } : {}), ...(isOrtho(curTreatment) ? { kind, ties } : {}), ...(spec || {}),
-      ...(curTreatment.type === 'flapSurgery' && curSteps[idx].visual === 'gums_heal' ? { stitch: 1 } : {}),
+      id: tr.id, on: !!spec, ...(example && !problem ? { example } : {}), ...(problem ? { problem } : {}), ...(isOrtho(tr) ? { kind, ties } : {}), ...(spec || {}),
+      ...(tr.type === 'flapSurgery' && steps[i].visual === 'gums_heal' ? { stitch: 1 } : {}),
     };
   }
-  const targetOf = () => (isGumCare(curTreatment) && focusTooth(store.get(), curTreatment)) || curTreatment.teeth?.[0] || (curTreatment.arches?.includes('lower') ? 31 : 11);
 
-  // Back to the patient's state, then earlier steps jump to their end and this one animates.
-  function runStep(idx) {
-    if (idx < 0 || idx >= curSteps.length) return;
-    curStepIdx = idx;
-    syncUI();
+  // Back to the patient's state, then earlier steps jump to their end and this one moves.
+  function runStep(i, still = false) {
+    if (i < 0 || i >= steps.length) return;
+    idx = i;
+    clock.t = 0;
     runner.reset();
-    store.set({ preview: previewFor(idx) });
-    const base = { treatment: curTreatment, targetFdi: targetOf() };
-    for (let i = 0; i < idx; i++) runner.runVisual({ ...base, visual: curSteps[i].visual, instant: true });
-    runner.runVisual({ ...base, visual: curSteps[idx].visual });
+    store.set({ preview: previewFor(i) });
+    const base = { treatment: tr, targetFdi: target() };
+    for (let k = 0; k < i; k++) runner.runVisual({ ...base, visual: steps[k].visual, instant: true });
+    runner.runVisual({ ...base, visual: steps[i].visual, still });
+    tell('change');
     stage.invalidate();
   }
 
-  function onKey(e) {
-    if (!playing) return;
-    if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowRight') next();
-    else if (e.key === 'ArrowLeft') prev();
-    else return;
-    e.preventDefault();
-  }
+  const show = (patch) => { const cur = store.get().preview; if (cur) store.set({ preview: { ...cur, ...patch, quick: false } }); };
+  const hold = (v) => { run = !v; clock.held = v; stage.invalidate(); };
+  // everything is measured in the time of all steps together
+  const total = () => lens.reduce((a, b) => a + b, 0);
+  const past = () => lens.slice(0, idx).reduce((a, b) => a + b, 0) + Math.min(clock.t, lens[idx] || 0);
 
-  function play(treatmentId) {
+  const planAgain = () => { const k = kept; kept = null; if (k) store.set({ treatments: store.get().treatments.map((t) => (t.id === k.id ? k : t)) }); };
+
+  function start(next, guide) {
     const s = store.get();
-    // 'learn:<guide>' explains something that is not a treatment
-    const guide = GUIDES.find((g) => `learn:${g.id}` === treatmentId);
-    const tr = guide ? { id: treatmentId, type: guide.id, arches: ['upper', 'lower'] } : (s.treatments || []).find((t) => t.id === treatmentId);
-    if (!tr) return false;
-    const tDef = guide || TREATMENTS.find((t) => t.id === tr.type);
-    if (!tDef || !tDef.steps || !tDef.steps.length) return false;
-
-    if (isGumCare(tr) && !careTeeth(s, tr).length) return false; // no tooth there to show it on
-
-    if (playing) {
-      runner.reset();
-    } else {
-      baselineMode = s.mode;
-      baselineLayers = { ...s.layers };
-      baselineJaw = s.jawOpen;
-      baselineAutoHid = !!cameraRig?.autoHidUpper;
-      baselineCamPos = stage.camera.position.clone();
-      baselineControlsTarget = stage.controls.target.clone();
-      window.addEventListener('keydown', onKey);
+    if (open) { runner.reset(); tr = next; planAgain(); next = store.get().treatments.find((t) => t.id === next.id) || next; }
+    else {
+      before = { mode: s.mode, layers: { ...s.layers }, jawOpen: s.jawOpen, gumStyle: s.gumStyle, owed: !!cameraRig.autoHidUpper, at: stage.camera.position.clone(), to: stage.controls.target.clone() };
     }
-    runner.setBaselineMode(baselineMode);
-
-    curTreatment = tr;
-    curDef = tDef;
+    runner.setBaselineMode(before.mode);
+    tr = next;
+    def = guide || TREATMENTS.find((t) => t.id === tr.type);
     kind = isOrtho(tr) ? orthoKind({ ...s, preview: null }, tr) : null;
     ties = tieColour({ ...s, preview: null }, tr);
-    curSteps = stepsOf(tDef);
-    curStepIdx = 0;
-    playing = true;
-    example = !!guide || (isOrtho(tr) && !outOfLine(s, tr)) || (isGumCare(tr) && !gumsCharted(s, tr));
-    if (tr.type === 'boneGraft') store.set({ layers: { bone: true } });
-
-    // Phones: the bottom sheet would sit on top of the card, so fold it away.
-    document.getElementById('app')?.classList.remove('sheet-open');
-    document.querySelector('.sheet-handle')?.setAttribute('aria-expanded', 'false');
-
-    el.hidden = false;
-    el.parentElement?.classList.add('explaining');
-    syncUI(); // sizes the card, so the first flight frames the teeth above it
-    const fdi = targetOf();
-    const nodeId = tr.teeth?.length ? `tooth_${fdi}` : null;
-    if (nodeId && cameraRig && !isGumCare(tr)) cameraRig.flyTo(nodeId, 500);
-    else cameraRig?.preset('front', 500);
-
+    problem = guide ? null : problemFor(tr, s);
+    example = !!guide || !!problem || (isOrtho(tr) && !outOfLine(s, tr)) || (isGumCare(tr) && !gumsCharted(s, tr));
+    open = true;
+    settle();
+    const { above, hide } = viewOf(tr);
+    cameraRig.above = above;
+    store.set({ layers: { ...before.layers, ...(hide ? { [hide]: false } : {}) } });
+    const fdi = target();
+    if (tr.teeth?.length && !isGumCare(tr)) cameraRig.flyTo(`tooth_${fdi}`, 500); else cameraRig.preset('front', 500);
+    hold(false);
     runStep(0);
     return true;
   }
 
-  function next() {
-    if (!playing) return;
-    if (curStepIdx < curSteps.length - 1) runStep(curStepIdx + 1);
-    else close();
-  }
+  const dropDemo = () => { const l = store.get().treatments; if (l.some((t) => t.id === DEMO)) store.set({ treatments: l.filter((t) => t.id !== DEMO) }); };
+  const able = (t) => !isGumCare(t) || careTeeth(store.get(), t).length > 0; // a tooth must be there to show it on
 
-  function prev() {
-    if (!playing || curStepIdx <= 0) return;
-    runStep(curStepIdx - 1);
-  }
+  const api = {
+    auto: true, // one step after the other; the tests step by hand
+    onChange: (fn) => heard.change.add(fn),
+    onTick: (fn) => heard.tick.add(fn),
 
-  function close() {
-    if (!playing) return;
-    playing = false;
-    window.removeEventListener('keydown', onKey);
-    runner.reset();
-    store.set({ preview: null, mode: baselineMode, layers: baselineLayers, jawOpen: baselineJaw });
-    if (cameraRig) cameraRig.autoHidUpper = baselineAutoHid; // the Lower view still owes the upper jaw
-    if (baselineCamPos && baselineControlsTarget) {
-      cameraRig?.cancelFlight?.();
-      stage.controls.target.copy(baselineControlsTarget);
-      stage.camera.position.copy(baselineCamPos);
-      stage.camera.lookAt(baselineControlsTarget);
-      stage.controls.update();
-    }
-    appearance.refresh();
-    visuals.rebuild();
-    stage.invalidate();
-
-    curTreatment = null;
-    curDef = null;
-    curSteps = [];
-    curStepIdx = 0;
-    el.hidden = true;
-    el.parentElement?.classList.remove('explaining');
-    stage.reframe();
-  }
-
-  // The treatment was removed while its steps were showing.
-  store.subscribe((s, changed) => {
-    if (playing && changed.has('treatments') && !curTreatment?.id.startsWith('learn:') && !(s.treatments || []).some((t) => t.id === curTreatment?.id)) close();
-  });
-
-  return {
-    el,
-    play,
-    next,
-    prev,
-    close,
-    get isPlaying() { return playing; },
-    get currentStep() { return curStepIdx; },
-    get currentTreatment() { return curTreatment; },
+    // a treatment in the snapshot, or 'learn:<guide>'
+    play(id) {
+      const guide = GUIDES.find((g) => `learn:${g.id}` === id);
+      const t = guide ? { id, type: guide.id, arches: ['upper', 'lower'] } : (store.get().treatments || []).find((x) => x.id === id);
+      if (!t || (!guide && !TREATMENTS.some((x) => x.id === t.type)) || !able(t)) return false;
+      if (id !== DEMO && open && tr.id === DEMO) { runner.reset(); tr = t; dropDemo(); }
+      return start(t, guide);
+    },
+    // a treatment that is not in the plan, only to show it: { type, teeth | arches, material?, surfaces? }
+    demo(what) {
+      const t = { teeth: [], ...what, id: DEMO, status: 'planned', visit: 999, demo: true };
+      if (!able(t)) return false;
+      if (open) runner.reset();
+      tr = t; // before the store tells: the one shown until now may be the demo that goes
+      store.set({ preview: null, treatments: [...store.get().treatments.filter((x) => x.id !== DEMO), t] });
+      return start(t);
+    },
+    // it is about to be taken out of the plan: the picture goes on, only as a demo
+    detach() {
+      if (!open || tr.id === DEMO || tr.id.startsWith('learn:')) return;
+      alone = true;
+      kept = null;
+      tr = { ...tr, id: DEMO, status: 'planned', visit: 999, demo: true };
+      store.set({ treatments: [...store.get().treatments.filter((t) => t.id !== DEMO), tr] });
+      show({ id: DEMO });
+    },
+    next() { if (open && idx < steps.length - 1) { hold(false); runStep(idx + 1); } },
+    prev() { if (open && idx > 0) { hold(false); runStep(idx - 1); } },
+    go(i) { if (open) { hold(false); runStep(i); } },
+    toggle() {
+      if (!open) return;
+      if (!run && idx === steps.length - 1 && clock.t >= lens[idx]) { hold(false); return runStep(0); }
+      hold(run);
+      tell('change');
+    },
+    // 0..1 of the whole treatment; it stays there
+    seek(f) {
+      if (!open) return;
+      let t = Math.min(0.9999, Math.max(0, f)) * total(), i = 0;
+      while (i < steps.length - 1 && t >= lens[i]) t -= lens[i++];
+      hold(true);
+      if (i !== idx || (t < clock.t && runner.ended)) runStep(i, i === idx);
+      clock.t = t;
+      stage.invalidate();
+      tell('tick');
+    },
+    setSpeed(v) { speed = v; tell('change'); },
+    setKind(k) {
+      if (!open || k === kind || !def.materials?.includes(k)) return;
+      if (!isOrtho(tr)) { // the crown or filling itself changes: shown again from this step
+        const t = { ...tr, material: k };
+        kept ||= tr;
+        runner.reset();
+        tr = t;
+        store.set({ preview: null, treatments: store.get().treatments.map((x) => (x.id === t.id ? t : x)) });
+        return runStep(idx, true);
+      }
+      const visual = steps[idx].visual, was = steps.length;
+      kind = k;
+      settle();
+      const at = steps.findIndex((st) => st.visual === visual);
+      if (steps.length === was) { show({ kind }); tell('change'); } else runStep(at >= 0 ? at : Math.max(0, idx - 1));
+    },
+    setTies(k) {
+      ties = k;
+      show({ ties });
+      // kept with the treatment, so the colour stays the one the patient picked
+      store.set({ treatments: store.get().treatments.map((t) => (t.id === tr.id ? { ...t, options: { ...t.options, ties: k } } : t)) });
+      tell('change');
+    },
+    // `stay`: the camera is left where it is, for whoever moves it next
+    close({ stay = false } = {}) {
+      if (!open) return;
+      open = run = false;
+      cameraRig.above = 0;
+      runner.reset();
+      const b = before;
+      store.set({ preview: null, mode: b.mode, layers: b.layers, jawOpen: b.jawOpen });
+      planAgain();
+      dropDemo();
+      cameraRig.autoHidUpper = b.owed; // the Lower view still owes the upper jaw
+      if (!stay) {
+        cameraRig.cancelFlight();
+        stage.controls.target.copy(b.to);
+        stage.camera.position.copy(b.at);
+        stage.camera.lookAt(b.to);
+        stage.controls.update();
+      }
+      appearance.refresh();
+      visuals.rebuild();
+      stage.invalidate();
+      tr = def = null; steps = []; lens = []; idx = 0; example = false; problem = null;
+      tell('change');
+    },
+    // the view the patient's mouth had, for the menu while a treatment plays
+    get before() { return before; },
+    get isPlaying() { return open; },
+    get running() { return run; },
+    get currentStep() { return idx; },
+    get currentTreatment() { return tr; },
+    get steps() { return steps.map((st, i) => ({ title: st.title, text: words(i) })); },
+    get kinds() { return (def?.materials || []).filter((k) => MATERIALS[k] && k !== 'guttaPercha'); },
+    get kind() { return isOrtho(tr) ? kind : tr?.material || def?.materials?.[0] || null; },
+    get ties() { return ties; },
+    get speed() { return speed; },
+    get example() { return example; },
+    get at() { const t = total(); return t ? past() / t : 0; },
+    get left() { return total() - past(); }, // ms
+    get waiting() { return runner.busy; }, // something of this step has still to move (tests)
+    get stepLength() { return lens[idx]; },
+    get clock() { return clock; },
   };
+
+  // The treatment went out of the plan while its steps were showing, or came back from the app under its own id.
+  store.subscribe((s, changed) => {
+    if (!open || !changed.has('treatments') || tr.id.startsWith('learn:')) return;
+    const same = (a, b) => JSON.stringify([a.type, a.teeth || [], a.arches || []]) === JSON.stringify([b.type, b.teeth || [], b.arches || []]);
+    const here = s.treatments.some((t) => t.id === tr.id), twin = s.treatments.find((t) => t.id !== tr.id && t.status !== 'completed' && same(t, tr));
+    if (!twin) alone = false;
+    // a demo that was put in the plan goes on as that treatment
+    if (here && (tr.id !== DEMO || !twin || alone)) return;
+    if (!twin) return api.close();
+    tr = twin;
+    kept = null;
+    show({ id: twin.id });
+    dropDemo();
+    tell('change');
+  });
+  return api;
 }

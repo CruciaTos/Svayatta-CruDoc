@@ -68,7 +68,7 @@ const mkQuery = (q) => [args.has('--placeholder') ? 'placeholder=1' : '', q ? `q
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: 'new',
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--no-sandbox', '--disable-dev-shm-usage'],
+  args: [`--use-angle=${process.env.ANGLE || 'swiftshader'}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--no-sandbox', '--disable-dev-shm-usage'],
   defaultViewport: null,
 });
 
@@ -325,34 +325,26 @@ check('hover sets hoveredId on mouse move', !!hov, `hovered ${hov}`);
 await page.mouse.click(40, 400); await sleep(200); // empty canvas area
 check('click on empty space clears selection', (await ev(page, () => window.App3DBridge.getState().selectedId)) === null);
 
-// 10. inspector UI
-await page.click('.tree-row[data-id="tooth_36"]'); await sleep(200);
-check('tree row click selects tooth', (await ev(page, () => window.App3DBridge.getState().selectedId)) === 'tooth_36');
-const cardTxt = await ev(page, () => document.querySelector('.card').innerText);
-check('selected card shows name, FDI, nodeId', /Lower Left First Molar/.test(cardTxt) && /FDI 36/.test(cardTxt) && /tooth_36/.test(cardTxt), cardTxt.replace(/\n/g, ' | '));
-await page.click('.chip[data-status="planned"]'); await sleep(150);
-check('status chip calls setPartStatus', (await ev(page, () => window.App3DBridge.getState().teeth[36].status)) === 'planned');
-await page.type('.search', 'canine'); await sleep(100);
-const vis = await ev(page, () => [...document.querySelectorAll('.tree-row')].filter((e) => !e.hidden).length);
-check('search filters the tree', vis === 4, `${vis} rows visible for "canine"`);
-await page.$eval('.search', (e) => { e.value = ''; e.dispatchEvent(new Event('input')); });
-check('#treatment-panel container exists', !!(await page.$('#treatment-panel')));
-const wide = await ev(page, () => { const r = document.querySelector('.inspector').getBoundingClientRect(); return { w: r.width, right: r.right, vw: innerWidth }; });
-check('wide layout: 300 px inspector docked right', Math.abs(wide.w - 300) < 1 && Math.abs(wide.right - wide.vw) < 1, JSON.stringify(wide));
-const compactCheck = await ev(page, () => {
-  document.documentElement.classList.add('compact');
-  document.getElementById('app').classList.add('compact');
-  const insp = document.querySelector('.inspector');
-  const stage = document.querySelector('.stage');
-  const inspStyle = window.getComputedStyle(insp);
-  const stageStyle = window.getComputedStyle(stage);
-  const hidden = inspStyle.display === 'none';
-  const fullWidth = stageStyle.right === '0px';
-  document.documentElement.classList.remove('compact');
-  document.getElementById('app').classList.remove('compact');
-  return { hidden, fullWidth };
-});
-check('compact mode: hides inspector and stage expands to right: 0', compactCheck.hidden && compactCheck.fullWidth, JSON.stringify(compactCheck));
+// 10. the chart card
+await ev(page, () => window.__dental3d.studio.pick('tooth_36')); await sleep(300);
+const cardTxt = await ev(page, () => document.querySelector('#card').innerText);
+check('a picked tooth has its own card: name, number, side, what is wrong', /First molar 36/.test(cardTxt) && /Lower left/.test(cardTxt) && /What is wrong/.test(cardTxt), cardTxt.replace(/\n/g, ' | '));
+await page.click('#card [data-is="caries"]'); await sleep(150);
+const issue = await ev(page, () => { const t = window.App3DBridge.getState().teeth[36]; return [t.conditions.map((x) => x.type + x.surfaces.join('')).join(), t.chart.condition, t.status, document.querySelectorAll('#card [data-at]').length]; });
+check('a finding is drawn and kept as the chart says it', JSON.stringify(issue) === '["cariesO","caries","flagged",5]', JSON.stringify(issue));
+await page.click('#card [data-m="1"]'); await page.click('#card [data-do="filling"]'); await sleep(150);
+const planned = await ev(page, () => [window.App3DBridge.getState().teeth[36].status, window.App3DBridge.getState().treatments.filter((t) => t.type === 'filling' && t.teeth.includes(36)).length]);
+await page.click('#card [data-do="filling"]'); await page.click('#card [data-m="0"]'); await page.click('#card [data-is="caries"]'); await sleep(150);
+const undone = await ev(page, () => [window.App3DBridge.getState().teeth[36].status, window.App3DBridge.getState().treatments.filter((t) => t.type === 'filling').length, window.App3DBridge.getState().teeth[36].conditions.length]);
+check('a treatment is planned and taken out again from the same card', planned.join() === 'planned,1' && undone.join() === 'normal,0,0', JSON.stringify({ planned, undone }));
+await ev(page, () => { const { studio } = window.__dental3d; studio.pick(null); studio.setMode('treat'); studio.openList(true); });
+await page.type('#q', 'root'); await sleep(100);
+const found = await ev(page, () => [...document.querySelectorAll('#rows .row')].map((e) => e.dataset.id).join());
+check('search filters the treatments', found === 'rct,crown', found);
+await ev(page, () => { const q = document.querySelector('#q'); q.value = ''; q.dispatchEvent(new Event('input')); window.__dental3d.studio.openList(false); window.__dental3d.studio.setMode('chart'); });
+const wide = await ev(page, () => { const r = document.querySelector('#card').getBoundingClientRect(); return { w: r.width, gap: innerWidth - r.right }; });
+check('wide layout: the 300 px card on the right', Math.abs(wide.w - 300) < 1 && wide.gap < 20, JSON.stringify(wide));
+await ev(page, () => { window.App3DBridge.selectPart(null); });
 // layers
 await ev(page, () => { window.App3DBridge.setLayer('gums', false); window.App3DBridge.setLayer('upper', false); });
 const lay = await ev(page, () => ({ gum: window.__dental3d.registry.get('gum_lower').visible, up: window.__dental3d.registry.nodes.arch_upper.visible }));
@@ -615,87 +607,49 @@ check('C1/C2: worn_gum_disease scaling cleans calculus at v1 and restores 46 at 
   JSON.stringify({ t46_v1: cResults.t46_vis_v1, t46_v3: cResults.t46_vis_v3 })
 );
 
-// C3: Timeline UI checks
-const tlCheck = await ev(page, async () => {
-  const b = window.App3DBridge;
-  const d = window.__dental3d;
-
-  b.loadPreset('crowding');
-  const tlEl = document.querySelector('.timeline-bar');
-  const visibleWithVisits = tlEl && !tlEl.hidden;
-  const chipsCount = document.querySelectorAll('.tl-chip').length;
-
-  // Test hold-to-compare button
-  b.applyStateSnapshot({ currentVisit: 3 });
-  const baBtn = document.querySelector('.tb-ba-btn');
-  const downEvt = new PointerEvent('pointerdown', { pointerId: 1, bubbles: true });
-  baBtn.dispatchEvent(downEvt);
-  const snappedTo0 = b.getState().currentVisit === 0;
-
-  const upEvt = new PointerEvent('pointerup', { pointerId: 1, bubbles: true });
-  baBtn.dispatchEvent(upEvt);
-  const restoredTo3 = b.getState().currentVisit === 3;
-
-  // Empty visits hides timeline
+// C3: the plan, played from today to the end
+const planCheck = await ev(page, async () => {
+  const b = window.App3DBridge, { studio, store } = window.__dental3d, nap = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
   b.loadPreset('healthy');
-  const hiddenWhenEmpty = tlEl && tlEl.hidden;
-
-  return { visibleWithVisits, chipsCount, snappedTo0, restoredTo3, hiddenWhenEmpty };
+  b.applyStateSnapshot({ visits: [{ id: 1, label: 'Planned treatment' }], currentVisit: 0, teeth: { 46: { present: false } }, treatments: [
+    { id: 'a', type: 'filling', teeth: [36], surfaces: ['O'], visit: 1, status: 'planned', origin: 'chart' }, { id: 'b', type: 'implant', teeth: [46], visit: 1, status: 'planned', origin: 'chart' }, { id: 'c', type: 'braces', teeth: [], arches: ['upper', 'lower'], visit: 1, status: 'planned', origin: 'chart' }] });
+  const was = JSON.stringify(b.getPersist().treatments), visits = store.get().visits.length;
+  studio.plan.auto = false; studio.setMode('plan');
+  r.steps = studio.plan.steps.map((x) => x.title).join();
+  studio.toStep(2); await nap(900); r.at = store.get().currentVisit;
+  r.kept = JSON.stringify(b.getPersist().treatments) === was && b.getPersist().visits.length === visits;
+  document.querySelector('#hold').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); r.held = store.get().currentVisit;
+  window.dispatchEvent(new PointerEvent('pointerup')); r.back = store.get().currentVisit;
+  // the plan changes while it is playing
+  studio.openList(true); document.querySelector('#rows .row[data-id="whitening"] .add').click(); r.more = studio.plan.steps.map((x) => x.title).join(); studio.openList(false);
+  r.kept2 = b.getPersist().treatments.length === 4 && b.getPersist().treatments.every((t) => t.visit === 1);
+  studio.setMode('chart'); await nap(100);
+  r.left = [store.get().currentVisit, store.get().treatments.length, store.get().treatments.every((t) => t.visit === 1), store.get().layers.upper && store.get().layers.lower].join();
+  b.loadPreset('healthy'); studio.setMode('plan'); r.empty = /Nothing planned yet/.test(document.querySelector('#info').textContent) && !document.querySelector('#hold'); studio.setMode('chart');
+  studio.plan.auto = true;
+  return r;
 });
+check('C3: the plan plays one step for each treatment, holds back to today, and leaves the saved plan as it was',
+  planCheck.steps === 'Today,Filling,Implant,Braces on,Teeth move,Braces off' && planCheck.at === 2 && planCheck.kept && planCheck.held === 0 && planCheck.back === 2
+  && planCheck.more === 'Today,Filling,Implant,Braces on,Teeth move,Braces off,Whitening' && planCheck.kept2 && planCheck.left === '0,4,true,true' && planCheck.empty,
+  JSON.stringify(planCheck));
 
-check('C3: timeline bar displays chips, responds to Before/After hold, and hides when empty',
-  tlCheck.visibleWithVisits && tlCheck.chipsCount === 4 && tlCheck.snappedTo0 && tlCheck.restoredTo3 && tlCheck.hiddenWhenEmpty,
-  JSON.stringify(tlCheck)
-);
-
-// C4: Treatment Panel in Inspector checks
-const treatPanelCheck = await ev(page, async () => {
-  const b = window.App3DBridge;
-  b.loadPreset('worn_gum_disease');
-  b.selectPart('tooth_36');
-
-  const panel = document.getElementById('treatment-panel');
-  const visible = panel && !panel.hidden;
-  const cards = [...panel.querySelectorAll('.treat-card')].map((c) => c.querySelector('.treat-card-title')?.textContent || '');
-  const hasCaries = cards.some((txt) => /decay/i.test(txt));
-  const hasFilling = cards.some((txt) => /filling/i.test(txt));
-
-  // Cycle status on filling
-  const fillingCard = [...panel.querySelectorAll('.treat-card')].find((c) => /filling/i.test(c.textContent));
-  const statusBtn = fillingCard?.querySelector('.chip');
-  const st0 = statusBtn?.textContent?.trim();
-  statusBtn?.click();
-  const st1 = b.getState().treatments.find((t) => t.type === 'filling' && t.teeth.includes(36))?.status;
-
-  // Add treatment
-  b.selectPart('tooth_11');
-  const addBtn = panel.querySelector('.treat-add-btn');
-  addBtn?.click();
-  const formVisible = !!panel.querySelector('.treat-form');
-
-  // Save added treatment
-  const saveBtn = panel.querySelector('.treat-form .pill-btn.on');
-  saveBtn?.click();
-  const viewerTr = b.getState().treatments.find((t) => t.teeth.includes(11) && t.origin === 'viewer');
-
-  // Remove added treatment
-  const rmBtn = panel.querySelector('.treat-rm-btn');
-  const canRemove = !!rmBtn;
-  rmBtn?.click();
-  const removed = !b.getState().treatments.some((t) => t.id === viewerTr?.id);
-
-  b.loadPreset('healthy');
-  b.selectPart(null);
-
-  return { visible, hasCaries, hasFilling, st0, st1, formVisible, added: !!viewerTr, canRemove, removed };
+// C4: the library shows a treatment without planning it
+const demoCheck = await ev(page, async () => {
+  const b = window.App3DBridge, { studio, store, player } = window.__dental3d, r = {};
+  b.loadPreset('healthy'); b.selectPart(null);
+  studio.setMode('treat', { id: 'filling', tooth: 26 });
+  r.plays = player.isPlaying && player.currentTreatment.teeth[0] === 26 && player.example;
+  r.hidden = b.getPersist().treatments.length === 0 && b.getPersist().teeth[26].conditions.length === 0;
+  document.querySelector('#bar .put').click();
+  r.added = b.getPersist().treatments.map((t) => t.type + t.teeth).join(); r.still = player.isPlaying && player.currentTreatment.id !== 'demo';
+  player.go(2); document.querySelector('#bar .put').click();
+  r.gone = b.getPersist().treatments.length; r.on = player.isPlaying && player.currentTreatment.id === 'demo' && player.currentStep === 2;
+  studio.setMode('chart'); r.left = store.get().treatments.length;
+  return r;
 });
-
-check('C4: treatment panel displays conditions and treatments, cycles status, and adds/removes viewer treatments',
-  treatPanelCheck.visible && treatPanelCheck.hasCaries && treatPanelCheck.hasFilling &&
-  treatPanelCheck.st0 === 'planned' && treatPanelCheck.st1 === 'inProgress' &&
-  treatPanelCheck.formVisible && treatPanelCheck.added && treatPanelCheck.canRemove && treatPanelCheck.removed,
-  JSON.stringify(treatPanelCheck)
-);
+check('C4: a treatment is shown on a tooth without being planned, then added to the plan and taken out',
+  demoCheck.plays && demoCheck.hidden && demoCheck.added === 'filling26' && demoCheck.still && demoCheck.gone === 0 && demoCheck.on && demoCheck.left === 0, JSON.stringify(demoCheck));
 
 // Capture screenshots of presets across the timeline for GATE C
 await ev(page, () => window.App3DBridge.loadPreset('gap_stained_front'));
@@ -735,97 +689,21 @@ await ev(page, () => {
 await idle(page, 500);
 
 const explainerCheck = await ev(page, async () => {
-  const panel = document.getElementById('treatment-panel');
-  const cards = panel.querySelectorAll('.treat-card');
-  const fillingCard = [...cards].find((c) => /filling/i.test(c.textContent));
-  const showBtn = fillingCard?.querySelector('.treat-show-btn');
-  const hasShowBtn = !!showBtn;
-
-  // Click "Show me how"
-  showBtn?.click();
-  await new Promise((r) => setTimeout(r, 200));
-
-  const card = document.querySelector('.explainer-card');
-  const isCardVisible = !!card && !card.hidden;
-  const badgeText = card?.querySelector('.explainer-badge')?.textContent;
-  const titleText = card?.querySelector('.explainer-title')?.textContent;
-  const dots = card?.querySelectorAll('.explainer-dot') || [];
-  const dotsCount = dots.length;
-  const firstDotOn = dots[0]?.classList.contains('on');
-
-  const btns = card?.querySelectorAll('.explainer-btn') || [];
-  const prevBtn = btns[0];
-  const nextBtn = btns[1];
-  const prevDisabled = !!prevBtn?.disabled;
-  const nextText1 = nextBtn?.textContent;
-
-  // Step 2
-  nextBtn?.click();
-  await new Promise((r) => setTimeout(r, 200));
-  const badgeStep2 = card?.querySelector('.explainer-badge')?.textContent;
-  const secondDotOn = card?.querySelectorAll('.explainer-dot')[1]?.classList.contains('on');
-
-  // Step 3
-  nextBtn?.click();
-  await new Promise((r) => setTimeout(r, 200));
-  const badgeStep3 = card?.querySelector('.explainer-badge')?.textContent;
-
-  // Step 4 (last step)
-  nextBtn?.click();
-  await new Promise((r) => setTimeout(r, 200));
-  const badgeStep4 = card?.querySelector('.explainer-badge')?.textContent;
-  const nextTextLast = nextBtn?.textContent; // 'Done'
-
-  // Step back to 3
-  prevBtn?.click();
-  await new Promise((r) => setTimeout(r, 200));
-  const badgeStepBack = card?.querySelector('.explainer-badge')?.textContent;
-
-  // Close explainer
-  const closeBtn = card?.querySelector('.explainer-close');
-  closeBtn?.click();
-  await new Promise((r) => setTimeout(r, 100));
-  const isClosed = card.hidden;
-  const isPlayingAfterClose = window.__dental3d.player.isPlaying;
-
-  return {
-    hasShowBtn,
-    isCardVisible,
-    badgeText,
-    titleText,
-    dotsCount,
-    firstDotOn,
-    prevDisabled,
-    nextText1,
-    badgeStep2,
-    secondDotOn,
-    badgeStep3,
-    badgeStep4,
-    nextTextLast,
-    badgeStepBack,
-    isClosed,
-    isPlayingAfterClose,
-  };
+  const { player, studio } = window.__dental3d, nap = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
+  player.auto = false;
+  const row = [...document.querySelectorAll('#card .works .line')].find((e) => /filling/i.test(e.textContent)); r.row = !!row;
+  row?.click(); await nap(200);
+  const lit = () => [...document.querySelectorAll('#info li')].findIndex((e) => e.classList.contains('on'));
+  r.bar = getComputedStyle(document.querySelector('#bar')).display !== 'none' && /filling/i.test(document.querySelector('#bar .nm').textContent);
+  r.steps = document.querySelectorAll('#info li').length; r.lit = [lit()];
+  for (const k of [1, 2, 3, 2]) { document.querySelector(`#info [data-step="${k}"]`).click(); await nap(200); r.lit.push(lit()); }
+  document.querySelector('#pp').click(); const t = player.at; await nap(300); r.paused = player.at === t && !player.running;
+  const q = document.querySelector('#seek'); q.value = 990; q.dispatchEvent(new Event('input', { bubbles: true })); r.sought = [player.currentStep, player.running];
+  studio.setMode('chart'); await nap(100); r.closed = !player.isPlaying;
+  return r;
 });
-
-check('D1: explainer card launches via "Show me how", steps forward and back, and closes cleanly',
-  explainerCheck.hasShowBtn &&
-  explainerCheck.isCardVisible &&
-  explainerCheck.badgeText === 'Step 1 of 4' &&
-  explainerCheck.titleText === 'The cavity' &&
-  explainerCheck.dotsCount === 4 &&
-  explainerCheck.firstDotOn &&
-  explainerCheck.prevDisabled &&
-  explainerCheck.nextText1 === 'Next' &&
-  explainerCheck.badgeStep2 === 'Step 2 of 4' &&
-  explainerCheck.secondDotOn &&
-  explainerCheck.badgeStep4 === 'Step 4 of 4' &&
-  explainerCheck.nextTextLast === 'Done' &&
-  explainerCheck.badgeStepBack === 'Step 3 of 4' &&
-  explainerCheck.isClosed &&
-  !explainerCheck.isPlayingAfterClose,
-  JSON.stringify(explainerCheck)
-);
+check('D1: a treatment plays from the tooth card: steps, pause, slider and leaving it',
+  explainerCheck.row && explainerCheck.bar && explainerCheck.steps === 4 && explainerCheck.lit.join() === '0,1,2,3,2' && explainerCheck.paused && explainerCheck.sought.join() === '3,false' && explainerCheck.closed, JSON.stringify(explainerCheck));
 
 // D2: Test animations across RCT, crown, implant, and braces with temporary mode switching
 const animChecks = await ev(page, async () => {
@@ -841,7 +719,7 @@ const animChecks = await ev(page, async () => {
   b.playExplainer('t_rct_11');
   await new Promise((r) => setTimeout(r, 150));
   const rctStep1Mode = b.getState().mode;
-  const rctStep1Badge = document.querySelector('.explainer-badge')?.textContent;
+  const rctStep1Badge = `Step ${player.currentStep + 1} of ${player.steps.length}`;
 
   // Advance RCT through steps
   player.next(); // access_opening
@@ -1001,40 +879,33 @@ const pq = await ev(pp, () => window.App3DBridge.getState().quality);
 const ov = await ev(pp, () => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, sh: document.documentElement.scrollHeight, ih: innerHeight }));
 check('phone: no horizontal / vertical page scroll', ov.sw <= ov.iw && ov.sh <= ov.ih, JSON.stringify(ov));
 const lay2 = await ev(pp, () => {
-  const r = (s) => { const e = document.querySelector(s).getBoundingClientRect(); return { l: e.left, r: e.right, t: e.top, b: e.bottom, w: e.width, h: e.height }; };
-  return { tb: r('.toolbar'), insp: r('.inspector'), peek: r('.sheet-peek'), vw: innerWidth, vh: innerHeight, touch: [...document.querySelectorAll('.toolbar button')].map((b) => { const q = b.getBoundingClientRect(); return [Math.round(q.width), Math.round(q.height)]; }).filter(([w, h]) => w > 0 && h > 0) };
+  const r = (q) => { const e = document.querySelector(q).getBoundingClientRect(); return { l: e.left, r: e.right, t: e.top, b: e.bottom, w: e.width, h: e.height }; };
+  return { modes: r('#modes'), card: r('#card'), vw: innerWidth, vh: innerHeight, touch: [...document.querySelectorAll('#modes button, header button')].map((b) => { const q = b.getBoundingClientRect(); return [Math.round(q.width), Math.round(q.height)]; }).filter(([w]) => w) };
 });
-check('phone: toolbar fits within the viewport and sits above the sheet peek', lay2.tb.l >= 0 && lay2.tb.r <= lay2.vw && lay2.tb.b <= lay2.insp.t + 1, JSON.stringify({ toolbar: lay2.tb, sheetTop: lay2.insp.t }));
-check('phone: touch targets >= 40 px', lay2.touch.every(([w, h]) => w >= 40 - 0.5 && h >= 40 - 0.5), JSON.stringify(lay2.touch));
-check('phone: sheet peek shows ~64 px', Math.abs(lay2.vh - lay2.insp.t - 64) < 2, `peek ${Math.round(lay2.vh - lay2.insp.t)} px`);
+check('phone: the card strip sits above the tabs, both within the screen', lay2.modes.l >= 0 && lay2.modes.r <= lay2.vw && lay2.modes.b <= lay2.vh && lay2.card.b <= lay2.modes.t + 1, JSON.stringify(lay2));
+check('phone: touch targets >= 40 px', lay2.touch.every(([w, h]) => w >= 39.5 && h >= 39.5), JSON.stringify(lay2.touch));
+check('phone: the teeth keep at least three quarters of the screen', lay2.card.t / lay2.vh > 0.75, `${Math.round((lay2.card.t / lay2.vh) * 100)} %`);
 await shot(pp, 'phone-front.png');
 await ev(pp, () => window.App3DBridge.selectPart('tooth_21'));
 await idle(pp, 600);
 await shot(pp, 'phone-selected.png');
 check('phone: selecting a part does not scroll the page/app container', (await ev(pp, () => document.getElementById('app').scrollTop + document.documentElement.scrollTop + document.body.scrollTop)) === 0);
-await pp.tap('.sheet-handle'); await sleep(500);
-const open = await ev(pp, () => document.getElementById('app').classList.contains('sheet-open'));
-const h2 = await ev(pp, () => { const r = document.querySelector('.inspector').getBoundingClientRect(); return { top: r.top, h: innerHeight, frac: (innerHeight - r.top) / innerHeight }; });
-check('phone: tapping the handle expands the sheet to ~55 %', open && Math.abs(h2.frac - 0.55) < 0.03, `expanded fraction ${h2.frac.toFixed(2)}`);
+await pp.tap('#card .nm'); await sleep(600);
+const open = await ev(pp, () => [document.body.hasAttribute('data-more'), document.querySelector('#card').getBoundingClientRect().top / innerHeight]);
+check('phone: tapping the strip opens it into a sheet', open[0] && open[1] > 0.2 && open[1] < 0.6, JSON.stringify(open));
 await shot(pp, 'phone-sheet-open.png');
-await pp.tap('.match-toggle-btn'); await sleep(300);
+await ev(pp, () => document.querySelector('.match-toggle-btn').click()); await sleep(300);
 const matchOpen = await ev(pp, () => document.querySelector('.match-panel-body').classList.contains('open'));
 const matchScroll = await ev(pp, () => ({ sw: document.documentElement.scrollWidth, iw: innerWidth }));
 check('phone: match panel expands without horizontal scroll', matchOpen && matchScroll.sw <= matchScroll.iw, JSON.stringify(matchScroll));
 await shot(pp, 'phone-match-panel.png');
-await pp.tap('.match-toggle-btn'); await sleep(200);
-await pp.tap('.sheet-handle'); await sleep(500);
-await pp.tap('.tb-adjust'); await sleep(300);
-await shot(pp, 'phone-adjust.png');
-await pp.tap('.tb-adjust'); await sleep(200);
-await ev(pp, () => document.querySelector('[data-pop="view"]').click()); await sleep(300);
-await shot(pp, 'phone-view-popover.png');
-await ev(pp, () => document.querySelector('[data-pop="view"]').click()); await sleep(200);
+await ev(pp, () => { document.querySelector('.match-toggle-btn').click(); window.__dental3d.studio.more(false); }); await sleep(500);
+await pp.tap('#viewB'); await sleep(300);
+await shot(pp, 'phone-view.png');
+await pp.tap('#viewB'); await sleep(200);
 
-// Test applying presets from toolbar
-await ev(pp, () => document.querySelector('[data-pop="patients"]').click()); await sleep(300);
-await shot(pp, 'phone-patients-menu.png');
-await ev(pp, () => document.querySelector('[data-preset="gap_stained_front"]').click()); await sleep(400);
+const example = async (name) => { await ev(pp, (n) => { const q = document.querySelector('#eg'); q.value = n; q.dispatchEvent(new Event('change')); }, name); await sleep(400); };
+await example('gap_stained_front');
 const presetGap = await ev(pp, () => ({
   t11Shade: window.App3DBridge.getState().teeth[11].shade,
   t21Stain: window.App3DBridge.getState().teeth[21].stain,
@@ -1043,12 +914,9 @@ const presetGap = await ev(pp, () => ({
 check('phone: preset gap_stained_front applies', presetGap.t11Shade === 'A35' && presetGap.t21Stain === 0.6 && presetGap.visits === 2, JSON.stringify(presetGap));
 await shot(pp, 'phone-gap-stained-preset.png');
 
-await ev(pp, () => document.querySelector('[data-pop="patients"]').click()); await sleep(300);
-await ev(pp, () => document.querySelector('[data-preset="worn_gum_disease"]').click()); await sleep(400);
+await example('worn_gum_disease');
 await shot(pp, 'phone-worn-preset.png');
-
-await ev(pp, () => document.querySelector('[data-pop="patients"]').click()); await sleep(300);
-await ev(pp, () => document.querySelector('[data-preset="healthy"]').click()); await sleep(400);
+await example('healthy');
 
 check(`phone: default quality is ${pq}`, pq === 'low');
 check('phone: no console / WebGL errors', Pn.errors.length === 0, Pn.errors.slice(0, 4).join(' || '));

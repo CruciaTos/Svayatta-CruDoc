@@ -68,6 +68,10 @@ export function effectiveTooth(state, fdi) {
   if (!t.rotate) t.rotate = { tip: 0, torque: 0, spin: 0 };
   if (!t.scale) t.scale = { w: 1, h: 1 };
 
+  // The explainer shows a treatment on a tooth without that problem: it is drawn, and labelled as an example.
+  const drawn = state.preview?.problem;
+  if (drawn?.teeth.includes(fdi)) Object.assign(t, drawn.is);
+
   const currentVisit = state.currentVisit ?? 0;
   const arch = archOfFdi(fdi);
   const profile = state.profile || { baseShade: 'A2' };
@@ -178,6 +182,9 @@ export function effectiveTooth(state, fdi) {
         }
       }
     }
+
+    // Bonding: the broken or worn edge is built up again
+    if (tr.type === 'bonding' && includesTooth) t.chip = t.wear = 0;
 
     // Crown
     if (tr.type === 'crown' && includesTooth) {

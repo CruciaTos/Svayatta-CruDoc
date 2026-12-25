@@ -1,51 +1,15 @@
+// Moves the mouth from one visit to another: teeth, colours, wires and gums go along.
 import * as THREE from 'three';
 import { SHADES } from '../data/treatments.js';
 import { effectiveTooth } from '../treatments/effective.js';
 import { poseOf } from '../engine/shape.js';
 
 export function createTimeline({ store, actions, registry, stage, gums, explode, visuals, applyShape }) {
-  const el = h('div', { class: 'timeline-bar', role: 'region', 'aria-label': 'Treatment timeline' });
-  const chipsWrap = h('div', { class: 'timeline-chips' });
-  const baBtn = h('button', {
-    type: 'button',
-    class: 'pill-btn tb-ba-btn',
-    title: 'Hold to compare before and after',
-  }, 'Before / After');
-
-  el.append(chipsWrap, h('div', { class: 'tb-sep' }), baBtn);
-
   const timeline = {
-    el,
     isAnimating: false,
-    sync,
     animateToVisit,
     snapToVisit,
   };
-
-  let prevVisitBeforeHold = null;
-  function startHold(e) {
-    e.preventDefault();
-    const s = store.get();
-    const maxV = (s.visits || []).length;
-    if (maxV === 0) return;
-    prevVisitBeforeHold = s.currentVisit ?? 0;
-    const target = (s.currentVisit ?? 0) === 0 ? maxV : 0;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
-    snapToVisit(target);
-  }
-
-  function endHold(e) {
-    if (prevVisitBeforeHold !== null) {
-      e.preventDefault();
-      snapToVisit(prevVisitBeforeHold);
-      prevVisitBeforeHold = null;
-    }
-  }
-
-  baBtn.addEventListener('pointerdown', startHold);
-  baBtn.addEventListener('pointerup', endHold);
-  baBtn.addEventListener('pointercancel', endHold);
-  baBtn.addEventListener('pointerleave', endHold);
 
   let activeTicker = null;
 
@@ -164,60 +128,5 @@ export function createTimeline({ store, actions, registry, stage, gums, explode,
     stage.addTicker(tick);
   }
 
-  function sync(s) {
-    const visits = Array.isArray(s.visits) ? s.visits : [];
-    if (visits.length === 0) {
-      el.hidden = true;
-      return;
-    }
-    el.hidden = false;
-    chipsWrap.replaceChildren();
-
-    const cur = s.currentVisit ?? 0;
-    const total = visits.length;
-
-    // Today chip (index 0)
-    const todayBtn = h('button', {
-      type: 'button',
-      class: 'chip tl-chip' + (cur === 0 ? ' on' : ''),
-      'data-visit': 0,
-      onclick: () => animateToVisit(0),
-    }, 'Today');
-    chipsWrap.append(todayBtn);
-
-    // Each visit chip (index 1..total)
-    visits.forEach((v, idx) => {
-      const vIdx = idx + 1;
-      const isFinal = (vIdx === total);
-      const rawLabel = typeof v === 'string' ? v : (v?.label || `Visit ${vIdx}`);
-      const label = isFinal ? (rawLabel.toLowerCase().includes('final') ? rawLabel : `Final (${rawLabel})`) : rawLabel;
-      const chip = h('button', {
-        type: 'button',
-        class: 'chip tl-chip' + (cur === vIdx ? ' on' : '') + (isFinal ? ' tl-final' : ''),
-        'data-visit': vIdx,
-        onclick: () => animateToVisit(vIdx),
-      }, label);
-      chipsWrap.append(chip);
-    });
-  }
-
   return timeline;
-}
-
-function h(tag, attrs, ...children) {
-  const el = document.createElement(tag);
-  if (attrs) {
-    for (const [k, v] of Object.entries(attrs)) {
-      if (k === 'class') el.className = v;
-      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
-      else if (k === 'hidden') { if (v) el.setAttribute('hidden', ''); else el.removeAttribute('hidden'); }
-      else el.setAttribute(k, v);
-    }
-  }
-  for (const c of children) {
-    if (c == null) continue;
-    if (typeof c === 'string' || typeof c === 'number') el.append(document.createTextNode(c));
-    else el.append(c);
-  }
-  return el;
 }

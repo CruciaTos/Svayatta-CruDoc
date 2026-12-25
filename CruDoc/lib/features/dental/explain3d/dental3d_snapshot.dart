@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
@@ -13,11 +14,14 @@ import 'package:doctor_management_app/features/dental/records/perio_chart_screen
 /// are completed work. Planned work comes from [plan] (proposed or accepted
 /// treatment-plan items), since chart rows carry no planned flag.
 /// [perioExam] is the newest perio exam: its readings go on the teeth.
+/// [latest] is each tooth's row as the loaded visit shows it; without it the
+/// newest of [entries].
 Map<String, dynamic> buildDental3dSnapshot(
   List<ToothChartEntryModel> entries, {
   List<TreatmentPlanLineItemModel> plan = const [],
   String? savedJson,
   DentalRecord? perioExam,
+  Map<String, ToothChartEntryModel>? latest,
 }) {
   final teeth = <String, Map<String, dynamic>>{};
   final treatments = <Map<String, dynamic>>[];
@@ -88,12 +92,28 @@ Map<String, dynamic> buildDental3dSnapshot(
     }
   }
 
-  final latest = DentalChart.latest(entries);
-  for (final MapEntry(key: raw, value: e) in latest.entries) {
+  // The plan item's own name and price, for the page's list.
+  void describe(TreatmentPlanLineItemModel i, String type) {
+    final material = DentalChart.materialIn(i.procedureName, type);
+    treatments.last.addAll({
+      'name': i.procedureName,
+      if (i.estimatedPrice > 0) 'price': DashFormat.rupees(i.estimatedPrice),
+      // Braces and aligners already carry theirs.
+      if (material != null && !treatments.last.containsKey('material'))
+        'material': material,
+    });
+  }
+
+  final current = latest ?? DentalChart.latest(entries);
+  for (final MapEntry(key: raw, value: e) in current.entries) {
     final fdi = _toFdi(raw, e.notationSystem);
     if (fdi == null) continue;
     final tooth = toothOf(fdi);
-    final surfaces = _surfaces(e.surface);
+    final surfaces = dental3dSurfaces(e.surface);
+    tooth['chart'] = {
+      'condition': DentalChart.condition(e.condition)?.name,
+      'surfaces': surfaces,
+    };
     final conditions = tooth['conditions'] as List<Map<String, dynamic>>;
     switch (DentalChart.condition(e.condition)) {
       case ToothCondition.caries:
@@ -185,7 +205,8 @@ Map<String, dynamic> buildDental3dSnapshot(
     final s = TreatmentPlanItemStatus.fromString(i.status);
     // Gum work first: "Deep Cleaning (Scaling ...)" is more than scaling.
     final gum = DentalChart.gumTreatmentFor('', i.procedureName);
-    if (gum != null) {
+    final other = gum ?? DentalChart.lookTreatmentFor(i.procedureName);
+    if (other != null) {
       if (s != TreatmentPlanItemStatus.proposed &&
           s != TreatmentPlanItemStatus.accepted) {
         continue;
@@ -195,19 +216,25 @@ Map<String, dynamic> buildDental3dSnapshot(
       ];
       // Milk teeth only: not the whole mouth instead.
       if (on.isEmpty && i.toothNumbers.isNotEmpty) continue;
-      for (final f in on) {
-        toothOf(f);
+      final jawWide = other == 'whitening';
+      // A veneer, sealant or bonding needs its teeth.
+      if (gum == null && !jawWide && on.isEmpty) continue;
+      if (!jawWide) {
+        for (final f in on) {
+          toothOf(f);
+        }
       }
       addTreatment(
         id: 'plan_${i.id}',
-        type: gum,
-        on: on,
+        type: other,
+        on: jawWide ? const [] : on,
         surfaces: const [],
         status: 'planned',
-        arches: on.isEmpty
+        arches: jawWide || on.isEmpty
             ? _arches(DentalChart.orthoJawIn(i.procedureName), on)
             : null,
       );
+      describe(i, other);
       continue;
     }
     final t = DentalChart.treatmentForProcedure('', i.procedureName);
@@ -238,6 +265,7 @@ Map<String, dynamic> buildDental3dSnapshot(
           : null,
       material: t.isOrtho ? _material(t, i.procedureName) : null,
     );
+    describe(i, t.name);
   }
 
   // Gum readings, after chart and plan so an exam-only tooth gets only these.
@@ -387,7 +415,7 @@ String? _toFdi(String raw, String notation) {
 }
 
 /// M / D / O / B / L from the stored comma-separated surfaces, without repeats.
-List<String> _surfaces(String? stored) {
+List<String> dental3dSurfaces(String? stored) {
   final out = <String>[];
   for (final s in DentalChart.surfaces(stored)) {
     final code = switch (s) {

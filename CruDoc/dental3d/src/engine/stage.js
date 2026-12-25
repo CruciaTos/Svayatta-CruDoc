@@ -58,8 +58,9 @@ export function createStage(container) {
     beforeRender: new Set(),
     afterRender: new Set(),
     pixelRatioCap: 3,
-    covered: () => 0, // px at the bottom hidden by controls
-    free: 1, // share of the height left to frame things in while the explainer's card is up
+    // px covered by panels on each side: as drawn now, and where the picture is gliding to
+    pads: { l: 0, t: 0, r: 0, b: 0 },
+    goal: { l: 0, t: 0, r: 0, b: 0 },
     size: { w: 1, h: 1 },
   };
 
@@ -96,13 +97,32 @@ export function createStage(container) {
   // Centres the model in the part of the picture that nothing covers.
   function reframe() {
     const { w, h } = stage.size;
-    const lift = Math.round(stage.covered(h) / 2);
-    const side = Math.round((stage.side || 0) / 2); // covered on the left
-    if (lift > 0 || side > 0) camera.setViewOffset(w, h, -side, lift, w, h); else camera.clearViewOffset();
+    const x = (stage.pads.r - stage.pads.l) / 2, y = (stage.pads.b - stage.pads.t) / 2;
+    if (x || y) camera.setViewOffset(w, h, x, y, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     invalidate();
   }
   stage.reframe = reframe;
+
+  // The panels changed: the model glides into the middle of what is left. True when it is really different.
+  let glide = null;
+  stage.setPads = (to, ms = 340) => {
+    if ('ltrb'.split('').every((k) => Math.abs(to[k] - stage.goal[k]) < 1)) return false;
+    stage.goal = { ...to };
+    glide = ms ? { from: { ...stage.pads }, t: 0, ms } : null;
+    if (!ms) { stage.pads = { ...to }; reframe(); }
+    invalidate();
+    return true;
+  };
+  stage.addTicker((dt) => {
+    if (!glide) return false;
+    glide.t += dt * 1000;
+    const k = Math.min(1, glide.t / glide.ms), e = 1 - (1 - k) ** 3;
+    for (const c of 'ltrb') stage.pads[c] = glide.from[c] + (stage.goal[c] - glide.from[c]) * e;
+    if (k >= 1) glide = null;
+    reframe();
+    return !!glide;
+  });
 
   function resize() {
     const w = Math.max(1, container.clientWidth);

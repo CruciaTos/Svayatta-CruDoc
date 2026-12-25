@@ -376,6 +376,7 @@ void main() {
         'surfaces': <String>[],
         'status': 'planned',
         'visit': 1,
+        'name': 'Braces (Upper)',
       });
       expect(one('Braces (Lower)')['arches'], ['lower']);
       expect(one('Braces (Upper & Lower)')['arches'], ['upper', 'lower']);

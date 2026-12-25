@@ -5,7 +5,7 @@ import { ALL_FDI } from './state/schema.js';
 import { readModel, fitMarks, fitPhotos } from './fit/solve.js';
 import { readScan, fitSurface } from './fit/surface.js';
 
-export function createBridge({ store, actions, registry }) {
+export function createBridge({ store, actions, registry, onFrame }) {
   let resolveReady;
   const ready = new Promise((r) => { resolveReady = r; });
 
@@ -64,10 +64,21 @@ export function createBridge({ store, actions, registry }) {
     setGumStyle: (n) => actions.setGumStyle(n),
     // the app's own colours, so the 3D view belongs to the screen around it
     setTheme: (t) => {
-      const css = { ink: '--text', soft: '--text-2', panel: '--panel', inset: '--panel-2', line: '--border', bad: '--bad', mid: '--mid', ok: '--ok', top: '--bg-top', bottom: '--bg-bot' };
-      for (const [k, v] of Object.entries(css)) if (/^#[0-9a-f]{6}$/i.test(t?.[k] || '')) document.documentElement.style.setProperty(v, t[k]);
-      if (t?.top) document.documentElement.style.setProperty('--canvas', t.top);
+      const css = document.documentElement.style;
+      for (const k of ['ink', 'soft', 'panel', 'inset', 'line', 'sel', 'accent', 'accentText', 'tint', 'bad', 'mid', 'ok', 'stop', 'top', 'bottom']) {
+        if (/^#[0-9a-f]{6}$/i.test(t?.[k] || '')) css.setProperty(`--${k}`, t[k]);
+      }
+      if (/^#[0-9a-f]{6}$/i.test(t?.panel || '')) {
+        const dark = parseInt(t.panel.slice(3, 5), 16) < 128;
+        document.documentElement.classList.toggle('dark', dark);
+        css.colorScheme = dark ? 'dark' : 'light';
+      }
+      onFrame?.(null);
     },
+    // Full screen in the app: { own, top, bottom, edit, title, choose, lite }. own: the page draws the back button;
+    // top, bottom: px of the status bar and the home bar; edit: this person may change the chart; title: the visit
+    // changes are saved in; choose: there are visits to pick from; lite: a slow phone.
+    setFrame: (f) => onFrame?.(f || {}),
     // Match the mouth to a patient. from: { source:'cbct', marks } | { source:'scan', marks, scan:{upper,lower}|{both} } |
     // { source:'photos', photos }, plus missing:[fdi]. Scans are { positions, index? } in mm. Resolves to { ok, warnings, quality } or { ok:false, error }.
     fitPatient: async (from) => {

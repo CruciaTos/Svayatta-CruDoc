@@ -49,7 +49,7 @@ const shot = async (page, name) => { await idle(page); await page.screenshot({ p
 const want = (n) => !only || only.has(n);
 
 const { page, errors } = await open({ width: 1280, height: 800 });
-await page.evaluate(() => { document.querySelector('.inspector')?.remove(); document.querySelectorAll('.timeline-bar').forEach((e) => e.remove()); });
+await page.evaluate(() => { document.querySelectorAll('#stage > :not(canvas)').forEach((e) => { e.style.visibility = 'hidden'; }); });
 const ev = (fn, ...a) => page.evaluate(fn, ...a);
 // hide the side panel so the stage is wide; refit
 await ev(() => { window.__dental3d.stage.resize(); });

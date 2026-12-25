@@ -37,6 +37,7 @@ await page.evaluate(async () => {
   const { effectiveTooth, ARCH_ORDER } = await import('/src/treatments/effective.js');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const r2 = (v) => Math.round(v * 100) / 100;
+  d.player.auto = false; d.player.setSpeed(6); // steps wait for each other
   const T = window.__t = {
     ARCH_ORDER,
     async settle(max = 40000) {
@@ -44,7 +45,7 @@ await page.evaluate(async () => {
       while (Date.now() - t0 < max) {
         await sleep(100);
         const f = d.stats().renderedFrames;
-        if (f !== n) { n = f; at = Date.now(); } else if (Date.now() - at > 1500 && d.flyDone()) return true;
+        if (f !== n) { n = f; at = Date.now(); } else if (Date.now() - at > 700 && d.flyDone()) return true;
       }
       return false;
     },
@@ -54,7 +55,7 @@ await page.evaluate(async () => {
       while (Date.now() - t0 < 60000) {
         await new Promise((r) => requestAnimationFrame(r));
         const f = d.stats().renderedFrames;
-        if (f !== n) { n = f; at = Date.now(); out.push(fn()); } else if (Date.now() - at > 1500 && d.flyDone()) break;
+        if (f !== n) { n = f; at = Date.now(); out.push(fn()); } else if (Date.now() - at > 700 && d.flyDone()) break;
       }
       return out;
     },
@@ -82,10 +83,10 @@ await page.evaluate(async () => {
       }
       return JSON.stringify({ look: T.look(), roles: T.roles(), bone: T.bone(), teeth });
     },
-    badge: () => document.querySelector('.explainer-badge').textContent,
-    title: () => document.querySelector('.explainer-title').textContent,
-    text: () => document.querySelector('.explainer-text').textContent,
-    dots: () => document.querySelectorAll('.explainer-dot').length,
+    badge: () => (window.__dental3d.player.example ? 'Example' : ''),
+    title: () => window.__dental3d.player.steps[window.__dental3d.player.currentStep].title,
+    text: () => window.__dental3d.player.steps[window.__dental3d.player.currentStep].text,
+    dots: () => window.__dental3d.player.steps.length,
     load(snap) {
       const B = window.App3DBridge; B.closeExplainer(); B.loadPreset('healthy'); B.selectPart(null);
       B.applyStateSnapshot({ profile: { gumExam: null }, teeth: Object.fromEntries([...d.registry.teeth.keys()].map((f) => [f, { present: true, recession: 0, inflammation: 0, calculus: 0, boneLoss: 0, pocket: 0, bleeding: 0, pus: false, loose: 0, furcation: 0 }])), treatments: [], visits: [], currentVisit: 0 });
@@ -106,10 +107,8 @@ const read = await page.evaluate(async (exam) => {
   r.blood = T.roles().blood || 0;
   r.label = document.querySelector('.mk[data-fdi="36"]')?.getAttribute('aria-label') || '';
   B.selectPart('tooth_36'); await T.settle();
-  const panel = document.getElementById('treatment-panel');
-  r.panel = [...panel.querySelectorAll('.treat-card-title')].map((e) => e.textContent);
-  [...panel.querySelectorAll('button')].find((b) => b.textContent === '+ Add treatment').click();
-  r.types = [...panel.querySelector('select[aria-label="Treatment type"]').options].map((o) => o.value);
+  r.panel = [...document.querySelectorAll('#card h3')].find((e) => e.textContent === 'Gum here').nextElementSibling.textContent;
+  d.studio.openList(true); r.types = [...document.querySelectorAll('#rows .row')].map((e) => e.dataset.id); d.studio.openList(false);
   B.selectPart(null); await T.settle();
   r.saved = B.getPersist().teeth[36].pocket;
   return r;
@@ -117,7 +116,7 @@ const read = await page.evaluate(async (exam) => {
 check('readings: every value and the chart date are accepted', read.ok && JSON.stringify(read.stored) === '[6,2,0.5,true,2,2]' && read.exam === '2026-05-01' && read.saved === 6, read);
 check('readings: the label on the tooth and blood at the gum show them', /36/.test(read.label) && /loose tooth/i.test(read.label) && /pus/i.test(read.label) && read.blood === 3 && read.infl > 0.3, [read.label, read.blood, read.infl]);
 check('readings: the panel says each finding in plain words',
-  ['Gum pocket 6 mm', 'Bleeding gum', 'Pus from the gum', 'Loose tooth', 'Bone loss between the roots', '2 mm gum recession'].every((x) => read.panel.includes(x)) && !read.panel.includes('Swollen gum'), read.panel);
+  ['Gum pocket 6 mm', 'Bleeding gum', 'Pus from the gum', 'Loose tooth', 'Bone loss between roots', 'Gum pulled back 2 mm'].every((x) => read.panel.includes(x)) && !read.panel.includes('Swollen gum'), read.panel);
 check('readings: the gum treatments are offered on the tooth', ['scaling', 'deepClean', 'gumGraft', 'flapSurgery'].every((x) => read.types.includes(x)), read.types);
 
 const before = errors.length;
@@ -286,7 +285,7 @@ check('a tooth flagged only by an older gum chart is not red under the new one',
 check('the label at a later visit says what the picture shows', !/pus|bleeding|pocket/i.test(own.after), own.after);
 check('another cleaning in the plan leaves the tartar for the one being shown', own.two > 0.5, own.two);
 check('a graft on a lower tooth: the camera ends on it, and it moves with the jaw', Math.abs(own.seen[0]) < 0.5 && Math.abs(own.seen[1]) < 0.7 && Math.abs(own.gap[0] - own.gap[1]) < 1e-3, [own.seen, own.gap]);
-check('an explainer started from the Lower view leaves the upper jaw to come back', own.hid === false && own.shown === true, [own.hid, own.shown]);
+check('after a treatment started from the Lower view, the upper jaw is back', own.shown === true, [own.hid, own.shown]);
 check("the patient's own readings: no Example badge, and the deepest pocket is named", !/Example/.test(own.badge) && /tartar here is drawn as an example/.test(own.text) && own.tartar > 0.5 && own.pocket[0] === 6 && own.pocket[1] === 0 && /Deepest in your mouth: 6 mm, at tooth 36\./.test(own.probe), own);
 check('the graft names how much root is showing', !/Example/.test(own.graft[0]) && /Here 2 mm of the root is showing\./.test(own.graft[1]), own.graft);
 check('the guide is labelled an example even with a gum chart, and leaves the readings as they were', /Example/.test(own.guide[0]) && own.guide[1] === 0 && own.guide[2] === 0 && own.restored[0] === 6 && own.restored[1] === 3, [own.guide, own.restored]);

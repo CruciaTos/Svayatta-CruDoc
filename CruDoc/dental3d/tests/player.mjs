@@ -35,8 +35,7 @@ const ev = (pg, fn, ...a) => pg.evaluate(fn, ...a);
 await ev(page, () => {
   const d = window.__dental3d;
   d.cameraRig.timeScale = 40;
-  // Movements run by drawn frames (120 ms each), so a slow computer sees every part of them too.
-  const from = performance.now(); performance.now = () => from + window.__frames * 120;
+  d.player.auto = false; d.player.setSpeed(8);
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const sig = () => {
@@ -73,7 +72,7 @@ await ev(page, () => {
       if (cur !== lastFrames) {
         lastFrames = cur;
         stableStart = Date.now();
-      } else if (Date.now() - stableStart >= 1500 && d.flyDone()) {
+      } else if (Date.now() - stableStart >= 700 && d.flyDone()) {
         return true;
       }
     }
@@ -100,7 +99,9 @@ const D3_CASES = [
   ['flapSurgery', {}, { arches: ['upper', 'lower'] }],
 ];
 const d3 = [];
-for (const [type, extra, tr] of D3_CASES) {
+// PART=1/3 plays a third of them, so three can run side by side
+const [part, of] = (process.env.PART || '1/1').split('/').map(Number), cases = D3_CASES.filter((_, i) => i % of === part - 1);
+for (const [type, extra, tr] of cases) {
   d3.push(await ev(page, async (type, extra, tr) => {
     const b = window.App3DBridge;
     const d = window.__dental3d;
@@ -115,7 +116,7 @@ for (const [type, extra, tr] of D3_CASES) {
     b.playExplainer(id);
     const started = d.player.isPlaying;
     await settle();
-    const n = document.querySelectorAll('.explainer-dot').length;
+    const n = window.__dental3d.player.steps.length;
     const fwd = [sig()];
     let settledAll = true;
     for (let k = 1; k < n; k++) { d.player.next(); settledAll = (await settle()) && settledAll; fwd.push(sig()); }
@@ -129,7 +130,7 @@ for (const [type, extra, tr] of D3_CASES) {
 await ev(page, () => window.App3DBridge.loadPreset('healthy'));
 const d3Bad = d3.filter((r) => !r.started || r.steps < 2 || !r.settledAll || r.backDiffs.length || r.closeDiff || !r.camBack || r.playing);
 check('D3: every treatment plays all its steps, steps back exactly, restores the patient on close, and stops rendering when idle',
-  d3.length === 16 && d3Bad.length === 0 && errors.length === 0,
+  d3.length === cases.length && d3Bad.length === 0 && errors.length === 0,
   JSON.stringify({ bad: d3Bad, errors: errors.slice(0, 3) }));
 
 

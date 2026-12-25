@@ -25,7 +25,7 @@ await page.setViewport({ width: 900, height: 640, deviceScaleFactor: 1 });
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-await page.goto(`${BASE}?q=low&compact=1`, { waitUntil: 'load' });
+await page.goto(`${BASE}?q=low`, { waitUntil: 'load' });
 await page.waitForFunction('window.App3DBridge && window.__dental3d', { timeout: 120000 });
 await page.evaluate('window.App3DBridge.ready');
 
@@ -35,6 +35,7 @@ await page.evaluate(() => {
   // Movements run by drawn frames (120 ms each), so a slow computer sees every part of them too.
   const from = performance.now(); performance.now = () => from + window.__frames * 120;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  d.player.auto = false; d.player.setSpeed(3); // steps wait for each other
   const T = window.__t = {
     sleep,
     async settle(max = 30000) {
@@ -91,8 +92,8 @@ await page.evaluate(() => {
       for (const f of d.registry.teeth.keys()) { const t = T.role(f, 'tie'); if (t) ties.add(hex(t)); }
       return { bracket: hex(T.role(11, 'bracket')), ties: [...ties].sort(), wire: hex(T.wire('upper')) };
     },
-    title: () => document.querySelector('.explainer-title').textContent,
-    dots: () => document.querySelectorAll('.explainer-dot').length,
+    title: () => window.__dental3d.player.steps[window.__dental3d.player.currentStep].title,
+    dots: () => window.__dental3d.player.steps.length,
     put(type, arches, extra = {}, more = {}) {
       const B = window.App3DBridge; B.closeExplainer(); B.loadPreset('healthy'); B.selectPart(null);
       B.applyStateSnapshot({ treatments: [{ id: 'o', type, teeth: [], arches, visit: 1, status: 'planned', ...more }], visits: [{ id: 1, label: 'Planned treatment' }], currentVisit: 0, ...extra });
@@ -129,7 +130,7 @@ const braces = await page.evaluate(async () => {
   const T = window.__t, d = window.__dental3d; T.put('braces', ['upper', 'lower']); await T.settle();
   const before = JSON.stringify(d.store.get().teeth), rest = T.off(12);
   window.App3DBridge.playExplainer('o'); await T.settle();
-  const r = { rest, badge: document.querySelector('.explainer-badge').textContent, note: document.querySelector('.explainer-text').textContent, now: T.off(12), kept: JSON.stringify(d.store.get().teeth) === before };
+  const r = { rest, badge: (window.__dental3d.player.example ? 'Example' : ''), note: window.__dental3d.player.steps[window.__dental3d.player.currentStep].text, now: T.off(12), kept: JSON.stringify(d.store.get().teeth) === before };
   r.titles = [T.title()]; r.dots = T.dots(); r.start = T.parts();
   const step = async (fn = T.parts) => { d.player.next(); const frames = await T.film(fn); r.titles.push(T.title()); return frames; };
   r.prep = await step(); r.prepEnd = T.parts();
@@ -174,11 +175,11 @@ const kinds = await page.evaluate(async () => {
   B.playExplainer('o');
   for (let i = 0; i < 4; i++) { d.player.next(); await T.settle(); }
   const tr = () => d.store.get().treatments[0];
-  const press = async (sel) => { document.querySelector(sel).click(); await T.settle(); return { look: T.look(), title: T.title(), material: tr().material, ties: tr().options?.ties || null, swatches: !document.querySelector('.explainer-ties').hidden }; };
+  const press = async (sel) => { sel(); await T.settle(); return { look: T.look(), title: T.title(), material: tr().material, ties: tr().options?.ties || null, swatches: !!document.querySelector('#info .ties') }; };
   r.metal = { look: T.look(), title: T.title() };
-  r.ceramic = await press('.explainer-kinds button[aria-label="Ceramic (tooth-coloured)"]');
-  r.colour = await press('.explainer-kinds button[aria-label="Metal with coloured ties"]');
-  r.blue = await press('.explainer-ties button[aria-label="Blue ties"]');
+  r.ceramic = await press(() => d.player.setKind('bracesCeramic'));
+  r.colour = await press(() => d.player.setKind('bracesColour'));
+  r.blue = await press(() => document.querySelector('#info [data-tie=blue]').click());
   B.closeExplainer(); await T.settle();
   // the app sends the plan again without options; the saved view carries the colour
   const saved = JSON.parse(JSON.stringify(B.getPersist()));
@@ -234,8 +235,8 @@ const bt = await page.evaluate(async () => {
   await step(); r.retButtons = T.parts().button; r.shells = T.tray('upper')?.children.length;
   // switching the kind in the card adds and removes the step
   window.App3DBridge.closeExplainer(); await T.settle(); window.App3DBridge.playExplainer('o'); await T.settle(); d.player.next(); await T.settle();
-  const press = async (label) => { document.querySelector(`.explainer-kinds button[aria-label="${label}"]`).click(); await T.settle(); return [T.dots(), T.title(), d.store.get().treatments[0].material]; };
-  r.toClear = await press('Clear trays'); r.back = await press('Clear trays with small buttons');
+  const press = async (label) => { { const k = document.querySelector('#kind'); k.value = label; k.dispatchEvent(new Event('change', { bubbles: true })); } await T.settle(); return [T.dots(), T.title(), d.store.get().treatments[0].material]; };
+  r.toClear = await press('alignClear'); r.back = await press('alignButtons');
   window.App3DBridge.closeExplainer(); await T.settle(); r.after = T.parts().button === 0 && !T.tray('upper');
   return r;
 });
@@ -254,7 +255,7 @@ const more = await page.evaluate(async () => {
   T.put('braces', ['upper', 'lower'], { teeth: { 41: { shift: { md: 0, bl: 2, v: 0 } }, 46: { present: false } } });
   r.visits = d.store.get().visits.map((v) => v.label);
   B.playExplainer('o'); await T.settle();
-  r.own = [document.querySelector('.explainer-badge').textContent, T.off(41), T.off(12)];
+  r.own = [(window.__dental3d.player.example ? 'Example' : ''), T.off(41), T.off(12)];
   B.closeExplainer(); await T.settle();
   r.visit = [];
   for (let v = 0; v <= 3; v++) { B.applyStateSnapshot({ currentVisit: v }); await T.settle(); r.visit.push([+T.off(41).toFixed(2), !!T.wire('lower'), !!T.role(46, 'bracket')]); }
@@ -269,21 +270,21 @@ check('timeline: on at the start, half way, off and in line at the end; no brack
 
 // ---- added in the viewer with nothing selected, saved and opened again
 const added = await page.evaluate(async () => {
-  const T = window.__t, d = window.__dental3d, B = window.App3DBridge, el = document.getElementById('treatment-panel');
+  const T = window.__t, d = window.__dental3d, B = window.App3DBridge;
   B.loadPreset('healthy'); B.applyStateSnapshot({ treatments: [], visits: [], currentVisit: 0 }); B.selectPart(null); await T.settle();
-  const press = (t) => [...el.querySelectorAll('button')].find((b) => b.textContent === t).click();
-  const choose = (label, v) => { const s = el.querySelector(`select[aria-label="${label}"]`); s.value = v; s.dispatchEvent(new Event('change')); };
-  press('+ Add braces, aligners or gum care');
-  const types = [...el.querySelector('select[aria-label="Treatment type"]').options].map((o) => o.value);
-  choose('Treatment type', 'aligners'); choose('Jaw', 'lower'); press('Save'); await T.settle();
+  // chosen in the library, for the lower jaw, then added to the plan; the app sends it back under its own id
+  d.studio.setMode('treat', { id: 'aligners' });
+  const j = document.querySelector('#jaws'); j.value = 'lower'; j.dispatchEvent(new Event('change', { bubbles: true }));
+  document.querySelector('#give').click(); d.studio.setMode('chart'); await T.settle();
+  const own = d.store.get().treatments[0]; B.applyStateSnapshot({ treatments: [{ ...own, id: 'o2', origin: 'viewer' }] });
   const saved = JSON.parse(JSON.stringify(B.getPersist()));
   B.loadPreset('healthy'); B.applyStateSnapshot({ treatments: [], visits: [], currentVisit: 0 });
   B.applyStateSnapshot({ schema: 1, teeth: {}, treatments: [{ id: 'plan_1', origin: 'chart', type: 'braces', teeth: [], arches: ['upper'], surfaces: [], status: 'planned', visit: 1 }], visits: [{ id: 1, label: 'Planned treatment' }], currentVisit: 0, saved });
   await T.settle();
-  return { types, list: d.store.get().treatments.map((t) => [t.type, t.arches.join()]), rows: el.textContent, plays: B.playExplainer('plan_1') && d.player.isPlaying };
+  return { list: d.store.get().treatments.map((t) => [t.type, t.arches.join()]), rows: document.querySelector('#card').textContent, plays: B.playExplainer('plan_1') && d.player.isPlaying };
 });
 check('whole mouth: aligners added for the lower jaw survive saving and reopening beside the app\'s braces',
-  added.types.join() === 'braces,aligners,scaling,deepClean,flapSurgery' && JSON.stringify(added.list) === JSON.stringify([['braces', 'upper'], ['aligners', 'lower']]) && /Lower jaw/.test(added.rows) && /Upper jaw/.test(added.rows) && added.plays, added);
+  JSON.stringify(added.list) === JSON.stringify([['braces', 'upper'], ['aligners', 'lower']]) && /Lower jaw/.test(added.rows) && /Upper jaw/.test(added.rows) && added.plays, added);
 check('no page errors', !errors.length, errors.slice(0, 3));
 
 await browser.close();

@@ -127,6 +127,7 @@ void main() {
       'surfaces': <String>[],
       'status': 'planned',
       'visit': 1,
+      'name': 'Gum Graft',
     });
     expect(_tooth(s, '31')['status'], 'planned');
   });
@@ -247,6 +248,7 @@ void main() {
       'status',
       'chip',
       'conditions',
+      'chart',
     ]);
     for (final exam in [
       _exam(const {}),
@@ -328,5 +330,41 @@ void main() {
       expect(t['defaultDurationMinutes'], minutes);
       expect(t['requiresToothSelection'], teeth);
     }
+  });
+
+  test('cosmetic and preventive plan items', () {
+    for (final (name, type) in const [
+      ('Veneer', 'veneer'),
+      ('E-max veneer', 'veneer'),
+      ('Fissure sealant', 'sealant'),
+      ('Composite bonding', 'bonding'),
+      ('Teeth whitening', 'whitening'),
+      ('Bleaching (Upper)', 'whitening'),
+      ('Composite filling with bonding agent', 'filling'),
+      ('PFM crown with porcelain veneer', 'crown'),
+      ('Core build-up', null),
+      ('Bonding of brackets', null),
+      ('Internal bleaching', null),
+      ('Veneer repair', null),
+    ]) {
+      expect(DentalChart.viewerTreatmentFor(name), type, reason: name);
+    }
+    final s = buildDental3dSnapshot(
+      [_row('a', '16', 'caries')],
+      plan: [
+        _item('1', 'Gold crown', teeth: ['16']),
+        _item('2', 'Teeth whitening (Upper)'),
+        _item('3', 'Veneer'),
+      ],
+    );
+    expect(_treatments(s).map((t) => [t['type'], t['material'], t['arches']]), [
+      ['crown', 'gold', null],
+      [
+        'whitening',
+        null,
+        ['upper'],
+      ],
+    ]);
+    expect(_tooth(s, '16')['chart'], {'condition': 'caries', 'surfaces': []});
   });
 }

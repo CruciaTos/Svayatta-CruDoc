@@ -29,5 +29,5 @@ html.dark .fit-choose p:not(.fit-bad) { color: #C3CBD7; }
 .fit-btns button:disabled { opacity: 0.45; cursor: default; }
 .fit-go { min-height: 44px; padding: 0 22px; border: 0; border-radius: var(--radius-ctl); background: var(--accent); color: #fff; font-weight: 600; }
 .fit-btns .fit-go { min-height: 40px; }
-.fit-chip { position: absolute; left: 12px; top: 12px; z-index: 3; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-panel); font-size: 12px; color: var(--text-2); }
+.fit-chip { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--soft); }
 .fit-chip button { min-height: 32px; padding: 0 10px; border: 0; background: transparent; color: color-mix(in srgb, var(--accent) 70%, var(--text)); font-weight: 600; }

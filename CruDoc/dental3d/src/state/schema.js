@@ -25,6 +25,7 @@
  * @property {number} loose               0..3 how loose the tooth is
  * @property {number} furcation           0..4 bone loss between the roots
  * @property {Array<{type:string, surfaces?:string[]}>} conditions   ids from CONDITIONS; surfaces from SURFACES
+ * @property {{condition:string|null, surfaces:string[]}|null} chart   what the app's tooth chart says about it, in the app's own words
  */
 
 /**
@@ -54,7 +55,7 @@ export const defaultToothState = () => ({
   present: true, status: 'normal', statusColor: null, shade: null, stain: 0,
   shift: { md: 0, bl: 0, v: 0 }, rotate: { tip: 0, torque: 0, spin: 0 }, scale: { w: 1, h: 1 },
   wear: 0, chip: 0, recession: 0, inflammation: 0, calculus: 0, boneLoss: 0,
-  pocket: 0, bleeding: 0, pus: false, loose: 0, furcation: 0, conditions: [],
+  pocket: 0, bleeding: 0, pus: false, loose: 0, furcation: 0, conditions: [], chart: null,
 });
 
 export const defaultSnapshot = () => ({

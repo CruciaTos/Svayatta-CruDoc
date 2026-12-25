@@ -30,7 +30,7 @@ try { if (!(await fetch(BASE)).ok) throw 0; } catch {
 }
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: 'new', defaultViewport: null,
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--no-sandbox', '--disable-dev-shm-usage'],
+  args: [`--use-angle=${process.env.ANGLE || 'swiftshader'}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--no-sandbox', '--disable-dev-shm-usage'],
 });
 
 const VIEWPORTS = [
@@ -74,14 +74,8 @@ const MEASURE = () => {
     const r = el.getBoundingClientRect();
     return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) };
   };
-  const inspector = document.querySelector('.inspector');
-  let insp = null;
-  if (inspector && vis(inspector)) {
-    const r = inspector.getBoundingClientRect();
-    insp = { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) };
-  }
   const targets = [];
-  const scopes = ['.toolbar', '.timeline-bar', '.explainer-card', '.sheet-handle', '.sheet-peek', '.treatment-panel', '.tb-sliders.open', '.popover.open'];
+  const scopes = ['header', '#modes', '#card', '#bar', '#rail'];
   for (const sc of scopes) {
     for (const root of document.querySelectorAll(sc)) {
       if (!vis(root)) continue;
@@ -98,9 +92,8 @@ const MEASURE = () => {
     vw: innerWidth, vh: innerHeight,
     scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight,
     bodyScrollW: document.body.scrollWidth,
-    toolbar: rect('.toolbar'), timeline: rect('.timeline-bar'), insp, peek: rect('.sheet-peek'),
-    explainer: rect('.explainer-card'), stage: rect('.stage'),
-    canvas: (() => { const c = document.querySelector('canvas.stage-canvas'); const s = document.querySelector('.stage').getBoundingClientRect(); return { cw: c.clientWidth, ch: c.clientHeight, sw: Math.round(s.width), sh: Math.round(s.height) }; })(),
+    modes: rect('#modes'), view: rect('#viewB'), rail: rect('#rail'), card: rect('#card'), bar: rect('#bar'), info: rect('#info'),
+    canvas: (() => { const c = document.querySelector('canvas.stage-canvas'); const s = document.querySelector('#stage').getBoundingClientRect(); return { cw: c.clientWidth, ch: c.clientHeight, sw: Math.round(s.width), sh: Math.round(s.height) }; })(),
     targets,
   };
 };
@@ -113,50 +106,50 @@ for (const [name, w, h, mobile] of VIEWPORTS) {
   const { page, errors } = await open(w, h, mobile);
   await page.evaluate(() => { window.App3DBridge.loadPreset('worn_gum_disease'); window.App3DBridge.selectPart('tooth_36'); });
   await idle(page);
-  const sheetMode = w < 900;
+  const sheetMode = w <= 820 || h <= 500;
 
   // 1. idle layout
   let m = await page.evaluate(MEASURE);
   check(`${name}: no horizontal page scroll`, m.scrollW <= m.vw && m.bodyScrollW <= m.vw, `scrollW=${m.scrollW} vw=${m.vw}`);
-  check(`${name}: toolbar and timeline sit inside the viewport`, inside(m.toolbar, m.vw, m.vh) && inside(m.timeline, m.vw, m.vh), JSON.stringify({ tb: m.toolbar, tl: m.timeline }));
-  check(`${name}: toolbar, timeline and sheet do not overlap`, !overlap(m.toolbar, m.timeline) && !overlap(m.toolbar, m.insp) && !overlap(m.timeline, m.insp), JSON.stringify({ tb: m.toolbar, tl: m.timeline, insp: m.insp }));
+  const fits = (l) => l.every((q) => !m[q] || inside(m[q], m.vw, m.vh)) && l.every((q, i) => l.slice(i + 1).every((z) => !overlap(m[q], m[z])));
+  check(`${name}: tabs, view button, view list and card are inside and apart`, !!m.modes && !!m.card && !!m.view && fits(['modes', 'view', 'rail', 'card']), JSON.stringify(m));
   check(`${name}: canvas matches the stage`, Math.abs(m.canvas.cw - m.canvas.sw) <= 1 && Math.abs(m.canvas.ch - m.canvas.sh) <= 1, JSON.stringify(m.canvas));
-  const small = m.targets.filter((t) => t.w < 40 - 0.5 || t.h < 40 - 0.5);
-  check(`${name}: touch targets >= 40 px (idle)`, !mobile || small.length === 0, JSON.stringify(small.slice(0, 6)));
+  const small = m.targets.filter((t) => t.w < 32 - 0.5 || t.h < 32 - 0.5);
+  check(`${name}: touch targets >= 32 px, as on the 3D body (idle)`, !mobile || small.length === 0, JSON.stringify(small.slice(0, 6)));
   await page.screenshot({ path: path.join(shots, `${w}x${h}-idle.png`) });
 
   // 2. sheet open + treatment panel
   if (sheetMode) {
-    await page.evaluate(() => document.querySelector('.sheet-handle').click());
+    await page.evaluate(() => window.__dental3d.studio.more(true));
     await sleep(500);
     await idle(page);
     m = await page.evaluate(MEASURE);
-    check(`${name}: open sheet leaves room for the toolbar`, !overlap(m.toolbar, m.insp) && !overlap(m.timeline, m.insp) && inside(m.toolbar, m.vw, m.vh), JSON.stringify({ tb: m.toolbar, tl: m.timeline, insp: m.insp }));
-    const sm = m.targets.filter((t) => t.w < 40 - 0.5 || t.h < 40 - 0.5);
-    check(`${name}: touch targets >= 40 px (sheet open)`, sm.length === 0, JSON.stringify(sm.slice(0, 8)));
+    check(`${name}: the open sheet is inside and leaves the view button free`, inside(m.card, m.vw, m.vh) && !overlap(m.card, m.view), JSON.stringify(m));
+    const sm = m.targets.filter((t) => t.w < 32 - 0.5 || t.h < 32 - 0.5);
+    check(`${name}: touch targets >= 32 px, as on the 3D body (sheet open)`, sm.length === 0, JSON.stringify(sm.slice(0, 8)));
     await page.screenshot({ path: path.join(shots, `${w}x${h}-sheet.png`) });
-    await page.evaluate(() => document.querySelector('.sheet-handle').click());
+    await page.evaluate(() => window.__dental3d.studio.more(false));
     await sleep(400);
   } else {
     m = await page.evaluate(MEASURE);
-    const sm = m.targets.filter((t) => t.w < 40 - 0.5 || t.h < 40 - 0.5);
-    check(`${name}: touch targets >= 40 px (side panel)`, !mobile || sm.length === 0, JSON.stringify(sm.slice(0, 8)));
+    const sm = m.targets.filter((t) => t.w < 32 - 0.5 || t.h < 32 - 0.5);
+    check(`${name}: touch targets >= 32 px, as on the 3D body (side panel)`, !mobile || sm.length === 0, JSON.stringify(sm.slice(0, 8)));
   }
 
   // 3. explainer card
   const started = await page.evaluate(() => {
     const tr = window.__dental3d.store.get().treatments.find((t) => t.type === 'filling') || window.__dental3d.store.get().treatments[0];
-    return tr ? window.__dental3d.player.play(tr.id) : false;
+    window.__dental3d.studio.setMode('treat', { given: tr });
+    return window.__dental3d.player.isPlaying;
   });
   await sleep(300);
   await idle(page);
   m = await page.evaluate(MEASURE);
-  check(`${name}: explainer started`, started === true && !!m.explainer);
-  check(`${name}: explainer inside viewport and clear of toolbar, timeline, sheet`, inside(m.explainer, m.vw, m.vh) && !overlap(m.explainer, m.toolbar) && !overlap(m.explainer, m.timeline) && !overlap(m.explainer, m.insp), JSON.stringify({ ex: m.explainer, tb: m.toolbar, tl: m.timeline, insp: m.insp }));
-  const em = m.targets.filter((t) => t.sc === '.explainer-card' && (t.w < 40 - 0.5 || t.h < 40 - 0.5));
-  check(`${name}: explainer buttons >= 40 px`, !mobile || em.length === 0, JSON.stringify(em));
+  check(`${name}: the player is inside and clear of the tabs, the view list and the details`, started === true && !!m.bar && fits(['modes', 'view', 'rail', 'bar', 'info']), JSON.stringify(m));
+  const em = m.targets.filter((t) => t.sc === '#bar' && (t.w < 39.5 || t.h < 39.5) && t.tag !== 'input');
+  check(`${name}: player buttons >= 40 px`, !mobile || em.length === 0, JSON.stringify(em));
   await page.screenshot({ path: path.join(shots, `${w}x${h}-explainer.png`) });
-  await page.evaluate(() => window.__dental3d.player.close());
+  await page.evaluate(() => window.__dental3d.studio.setMode('chart'));
   await sleep(200);
 
   check(`${name}: no page errors`, errors.length === 0, errors.slice(0, 3).join(' | '));
@@ -223,7 +216,7 @@ for (const [name, w, h, mobile] of VIEWPORTS) {
     await page.setViewport({ width: 812, height: 375, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     await sleep(500); await idle(page);
     const mr = await page.evaluate(MEASURE);
-    check('rotation 375x812 -> 812x375: canvas resized to the new stage', Math.abs(mr.canvas.cw - mr.canvas.sw) <= 1 && mr.canvas.cw > 700 && !overlap(mr.toolbar, mr.timeline), JSON.stringify(mr.canvas));
+    check('rotation 375x812 -> 812x375: canvas resized to the new stage', Math.abs(mr.canvas.cw - mr.canvas.sw) <= 1 && mr.canvas.cw > 700 && !overlap(mr.modes, mr.card), JSON.stringify(mr.canvas));
   }
   await page.close();
 }

@@ -8,6 +8,7 @@ import { PRESETS } from '../data/presets.js';
 import { isOrtho, orthoEnd } from '../treatments/effective.js';
 
 export const STATUSES = ['normal', 'flagged', 'planned', 'inProgress', 'completed'];
+const IN_APP = new URLSearchParams(window.location.search).get('app') === '1';
 const VALID_TREATMENT_TYPES = new Set(TREATMENTS.map((t) => t.id));
 
 const clamp = (v, min, max, def = 0) => {
@@ -25,6 +26,7 @@ function sanitizeToothPatch(t, cur = {}) {
   const o = {};
   if ('present' in t) o.present = !!t.present;
   if (STATUSES.includes(t.status)) o.status = t.status;
+  if ('chart' in t) o.chart = t.chart && typeof t.chart === 'object' ? { condition: t.chart.condition || null, surfaces: (t.chart.surfaces || []).map(String) } : null;
   if ('statusColor' in t) o.statusColor = /^#[0-9a-f]{6}$/i.test(t.statusColor || '') ? t.statusColor : null;
   if ('shade' in t) o.shade = t.shade || null;
   if ('stain' in t) o.stain = clamp01(t.stain);
@@ -76,7 +78,7 @@ function sanitizeToothPatch(t, cur = {}) {
 // visits up to the end are added here (`auto`) and taken away again with the treatment.
 function coverOrtho(visits, treatments) {
   const real = visits.filter((v) => !v.auto);
-  const open = treatments.filter((t) => isOrtho(t) && t.status !== 'completed');
+  const open = treatments.filter((t) => isOrtho(t) && t.status !== 'completed' && !t.demo);
   const last = Math.max(0, ...open.map(orthoEnd));
   const starts = new Set(open.map((t) => t.visit ?? 1));
   const out = [...real];
@@ -86,10 +88,22 @@ function coverOrtho(visits, treatments) {
   return out;
 }
 
+// What the chart said about a tooth when this view was saved. The app's chart decides that now, so a finding
+// that was removed there does not stay behind here. `fitted`: a missing tooth can also come from the mouth scan.
+function withoutChart(t, fitted) {
+  const o = { ...t, conditions: [], status: 'normal', chart: null };
+  if (!fitted || t.chart) o.present = true;
+  if (t.chart?.condition === 'fractured' || t.conditions?.some((c) => c.type === 'fracture')) o.chip = 0;
+  if (t.chart?.condition === 'boneLoss') o.boneLoss = 0;
+  return o;
+}
+
 // Single entry point for every state change (UI, picking and the Flutter bridge).
 export function createActions({ store, registry, cameraRig }) {
   const exists = (id) => registry.map.has(id);
   const actions = {
+    // the treatments as they are, while the plan is being played with one visit for each
+    real: null,
     select(id, { fly = false } = {}) {
       if (id !== null && !exists(id)) return false;
       store.set({ selectedId: id });
@@ -120,14 +134,14 @@ export function createActions({ store, registry, cameraRig }) {
     playExplainer: () => false,
     closeExplainer: () => false,
     getPersist() {
-      const s = store.get();
+      const s = store.get(), real = actions.real || s;
       return {
         schema: 1,
         profile: JSON.parse(JSON.stringify(s.profile)),
         teeth: JSON.parse(JSON.stringify(s.teeth)),
-        treatments: JSON.parse(JSON.stringify(s.treatments)),
-        visits: JSON.parse(JSON.stringify(s.visits)),
-        currentVisit: s.currentVisit,
+        treatments: JSON.parse(JSON.stringify(real.treatments.filter((t) => !t.demo))),
+        visits: JSON.parse(JSON.stringify(real.visits)),
+        currentVisit: real.currentVisit,
         gumStyle: s.gumStyle,
       };
     },
@@ -135,41 +149,34 @@ export function createActions({ store, registry, cameraRig }) {
       if (typeof snap === 'string') { try { snap = JSON.parse(snap); } catch { return false; } }
       if (!snap || typeof snap !== 'object') return false;
 
-      if (snap.saved && typeof snap.saved === 'object') {
-        const saved = snap.saved;
-        const current = { ...snap };
-        delete current.saved;
+      if ((snap.saved && typeof snap.saved === 'object') || (IN_APP && 'saved' in snap && snap.teeth)) {
+        const { saved: old, ...now } = snap, saved = old || {};
+        const savedTreatments = Array.isArray(saved.treatments) ? saved.treatments.filter((t) => t && VALID_TREATMENT_TYPES.has(t.type) && !t.demo) : [];
+        const byId = new Map(savedTreatments.map((t) => [t.id, t]));
 
-        const savedTreatments = Array.isArray(saved.treatments)
-          ? saved.treatments.filter((t) => t && VALID_TREATMENT_TYPES.has(t.type))
-          : [];
-        const savedMap = new Map(savedTreatments.map((t) => [t.id, t]));
-
-        actions.applyStateSnapshot(saved);
         // The gum chart belongs to the app, which only sends the teeth it measured: readings of an
         // older chart go, together with the red flag they gave a tooth with nothing else on it.
-        if (saved.profile?.gumExam) {
-          const flagged = (t) => t?.status === 'flagged' && !t.conditions?.length && (t.pocket >= 4 || t.loose > 0 || t.pus || t.furcation > 0 || t.bleeding > 0 || t.recession > 0);
-          actions.applyStateSnapshot({ profile: { gumExam: null }, teeth: Object.fromEntries(FDI_LIST.map((f) => [f, { recession: 0, pocket: 0, bleeding: 0, pus: false, loose: 0, furcation: 0, ...(flagged(saved.teeth?.[f]) ? { status: 'normal' } : {}) }])) });
+        const flagged = (t) => t.status === 'flagged' && !t.conditions?.length && (t.pocket >= 4 || t.loose > 0 || t.pus || t.furcation > 0 || t.bleeding > 0 || t.recession > 0);
+        const profile = { ...store.get().profile, ...saved.profile }, cur = store.get().teeth;
+        const teeth = {};
+        for (const f of FDI_LIST) {
+          let t = saved.teeth?.[f] || (IN_APP ? cur[f] : null);
+          if (t && profile.gumExam) t = { ...t, ...(flagged(t) ? { status: 'normal' } : {}), recession: 0, pocket: 0, bleeding: 0, pus: false, loose: 0, furcation: 0 };
+          if (t && IN_APP) t = withoutChart(t, profile.fitted);
+          t = { ...t, ...now.teeth?.[f] };
+          if (Object.keys(t).length) teeth[f] = t;
         }
 
-        if (Array.isArray(current.treatments)) {
-          const mergedTreatments = current.treatments
-            .filter((t) => t && VALID_TREATMENT_TYPES.has(t.type))
-            .map((t) => {
-              const prev = savedMap.get(t.id);
-              if (!prev) return t;
-              return { ...t, ...('visit' in prev ? { visit: prev.visit } : {}), ...(prev.options ? { options: prev.options } : {}) };
-            });
-          const seenIds = new Set(mergedTreatments.map((t) => t.id));
-          for (const st of savedTreatments) {
-            if (st.origin !== 'chart' && !seenIds.has(st.id)) {
-              mergedTreatments.push(st);
-            }
-          }
-          current.treatments = mergedTreatments;
+        const next = { ...saved, ...now, teeth, profile: { ...saved.profile, ...(profile.gumExam ? { gumExam: null } : {}), ...now.profile } };
+        if (Array.isArray(now.treatments)) {
+          const list = now.treatments.filter((t) => t && VALID_TREATMENT_TYPES.has(t.type)).map((t) => {
+            const was = byId.get(t.id);
+            return was ? { ...t, ...('visit' in was ? { visit: was.visit } : {}), ...(was.options ? { options: was.options } : {}) } : t;
+          });
+          const ids = new Set(list.map((t) => t.id));
+          next.treatments = [...list, ...savedTreatments.filter((t) => t.origin !== 'chart' && !ids.has(t.id))];
         }
-        return actions.applyStateSnapshot(current);
+        return actions.applyStateSnapshot(next);
       }
 
       const patch = {};
@@ -179,7 +186,7 @@ export function createActions({ store, registry, cameraRig }) {
       if (QUALITY_LEVELS.includes(snap.quality)) patch.quality = snap.quality;
       if (snap.gumStyle === 'solid' || snap.gumStyle === 'glass') {
         // In the app every opening starts with real, solid gums: older saved views all say 'glass', which was forced on them.
-        if (new URLSearchParams(window.location.search).get('app') !== '1') patch.gumStyle = snap.gumStyle;
+        if (!IN_APP) patch.gumStyle = snap.gumStyle;
       }
       if ('selectedId' in snap && (snap.selectedId === null || exists(snap.selectedId))) patch.selectedId = snap.selectedId;
       if (snap.layers && typeof snap.layers === 'object') {
@@ -199,7 +206,9 @@ export function createActions({ store, registry, cameraRig }) {
         });
       }
       if (snap.treatments && Array.isArray(snap.treatments)) {
-        patch.treatments = snap.treatments.filter((t) => t && typeof t === 'object' && VALID_TREATMENT_TYPES.has(t.type));
+        patch.treatments = snap.treatments.filter((t) => t && typeof t === 'object' && VALID_TREATMENT_TYPES.has(t.type) && !t.demo);
+        // a treatment that is only being shown stays until the player drops it
+        patch.treatments.push(...store.get().treatments.filter((t) => t.demo));
       }
       if (patch.visits || patch.treatments) {
         patch.visits = coverOrtho(patch.visits ?? store.get().visits, patch.treatments ?? store.get().treatments);

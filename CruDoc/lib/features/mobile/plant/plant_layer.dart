@@ -205,6 +205,19 @@ class _MoneyPlantArtState extends State<MoneyPlantArt>
   }
 }
 
+/// Only leaves of [plant], in daylight. A young plant has shorter vines.
+void paintPlantSprig(
+  Canvas canvas,
+  MoneyPlant plant,
+  DateTime now,
+  PlantSprig sprig,
+) {
+  final full = (plant.stageAt(now) / plantStartStage).clamp(0.35, 1.0);
+  for (final vine in PlantGeometry.sprig(plant.seed, sprig).vines) {
+    paintVine(canvas, vine, vine.length * full, plant.variety);
+  }
+}
+
 /// What every layer draws from.
 @immutable
 class _Scene {

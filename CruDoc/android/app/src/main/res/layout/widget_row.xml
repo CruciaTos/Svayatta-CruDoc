@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="44dp"
+    android:gravity="center_vertical">
+    <ImageView android:id="@+id/w_bar" android:layout_width="4dp" android:layout_height="32dp" android:background="@drawable/widget_bar_booked" android:layout_marginEnd="8dp" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical">
+        <!-- Never seen: keeps the column as wide as the widest time, at any text size. -->
+        <TextView android:layout_width="wrap_content" android:layout_height="0dp" android:textSize="14sp" android:maxLines="1" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:text="@string/widget_widest_time" android:visibility="invisible" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/w_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="@color/widget_label" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" />
+        <TextView android:id="@+id/w_ampm" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_label3" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+        <TextView android:id="@+id/w_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp" android:textColor="@color/widget_label" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/w_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_label2" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" />
+    </LinearLayout>
+    <TextView android:id="@+id/w_pill_now" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" android:textColor="@color/widget_accent_text" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:text="@string/widget_with_you" android:background="@drawable/widget_pill_accent" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:layout_marginStart="8dp" android:visibility="gone" />
+    <TextView android:id="@+id/w_pill_waiting" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" android:textColor="@color/widget_amber_text" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:text="@string/widget_waiting" android:background="@drawable/widget_pill_amber" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:layout_marginStart="8dp" android:visibility="gone" />
+    <TextView android:id="@+id/w_pill_late" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" android:textColor="@color/widget_label2" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:text="@string/widget_late" android:background="@drawable/widget_pill_inset" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:layout_marginStart="8dp" android:visibility="gone" />
+</LinearLayout>

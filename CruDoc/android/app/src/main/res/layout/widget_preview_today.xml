@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_wash"
+    android:clipToOutline="true"
+    android:padding="16dp" android:orientation="vertical">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:minHeight="24dp">
+    <TextView android:id="@+id/w_title" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="16sp" android:textColor="@color/widget_label" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textStyle="bold" android:fontFeatureSettings="tnum" android:layout_weight="1" android:text="@string/widget_today" />
+    <TextView android:id="@+id/w_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_label2" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:paddingStart="8dp"  />
+    <FrameLayout android:id="@+id/w_ring" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginStart="8dp" android:visibility="gone">
+        <ImageView android:id="@+id/w_ring_track" android:layout_width="24dp" android:layout_height="24dp" android:tint="@color/widget_track" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/w_ring_arc" android:layout_width="24dp" android:layout_height="24dp" android:tint="@color/widget_accent" android:importantForAccessibility="no" />
+    </FrameLayout>
+</LinearLayout>
+<LinearLayout 
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="44dp"
+    android:gravity="center_vertical">
+    <ImageView android:layout_width="4dp" android:layout_height="32dp" android:background="@drawable/widget_bar_waiting" android:layout_marginEnd="8dp" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="44sp" android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="@color/widget_label" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:text="@string/widget_preview_time" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_label3" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp" android:textColor="@color/widget_label" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:text="@string/widget_preview_name" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_label2" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:text="@string/widget_preview_detail" />
+    </LinearLayout>
+    
+</LinearLayout>
+<LinearLayout 
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="44dp"
+    android:gravity="center_vertical">
+    <ImageView android:layout_width="4dp" android:layout_height="32dp" android:background="@drawable/widget_bar_booked" android:layout_marginEnd="8dp" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="44sp" android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="@color/widget_label" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:text="@string/widget_preview_time" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_label3" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp" android:textColor="@color/widget_label" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:text="@string/widget_preview_name" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_label2" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:text="@string/widget_preview_detail" />
+    </LinearLayout>
+    
+</LinearLayout>
+</LinearLayout>

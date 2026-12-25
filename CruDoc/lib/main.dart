@@ -25,6 +25,7 @@ import 'package:doctor_management_app/features/dental/dental_features.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
 import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
+import 'package:doctor_management_app/core/services/home_widget_channel.dart';
 import 'package:doctor_management_app/core/services/account_server_check.dart';
 import 'package:doctor_management_app/core/services/app_check_setup.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
@@ -483,6 +484,7 @@ void _followClinic({
         DeviceSessionService.instance.stopSessionMonitoring();
         await DeviceSessionService.instance.clearSessionToken();
         ClinicSession.instance.clear();
+        unawaited(HomeWidgetChannel.clear());
         if (signedInUid != null) {
           // Firestore is shut down only once the clinic's data layer has
           // stopped (the clear above queues that): shutting it down under a

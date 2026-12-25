@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_wash">#C2E6FA</color>
+    <color name="widget_inset">#F1F5F9</color>
+    <color name="widget_track">#E2E8F0</color>
+    <color name="widget_label">#0F172A</color>
+    <color name="widget_label2">#475569</color>
+    <color name="widget_label3">#64748B</color>
+    <color name="widget_separator">#E2E8F0</color>
+    <color name="widget_accent">#3155E0</color>
+    <color name="widget_accent_text">#3155E0</color>
+    <color name="widget_accent_tint">#E5EDFF</color>
+    <color name="widget_amber_text">#B25000</color>
+    <color name="widget_amber_tint">#FFF4E5</color>
+    <color name="widget_ink_text">#2542BD</color>
+    <color name="widget_ink_soft">#D3E0FF</color>
+    <color name="widget_white">#FFFFFF</color>
+    <!-- The same by day and night: the app's tile colours, the sky and money. -->
+    <color name="widget_treat_light">#45CBA6</color>
+    <color name="widget_treat_deep">#1F9C7B</color>
+    <color name="widget_safety_light">#F5AE58</color>
+    <color name="widget_safety_deep">#E08429</color>
+    <color name="widget_story_light">#4FA3F7</color>
+    <color name="widget_story_deep">#2F7FE0</color>
+    <color name="widget_health_light">#EE86AE</color>
+    <color name="widget_health_deep">#D14F84</color>
+    <color name="widget_nerves_light">#EFC050</color>
+    <color name="widget_nerves_deep">#CF9216</color>
+    <color name="widget_range_light">#45C1E0</color>
+    <color name="widget_range_deep">#1E93B8</color>
+    <color name="widget_opinion_light">#7590FA</color>
+    <color name="widget_opinion_deep">#4059D6</color>
+    <color name="widget_sky_dark">#1B4FCB</color>
+    <color name="widget_sky_bright">#3FB4EE</color>
+    <color name="widget_money_dark">#07564A</color>
+    <color name="widget_money_bright">#128C66</color>
+    <color name="widget_money_soft">#D5F5E6</color>
+    <color name="widget_money_bar">#63B79C</color>
+    <color name="widget_gold">#FFCF52</color>
+</resources>

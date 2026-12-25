@@ -456,6 +456,9 @@ String? _mapsUrl(Visit? v) {
       '&query=${Uri.encodeComponent(query)}';
 }
 
+/// The same link for a visit on another day (the home-screen widgets).
+String? homeVisitMapsUrl(Visit v) => _mapsUrl(v);
+
 int _minutesBetween(DateTime from, DateTime to) {
   final m = to.difference(from).inMinutes;
   return m < 0 ? 0 : m;

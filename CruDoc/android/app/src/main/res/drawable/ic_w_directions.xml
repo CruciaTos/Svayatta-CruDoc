@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phosphor Regular "uniEADE". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <path android:fillColor="#FFFFFF" android:pathData="M949 425 245 164Q240 162 235 161Q230 160 224 160Q198 160 179 179Q160 198 160 224Q160 230 161 235Q162 240 164 245Q164 245 164 245.5Q164 246 164 246L425 949Q431 968 447.5 980Q464 992 485 992Q485 992 485 992Q485 992 485 992H486Q508 992 524 979.5Q540 967 546 947L547 946L634 634L947 546Q967 540 979.5 523.5Q992 507 992 485Q992 464 980 448Q968 432 950 425H949ZM599 577Q591 580 585.5 585.5Q580 591 577 599L485 928V927L224 224L928 485Z" />
+</vector>

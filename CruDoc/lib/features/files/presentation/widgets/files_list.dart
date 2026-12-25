@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -17,6 +18,7 @@ import 'package:doctor_management_app/features/files/presentation/widgets/files_
 import 'package:doctor_management_app/features/files/presentation/widgets/files_style.dart';
 import 'package:doctor_management_app/features/files/presentation/widgets/share_drag_stage.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 
 typedef FileEntryTap = void Function(FileEntry entry);
 
@@ -283,8 +285,9 @@ class FilesList extends ConsumerWidget {
     final rows = view.visible;
     final folders = view.folders;
     final thirdLabel = tab == FilesTab.recent ? 'Folder' : 'Added by';
-    final children = <Widget>[
-      _Columns(
+    // Each line is made only when it is near the screen.
+    final lines = <Widget Function()>[
+      () => _Columns(
         height: CruSize.tableHeader,
         name: _header(context, 'Name'),
         patient: _header(context, 'Patient'),
@@ -292,14 +295,16 @@ class FilesList extends ConsumerWidget {
         date: _header(context, 'Added'),
         trailing: const SizedBox.shrink(),
       ),
-      const CruSeparator(),
-      const SizedBox(height: CruSpace.s6),
+      () => const CruSeparator(),
+      () => const SizedBox(height: CruSpace.s6),
     ];
+    // Enough for a phone, and up to the selected row so it can be shown.
+    var first = 20;
     var index = 0;
     void separate(bool hideSeparator) {
       if (index++ == 0) return;
-      children.add(
-        hideSeparator
+      lines.add(
+        () => hideSeparator
             ? const SizedBox(height: 1)
             : const CruSeparator(
                 indent: CruSize.patientTextInset,
@@ -310,30 +315,33 @@ class FilesList extends ConsumerWidget {
 
     for (final f in folders) {
       separate(false);
-      children.add(_FolderRow(entry: f));
+      lines.add(() => _FolderRow(entry: f));
     }
-    if (rows.isEmpty && folders.isEmpty && empty != null) children.add(empty!);
+    if (rows.isEmpty && folders.isEmpty && empty != null) {
+      lines.add(() => empty!);
+    }
     String? prev;
     for (final e in rows) {
       final selected = e.id == selectedId;
       separate(selected || prev == selectedId);
       prev = e.id;
-      final row = _FileRow(
-        entry: e,
-        now: view.now,
-        tab: tab,
-        selected: selected,
-        onTap: () => onTap(e),
-      );
-      children.add(
-        selected && selectedKey != null
+      if (selected) first = math.max(first, lines.length + 4);
+      lines.add(() {
+        final row = _FileRow(
+          entry: e,
+          now: view.now,
+          tab: tab,
+          selected: selected,
+          onTap: () => onTap(e),
+        );
+        return selected && selectedKey != null
             ? KeyedSubtree(key: selectedKey, child: row)
-            : row,
-      );
+            : row;
+      });
     }
     if (rows.isNotEmpty) {
-      children.add(
-        Padding(
+      lines.add(
+        () => Padding(
           padding: const EdgeInsets.fromLTRB(
             CruSpace.s16,
             CruSpace.s14,
@@ -364,9 +372,10 @@ class FilesList extends ConsumerWidget {
         CruSpace.s12,
         CruSpace.s12,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
+      child: LazyRows(
+        count: lines.length,
+        first: first,
+        builder: (_, i) => lines[i](),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/homeopathy/data/materia_medica_data.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/tissue_salts_screen.dart';
@@ -19,7 +20,7 @@ class MateriaMedicaScreen extends StatefulWidget {
 
   static Future<void> open(BuildContext context) => Navigator.of(
     context,
-  ).push(MaterialPageRoute<void>(builder: (_) => const MateriaMedicaScreen()));
+  ).push(CruPageRoute<void>(builder: (_) => const MateriaMedicaScreen()));
 
   @override
   State<MateriaMedicaScreen> createState() => _MateriaMedicaScreenState();
@@ -365,7 +366,7 @@ class MateriaMedicaDetailScreen extends StatelessWidget {
 
   static Future<void> open(BuildContext context, MateriaMedicaEntry entry) =>
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
+        CruPageRoute<void>(
           builder: (_) => MateriaMedicaDetailScreen(entry: entry),
         ),
       );

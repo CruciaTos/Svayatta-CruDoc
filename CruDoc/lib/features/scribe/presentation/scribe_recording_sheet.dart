@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart'
@@ -34,7 +35,7 @@ Future<bool> showScribeFlow(
   String? queueEntryId,
   int? tokenNumber,
 }) async {
-  final note = await showModalBottomSheet<ConsultationNote>(
+  final note = await showCruSheet<ConsultationNote>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

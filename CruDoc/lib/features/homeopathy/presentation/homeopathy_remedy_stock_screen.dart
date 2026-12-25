@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +20,7 @@ class HomeopathyRemedyStockScreen extends ConsumerStatefulWidget {
   const HomeopathyRemedyStockScreen({super.key});
 
   static Future<void> open(BuildContext context) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    CruPageRoute<void>(
       builder: (_) => const HomeopathyRemedyStockScreen(),
     ),
   );

@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/update/models/app_release.dart';
 import 'package:doctor_management_app/core/update/models/update_progress.dart';
 import 'package:doctor_management_app/features/update/controllers/update_controller.dart';
@@ -14,7 +15,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// — [UpdateAvailableDialog]'s "Update now" button opens this sheet
 /// rather than starting the download itself.
 Future<void> showUpdateProgressSheet(BuildContext context, AppRelease release) {
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

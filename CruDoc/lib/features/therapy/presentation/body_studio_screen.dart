@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
@@ -25,6 +26,7 @@ import 'package:doctor_management_app/features/therapy/presentation/supplies_dia
 import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/treatment_safety_view.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/stage_page.dart';
 
 /// The full screen is open. One 3D page at a time: a body inside another page
 /// closes until it comes back.
@@ -126,12 +128,13 @@ Future<void> openBodyStudio(
     );
     return;
   }
+  final theme = Theme.of(context);
   bodyStudioOpen.value = true;
   try {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      StageRoute<void>(
         builder: (_) => Theme(
-          data: Theme.of(context),
+          data: theme,
           child: BodyStudioScreen(patient: patient, visitId: visitId),
         ),
       ),
@@ -536,7 +539,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
   }
 
   Future<void> _pickOnPhone() async {
-    final picked = await showModalBottomSheet<BodySession>(
+    final picked = await showCruSheet<BodySession>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -615,41 +618,34 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
     }
 
     final card = widget.card;
-    final view = card != null
-        ? BodyView(key: card.viewKey, controller: _body, studio: true)
-        : _loaded
-        ? BodyView(controller: _body, studio: true)
-        : ColoredBox(color: c.inset);
+    if (card != null) {
+      final view = BodyView(
+        key: card.viewKey,
+        controller: _body,
+        studio: true,
+      );
+      return _growing(context, card, phone, pad, view);
+    }
 
-    if (card != null) return _growing(context, card, phone, pad, view);
+    final view = ListenableBuilder(
+      listenable: _body,
+      builder: (context, _) => StagePage(
+        ready: _body.ready || _body.error != null,
+        label: 'Preparing 3D view',
+        // On a phone the page draws the way back, once it is there.
+        back: phone ? _back(context) : null,
+        builder: (context, start) => _loaded && start
+            ? BodyView(controller: _body, studio: true)
+            : ColoredBox(color: c.inset),
+      ),
+    );
 
     if (phone) {
       return Scaffold(
         backgroundColor: c.inset,
         // The page keeps its size; the search box is near the top.
         resizeToAvoidBottomInset: false,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            view,
-            // Until the page is up it cannot show its own way back.
-            ListenableBuilder(
-              listenable: _body,
-              builder: (context, _) => _body.ready
-                  ? const SizedBox.shrink()
-                  : Align(
-                      alignment: Alignment.topLeft,
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          left: CruSpace.s10,
-                          top: pad.top + CruSpace.s8,
-                        ),
-                        child: _back(context),
-                      ),
-                    ),
-            ),
-          ],
-        ),
+        body: view,
       );
     }
 

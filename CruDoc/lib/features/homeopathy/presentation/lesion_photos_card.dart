@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_photo_cloud_sync.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
@@ -163,7 +164,7 @@ Future<void> showLesionVisitSheet(
   WidgetRef ref, {
   required String patientId,
   required List<({String key, String label})> known,
-}) => showModalBottomSheet<void>(
+}) => showCruSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
@@ -426,7 +427,7 @@ Future<void> showLesionSeriesSheet(
   BuildContext context,
   LesionSeries series,
   String patientName,
-) => showModalBottomSheet<void>(
+) => showCruSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -22,7 +23,7 @@ class HepCard extends ConsumerWidget {
   void _push(BuildContext context, Widget screen) => Navigator.of(
     context,
     rootNavigator: true,
-  ).push(MaterialPageRoute<void>(builder: (_) => screen));
+  ).push(CruPageRoute<void>(builder: (_) => screen));
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

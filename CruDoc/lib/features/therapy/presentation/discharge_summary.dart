@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:doctor_management_app/core/pdf/data/doc_numbering.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
@@ -51,7 +52,7 @@ Future<bool> shareDischargeSummary(
   WidgetRef ref,
   Patient patient,
 ) async {
-  final note = await showModalBottomSheet<DischargeNote>(
+  final note = await showCruSheet<DischargeNote>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

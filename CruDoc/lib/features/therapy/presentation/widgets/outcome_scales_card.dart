@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -170,7 +171,7 @@ Future<void> pickOutcomeScale(
 ) async {
   final load = await ref.read(outcomeScalesProvider.future);
   if (!context.mounted) return;
-  final chosen = await showModalBottomSheet<ScaleDef>(
+  final chosen = await showCruSheet<ScaleDef>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -271,7 +272,7 @@ Future<void> showOutcomeScaleSheet(
   WidgetRef ref,
   Patient patient,
   ScaleDef scale,
-) => showModalBottomSheet<void>(
+) => showCruSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,

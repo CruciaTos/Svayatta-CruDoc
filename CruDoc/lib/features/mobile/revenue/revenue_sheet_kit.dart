@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/keyboard_inset.dart';
 
 /// A secondary list action: a quiet capsule with an inset fill.
 class RevenueCapsule extends StatelessWidget {
@@ -51,7 +53,7 @@ Future<void> showRevenueSheet(
   required String title,
   required WidgetBuilder builder,
 }) {
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: mobileRoot(context),
     useRootNavigator: true,
     isScrollControlled: true,
@@ -60,10 +62,7 @@ Future<void> showRevenueSheet(
     barrierColor: Colors.black.withValues(alpha: 0.32),
     builder: (sheetContext) {
       final c = sheetContext.cru;
-      return Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-        ),
+      return KeyboardInset(
         child: SafeArea(
           top: false,
           child: Container(

@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/tone_tile.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
@@ -85,7 +86,7 @@ class MedicalPdfPreviewScreen extends ConsumerStatefulWidget {
     }
 
     return Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
+      CruPageRoute<void>(
         builder: (_) => MedicalPdfPreviewScreen(
           documentData: documentData,
           invoice: invoice,
@@ -879,7 +880,7 @@ class _MedicalPdfPreviewScreenState
     required List<DocTemplate> visibleTemplates,
     required DocTemplate selected,
   }) {
-    showModalBottomSheet<void>(
+    showCruSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -922,7 +923,7 @@ class _MedicalPdfPreviewScreenState
     final canWhatsApp = phone.isNotEmpty;
     final selected = _selectedTemplate;
 
-    showModalBottomSheet<void>(
+    showCruSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(

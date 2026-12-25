@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
@@ -42,7 +43,7 @@ class HomeopathyCaseTakingSheet extends ConsumerStatefulWidget {
   }) {
     return Navigator.push<bool>(
       context,
-      MaterialPageRoute(
+      CruPageRoute(
         builder: (_) => HomeopathyCaseTakingSheet(
           patient: patient,
           initialCaseSheet: initialCaseSheet,

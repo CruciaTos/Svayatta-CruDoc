@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 
@@ -60,7 +61,7 @@ Future<T?> openGrowCard<T>(
 }) {
   final look = theme ?? Theme.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
-  final route = PageRouteBuilder<T>(
+  final route = _GrowRoute<T>(
     transitionDuration: CruMotion.of(context, kGrowTime),
     reverseTransitionDuration: CruMotion.of(context, kGrowTime),
     pageBuilder: (_, animation, _) => Theme(
@@ -74,6 +75,14 @@ Future<T?> openGrowCard<T>(
     ),
   );
   return replace ? navigator.pushReplacement(route) : navigator.push(route);
+}
+
+class _GrowRoute<T> extends PageRouteBuilder<T> with PacedRoute<T> {
+  _GrowRoute({
+    required super.pageBuilder,
+    super.transitionDuration,
+    super.reverseTransitionDuration,
+  });
 }
 
 /// How far the card has grown, for the parts of the page inside it.

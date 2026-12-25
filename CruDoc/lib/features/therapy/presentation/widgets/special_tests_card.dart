@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -51,7 +52,7 @@ class SpecialTestsSheet extends ConsumerWidget {
 /// Every special test, with how it is done.
 void openSpecialTests(BuildContext context, Patient patient) =>
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
+      CruPageRoute<void>(
         builder: (_) => SpecialTestsScreen(patient: patient),
       ),
     );

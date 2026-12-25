@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -224,7 +225,7 @@ abstract final class DashboardActions {
       container.read(patientDetailsReturnTabProvider.notifier).state = null;
     }
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
+      CruPageRoute(
         builder: (_) => PatientDetailsScreen(patientId: patient.id),
       ),
     );

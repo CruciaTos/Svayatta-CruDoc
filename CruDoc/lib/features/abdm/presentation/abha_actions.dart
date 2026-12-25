@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/abdm/data/abdm_api.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_flow_dialog.dart';
@@ -134,7 +135,7 @@ Future<void> _addAbha(BuildContext context, Patient p) async {
     );
     if (openExisting == true && context.mounted) {
       Navigator.of(context).push(
-        MaterialPageRoute(
+        CruPageRoute(
           builder: (_) =>
               PatientDetailsScreen(patientId: res.existingPatientId!),
         ),

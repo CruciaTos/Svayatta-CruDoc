@@ -7,6 +7,7 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -91,7 +92,7 @@ Future<void> openPhysio(
   Patient patient, {
   PhysioTab tab = PhysioTab.assess,
 }) => Navigator.of(context, rootNavigator: true).push<void>(
-  MaterialPageRoute(
+  CruPageRoute(
     builder: (_) => Theme(
       data: Theme.of(context),
       child: PhysioScreen(patient: patient, initialTab: tab),
@@ -332,7 +333,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
           ref.read(doctorProfileProvider).value,
           FirebaseAuth.instance.currentUser,
         );
-    void sheet(Widget child) => showModalBottomSheet<void>(
+    void sheet(Widget child) => showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -371,7 +372,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             CruIcons.check,
             'Orthopaedic special tests.',
             () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute<void>(
+              CruPageRoute<void>(
                 builder: (_) => SpecialTestsScreen(patient: p),
               ),
             ),
@@ -387,7 +388,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             CruIcons.search,
             'Browse exercise library.',
             () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute<void>(
+              CruPageRoute<void>(
                 builder: (_) => const ExerciseLibraryScreen(),
               ),
             ),
@@ -450,7 +451,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             CruIcons.arrowUpRight,
             'Pain and daily function over time.',
             () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute<void>(
+              CruPageRoute<void>(
                 builder: (_) => ProgressScreen(patient: p),
               ),
             ),

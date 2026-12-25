@@ -1,4 +1,5 @@
 import 'package:doctor_management_app/core/services/row_undo.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -58,7 +59,7 @@ class _HomeopathyPatientDetailsScreenState
   Future<void> _openNoteEditor() async {
     final controller = TextEditingController(text: _note);
     final c = context.cru;
-    final result = await showModalBottomSheet<String>(
+    final result = await showCruSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

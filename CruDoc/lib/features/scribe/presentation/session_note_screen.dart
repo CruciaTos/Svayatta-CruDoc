@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
@@ -24,7 +25,7 @@ Future<void> openSessionNote(
   Patient? patient,
 }) {
   return Navigator.of(context, rootNavigator: true).push(
-    MaterialPageRoute<void>(
+    CruPageRoute<void>(
       builder: (_) => SessionNoteScreen(note: note, patient: patient),
     ),
   );

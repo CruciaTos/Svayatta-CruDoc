@@ -25,6 +25,7 @@ import 'package:doctor_management_app/features/patients/data/providers/patient_p
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_dialogs.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/stage_page.dart';
 
 // ───────────────────────────── Create / Edit Lab Case Dialog ─────────────────────────────
 
@@ -640,7 +641,7 @@ class _LabCaseEditDialogState extends ConsumerState<LabCaseEditDialog> {
                                   onPressed: () {
                                     if (f.is3dScan) {
                                       Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
+                                        StageRoute<void>(
                                           builder: (_) => ScanViewerScreen(
                                             filePath: f.path,
                                             fileName: f.name,

@@ -14,6 +14,7 @@ import 'package:doctor_management_app/features/patients/domain/patients_models.d
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/identity_header.dart';
 import 'package:doctor_management_app/features/revenue/presentation/session_collect_screen.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
@@ -271,11 +272,11 @@ class _VisitsListState extends ConsumerState<VisitsList> {
     final shownUpcoming = upcoming.where(keep).toList();
     // Past visits by month, newest first.
     final months = <(String, List<Visit>)>[];
+    final thisYear = DateFormat('MMMM');
+    final otherYear = DateFormat('MMMM y');
     for (final v in past.where(keep)) {
       final t = v.scheduledStart;
-      final label = DateFormat(
-        t.year == now.year ? 'MMMM' : 'MMMM y',
-      ).format(t);
+      final label = (t.year == now.year ? thisYear : otherYear).format(t);
       if (months.isEmpty || months.last.$1 != label) {
         months.add((label, [v]));
       } else {
@@ -283,14 +284,18 @@ class _VisitsListState extends ConsumerState<VisitsList> {
       }
     }
 
-    List<Widget> rows(List<Visit> visits, {required bool upcomingSection}) => [
+    // Each line is made only when it is near the screen.
+    List<Widget Function()> rows(
+      List<Visit> visits, {
+      required bool upcomingSection,
+    }) => [
       for (var i = 0; i < visits.length; i++) ...[
         if (i > 0)
-          const CruSeparator(
+          () => const CruSeparator(
             indent: CruSize.visitTextInset,
             endIndent: CruSpace.s12,
           ),
-        GestureDetector(
+        () => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onLongPress: canCollect && _owes(visits[i])
               ? () {
@@ -344,6 +349,15 @@ class _VisitsListState extends ConsumerState<VisitsList> {
     final sections = <(String, List<Visit>, bool)>[
       if (shownUpcoming.isNotEmpty) ('Upcoming', shownUpcoming, true),
       for (final (label, visits) in months) (label, visits, false),
+    ];
+    final lines = <Widget Function()>[
+      for (var i = 0; i < sections.length; i++) ...[
+        () => Padding(
+          padding: EdgeInsets.fromLTRB(12, i == 0 ? 12 : 18, 12, 6),
+          child: DetailsSectionLabel(sections[i].$1),
+        ),
+        ...rows(sections[i].$2, upcomingSection: sections[i].$3),
+      ],
     ];
     final String empty;
     if (total == 0) {
@@ -440,13 +454,11 @@ class _VisitsListState extends ConsumerState<VisitsList> {
                   padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
                   child: Text(empty, style: CruType.text.tint(c.label2)),
                 ),
-              for (var i = 0; i < sections.length; i++) ...[
-                Padding(
-                  padding: EdgeInsets.fromLTRB(12, i == 0 ? 12 : 18, 12, 6),
-                  child: DetailsSectionLabel(sections[i].$1),
-                ),
-                ...rows(sections[i].$2, upcomingSection: sections[i].$3),
-              ],
+              LazyRows(
+                count: lines.length,
+                first: 24,
+                builder: (_, i) => lines[i](),
+              ),
               // The same button where a long list ends.
               if (picking)
                 Padding(

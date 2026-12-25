@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 typedef PhysioTone = TileTone;
@@ -124,7 +125,7 @@ Future<T?> showPhysioForm<T>(
       ),
     );
   }
-  return showModalBottomSheet<T>(
+  return showCruSheet<T>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,

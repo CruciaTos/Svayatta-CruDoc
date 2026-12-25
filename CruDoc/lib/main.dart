@@ -1,4 +1,5 @@
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
@@ -50,8 +51,6 @@ import 'package:doctor_management_app/features/scribe/data/services/scribe_audio
 import 'package:doctor_management_app/features/scribe/presentation/consultation_scribe_launcher.dart';
 import 'package:doctor_management_app/core/theme/cru_theme.dart';
 import 'package:doctor_management_app/features/calendar_sync/calendar_sync_providers.dart';
-import 'package:doctor_management_app/core/ui/ios_style.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_overlay.dart';
 import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor_overlay.dart';
@@ -577,13 +576,8 @@ Future<void> _copyMemberProfile(User user) async {
   }
 }
 
-ThemeData _withIos(ThemeData t) => iosStyle
-    ? t.copyWith(
-        pageTransitionsTheme: const PageTransitionsTheme(
-          builders: {TargetPlatform.iOS: CupertinoPageTransitionsBuilder()},
-        ),
-      )
-    : t;
+ThemeData _withPageMotion(ThemeData t) =>
+    t.copyWith(pageTransitionsTheme: CruPageMotion.theme);
 
 class MoodyDashboardApp extends ConsumerWidget {
   const MoodyDashboardApp({super.key});
@@ -601,8 +595,8 @@ class MoodyDashboardApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       title: 'CruDoc',
       // Starts in Calm Clinical Night (Evening) theme by default, fully toggleable across the app
-      theme: _withIos(CruTheme.day()),
-      darkTheme: _withIos(CruTheme.evening()),
+      theme: _withPageMotion(CruTheme.day()),
+      darkTheme: _withPageMotion(CruTheme.evening()),
       themeMode: isEvening ? ThemeMode.dark : ThemeMode.light,
       routerConfig: appRouter,
       builder: (context, child) {

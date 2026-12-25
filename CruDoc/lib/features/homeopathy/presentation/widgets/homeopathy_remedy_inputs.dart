@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 
@@ -8,7 +9,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens [builder] as the standard rounded bottom sheet.
 Future<T?> showHomeoSheet<T>(BuildContext context, WidgetBuilder builder) {
-  return showModalBottomSheet<T>(
+  return showCruSheet<T>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

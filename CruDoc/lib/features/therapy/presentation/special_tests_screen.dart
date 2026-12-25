@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -12,7 +13,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// Opens the detail page of one special test for [patient].
 void openSpecialTest(BuildContext context, Patient patient, SpecialTest t) =>
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
+      CruPageRoute<void>(
         builder: (_) => SpecialTestDetailScreen(patient: patient, test: t),
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
@@ -48,7 +49,7 @@ Future<void> showSendToColleagueSheet(
   final access = ClinicSession.instance.access;
   final isScopedClinic = access?.clinicalAccessScope == 'assigned';
 
-  await showModalBottomSheet<void>(
+  await showCruSheet<void>(
     context: Navigator.of(context, rootNavigator: true).context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

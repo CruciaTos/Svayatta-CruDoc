@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +14,7 @@ import 'package:doctor_management_app/features/campaigns/presentation/mobile_pos
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 
 /// Campaigns on the phone: how many patients your messages reached, then
 /// every campaign with its delivery. Tap one for its log, a retry of the
@@ -138,13 +141,20 @@ class _MobileCampaignsPageState extends ConsumerState<MobileCampaignsPage> {
               ],
               const SizedBox(height: CruSpace.s16),
               MobileRowGroup(
+                // Rows and their separators take turns, so only the rows
+                // near the screen are built.
                 children: [
-                  for (final x in shown)
-                    _CampaignRow(
-                      campaign: x,
-                      repository: _repo,
-                      dispatchService: _dispatch,
-                    ),
+                  LazyRows(
+                    count: math.max(0, shown.length * 2 - 1),
+                    first: 23,
+                    builder: (_, i) => i.isOdd
+                        ? const CruSeparator(indent: 64)
+                        : _CampaignRow(
+                            campaign: shown[i ~/ 2],
+                            repository: _repo,
+                            dispatchService: _dispatch,
+                          ),
+                  ),
                 ],
               ),
             ],

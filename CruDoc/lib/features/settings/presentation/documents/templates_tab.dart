@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 
@@ -33,6 +34,9 @@ class TemplatesTab extends ConsumerStatefulWidget {
 class _TemplatesTabState extends ConsumerState<TemplatesTab> {
   /// Rendered first pages, by template id and version.
   static final Map<String, _Thumb> _thumbCache = {};
+
+  /// Thumbnails take turns here, so their pages are not all drawn at once.
+  final _renders = _RenderQueue();
 
   void _toast(String msg) {
     if (!mounted) return;
@@ -98,7 +102,10 @@ class _TemplatesTabState extends ConsumerState<TemplatesTab> {
   }
 
   Future<void> _deleteTemplate(DocTemplate t) async {
-    final s = await DocRepository.instance.clinicSettingsOnce();
+    // The tab already watches these: only a tap before they arrive waits.
+    final s =
+        ref.read(clinicDocSettingsProvider).value ??
+        await DocRepository.instance.clinicSettingsOnce();
     final clearedClinicKinds = [
       for (final k in DocKind.values)
         if (s.defaults[k.name] == t.id) k.label,
@@ -174,6 +181,7 @@ class _TemplatesTabState extends ConsumerState<TemplatesTab> {
       clinic: settings,
       doctor: doctorProfile,
       cache: _thumbCache,
+      renders: _renders,
       menu: _menuFor(t),
       onPreview: () => _preview(t),
       onEdit: () => _edit(t),
@@ -383,6 +391,16 @@ class _Thumb {
   final double aspectRatio;
 }
 
+/// Runs one job at a time, in the order asked.
+class _RenderQueue {
+  Future<void> _last = Future<void>.value();
+
+  void add(Future<void> Function() job) {
+    // A job that fails does not hold up the ones behind it.
+    _last = _last.then((_) => job()).catchError((Object _) {});
+  }
+}
+
 /// What a gallery card or row needs to show one template.
 class _TemplateItem {
   const _TemplateItem({
@@ -390,6 +408,7 @@ class _TemplateItem {
     required this.clinic,
     required this.doctor,
     required this.cache,
+    required this.renders,
     required this.menu,
     required this.onPreview,
     required this.onEdit,
@@ -399,6 +418,7 @@ class _TemplateItem {
   final ClinicDocSettings clinic;
   final DoctorDocProfile? doctor;
   final Map<String, _Thumb> cache;
+  final _RenderQueue renders;
   final List<DocMenuItem> menu;
   final VoidCallback onPreview;
   final VoidCallback onEdit;
@@ -450,10 +470,19 @@ class _TemplateThumbState extends State<_TemplateThumb> {
   DocTemplate get _t => widget.item.template;
   String get _key => '${_t.id}:${_t.updatedAt}';
 
+  /// Nothing is drawn until the page has arrived.
+  Future<bool>? _arrival;
+
   @override
   void initState() {
     super.initState();
     _render();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _arrival ??= screenArrived(context);
   }
 
   @override
@@ -465,7 +494,7 @@ class _TemplateThumbState extends State<_TemplateThumb> {
     }
   }
 
-  Future<void> _render() async {
+  void _render() {
     final key = _key;
     final cached = widget.item.cache[key];
     if (cached != null) {
@@ -473,6 +502,18 @@ class _TemplateThumbState extends State<_TemplateThumb> {
       return;
     }
     _thumb = null;
+    widget.item.renders.add(() => _draw(key));
+  }
+
+  Future<void> _draw(String key) async {
+    if (!mounted || key != _key) return;
+    final stays = await _arrival!;
+    if (!stays || !mounted || key != _key) return;
+    final cached = widget.item.cache[key];
+    if (cached != null) {
+      setState(() => _thumb = cached);
+      return;
+    }
 
     try {
       final t = _t;

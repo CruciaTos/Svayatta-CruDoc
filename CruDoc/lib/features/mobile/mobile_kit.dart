@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
@@ -7,7 +8,6 @@ import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/ios_style.dart';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -406,12 +406,12 @@ abstract final class MobileHaptics {
   static void commit() => HapticFeedback.mediumImpact();
 }
 
-/// Pushes [page] over the whole phone screen. Cupertino routes slide in
+/// Pushes [page] over the whole phone screen. It slides in
 /// and can be swiped back from the left edge on every phone.
 Future<T?> pushMobile<T>(BuildContext context, Widget page) => Navigator.of(
   context,
   rootNavigator: true,
-).push<T>(CupertinoPageRoute<T>(builder: (_) => page));
+).push<T>(CruPageRoute<T>(builder: (_) => page));
 
 /// The root navigator's context: dialogs and sheets open from there.
 BuildContext mobileRoot(BuildContext context) =>
@@ -1515,7 +1515,7 @@ Future<void> showMobileActionSheet(
       ],
     );
   }
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: root,
     useRootNavigator: true,
     isScrollControlled: true,

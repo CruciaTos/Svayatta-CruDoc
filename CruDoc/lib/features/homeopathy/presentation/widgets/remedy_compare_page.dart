@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:flutter/material.dart';
 
@@ -31,7 +32,7 @@ class RemedyComparePage extends StatelessWidget {
     MateriaMedicaEntry a,
     MateriaMedicaEntry b,
   ) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    CruPageRoute<void>(
       builder: (_) => RemedyComparePage(a: a, b: b),
     ),
   );

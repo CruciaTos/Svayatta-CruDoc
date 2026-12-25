@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/pdf/presentation/editor/editor_block_view.dart';
 import 'package:doctor_management_app/core/pdf/presentation/editor/template_editor_controller.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Icons the template editor needs that [CruIcons] doesn't have.
@@ -72,7 +73,7 @@ Future<void> showEditorActions(
   required List<EditorAction> actions,
 }) {
   final c = context.cru;
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     useSafeArea: true,
     backgroundColor: c.surface,

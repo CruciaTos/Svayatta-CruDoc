@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import 'package:doctor_management_app/features/campaigns/data/providers/campaign
 import 'package:doctor_management_app/features/campaigns/data/services/campaign_audience_helper.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/campaign_dispatch_service.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/whatsapp_campaign_service.dart';
+import 'package:doctor_management_app/shared/widgets/keyboard_inset.dart';
 
 /// Touch-friendly Campaign composer bottom sheet modal.
 /// Fully respects CruColors day/evening (light/dark) theme.
@@ -36,14 +38,17 @@ class MobilePostCampaignSheet extends ConsumerStatefulWidget {
     CampaignCategory? initialCategory,
     VoidCallback? onCampaignPublished,
   }) {
-    return showModalBottomSheet<bool>(
+    // One instance: without a safe area the route rebuilds on every keyboard
+    // frame, and a fresh widget each time would rebuild the whole form.
+    final sheet = MobilePostCampaignSheet(
+      initialCategory: initialCategory,
+      onCampaignPublished: onCampaignPublished,
+    );
+    return showCruSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => MobilePostCampaignSheet(
-        initialCategory: initialCategory,
-        onCampaignPublished: onCampaignPublished,
-      ),
+      builder: (_) => sheet,
     );
   }
 
@@ -207,45 +212,45 @@ class _MobilePostCampaignSheetState
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final c = _c;
 
-    return Container(
-      height: MediaQuery.sizeOf(context).height * 0.90,
-      margin: EdgeInsets.only(bottom: bottomInset),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        children: [
-          // Drag Handle
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              decoration: BoxDecoration(
-                color: c.separator,
-                borderRadius: BorderRadius.circular(999),
+    return KeyboardInset(
+      child: Container(
+        height: MediaQuery.sizeOf(context).height * 0.90,
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          children: [
+            // Drag Handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                decoration: BoxDecoration(
+                  color: c.separator,
+                  borderRadius: BorderRadius.circular(999),
+                ),
               ),
             ),
-          ),
 
-          // Header
-          _buildSheetHeader(c),
-          Divider(height: 1, color: c.separator),
+            // Header
+            _buildSheetHeader(c),
+            Divider(height: 1, color: c.separator),
 
-          // Body Step
-          Expanded(
-            child: _isLoadingPatients
-                ? Center(child: CircularProgressIndicator(color: c.accent))
-                : _buildStepBody(c),
-          ),
+            // Body Step
+            Expanded(
+              child: _isLoadingPatients
+                  ? Center(child: CircularProgressIndicator(color: c.accent))
+                  : _buildStepBody(c),
+            ),
 
-          // Footer Actions
-          _buildFooter(c),
-        ],
+            // Footer Actions
+            _buildFooter(c),
+          ],
+        ),
       ),
     );
   }

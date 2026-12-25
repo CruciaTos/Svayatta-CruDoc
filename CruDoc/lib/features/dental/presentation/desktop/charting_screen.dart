@@ -8,6 +8,7 @@ import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/files/presentation/patient_files_card.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -72,7 +73,7 @@ Future<void> openCharting(
       ? ChartingTab.records
       : tab;
   return Navigator.of(context, rootNavigator: true).push<void>(
-    MaterialPageRoute(
+    CruPageRoute(
       builder: (_) => Theme(
         data: Theme.of(context),
         child: ChartingScreen(patient: patient, initialTab: initialTab),
@@ -590,7 +591,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
           ref.read(doctorProfileProvider).value,
           FirebaseAuth.instance.currentUser,
         );
-    void sheet(Widget child) => showModalBottomSheet<void>(
+    void sheet(Widget child) => showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -602,7 +603,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
     ];
 
     // Phone: the teeth that need care, one tap from the quiet pill.
-    void openNeedsCare() => showModalBottomSheet<void>(
+    void openNeedsCare() => showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1742,7 +1743,7 @@ class ChartPhoneMenu extends StatelessWidget {
 /// Bottom sheet to switch patients from a phone chart screen.
 Future<void> showChartSwitchPatientSheet(BuildContext context, Widget picker) {
   final c = context.cru;
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

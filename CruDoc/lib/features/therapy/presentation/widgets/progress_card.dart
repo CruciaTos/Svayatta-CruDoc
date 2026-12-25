@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -39,7 +40,7 @@ class ProgressCard extends ConsumerWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(CruRadius.control),
         onTap: () => Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
+          CruPageRoute<void>(
             builder: (_) => ProgressScreen(patient: patient),
           ),
         ),

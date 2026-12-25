@@ -1,4 +1,5 @@
 import 'package:doctor_management_app/core/config/money_tracking.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -683,7 +684,7 @@ class _PlanSectionState extends ConsumerState<_PlanSection> {
         expand: true,
         onPressed: () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => const SubscriptionBillingPage()),
+          CruPageRoute(builder: (_) => const SubscriptionBillingPage()),
         ),
       ),
       if (isCancelled || isActive)
@@ -798,10 +799,37 @@ class _AccountsDevicesSection extends StatelessWidget {
 // DEVICES
 // =============================================================================
 
-class _DevicesSection extends StatelessWidget {
+class _DevicesSection extends StatefulWidget {
   const _DevicesSection({required this.user});
 
   final User? user;
+
+  @override
+  State<_DevicesSection> createState() => _DevicesSectionState();
+}
+
+class _DevicesSectionState extends State<_DevicesSection> {
+  /// Kept so a rebuild doesn't listen all over again.
+  Stream<List<DeviceSession>>? _sessions;
+
+  @override
+  void initState() {
+    super.initState();
+    _listen();
+  }
+
+  @override
+  void didUpdateWidget(_DevicesSection old) {
+    super.didUpdateWidget(old);
+    if (old.user?.uid != widget.user?.uid) _listen();
+  }
+
+  void _listen() {
+    final uid = widget.user?.uid;
+    _sessions = uid == null
+        ? null
+        : DeviceSessionService.instance.watchActiveSessions(uid);
+  }
 
   Future<void> _revoke(BuildContext context, DeviceSession s) async {
     final ok = await _confirm(
@@ -841,12 +869,13 @@ class _DevicesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final uid = user?.uid;
+    final uid = widget.user?.uid;
     if (uid == null) {
       return const SizedBox.shrink();
     }
     return StreamBuilder<List<DeviceSession>>(
-      stream: DeviceSessionService.instance.watchActiveSessions(uid),
+      key: ValueKey(uid),
+      stream: _sessions,
       builder: (context, snapshot) {
         final sessions =
             (snapshot.data ?? const <DeviceSession>[])

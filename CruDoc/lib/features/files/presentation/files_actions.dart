@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:io';
@@ -33,6 +34,7 @@ import 'package:doctor_management_app/features/scan/data/scan_capture.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
 import 'package:doctor_management_app/features/files/presentation/send_sheet.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/stage_page.dart';
 
 /// What the Files screen and the patient's Files card can do. Dialogs open
 /// from the root navigator, like the other screens' actions.
@@ -92,7 +94,7 @@ abstract final class FilesActions {
     if (PatientFileTypes.isViewableImage(file.contentType) ||
         file.contentType == 'application/pdf') {
       await navigator.push(
-        MaterialPageRoute<void>(
+        CruPageRoute<void>(
           builder: (_) => FileViewerPage(file: file, patientName: patientName),
         ),
       );
@@ -127,7 +129,7 @@ abstract final class FilesActions {
           !kIsWeb &&
           context.mounted) {
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(
+          StageRoute<void>(
             builder: (_) => ScanViewerScreen(
               filePath: local.path,
               fileName: file.name,

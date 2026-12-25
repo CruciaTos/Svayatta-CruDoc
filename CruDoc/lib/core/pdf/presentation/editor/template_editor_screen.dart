@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/tone_tile.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
@@ -69,7 +70,7 @@ class TemplateEditorScreen extends ConsumerStatefulWidget {
 
     if (!context.mounted) return false;
     return Navigator.of(context).push<bool>(
-      MaterialPageRoute(
+      CruPageRoute(
         builder: (_) => TemplateEditorScreen(initialTemplate: target),
       ),
     );
@@ -350,7 +351,7 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
     double heightFactor = 0.62,
   }) {
     final c = context.cru;
-    return showModalBottomSheet<void>(
+    return showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/calendar_sync/calendar_sync_providers.dart';
 import 'package:doctor_management_app/features/calendar_sync/calendar_sync_service.dart';
@@ -30,7 +31,7 @@ class ConnectCalendarSheet extends ConsumerStatefulWidget {
         ),
       );
     }
-    return showModalBottomSheet<void>(
+    return showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

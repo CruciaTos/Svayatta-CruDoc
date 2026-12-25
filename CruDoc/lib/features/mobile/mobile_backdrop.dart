@@ -469,11 +469,19 @@ class _DotsBackdropState extends State<_DotsBackdrop>
   /// while a touch effect plays.
   final _time = ValueNotifier<double>(0);
 
-  /// Where the clock stood when the ticker last started, so a restart
-  /// (after animations were off) carries on instead of freezing.
-  double _base = 0;
+  /// The clock, which stands still while a screen slides in or out, so the
+  /// slide has the phone to itself, and while animations are off.
+  double _clock = 0;
+  Duration _last = Duration.zero;
+  Animation<double>? _in, _out;
+  bool get _sliding =>
+      (_in?.isAnimating ?? false) || (_out?.isAnimating ?? false);
+
   late final Ticker _ticker = createTicker((elapsed) {
-    final t = _base + elapsed.inMilliseconds / 1000;
+    final passed = elapsed - _last;
+    _last = elapsed;
+    if (_sliding) return;
+    final t = _clock += passed.inMicroseconds / Duration.microsecondsPerSecond;
     // About 15 steps a second at rest, 30 while a touch effect plays.
     if (t - _time.value >= (_fx.busy ? 0.033 : 0.066)) _time.value = t;
   });
@@ -481,12 +489,15 @@ class _DotsBackdropState extends State<_DotsBackdrop>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    _in = route?.animation;
+    _out = route?.secondaryAnimation;
     // Still, and no touch effects, for people who turn animations off.
     final still = MediaQuery.disableAnimationsOf(context);
     _fx.enabled = !still;
     if (still && _ticker.isActive) _ticker.stop();
     if (!still && !_ticker.isActive) {
-      _base = _time.value;
+      _last = Duration.zero;
       _ticker.start();
     }
   }

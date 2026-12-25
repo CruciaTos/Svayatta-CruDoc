@@ -4,6 +4,7 @@ import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/ui/tone_tile.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
@@ -47,7 +48,7 @@ class IntraoralCameraScreen extends StatefulWidget {
 
   static Future<void> open(BuildContext context, Patient patient) =>
       Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute<void>(
+        CruPageRoute<void>(
           fullscreenDialog: true,
           builder: (_) => IntraoralCameraScreen(patient: patient),
         ),
@@ -262,7 +263,7 @@ class _IntraoralCameraScreenState extends State<IntraoralCameraScreen> {
 
   Future<void> _editShot(int index) async {
     final s = _shots[index];
-    final action = await showModalBottomSheet<String>(
+    final action = await showCruSheet<String>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(

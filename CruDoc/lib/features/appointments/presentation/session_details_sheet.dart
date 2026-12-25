@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
@@ -25,6 +26,7 @@ import 'package:doctor_management_app/features/scribe/presentation/prescription_
 import 'package:doctor_management_app/features/appointments/presentation/desktop_session_details_dialog.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
+import 'package:doctor_management_app/shared/widgets/keyboard_inset.dart';
 export 'package:doctor_management_app/features/appointments/presentation/desktop_session_details_dialog.dart';
 
 /// Opens the session-details bottom sheet for [vw].
@@ -40,7 +42,7 @@ Future<void> showSessionDetailsSheet(
   if (usesDesktopLayout(context)) {
     return showDesktopSessionDetailsDialog(context, vw);
   }
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -263,7 +265,6 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     // Follow the visit: a stage changed here or anywhere else shows at once.
     ref.listen(visitsForPatientProvider(_visit.patientId), (_, next) {
       for (final v in next.value ?? const <Visit>[]) {
@@ -279,197 +280,199 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
     final patient = _patient;
     final isPaid = _visit.isPaid;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: CruSpace.s24,
-        right: CruSpace.s24,
-        top: CruSpace.s16,
-        bottom: CruSpace.s24 + bottomInset,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: c.label3,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: CruSpace.s20),
-            Text(
-              _isVisitation ? 'Visitation' : 'Appointment',
-              style: CruType.caption.tint(c.label3),
-            ),
-            const SizedBox(height: CruSpace.s2),
-            Text(
-              patient?.fullName ?? 'Unknown patient',
-              style: CruType.title2.tint(c.label),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: CruSpace.s12),
-            Wrap(
-              spacing: CruSpace.s8,
-              runSpacing: CruSpace.s8,
-              children: [
-                if (patient != null)
-                  _InfoPill(
-                    icon: PhosphorIconsRegular.user,
-                    label: '${patient.gender}, ${patient.age} yrs',
+    return KeyboardInset(
+      extra: CruSpace.s24,
+      child: Padding(
+        padding: const EdgeInsets.only(
+          left: CruSpace.s24,
+          right: CruSpace.s24,
+          top: CruSpace.s16,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: c.label3,
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                _InfoPill(
-                  icon: isPaid
-                      ? PhosphorIconsRegular.checkCircle
-                      : PhosphorIconsRegular.warningCircle,
-                  iconColor: isPaid ? c.green : c.amber,
-                  label: isPaid ? 'Paid' : 'Payment Pending',
                 ),
-              ],
-            ),
-            const SizedBox(height: CruSpace.s20),
-            VisitStageControl(visit: _visit),
-            const SizedBox(height: CruSpace.s20),
-            // One card: when, how long, the phone, and the WhatsApp state.
-            Container(
-              decoration: BoxDecoration(
-                color: c.inset,
-                borderRadius: BorderRadius.circular(CruRadius.card),
               ),
-              child: Column(
+              const SizedBox(height: CruSpace.s20),
+              Text(
+                _isVisitation ? 'Visitation' : 'Appointment',
+                style: CruType.caption.tint(c.label3),
+              ),
+              const SizedBox(height: CruSpace.s2),
+              Text(
+                patient?.fullName ?? 'Unknown patient',
+                style: CruType.title2.tint(c.label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: CruSpace.s12),
+              Wrap(
+                spacing: CruSpace.s8,
+                runSpacing: CruSpace.s8,
                 children: [
-                  _DetailRow(
-                    icon: CruIcons.calendar,
-                    text: DateFormat(
-                      'EEEE, d MMM yyyy',
-                    ).format(_visit.scheduledStart),
+                  if (patient != null)
+                    _InfoPill(
+                      icon: PhosphorIconsRegular.user,
+                      label: '${patient.gender}, ${patient.age} yrs',
+                    ),
+                  _InfoPill(
+                    icon: isPaid
+                        ? PhosphorIconsRegular.checkCircle
+                        : PhosphorIconsRegular.warningCircle,
+                    iconColor: isPaid ? c.green : c.amber,
+                    label: isPaid ? 'Paid' : 'Payment Pending',
                   ),
-                  const _RowDivider(),
-                  _DetailRow(
-                    icon: CruIcons.clock,
-                    text:
-                        '${DateFormat('h:mm a').format(_visit.scheduledStart)} – '
-                        '${DateFormat('h:mm a').format(_visit.scheduledEnd)}'
-                        ' · ${_visit.durationMinutes} min',
-                  ),
-                  const _RowDivider(),
-                  _DetailRow(
-                    icon: CruIcons.phone,
-                    text: (patient?.phone.trim().isNotEmpty ?? false)
-                        ? patient!.phone.trim()
-                        : 'No phone number on file',
-                    muted: !(patient?.phone.trim().isNotEmpty ?? false),
-                    onTap: (patient?.phone.trim().isNotEmpty ?? false)
-                        ? _callPatient
-                        : null,
-                    trailing: (patient?.phone.trim().isNotEmpty ?? false)
-                        ? CruIcon(
-                            CruIcons.chevronRight,
-                            size: 16,
-                            strokeWidth: 2,
-                            color: c.label3,
-                          )
-                        : null,
-                  ),
-                  const _RowDivider(),
-                  _WhatsAppNotificationSection(visit: _visit, patient: patient),
                 ],
               ),
-            ),
-
-            if (_isVisitation) ...[
               const SizedBox(height: CruSpace.s20),
-              const _SectionLabel(text: 'Location'),
+              VisitStageControl(visit: _visit),
+              const SizedBox(height: CruSpace.s20),
+              // One card: when, how long, the phone, and the WhatsApp state.
+              Container(
+                decoration: BoxDecoration(
+                  color: c.inset,
+                  borderRadius: BorderRadius.circular(CruRadius.card),
+                ),
+                child: Column(
+                  children: [
+                    _DetailRow(
+                      icon: CruIcons.calendar,
+                      text: DateFormat(
+                        'EEEE, d MMM yyyy',
+                      ).format(_visit.scheduledStart),
+                    ),
+                    const _RowDivider(),
+                    _DetailRow(
+                      icon: CruIcons.clock,
+                      text:
+                          '${DateFormat('h:mm a').format(_visit.scheduledStart)} – '
+                          '${DateFormat('h:mm a').format(_visit.scheduledEnd)}'
+                          ' · ${_visit.durationMinutes} min',
+                    ),
+                    const _RowDivider(),
+                    _DetailRow(
+                      icon: CruIcons.phone,
+                      text: (patient?.phone.trim().isNotEmpty ?? false)
+                          ? patient!.phone.trim()
+                          : 'No phone number on file',
+                      muted: !(patient?.phone.trim().isNotEmpty ?? false),
+                      onTap: (patient?.phone.trim().isNotEmpty ?? false)
+                          ? _callPatient
+                          : null,
+                      trailing: (patient?.phone.trim().isNotEmpty ?? false)
+                          ? CruIcon(
+                              CruIcons.chevronRight,
+                              size: 16,
+                              strokeWidth: 2,
+                              color: c.label3,
+                            )
+                          : null,
+                    ),
+                    const _RowDivider(),
+                    _WhatsAppNotificationSection(visit: _visit, patient: patient),
+                  ],
+                ),
+              ),
+
+              if (_isVisitation) ...[
+                const SizedBox(height: CruSpace.s20),
+                const _SectionLabel(text: 'Location'),
+                const SizedBox(height: CruSpace.s10),
+                _LocationInfo(
+                  address: _visit.address,
+                  latitude: _visit.latitude,
+                  longitude: _visit.longitude,
+                  onOpenMaps: _openMaps,
+                ),
+              ],
+
+              const SizedBox(height: CruSpace.s24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const _SectionLabel(text: 'Session note'),
+                  CruCapsuleButton(
+                    label: 'AI Voice Scribe',
+                    icon: CruIcons.mic,
+                    kind: CruCapsuleKind.inset,
+                    onPressed: _openScribe,
+                  ),
+                ],
+              ),
               const SizedBox(height: CruSpace.s10),
-              _LocationInfo(
-                address: _visit.address,
-                latitude: _visit.latitude,
-                longitude: _visit.longitude,
-                onOpenMaps: _openMaps,
+              _buildNoteField(),
+              const SizedBox(height: CruSpace.s24),
+              const _SectionLabel(text: 'Documents'),
+              const SizedBox(height: CruSpace.s10),
+              Row(
+                children: [
+                  Expanded(
+                    child: CruButton(
+                      label: 'Generate bill',
+                      kind: CruButtonKind.inset,
+                      expand: true,
+                      onPressed: () {
+                        showDesktopCreateInvoiceDialog(
+                          context,
+                          initialPatient: _patient,
+                          attendingDoctorUid: _visit.attendingDoctorUid.isNotEmpty
+                              ? _visit.attendingDoctorUid
+                              : null,
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: CruSpace.s8),
+                  Expanded(
+                    child: CruButton(
+                      label: 'Generate Rx',
+                      kind: CruButtonKind.inset,
+                      expand: true,
+                      onPressed: () {
+                        final profile = ref.read(doctorProfileProvider).value;
+                        final user = FirebaseAuth.instance.currentUser;
+                        final cfg = DoctorLetterheadConfig.fromProfileData(
+                          profile,
+                          user,
+                        );
+                        showCruSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (_) => PrescriptionGenerationSheet(
+                            letterheadConfig: cfg,
+                            initialVisit: _visit,
+                            initialPatient: _patient,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: CruSpace.s20),
+              Center(
+                child: TextButton(
+                  onPressed: _deleteVisit,
+                  style: TextButton.styleFrom(foregroundColor: c.redText),
+                  child: Text(
+                    'Delete appointment',
+                    style: CruType.row.tint(c.redText),
+                  ),
+                ),
               ),
             ],
-
-            const SizedBox(height: CruSpace.s24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const _SectionLabel(text: 'Session note'),
-                CruCapsuleButton(
-                  label: 'AI Voice Scribe',
-                  icon: CruIcons.mic,
-                  kind: CruCapsuleKind.inset,
-                  onPressed: _openScribe,
-                ),
-              ],
-            ),
-            const SizedBox(height: CruSpace.s10),
-            _buildNoteField(),
-            const SizedBox(height: CruSpace.s24),
-            const _SectionLabel(text: 'Documents'),
-            const SizedBox(height: CruSpace.s10),
-            Row(
-              children: [
-                Expanded(
-                  child: CruButton(
-                    label: 'Generate bill',
-                    kind: CruButtonKind.inset,
-                    expand: true,
-                    onPressed: () {
-                      showDesktopCreateInvoiceDialog(
-                        context,
-                        initialPatient: _patient,
-                        attendingDoctorUid: _visit.attendingDoctorUid.isNotEmpty
-                            ? _visit.attendingDoctorUid
-                            : null,
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(width: CruSpace.s8),
-                Expanded(
-                  child: CruButton(
-                    label: 'Generate Rx',
-                    kind: CruButtonKind.inset,
-                    expand: true,
-                    onPressed: () {
-                      final profile = ref.read(doctorProfileProvider).value;
-                      final user = FirebaseAuth.instance.currentUser;
-                      final cfg = DoctorLetterheadConfig.fromProfileData(
-                        profile,
-                        user,
-                      );
-                      showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (_) => PrescriptionGenerationSheet(
-                          letterheadConfig: cfg,
-                          initialVisit: _visit,
-                          initialPatient: _patient,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: CruSpace.s20),
-            Center(
-              child: TextButton(
-                onPressed: _deleteVisit,
-                style: TextButton.styleFrom(foregroundColor: c.redText),
-                child: Text(
-                  'Delete appointment',
-                  style: CruType.row.tint(c.redText),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

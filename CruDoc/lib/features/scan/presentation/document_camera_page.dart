@@ -13,6 +13,7 @@ import 'package:sensors_plus/sensors_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/scan/data/camera_steady.dart';
 import 'package:doctor_management_app/features/scan/data/docscan/corner_set.dart';
@@ -91,7 +92,7 @@ class DocumentCameraPage extends StatefulWidget {
     int initialMode = 0,
   }) async {
     final result = await Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<CameraScanResult>(
+      CruPageRoute<CameraScanResult>(
         fullscreenDialog: true,
         builder: (_) => DocumentCameraPage(
           maxPages: maxPages,

@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/abdm/domain/abha_input.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_flow_dialog.dart';
@@ -24,6 +25,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_field_mentions.dart';
 import 'package:doctor_management_app/features/voice/presentation/ai_blur_reveal.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
+import 'package:doctor_management_app/shared/widgets/keyboard_inset.dart';
 export 'package:doctor_management_app/features/patients/presentation/desktop_add_edit_patient_dialog.dart';
 
 // ==============================================================================
@@ -903,7 +905,7 @@ Future<bool?> showAddPatientSheet(
       onCreated: onCreated,
     );
   }
-  return showModalBottomSheet<bool>(
+  return showCruSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -929,7 +931,7 @@ Future<bool?> showEditPatientSheet(
       repository: repository,
     );
   }
-  return showModalBottomSheet<bool>(
+  return showCruSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -1063,10 +1065,7 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
           ),
         ),
         child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(context).bottom,
-            ),
+          child: KeyboardInset(
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.9,
@@ -1243,10 +1242,7 @@ class _EditPatientSheetState extends State<EditPatientSheet> {
           ),
         ),
         child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(context).bottom,
-            ),
+          child: KeyboardInset(
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.9,

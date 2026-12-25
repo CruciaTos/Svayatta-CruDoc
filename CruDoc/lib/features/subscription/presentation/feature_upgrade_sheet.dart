@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -22,11 +23,11 @@ class FeatureUpgradeSheet extends StatefulWidget {
     if (!storePurchasesAllowed) {
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => const SubscriptionBillingPage()),
+        CruPageRoute(builder: (_) => const SubscriptionBillingPage()),
       );
       return Future.value();
     }
-    return showModalBottomSheet<void>(
+    return showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -84,7 +85,7 @@ class _FeatureUpgradeSheetState extends State<FeatureUpgradeSheet> {
       Navigator.pop(context);
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => const SubscriptionBillingPage()),
+        CruPageRoute(builder: (_) => const SubscriptionBillingPage()),
       );
       return;
     }

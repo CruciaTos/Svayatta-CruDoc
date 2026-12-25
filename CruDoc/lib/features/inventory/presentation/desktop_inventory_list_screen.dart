@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1663,7 +1664,7 @@ List<MedicationData> _watchMedications(WidgetRef ref) =>
 void _pushMedicineDetail(BuildContext context, MedicineModel medicine) {
   Navigator.push(
     context,
-    MaterialPageRoute(builder: (_) => MedicineDetailScreen(medicine: medicine)),
+    CruPageRoute(builder: (_) => MedicineDetailScreen(medicine: medicine)),
   );
 }
 

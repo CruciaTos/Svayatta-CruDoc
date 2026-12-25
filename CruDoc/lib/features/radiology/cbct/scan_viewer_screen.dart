@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_device.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_poster_layer.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_server.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens one surface mesh in 3D: an intraoral scan, a lab design or a model
@@ -48,6 +49,9 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
   String? _token;
   String? _error;
   bool _started = false;
+
+  /// The 3D page waits for the screen to arrive: starting it holds the app up.
+  late final Future<bool> _arrived;
   bool _shown = false;
   Color? _background;
 
@@ -78,6 +82,7 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
         if (mounted) setState(() => _background = c);
       }));
       final opened = await CbctServer.instance.openMesh(file);
+      await _arrived;
       if (!mounted) {
         CbctServer.instance.revoke(opened.token);
         return;
@@ -140,6 +145,7 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
     }
     if (!_started) {
       _started = true;
+      _arrived = screenArrived(context);
       unawaited(_load());
     }
     final error = _error;

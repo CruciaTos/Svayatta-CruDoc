@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/todos/data/todo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/config/money_tracking.dart';
@@ -75,7 +76,7 @@ Future<void> showAdvisorPanel(BuildContext context, Widget child) {
       ),
     );
   }
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,

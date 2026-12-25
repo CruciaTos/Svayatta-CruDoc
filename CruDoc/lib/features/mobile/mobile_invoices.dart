@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +10,7 @@ import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
 import 'package:doctor_management_app/features/revenue/data/invoice_income.dart';
 import 'package:doctor_management_app/features/revenue/data/invoice_pdf_mapper.dart';
@@ -19,6 +22,7 @@ import 'package:doctor_management_app/features/revenue/presentation/online_payme
 import 'package:doctor_management_app/features/revenue/presentation/widgets/payment_mode_picker.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 import 'package:doctor_management_app/shared/widgets/swipe_pages.dart';
 
 /// Invoices on the phone: what is still owed, then every invoice with
@@ -44,9 +48,6 @@ class _MobileInvoicesScreenState extends State<MobileInvoicesScreen> {
     super.dispose();
   }
 
-  static double _sum(Iterable<InvoiceModel> l) =>
-      l.fold(0.0, (s, i) => s + i.amount);
-
   void _new() => showDesktopCreateInvoiceDialog(mobileRoot(context));
 
   bool _matches(InvoiceModel i, String filter) {
@@ -67,21 +68,22 @@ class _MobileInvoicesScreenState extends State<MobileInvoicesScreen> {
       stream: _stream,
       builder: (context, snap) {
         final all = snap.data;
-        final owed = all == null
-            ? 0.0
-            : _sum(all.where((i) => !i.isPaid && !i.isCancelled));
+        // One pass for the totals and the filter counts.
+        var owed = 0.0, paid = 0.0, pending = 0.0, overdue = 0.0;
+        final counts = <String, int>{};
+        for (final i in all ?? const <InvoiceModel>[]) {
+          if (i.isCancelled) continue;
+          if (!i.isPaid) owed += i.amount;
+          if (i.isPaid) paid += i.amount;
+          if (i.isPending) pending += i.amount;
+          if (i.isOverdue) overdue += i.amount;
+          final status = i.status.toLowerCase();
+          counts[status] = (counts[status] ?? 0) + 1;
+        }
 
-        int count(String f) => all == null
-            ? 0
-            : f == 'All'
-            ? all.length
-            : all
-                  .where(
-                    (i) =>
-                        !i.isCancelled &&
-                        i.status.toLowerCase() == f.toLowerCase(),
-                  )
-                  .length;
+        int count(String f) => f == 'All'
+            ? all?.length ?? 0
+            : counts[f.toLowerCase()] ?? 0;
 
         return ListView(
           padding: EdgeInsets.only(bottom: MobileMetrics.bottom(context)),
@@ -134,13 +136,9 @@ class _MobileInvoicesScreenState extends State<MobileInvoicesScreen> {
                   horizontal: MobileMetrics.gutter,
                 ),
                 child: _Totals(
-                  paid: _sum(all.where((i) => i.isPaid && !i.isCancelled)),
-                  pending: _sum(
-                    all.where((i) => i.isPending && !i.isCancelled),
-                  ),
-                  overdue: _sum(
-                    all.where((i) => i.isOverdue && !i.isCancelled),
-                  ),
+                  paid: paid,
+                  pending: pending,
+                  overdue: overdue,
                 ),
               ),
               const SizedBox(height: CruSpace.s16),
@@ -193,13 +191,15 @@ class _MobileInvoicesScreenState extends State<MobileInvoicesScreen> {
                     ),
                     child: MobileCard(
                       padding: EdgeInsets.zero,
-                      child: Column(
-                        children: [
-                          for (var i = 0; i < shown.length; i++) ...[
-                            if (i > 0) const Divider(height: 1, thickness: 0.5),
-                            _InvoiceRow(invoice: shown[i], repo: _repo),
-                          ],
-                        ],
+                      // Rows and dividers take turns, so only the rows near
+                      // the screen are built.
+                      child: LazyRows(
+                        count: math.max(0, shown.length * 2 - 1),
+                        first: 23,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        builder: (_, i) => i.isOdd
+                            ? const Divider(height: 1, thickness: 0.5)
+                            : _InvoiceRow(invoice: shown[i ~/ 2], repo: _repo),
                       ),
                     ),
                   );
@@ -350,9 +350,18 @@ class _InvoiceRow extends ConsumerWidget {
   Future<void> _viewPdf(BuildContext context) async {
     Patient? patient;
     if (invoice.patientId != null && invoice.patientId!.isNotEmpty) {
+      Patient? find(List<Patient>? all) =>
+          all?.where((p) => p.id == invoice.patientId).firstOrNull;
       try {
-        final patients = await PatientRepository().watchPatients().first;
-        patient = patients.where((p) => p.id == invoice.patientId).firstOrNull;
+        // The list already loaded, else ask for it.
+        patient =
+            find(
+              ProviderScope.containerOf(
+                context,
+                listen: false,
+              ).read(patientsStreamProvider).value,
+            ) ??
+            find(await PatientRepository().watchPatients().first);
       } catch (_) {}
     }
 

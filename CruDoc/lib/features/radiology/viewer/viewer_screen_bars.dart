@@ -700,7 +700,7 @@ extension _RadViewerBars on _RadViewerScreenState {
 
   /// A bottom sheet of choices; returns the picked value.
   Future<T?> _sheet<T>(String title, List<(T, String)> choices) {
-    return showModalBottomSheet<T>(
+    return showCruSheet<T>(
       context: context,
       useRootNavigator: true,
       showDragHandle: true,

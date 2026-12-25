@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
@@ -62,7 +63,7 @@ final hasColleaguesProvider = Provider<bool>((ref) {
 Future<void> showTransfersSheet(BuildContext context) {
   final c = context.cru;
   if (cruIsPhone(context)) {
-    return showModalBottomSheet<void>(
+    return showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

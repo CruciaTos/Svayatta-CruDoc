@@ -6,6 +6,7 @@ import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/files/data/file_types.dart';
 import 'package:doctor_management_app/features/patients/data/providers/session_files_provider.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
@@ -155,9 +156,9 @@ class _PatientFilesCardState extends ConsumerState<PatientFilesCard> {
       return visit == null ? date : '$date · ${visitTitle(visit)}';
     }
 
-    final groups = full
-        ? [for (final i in shown) groupOf(i)]
-        : const <String>[];
+    // Worked out as the rows are made, once each.
+    final groups = <int, String>{};
+    String groupAt(int i) => groups[i] ??= groupOf(shown[i]);
 
     final Widget body;
     if (files == null && studies.isEmpty) {
@@ -186,39 +187,52 @@ class _PatientFilesCardState extends ConsumerState<PatientFilesCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: CruSpace.s8),
-          for (var i = 0; i < shown.length; i++) ...[
-            if (full && (i == 0 || groups[i] != groups[i - 1]))
-              Padding(
-                padding: EdgeInsets.fromLTRB(12, i == 0 ? 4 : 16, 12, 4),
-                child: DetailsSectionLabel(groups[i]),
-              )
-            else if (i > 0)
-              const CruSeparator(
-                indent: CruSize.patientTextInset,
-                endIndent: CruSpace.s12,
-              ),
-            if (shown[i].study case final s?)
-              MorphTag(
-                id: 'study:${s.id}',
-                child: _StudyRow(study: s, prior: s != newestStudy),
-              )
-            else
-              MorphTag(
-                id: 'file:${shown[i].file!.id}',
-                child: _FileRow(
-                  file: shown[i].file!,
-                  patientName: name,
-                  now: now,
-                  onDetails: canEdit
-                      ? () => showFileNoteDialog(
-                          context,
-                          file: shown[i].file!,
-                          patient: patient,
-                        )
-                      : null,
+          LazyRows(
+            count: shown.length,
+            first: 16,
+            builder: (_, i) {
+              final row = switch (shown[i].study) {
+                final s? => MorphTag(
+                  id: 'study:${s.id}',
+                  child: _StudyRow(study: s, prior: s != newestStudy),
                 ),
-              ),
-          ],
+                null => MorphTag(
+                  id: 'file:${shown[i].file!.id}',
+                  child: _FileRow(
+                    file: shown[i].file!,
+                    patientName: name,
+                    now: now,
+                    onDetails: canEdit
+                        ? () => showFileNoteDialog(
+                            context,
+                            file: shown[i].file!,
+                            patient: patient,
+                          )
+                        : null,
+                  ),
+                ),
+              };
+              // A new visit's label, or the line between two rows.
+              final Widget? above;
+              if (full && (i == 0 || groupAt(i) != groupAt(i - 1))) {
+                above = Padding(
+                  padding: EdgeInsets.fromLTRB(12, i == 0 ? 4 : 16, 12, 4),
+                  child: DetailsSectionLabel(groupAt(i)),
+                );
+              } else if (i > 0) {
+                above = const CruSeparator(
+                  indent: CruSize.patientTextInset,
+                  endIndent: CruSpace.s12,
+                );
+              } else {
+                above = null;
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [?above, row],
+              );
+            },
+          ),
           if (newestStudy != null && newestStudy.isOverdue(DateTime.now()))
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),

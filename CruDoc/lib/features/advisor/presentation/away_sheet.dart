@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_engine.dart';
@@ -36,7 +37,7 @@ Future<void> showAwaySheet(BuildContext context) async {
       ),
     );
   } else {
-    advice = await showModalBottomSheet<Advice>(
+    advice = await showCruSheet<Advice>(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'package:doctor_management_app/core/services/auth_service.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -394,7 +395,7 @@ Future<UserCredential?> showPhoneAuthSheet(
   required AuthService authService,
   bool linkToCurrentUser = false,
 }) {
-  return showModalBottomSheet<UserCredential>(
+  return showCruSheet<UserCredential>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

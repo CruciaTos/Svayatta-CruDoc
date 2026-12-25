@@ -1,6 +1,8 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,6 +41,7 @@ import 'package:doctor_management_app/features/todos/presentation/mobile_todos.d
 import 'package:doctor_management_app/features/todos/presentation/todo_dialog.dart';
 import 'package:doctor_management_app/features/todos/presentation/todo_icons.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 import 'package:doctor_management_app/shared/widgets/swipe_pages.dart';
 
 /// Rebuilt Tasks tab for the mobile shell: one unified to-do list with
@@ -163,7 +166,7 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
     final statusOptions = statusFiltersFor(source);
     final root = mobileRoot(context);
 
-    showModalBottomSheet<void>(
+    showCruSheet<void>(
       context: root,
       useRootNavigator: true,
       isScrollControlled: true,
@@ -641,7 +644,12 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
     return '${mo}mo ago';
   }
 
-  Widget _buildTaskRow(BuildContext context, TaskItem t, DateTime now) {
+  Widget _buildTaskRow(
+    BuildContext context,
+    WidgetRef ref,
+    TaskItem t,
+    DateTime now,
+  ) {
     final c = context.cru;
 
     final leading = switch (t.source) {
@@ -937,8 +945,24 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             )
           else
             MobileRowGroup(
+              // Rows and their separators take turns, so only the rows
+              // near the screen are built.
               children: [
-                for (final t in filtered) _buildTaskRow(context, t, now),
+                LazyRows(
+                  count: math.max(0, filtered.length * 2 - 1),
+                  first: 23,
+                  builder: (_, i) => i.isOdd
+                      ? const CruSeparator(indent: 64)
+                      // Its own ref: the row can be built after this page.
+                      : Consumer(
+                          builder: (_, ref, _) => _buildTaskRow(
+                            context,
+                            ref,
+                            filtered[i ~/ 2],
+                            now,
+                          ),
+                        ),
+                ),
               ],
             ),
         ],

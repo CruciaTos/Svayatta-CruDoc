@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 
@@ -494,7 +495,7 @@ class _VisitSessionDialogState extends ConsumerState<VisitSessionDialog> {
       ref.read(doctorProfileProvider).value,
       FirebaseAuth.instance.currentUser,
     );
-    showModalBottomSheet<void>(
+    showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

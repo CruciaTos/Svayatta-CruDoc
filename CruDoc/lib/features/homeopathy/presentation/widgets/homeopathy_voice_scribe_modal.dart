@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/services/voice_transcription_service.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/features/homeopathy/services/homeopathy_voice_scribe_service.dart';
@@ -31,7 +32,7 @@ class HomeopathyVoiceScribeModal extends StatefulWidget {
     required HomeopathyCaseSheet existingSheet,
     List<String> patientNames = const [],
   }) {
-    return showModalBottomSheet<CaseSheetScribeResult>(
+    return showCruSheet<CaseSheetScribeResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/therapy/data/exercise_library.dart';
 import 'package:doctor_management_app/features/therapy/data/rehab_protocols.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
@@ -24,7 +25,7 @@ List<HepItem> protocolItems(RehabProtocol p, List<ExerciseDef> catalog) {
 /// Bottom sheet: pick a protocol, see its exercises, confirm with "Add all".
 /// Returns the chosen protocol, or null.
 Future<RehabProtocol?> pickRehabProtocol(BuildContext context) =>
-    showModalBottomSheet<RehabProtocol>(
+    showCruSheet<RehabProtocol>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

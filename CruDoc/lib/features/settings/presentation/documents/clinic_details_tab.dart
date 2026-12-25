@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:io';
 
@@ -711,7 +712,7 @@ class _ClinicDetailsTabState extends ConsumerState<ClinicDetailsTab> {
                   kind: CruButtonKind.secondary,
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(
+                      CruPageRoute(
                         builder: (_) => const CounterQrScreen(),
                       ),
                     );

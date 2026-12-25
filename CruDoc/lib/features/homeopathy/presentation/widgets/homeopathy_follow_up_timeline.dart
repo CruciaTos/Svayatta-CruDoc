@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -30,7 +31,7 @@ class HomeopathyFollowUpTimeline extends ConsumerWidget {
 
   Future<void> _log(BuildContext context, WidgetRef ref) async {
     final sheet = ref.read(homeopathyCaseSheetProvider(patientId)).value;
-    await showModalBottomSheet<void>(
+    await showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

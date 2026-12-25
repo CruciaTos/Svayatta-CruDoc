@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -59,7 +60,7 @@ Future<void> showCollectPaymentSheet(
     pendingIds: pendingIds,
   );
   if (cruIsPhone(context)) {
-    return showModalBottomSheet<void>(
+    return showCruSheet<void>(
       context: mobileRoot(context),
       useRootNavigator: true,
       isScrollControlled: true,

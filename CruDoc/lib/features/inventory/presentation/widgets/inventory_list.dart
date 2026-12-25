@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/inventory/domain/inventory_format.dart';
@@ -5,6 +7,7 @@ import 'package:doctor_management_app/features/inventory/domain/inventory_models
 import 'package:doctor_management_app/features/inventory/presentation/widgets/inventory_style.dart';
 import 'package:doctor_management_app/features/inventory/presentation/widgets/inventory_vial.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 
 typedef InventoryItemTap = void Function(InventoryItem item);
 
@@ -37,8 +40,9 @@ class InventoryList extends StatelessWidget {
     final c = context.cru;
     final showLasts = view.hasUsage;
     final rows = view.visible;
-    final children = <Widget>[
-      _Columns(
+    // Each line is made only when it is near the screen.
+    final lines = <Widget Function()>[
+      () => _Columns(
         showLasts: showLasts,
         height: CruSize.tableHeader,
         item: _headerText(context, 'Item'),
@@ -47,17 +51,19 @@ class InventoryList extends StatelessWidget {
         expiry: _headerText(context, 'Next expiry'),
         chevron: const SizedBox.shrink(),
       ),
-      const CruSeparator(),
-      const SizedBox(height: CruSpace.s6),
-      if (rows.isEmpty && empty != null) empty!,
+      () => const CruSeparator(),
+      () => const SizedBox(height: CruSpace.s6),
+      if (rows.isEmpty && empty != null) () => empty!,
     ];
+    // Enough for a phone, and up to the selected row so it can be shown.
+    var first = 20;
     for (var i = 0; i < rows.length; i++) {
       final item = rows[i];
       final selected = item.id == selectedId;
       if (i > 0) {
         final prevSelected = rows[i - 1].id == selectedId;
-        children.add(
-          selected || prevSelected
+        lines.add(
+          () => selected || prevSelected
               ? const SizedBox(height: 1)
               : const CruSeparator(
                   indent: CruSize.patientTextInset,
@@ -65,22 +71,23 @@ class InventoryList extends StatelessWidget {
                 ),
         );
       }
-      final row = InventoryRow(
-        item: item,
-        now: view.now,
-        showLasts: showLasts,
-        selected: selected,
-        onTap: () => onTap(item),
-      );
-      children.add(
-        selected && selectedKey != null
+      if (selected) first = math.max(first, lines.length + 4);
+      lines.add(() {
+        final row = InventoryRow(
+          item: item,
+          now: view.now,
+          showLasts: showLasts,
+          selected: selected,
+          onTap: () => onTap(item),
+        );
+        return selected && selectedKey != null
             ? KeyedSubtree(key: selectedKey, child: row)
-            : row,
-      );
+            : row;
+      });
     }
     if (rows.isNotEmpty) {
-      children.add(
-        Padding(
+      lines.add(
+        () => Padding(
           padding: const EdgeInsets.fromLTRB(
             CruSpace.s16,
             CruSpace.s14,
@@ -112,9 +119,10 @@ class InventoryList extends StatelessWidget {
         CruSpace.s12,
         CruSpace.s12,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
+      child: LazyRows(
+        count: lines.length,
+        first: first,
+        builder: (_, i) => lines[i](),
       ),
     );
   }

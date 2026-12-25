@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -36,7 +37,7 @@ class ExerciseVisual extends ConsumerWidget {
 
   Future<String?> _pick(BuildContext context, {required bool video}) async {
     if (_isMobile) {
-      final source = await showModalBottomSheet<ImageSource>(
+      final source = await showCruSheet<ImageSource>(
         context: context,
         builder: (ctx) => SafeArea(
           child: Column(

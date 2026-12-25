@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/therapy/data/exercise_library.dart';
@@ -36,7 +37,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
 
   Future<void> _open(ExerciseDef e) async {
     final add = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
+      CruPageRoute(
         builder: (_) => ExerciseDetailScreen(
           exerciseId: e.id,
           canAdd: widget.picking && !_picked.any((x) => x.id == e.id),
@@ -73,7 +74,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
 
   Future<void> _addCustom() async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => const _CustomExerciseScreen()),
+      CruPageRoute(builder: (_) => const _CustomExerciseScreen()),
     );
   }
 

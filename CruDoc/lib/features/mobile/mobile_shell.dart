@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/feature_usage_service.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
+import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/features/mobile/mobile_schedule_backdrop.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -36,7 +40,7 @@ class MobileShell extends ConsumerStatefulWidget {
 }
 
 class _MobileShellState extends ConsumerState<MobileShell> {
-  final _pages = PageController();
+  late final _pages = PageController()..addListener(_checkBar);
 
   // Keeps the tabs' state when Low-end mode swaps the fade on or off.
   final _tabsKey = GlobalKey();
@@ -46,6 +50,17 @@ class _MobileShellState extends ConsumerState<MobileShell> {
       DoctorFeatureGuard.watchEnabledModules();
 
   int _index = MobileTab.home;
+
+  /// How many tabs either side of the open one are built. None at first, so
+  /// the app opens as light as it can; then the others one at a time while
+  /// nothing moves, so no tab is built during its first slide.
+  int _near = 0;
+  Timer? _warm;
+
+  /// The tabs scrolled up under the status bar, and whether one of them is
+  /// on screen.
+  final _scrolled = <int>{};
+  final _underBar = ValueNotifier<bool>(false);
 
   static const _items = [
     // Same glyphs as the desktop sidebar, so both feel like one app.
@@ -84,12 +99,42 @@ class _MobileShellState extends ConsumerState<MobileShell> {
       ref.read(mobileTabSwitcherProvider.notifier).state = (tab) {
         if (mounted) _goTo(tab);
       };
+      _warmLater(const Duration(milliseconds: 1500));
     });
+  }
+
+  void _warmLater(Duration wait) => _warm = Timer(wait, () {
+    if (!mounted) return;
+    final busy =
+        StartupCover.covering.value ||
+        !_pages.hasClients ||
+        _pages.position.isScrollingNotifier.value ||
+        !(ModalRoute.isCurrentOf(context) ?? true);
+    if (!busy) setState(() => _near++);
+    if (_near < MobileTab.count - 1) {
+      _warmLater(const Duration(milliseconds: 500));
+    }
+  });
+
+  void _onTabScroll(int tab, ScrollMetrics m) {
+    if (m.axis != Axis.vertical) return;
+    if (m.extentBefore > 0.5 ? _scrolled.add(tab) : _scrolled.remove(tab)) {
+      _checkBar();
+    }
+  }
+
+  void _checkBar() {
+    final page = _pages.hasClients
+        ? _pages.page ?? _index.toDouble()
+        : _index.toDouble();
+    _underBar.value = _scrolled.any((t) => (t - page).abs() < 1);
   }
 
   @override
   void dispose() {
+    _warm?.cancel();
     _pages.dispose();
+    _underBar.dispose();
     super.dispose();
   }
 
@@ -237,8 +282,8 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                           // the tabs' state when it flips.
                           builder: (context, lowEnd, tabs) => lowEnd
                               ? tabs!
-                              : ShaderMask(
-                                  blendMode: BlendMode.dstIn,
+                              : _TopFade(
+                                  on: _underBar,
                                   shaderCallback: (rect) {
                                     final top = MediaQuery.paddingOf(
                                       context,
@@ -263,6 +308,10 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                             child: MobileTabSurface(
                               child: PageView.builder(
                                 controller: _pages,
+                                allowImplicitScrolling: _near > 0,
+                                scrollCacheExtent: ScrollCacheExtent.viewport(
+                                  _near.toDouble(),
+                                ),
                                 // Revenue (inside More) holds the screen: no
                                 // swiping to other tabs until it closes.
                                 physics: revenueOpen
@@ -298,7 +347,10 @@ class _MobileShellState extends ConsumerState<MobileShell> {
                                         CruSpace.s16,
                                     avoidKeyboard: true,
                                     handleBack: false,
-                                    child: _tab(i, modules),
+                                    child: _TabScroll(
+                                      onScroll: (m) => _onTabScroll(i, m),
+                                      child: _tab(i, modules),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -350,5 +402,86 @@ class _MobileShellState extends ConsumerState<MobileShell> {
         ),
       ),
     );
+  }
+}
+
+/// Tells how far the page inside is scrolled, from the start and whenever it
+/// moves. Lists inside that page do not count.
+class _TabScroll extends StatelessWidget {
+  const _TabScroll({required this.onScroll, required this.child});
+
+  final ValueChanged<ScrollMetrics> onScroll;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (n) {
+          if (n.depth == 0) onScroll(n.metrics);
+          return false;
+        },
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (n) {
+            if (n.depth == 0) onScroll(n.metrics);
+            return false;
+          },
+          child: child,
+        ),
+      );
+}
+
+/// A mask over the whole screen costs a second screen's worth of drawing in
+/// every frame. This one is only there while [on]: with nothing scrolled up
+/// to the clock there is nothing to fade.
+class _TopFade extends SingleChildRenderObjectWidget {
+  const _TopFade({
+    required this.on,
+    required this.shaderCallback,
+    required super.child,
+  });
+
+  final ValueNotifier<bool> on;
+  final ShaderCallback shaderCallback;
+
+  @override
+  _RenderTopFade createRenderObject(BuildContext context) =>
+      _RenderTopFade(on: on, shaderCallback: shaderCallback);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderTopFade renderObject) =>
+      renderObject.shaderCallback = shaderCallback;
+}
+
+class _RenderTopFade extends RenderShaderMask {
+  _RenderTopFade({required this.on, required super.shaderCallback})
+    : super(blendMode: BlendMode.dstIn);
+
+  final ValueNotifier<bool> on;
+
+  void _onChanged() {
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    on.addListener(_onChanged);
+  }
+
+  @override
+  void detach() {
+    on.removeListener(_onChanged);
+    super.detach();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => on.value && super.alwaysNeedsCompositing;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (on.value) return super.paint(context, offset);
+    layer = null;
+    if (child case final child?) context.paintChild(child, offset);
   }
 }

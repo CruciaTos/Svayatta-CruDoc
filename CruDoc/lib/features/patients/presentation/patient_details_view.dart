@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as pkg_path;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
 import 'package:doctor_management_app/core/services/access_audit_service.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
@@ -445,7 +447,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
           ref.read(doctorProfileProvider).value,
           FirebaseAuth.instance.currentUser,
         );
-    void sheet(Widget child) => showModalBottomSheet<void>(
+    void sheet(Widget child) => showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -796,7 +798,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
           Widget clinicalScreen() {
             return _CaseSheetCard(
               onOpen: () => Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute<void>(
+                CruPageRoute<void>(
                   builder: (_) => HomeopathyPatientDetailsScreen(patient: p),
                 ),
               ),
@@ -1526,7 +1528,7 @@ Future<void> _showFieldSheet(
   required Widget Function(BuildContext ctx) builder,
 }) {
   final c = context.cru;
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -1742,6 +1744,20 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
   String? _resolvedForId;
   String? _downloadingFileId;
   String? _pendingSavedId;
+  /// As sharp as the poster can show and no larger: a phone's photo is
+  /// several times its own screen.
+  ImageProvider _forPoster(File file) {
+    final view = View.of(context);
+    final edge = (view.physicalSize.shortestSide * 1.6).round();
+    if (edge <= 0) return FileImage(file);
+    return ResizeImage(
+      FileImage(file),
+      width: edge,
+      height: edge,
+      policy: ResizeImagePolicy.fit,
+    );
+  }
+
   ImageProvider? _resolvedPhoto;
   ImageProvider? _optimisticPhoto;
   bool _optimisticRemoved = false;
@@ -1811,7 +1827,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
     }
     if (local != null) {
       setState(() {
-        _resolvedPhoto = FileImage(local);
+        _resolvedPhoto = _forPoster(local);
         _resolvedForId = file.id;
         if (_pendingSavedId == file.id) {
           _optimisticPhoto = null;
@@ -1863,7 +1879,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
           _optimisticRemoved) {
         return;
       }
-      final image = FileImage(downloaded);
+      final image = _forPoster(downloaded);
       // Decoded before it is shown. Handed straight to the poster, a
       // FileImage paints one empty frame while it decodes, which is the
       // flicker this whole path is here to avoid.

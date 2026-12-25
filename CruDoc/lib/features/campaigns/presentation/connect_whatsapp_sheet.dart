@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -34,7 +35,7 @@ class ConnectWhatsAppSheet extends ConsumerStatefulWidget {
         ),
       );
     }
-    return showModalBottomSheet<void>(
+    return showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

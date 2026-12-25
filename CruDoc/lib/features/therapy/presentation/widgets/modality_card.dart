@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -68,7 +69,7 @@ class ModalityCard extends ConsumerWidget {
                 semanticLabel: 'Show the patient a treatment',
                 onPressed: () =>
                     Navigator.of(context, rootNavigator: true).push(
-                      MaterialPageRoute<void>(
+                      CruPageRoute<void>(
                         builder: (_) => days.isEmpty
                             ? const TreatmentDemoScreen()
                             : TreatmentDemoScreen.forModality(
@@ -246,7 +247,7 @@ Future<void> showModalitySheet(
   WidgetRef ref,
   Patient patient, {
   ModalityApplication? existing,
-}) => showModalBottomSheet<void>(
+}) => showCruSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,

@@ -65,6 +65,8 @@ export class Rig{
   this.lim('cerR',p.cer[2]);seg(SPINE.C,p.cer,[.2,.2,.19,.17,.14,.1],[.2,.2,.2,.2,.15,.05],[.1,.1,.1,.1,.1,0],'cerF','cerS','cerR');this.set('C1',rot(Y,-p.cer[2]*.5));this.set('head',rot(X,this.lim('headF',p.head[0])).multiply(rot(Z,p.head[1])).multiply(rot(Y,-p.head[2])));this.set('jaw',rot(X,p.jaw));
   this.set('chest',Q(),V(0,.007*p.chest,.012*p.chest));this.set('ribR',Q(),V(-.011*p.ribs,.004*p.ribs,.002*p.ribs));this.set('ribL',Q(),V(.011*p.ribs,.004*p.ribs,.002*p.ribs));this.set('belly',Q(),V(0,0,.024*p.belly));
   for(const s of'RL'){this.arm(s,p);this.leg(s,p)}
+  /* a joint glide: the shin and foot slide without bending */
+  if(this.slide)for(const b of this.b)if(/^(tib|fib|tal|foot|toe\d|hal\d)[RL]$/.test(b.n)&&b.n.endsWith(this.slide.s))b.t.add(this.slide.v);
   for(let i=0;i<this.n;i++){const b=this.b[i],q=b.q,t=b.t,k=i*4,m=(this.n+i)*4,o=this.data;o[k]=q.x;o[k+1]=q.y;o[k+2]=q.z;o[k+3]=q.w;o[m]=.5*(t.x*q.w+t.y*q.z-t.z*q.y);o[m+1]=.5*(-t.x*q.z+t.y*q.w+t.z*q.x);o[m+2]=.5*(t.x*q.y-t.y*q.x+t.z*q.w);o[m+3]=.5*(-t.x*q.x-t.y*q.y-t.z*q.z)}
   if(this.mus)this.mus.solve(false);return this}
  girdle(s,g,elev,fwd){const{sx}=this.S[s],e=Math.max(0,elev),c=.14*e+g[0]*.8,u=Math.max(0,e-25)*.36,pr=g[1]+fwd*sm(e/90)*9;

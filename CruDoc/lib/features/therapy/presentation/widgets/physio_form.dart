@@ -13,7 +13,6 @@ class PhysioCardHead extends StatelessWidget {
   const PhysioCardHead({
     super.key,
     required this.icon,
-    required this.tone,
     required this.title,
     required this.line,
     this.lineColor,
@@ -21,7 +20,6 @@ class PhysioCardHead extends StatelessWidget {
   });
 
   final CruIconData icon;
-  final PhysioTone tone;
   final String title;
   final String line;
   final Color? lineColor;
@@ -43,7 +41,7 @@ class PhysioCardHead extends StatelessWidget {
               ? CrossAxisAlignment.start
               : CrossAxisAlignment.center,
           children: [
-            PhysioTile(icon: icon, tone: tone),
+            PhysioTile(icon: icon),
             const SizedBox(width: CruSpace.s12),
             Expanded(
               child: Column(
@@ -72,7 +70,7 @@ class PhysioCardHead extends StatelessWidget {
 Future<T?> showPhysioForm<T>(
   BuildContext context,
   Widget child, {
-  PhysioTone tone = PhysioTone.story,
+  PhysioTone tone = PhysioTone.people,
   bool dim = true,
 }) {
   final c = context.cru;

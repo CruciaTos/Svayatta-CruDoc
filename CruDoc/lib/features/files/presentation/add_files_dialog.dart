@@ -192,10 +192,7 @@ class _AddFilesDialogState extends ConsumerState<_AddFilesDialog> {
       subtitle: count == 0
           ? 'Nothing here can be added'
           : PatientFileTypes.sizeLabel(total),
-      leading: const CruIconTile(
-        icon: FileIcons.upload,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: FileIcons.upload),
       submitLabel: count == 1 ? 'Add file' : 'Add files',
       onSubmit: _save,
       busy: _saving,
@@ -306,7 +303,7 @@ class _ItemRow extends StatelessWidget {
             icon: type == null
                 ? CruIcons.fileText
                 : fileKindIcon(PatientFileTypes.kindOf(type)),
-            tone: problem == null ? CruTileTone.neutral : CruTileTone.amber,
+            tone: problem == null ? null : CruTileTone.amber,
           ),
           const SizedBox(width: CruSpace.s12),
           Expanded(

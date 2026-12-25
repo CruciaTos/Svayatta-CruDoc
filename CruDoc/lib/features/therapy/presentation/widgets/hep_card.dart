@@ -44,7 +44,6 @@ class HepCard extends ConsumerWidget {
         children: [
           PhysioCardHead(
             icon: const CruIconData.glyph(PhosphorIconsRegular.barbell),
-            tone: PhysioTone.treat,
             title: 'Home exercises',
             line: latest == null
                 ? 'Build a program from the library'

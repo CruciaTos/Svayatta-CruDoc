@@ -638,7 +638,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Condition',
                 icon: const CruIconData.glyph(PhosphorIconsRegular.heartbeat),
-                tone: PhysioTone.health,
+                tone: null,
                 value: s.condition!,
                 onTap: canClinicalEdit
                     ? () => _editConditionSheet(context, ref, p)
@@ -648,7 +648,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Allergies',
                 icon: allergies.none ? CruIcons.check : CruIcons.warning,
-                tone: allergies.none ? PhysioTone.treat : PhysioTone.allergy,
+                tone: allergies.none ? PhysioTone.done : PhysioTone.allergy,
                 value: allergies.none ? 'None known' : allergies.text,
                 onTap: canClinicalEdit && isDentist
                     ? () => showDentalAllergiesSheet(
@@ -662,7 +662,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Medications',
                 icon: const CruIconData.glyph(PhosphorIconsRegular.pill),
-                tone: PhysioTone.range,
+                tone: null,
                 value: medical.pastMedications.trim(),
                 onTap: editCaseSheet,
               ),
@@ -670,7 +670,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Past illnesses',
                 icon: CruIcons.clock,
-                tone: PhysioTone.tests,
+                tone: null,
                 value: medical.pastIllnesses.trim(),
                 onTap: editCaseSheet,
               ),
@@ -680,7 +680,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Notes',
                 icon: CruIcons.fileText,
-                tone: PhysioTone.story,
+                tone: null,
                 value: p.notes.trim(),
                 onTap: canClinicalEdit
                     ? () => _editNotesSheet(context, ref, p)
@@ -1928,7 +1928,6 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _PhotoSheetOption(
-            tone: PhysioTone.story,
             icon: _cameraIcon,
             label: 'Take photo',
             onTap: () {
@@ -1937,7 +1936,6 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
             },
           ),
           _PhotoSheetOption(
-            tone: PhysioTone.treat,
             icon: _galleryIcon,
             label: 'Choose from gallery',
             onTap: () {
@@ -1947,7 +1945,6 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
           ),
           if (hasPhoto)
             _PhotoSheetOption(
-              tone: PhysioTone.tests,
               icon: _trashIcon,
               label: 'Remove photo',
               onTap: () {
@@ -2091,13 +2088,11 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
 
 class _PhotoSheetOption extends StatelessWidget {
   const _PhotoSheetOption({
-    required this.tone,
     required this.icon,
     required this.label,
     required this.onTap,
   });
 
-  final PhysioTone tone;
   final CruIconData icon;
   final String label;
   final VoidCallback onTap;
@@ -2118,7 +2113,7 @@ class _PhotoSheetOption extends StatelessWidget {
         ),
         child: Row(
           children: [
-            PhysioTile(icon: icon, tone: tone),
+            PhysioTile(icon: icon),
             const SizedBox(width: CruSpace.s12),
             Expanded(child: Text(label, style: CruType.body.tint(c.label))),
           ],

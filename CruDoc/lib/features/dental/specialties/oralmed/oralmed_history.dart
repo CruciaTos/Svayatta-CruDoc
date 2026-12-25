@@ -388,10 +388,7 @@ class _OmHistoryDialogState extends ConsumerState<_OmHistoryDialog> {
     return CruFormDialog(
       title: 'Oral medicine history',
       subtitle: widget.patient.fullName,
-      leading: const CruIconTile(
-        icon: RecIcons.consent,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RecIcons.consent),
       submitLabel: 'Save history',
       onSubmit: _save,
       busy: _saving,

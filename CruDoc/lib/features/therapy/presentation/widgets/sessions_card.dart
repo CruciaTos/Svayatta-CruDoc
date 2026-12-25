@@ -52,7 +52,6 @@ class SessionsCard extends ConsumerWidget {
           children: [
             PhysioCardHead(
               icon: const CruIconData.glyph(PhosphorIconsRegular.repeat),
-              tone: PhysioTone.tests,
               title: 'Sessions',
               line: subtitle,
               actions: [

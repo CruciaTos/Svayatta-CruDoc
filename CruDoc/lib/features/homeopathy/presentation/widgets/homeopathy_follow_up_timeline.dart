@@ -57,10 +57,7 @@ class HomeopathyFollowUpTimeline extends ConsumerWidget {
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Delete this follow-up?',
-        leading: const CruIconTile(
-          icon: CruIcons.warning,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: CruIcons.warning),
         submitLabel: 'Delete',
         onSubmit: () => Navigator.of(ctx).pop(true),
         body: Padding(

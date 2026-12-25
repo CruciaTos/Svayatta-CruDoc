@@ -205,16 +205,12 @@ class _CampaignRow extends StatelessWidget {
       title: x.title,
       subtitle:
           '${x.category.label} · ${DashFormat.plural(x.totalRecipients, 'patient')}',
-      leading: const MobileIconTile(
-        icon: CruIcons.megaphone,
-        tone: MobileTone.blue,
-      ),
+      leading: const MobileIconTile(icon: CruIcons.megaphone),
       actions: [
         MobileSheetAction(
           label: 'Delivery log',
           detail: '${x.totalSent} sent · ${x.totalFailed} failed',
           icon: CruIcons.fileText,
-          tone: MobileTone.blue,
           onTap: () =>
               CampaignAnalyticsDialog.show(mobileRoot(context), campaign: x),
         ),
@@ -222,7 +218,6 @@ class _CampaignRow extends StatelessWidget {
           MobileSheetAction(
             label: 'Retry the failed sends',
             icon: CruIcons.play,
-            tone: MobileTone.amber,
             onTap: () => dispatchService.retryFailedRecipients(
               doctorId: x.doctorId,
               campaignId: x.id,
@@ -255,10 +250,7 @@ class _CampaignRow extends StatelessWidget {
     final x = campaign;
     final failed = x.totalFailed > 0;
     return MobileRow(
-      leading: const MobileIconTile(
-        icon: CruIcons.megaphone,
-        tone: MobileTone.blue,
-      ),
+      leading: const MobileIconTile(icon: CruIcons.megaphone),
       title: x.title.isEmpty ? 'Untitled campaign' : x.title,
       subtitle:
           '$_channel · ${DashFormat.shortDate(x.createdAt)} · '

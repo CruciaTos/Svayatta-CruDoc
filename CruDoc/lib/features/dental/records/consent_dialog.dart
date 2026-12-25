@@ -210,10 +210,7 @@ class _ConsentList extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Consents',
       subtitle: patient.fullName,
-      leading: const CruIconTile(
-        icon: RecIcons.consent,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RecIcons.consent),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -409,10 +406,7 @@ class _ConsentDialogState extends ConsumerState<_ConsentDialog> {
     return CruFormDialog(
       title: 'New consent',
       subtitle: patient.fullName,
-      leading: const CruIconTile(
-        icon: RecIcons.consent,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RecIcons.consent),
       submitLabel: 'Sign and save',
       onSubmit: _ready
           ? _save

@@ -71,7 +71,6 @@ class MobileRevenueScreen extends ConsumerWidget {
       MobileSheetAction(
         label: 'Payment received',
         icon: CruIcons.arrowDown,
-        tone: MobileTone.green,
         onTap: () => showDesktopAddTransactionDialog(
           mobileRoot(context),
           initialKind: TransactionKind.income,
@@ -80,7 +79,6 @@ class MobileRevenueScreen extends ConsumerWidget {
       MobileSheetAction(
         label: 'Expense',
         icon: CruIcons.arrowUp,
-        tone: MobileTone.slate,
         onTap: () => showDesktopAddTransactionDialog(
           mobileRoot(context),
           initialKind: TransactionKind.expense,
@@ -89,13 +87,11 @@ class MobileRevenueScreen extends ConsumerWidget {
       MobileSheetAction(
         label: 'Invoice',
         icon: CruIcons.fileText,
-        tone: MobileTone.indigo,
         onTap: () => showDesktopCreateInvoiceDialog(mobileRoot(context)),
       ),
       MobileSheetAction(
         label: 'Export for your CA',
         icon: CruIcons.fileText,
-        tone: MobileTone.slate,
         onTap: () => showRevenueExportSheet(context),
       ),
     ],
@@ -995,7 +991,6 @@ class _PendingRow extends ConsumerWidget {
           MobileSheetAction(
             label: 'Remind on WhatsApp',
             icon: CruIcons.whatsapp,
-            tone: MobileTone.teal,
             onTap: () => PatientActions.whatsApp(
               context,
               p!,
@@ -1010,14 +1005,12 @@ class _PendingRow extends ConsumerWidget {
           MobileSheetAction(
             label: 'Call',
             icon: CruIcons.phone,
-            tone: MobileTone.green,
             onTap: () => PatientActions.call(context, p),
           ),
         if (p != null)
           MobileSheetAction(
             label: 'Open patient',
             icon: CruIcons.user,
-            tone: MobileTone.blue,
             onTap: () => openMobilePatient(context, p),
           ),
       ],

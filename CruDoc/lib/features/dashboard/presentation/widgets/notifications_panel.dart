@@ -189,7 +189,7 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
                   icon: CruIcons.clock,
                   tone: a.urgency == AdviceUrgency.now
                       ? CruTileTone.amber
-                      : CruTileTone.accent,
+                      : null,
                 ),
                 title: a.title,
                 subtitle: a.reason,
@@ -483,26 +483,26 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
 
   /// Icon and tile tint per kind: green is done, amber is waiting or
   /// needs a look, teal is stock and files; the rest stay neutral.
-  static (CruIconData, CruTileTone) _look(ActivityKind k) => switch (k) {
-    ActivityKind.patientAdded => (CruIcons.userPlus, CruTileTone.neutral),
-    ActivityKind.fileAdded => (CruIcons.fileText, CruTileTone.teal),
+  static (CruIconData, CruTileTone?) _look(ActivityKind k) => switch (k) {
+    ActivityKind.patientAdded => (CruIcons.userPlus, null),
+    ActivityKind.fileAdded => (CruIcons.fileText, null),
     ActivityKind.consultDone => (CruIcons.check, CruTileTone.green),
-    ActivityKind.booked => (CruIcons.calendar, CruTileTone.neutral),
-    ActivityKind.cancelled => (CruIcons.close, CruTileTone.neutral),
+    ActivityKind.booked => (CruIcons.calendar, null),
+    ActivityKind.cancelled => (CruIcons.close, null),
     ActivityKind.missed => (CruIcons.warning, CruTileTone.amber),
     ActivityKind.homeVisitDone => (CruIcons.home, CruTileTone.green),
-    ActivityKind.paid => (CruIcons.rupee, CruTileTone.green),
+    ActivityKind.paid => (CruIcons.rupee, null),
     ActivityKind.expense => (CruIcons.wallet, CruTileTone.neutral),
     ActivityKind.unpaid => (CruIcons.rupee, CruTileTone.amber),
-    ActivityKind.restocked => (CruIcons.box, CruTileTone.teal),
-    ActivityKind.noteSaved => (CruIcons.mic, CruTileTone.neutral),
-    ActivityKind.memberJoined => (CruIcons.user, CruTileTone.neutral),
-    ActivityKind.radStudy => (CruIcons.scan, CruTileTone.neutral),
+    ActivityKind.restocked => (CruIcons.box, null),
+    ActivityKind.noteSaved => (CruIcons.mic, null),
+    ActivityKind.memberJoined => (CruIcons.user, null),
+    ActivityKind.radStudy => (CruIcons.scan, null),
     ActivityKind.radSigned => (CruIcons.pen, CruTileTone.green),
     ActivityKind.reminderFailed => (CruIcons.warning, CruTileTone.amber),
-    ActivityKind.replied => (CruIcons.whatsapp, CruTileTone.neutral),
-    ActivityKind.optedOut => (CruIcons.whatsapp, CruTileTone.neutral),
-    ActivityKind.optedIn => (CruIcons.whatsapp, CruTileTone.neutral),
+    ActivityKind.replied => (CruIcons.whatsapp, null),
+    ActivityKind.optedOut => (CruIcons.whatsapp, null),
+    ActivityKind.optedIn => (CruIcons.whatsapp, null),
   };
 }
 

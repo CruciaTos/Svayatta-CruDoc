@@ -57,8 +57,10 @@ class OutcomeScalesCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PhysioCardHead(
-            icon: const CruIconData.glyph(PhosphorIconsRegular.listChecks),
-            tone: PhysioTone.nerves,
+            icon: const CruIconData.glyph(
+              PhosphorIconsRegular.listChecks,
+              subject: TileTone.body,
+            ),
             title: 'Outcome measures',
             line: ordered.isEmpty
                 ? 'Scored questionnaires and timed tests'

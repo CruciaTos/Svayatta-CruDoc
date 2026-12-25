@@ -44,8 +44,8 @@ class PatientChartDock extends StatelessWidget {
     return i < 0 ? _order.length : i;
   }
 
-  static MobileTone _tone(RecordTone t) => switch (t) {
-    RecordTone.plain => MobileTone.slate,
+  static MobileTone? _tone(RecordTone t) => switch (t) {
+    RecordTone.plain => null,
     RecordTone.warn => MobileTone.amber,
     RecordTone.done => MobileTone.green,
   };
@@ -190,11 +190,7 @@ class _MoreTile extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const MobileIconTile(
-              icon: CruIcons.plus,
-              tone: MobileTone.blue,
-              size: 36,
-            ),
+            const MobileIconTile(icon: CruIcons.plus, size: 36),
             // Same lines as its neighbours (name + status), so all tiles match.
             const SizedBox(height: CruSpace.s8),
             Text('More', style: MobileType.micro.w600.tint(context.cru.label)),

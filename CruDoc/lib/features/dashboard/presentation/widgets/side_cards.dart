@@ -10,7 +10,7 @@ class ActionRow extends StatelessWidget {
   const ActionRow({
     super.key,
     required this.icon,
-    required this.tone,
+    this.tone,
     required this.title,
     required this.subtitle,
     required this.actionLabel,
@@ -18,7 +18,7 @@ class ActionRow extends StatelessWidget {
   });
 
   final CruIconData icon;
-  final CruTileTone tone;
+  final CruTileTone? tone;
   final String title;
   final String subtitle;
   final String actionLabel;
@@ -128,7 +128,7 @@ class NeedsAttentionCard extends StatelessWidget {
             for (final item in items)
               ActionRow(
                 icon: CruIcons.box,
-                tone: CruTileTone.neutral,
+                tone: CruTileTone.amber,
                 title: item.title,
                 subtitle: item.subtitle,
                 actionLabel: item.actionLabel,
@@ -160,11 +160,7 @@ class CollectionsCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const ToneTile(
-                icon: CruIcons.rupee,
-                tone: TileTone.treat,
-                size: 34,
-              ),
+              const ToneTile(icon: CruIcons.rupee, size: 34),
               const SizedBox(width: CruSpace.s10),
               Expanded(
                 child: Semantics(

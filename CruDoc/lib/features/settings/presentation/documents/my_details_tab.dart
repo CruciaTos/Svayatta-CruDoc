@@ -238,10 +238,7 @@ class _MyDetailsTabState extends ConsumerState<MyDetailsTab> {
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Draw your signature',
-        leading: const CruIconTile(
-          icon: CruIcons.pen,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: CruIcons.pen),
         submitLabel: 'Use signature',
         width: CruSize.dialog + CruSpace.s32 * 3,
         onSubmit: () async {
@@ -305,10 +302,7 @@ class _MyDetailsTabState extends ConsumerState<MyDetailsTab> {
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) => CruFormDialog(
             title: 'Check your signature',
-            leading: const CruIconTile(
-              icon: CruIcons.pen,
-              tone: CruTileTone.neutral,
-            ),
+            leading: const CruIconTile(icon: CruIcons.pen),
             submitLabel: 'Use signature',
             width: CruSize.dialog + CruSpace.s32 * 2,
             onSubmit: () => Navigator.pop(ctx, true),

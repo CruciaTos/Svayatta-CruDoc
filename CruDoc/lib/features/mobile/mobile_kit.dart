@@ -902,22 +902,24 @@ class MobilePatientPhotoCircle extends ConsumerWidget {
   }
 }
 
-/// A glyph in its tone's colour on a white tile.
+/// A glyph in its own colour, or its state's, on a white tile.
 class MobileIconTile extends StatelessWidget {
   const MobileIconTile({
     super.key,
     required this.icon,
-    required this.tone,
+    this.tone,
     this.size = CruSize.iconTile,
   });
 
   final CruIconData icon;
-  final MobileTone tone;
+
+  /// Only to say a state; left out, the icon's own colour.
+  final MobileTone? tone;
   final double size;
 
   @override
   Widget build(BuildContext context) =>
-      ToneTile(icon: icon, tone: tone.tile, size: size);
+      ToneTile(icon: icon, tone: tone?.tile, size: size);
 }
 
 /// A small status pill in a [MobileTone]. [large] is for a card's
@@ -1468,8 +1470,8 @@ class MobileSheetAction {
   const MobileSheetAction({
     required this.label,
     required this.icon,
+    this.tone,
     required this.onTap,
-    this.tone = MobileTone.slate,
     this.destructive = false,
     this.detail,
   });
@@ -1477,7 +1479,10 @@ class MobileSheetAction {
   final String label;
   final String? detail;
   final CruIconData icon;
-  final MobileTone tone;
+
+  /// Only to say a state, or which one is picked; left out, the icon's own
+  /// colour.
+  final MobileTone? tone;
 
   /// Cancels or removes something: set apart below a separator.
   final bool destructive;
@@ -1607,11 +1612,11 @@ Future<void> showMobileActionSheet(
                             ),
                             child: Row(
                               children: [
-                                MobileIconTile(
+                                ToneTile(
                                   icon: a.icon,
                                   tone: a.destructive
-                                      ? MobileTone.pink
-                                      : a.tone,
+                                      ? TileTone.allergy
+                                      : a.tone?.tile,
                                 ),
                                 const SizedBox(width: CruSpace.s14),
                                 Expanded(
@@ -1662,7 +1667,6 @@ class MobileHostPage extends StatelessWidget {
     required this.child,
     this.backLabel = 'Back',
     this.wash,
-    this.tone,
   });
 
   final Widget child;
@@ -1674,17 +1678,12 @@ class MobileHostPage extends StatelessWidget {
   /// background.
   final TileTone? wash;
 
-  /// The colour of the page's own tiles, on the usual background.
-  final TileTone? tone;
-
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final wash = this.wash;
     Widget lit(Widget page) => wash == null
-        ? MobileBackdropPage(
-            child: PageTone(tone: tone ?? TileTone.story, child: page),
-          )
+        ? MobileBackdropPage(child: page)
         : ToneWashPage(tone: wash, child: page);
     return Scaffold(
       backgroundColor: Colors.transparent,

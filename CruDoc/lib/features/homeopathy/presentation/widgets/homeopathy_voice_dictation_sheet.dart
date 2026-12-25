@@ -249,7 +249,7 @@ class _HomeopathyVoiceDictationSheetState
           const SizedBox(height: CruSpace.s16),
           Row(
             children: [
-              const ToneTile(icon: CruIcons.mic, tone: TileTone.story),
+              const ToneTile(icon: CruIcons.mic),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

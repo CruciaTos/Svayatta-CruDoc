@@ -49,7 +49,7 @@ class LesionPhotosCard extends ConsumerWidget {
         children: [
           Row(
             children: [
-              CruIconTile(icon: CruIcons.scan, tone: CruTileTone.neutral),
+              CruIconTile(icon: CruIcons.scan),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

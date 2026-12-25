@@ -377,19 +377,21 @@ class _InvoiceRow extends ConsumerWidget {
       context,
       title: i.patientName.isEmpty ? displayNo : i.patientName,
       subtitle: '$displayNo · ${DashFormat.rupees(i.amount)} · ${i.service}',
-      leading: MobileIconTile(icon: CruIcons.fileText, tone: _tone),
+      leading: MobileIconTile(
+        icon: CruIcons.fileText,
+        // Paid or overdue; otherwise a document like any other.
+        tone: invoice.isPaid || invoice.isOverdue ? _tone : null,
+      ),
       actions: [
         MobileSheetAction(
           label: 'View PDF',
           icon: CruIcons.fileText,
-          tone: MobileTone.blue,
           onTap: () => _viewPdf(context),
         ),
         if (!i.isCancelled) ...[
           MobileSheetAction(
             label: 'Edit',
             icon: CruIcons.pen,
-            tone: MobileTone.blue,
             onTap: () {
               showDesktopCreateInvoiceDialog(context, initialInvoice: i);
             },
@@ -398,7 +400,7 @@ class _InvoiceRow extends ConsumerWidget {
             MobileSheetAction(
               label: waiting ? 'Waiting for online payment' : 'Collect online',
               icon: waiting ? CruIcons.clock : CruIcons.rupee,
-              tone: waiting ? MobileTone.amber : MobileTone.blue,
+              tone: waiting ? MobileTone.amber : null,
               onTap: () => showCollectPaymentSheet(
                 context,
                 amount: due / 100.0,
@@ -410,21 +412,18 @@ class _InvoiceRow extends ConsumerWidget {
             MobileSheetAction(
               label: 'Mark paid',
               icon: CruIcons.check,
-              tone: MobileTone.green,
               onTap: () => _markPaid(context),
             ),
           if (!i.isPending)
             MobileSheetAction(
               label: i.isPaid ? 'Mark not paid' : 'Mark pending',
               icon: CruIcons.clock,
-              tone: MobileTone.blue,
               onTap: () => _set('Pending'),
             ),
           if (!i.isOverdue && !i.isPaid)
             MobileSheetAction(
               label: 'Mark overdue',
               icon: CruIcons.warning,
-              tone: MobileTone.amber,
               onTap: () => _set('Overdue'),
             ),
           MobileSheetAction(
@@ -472,7 +471,11 @@ class _InvoiceRow extends ConsumerWidget {
         ref.watch(waitingPaymentInvoicesProvider).contains(i.id);
 
     return MobileRow(
-      leading: MobileIconTile(icon: CruIcons.fileText, tone: _tone),
+      leading: MobileIconTile(
+        icon: CruIcons.fileText,
+        // Paid or overdue; otherwise a document like any other.
+        tone: invoice.isPaid || invoice.isOverdue ? _tone : null,
+      ),
       title: i.patientName.isEmpty ? 'Unnamed patient' : i.patientName,
       subtitle: [
         displayNo,

@@ -703,7 +703,7 @@ class PatientLabCasesDialog extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Lab cases: ${patient.fullName}',
       subtitle: '${cases.length} cases prescribed',
-      leading: const CruIconTile(icon: CruIcons.box, tone: CruTileTone.neutral),
+      leading: const CruIconTile(icon: CruIcons.box),
       width: 560,
       footer: CruButton(
         label: 'New lab case',
@@ -745,10 +745,7 @@ class PatientLabCasesDialog extends ConsumerWidget {
                     ),
                     child: Row(
                       children: [
-                        CruIconTile(
-                          icon: CruIcons.box,
-                          tone: CruTileTone.neutral,
-                        ),
+                        CruIconTile(icon: CruIcons.box),
                         const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Column(

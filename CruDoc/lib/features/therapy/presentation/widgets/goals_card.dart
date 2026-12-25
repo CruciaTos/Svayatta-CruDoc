@@ -64,7 +64,6 @@ class GoalsCard extends ConsumerWidget {
         children: [
           PhysioCardHead(
             icon: const CruIconData.glyph(PhosphorIconsRegular.target),
-            tone: PhysioTone.story,
             title: 'Goals',
             line: subtitle,
             lineColor: overdue.isNotEmpty ? c.amberText : null,

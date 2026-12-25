@@ -80,7 +80,6 @@ class AiAssistanceSection extends ConsumerWidget {
           children: [
             SettingsRow(
               icon: CruIcons.phone,
-              tone: TileTone.treat,
               title: 'Call forwarding',
               trailing: pill(isCallingEnabled, 'Connected'),
               chevron: true,
@@ -116,12 +115,10 @@ class AiAssistanceSection extends ConsumerWidget {
           children: [
             SettingsRow(
               icon: const CruIconData.glyph(PhosphorIconsRegular.lockSimple),
-              tone: TileTone.treat,
               title: 'Never used to train public models',
             ),
             SettingsRow(
               icon: const CruIconData.glyph(PhosphorIconsRegular.eyeSlash),
-              tone: TileTone.treat,
               title: 'Identifiers stripped on this device',
             ),
           ],

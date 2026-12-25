@@ -115,10 +115,7 @@ class _ReferrerDialogState extends ConsumerState<_ReferrerDialog> {
   Widget build(BuildContext context) {
     return CruFormDialog(
       title: widget.existing == null ? 'Add referrer' : 'Edit referrer',
-      leading: const CruIconTile(
-        icon: RadIcons.referrer,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.referrer),
       submitLabel: widget.existing == null ? 'Add referrer' : 'Save changes',
       onSubmit: _save,
       busy: _saving,
@@ -592,10 +589,7 @@ class _FeesDialogState extends ConsumerState<_FeesDialog> {
     final fees = ref.watch(radFeesProvider).value;
     return DentalPanelDialog(
       title: 'Reading fees',
-      leading: const CruIconTile(
-        icon: CruIcons.rupee,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.rupee),
       body: fees == null
           ? const SizedBox(height: 120)
           : Column(
@@ -797,10 +791,7 @@ class _AuditDialog extends ConsumerWidget {
       title: 'Audit log',
       subtitle:
           'Every study and report opened, changed, signed, exported or shared',
-      leading: const CruIconTile(
-        icon: RadIcons.history,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: RadIcons.history),
       body: events == null
           ? const SizedBox(height: 120)
           : events.isEmpty
@@ -937,10 +928,7 @@ class _DoseLogDialog extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Radiation dose log',
       subtitle: name == null ? 'Every study with exposure values' : name!,
-      leading: const CruIconTile(
-        icon: RadIcons.dose,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: RadIcons.dose),
       width: CruSize.formDialog,
       body: withDose.isEmpty
           ? Padding(

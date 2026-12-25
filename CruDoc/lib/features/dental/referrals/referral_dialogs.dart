@@ -988,10 +988,7 @@ class _ContactDirectoryDialogState
       title: 'Referral contacts',
       subtitle:
           '${contacts.length} contacts · ${labContacts.length} lab partners',
-      leading: const CruIconTile(
-        icon: CruIcons.userPlus,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.userPlus),
       width: 560,
       footer: Wrap(
         spacing: CruSpace.s8,
@@ -1073,7 +1070,6 @@ class _ContactDirectoryDialogState
                       icon: cnt.specialty.toLowerCase().contains('lab')
                           ? CruIcons.box
                           : CruIcons.user,
-                      tone: CruTileTone.neutral,
                     ),
                     const SizedBox(width: CruSpace.s12),
                     Expanded(
@@ -1255,10 +1251,7 @@ class PatientReferralsDialog extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Referrals: ${patient.fullName}',
       subtitle: '${referrals.length} referral records',
-      leading: const CruIconTile(
-        icon: CruIcons.arrowUpRight,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.arrowUpRight),
       width: 560,
       footer: CruButton(
         label: 'New referral',
@@ -1304,7 +1297,6 @@ class PatientReferralsDialog extends ConsumerWidget {
                           icon: r.direction == ReferralDirection.out
                               ? CruIcons.arrowUpRight
                               : CruIcons.chevronLeft,
-                          tone: CruTileTone.neutral,
                         ),
                         const SizedBox(width: CruSpace.s12),
                         Expanded(

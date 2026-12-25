@@ -5,7 +5,8 @@ import 'package:crudoc_shared/widgets/cru/cru_card.dart';
 import 'package:crudoc_shared/widgets/cru/cru_icons.dart';
 
 /// The colours that tell parts of a page apart: on icon tiles, and as the
-/// soft light at the top of a page. Both ends of each stay fully saturated: a
+/// soft light at the top of a page. On an icon the colour says what the thing
+/// is about, by the second set of names below: use those for icons. Both ends of each stay fully saturated: a
 /// greyer, darker end looks muddy.
 enum TileTone {
   story(Color(0xFF45A1FF), Color(0xFF0A6CFF)),
@@ -30,6 +31,33 @@ enum TileTone {
   final Color light;
   final Color deep;
 
+  /// Blue: people and their visits.
+  static const people = story;
+
+  /// Pink: the body, and examining it.
+  static const body = health;
+
+  /// Indigo: treatment.
+  static const treatment = opinion;
+
+  /// Yellow: medicines, stock and lab work.
+  static const supplies = nerves;
+
+  /// Cyan: pictures and files.
+  static const files = range;
+
+  /// Teal: messages, calls and voice.
+  static const messages = chat;
+
+  /// Green: money, and what is done.
+  static const money = treat, done = treat;
+
+  /// Slate: paperwork, settings and plain tools.
+  static const papers = tests;
+
+  /// Orange: pain, warnings and what is waiting.
+  static const attention = safety;
+
   /// The light it throws on a page.
   Color wash(CruColors c) => Color.alphaBlend(
     light.withValues(alpha: c.isEvening ? 0.16 : 0.2),
@@ -43,17 +71,21 @@ class ToneTile extends StatelessWidget {
   const ToneTile({
     super.key,
     required this.icon,
-    required this.tone,
+    this.tone,
     this.size = CruSize.iconTile,
   });
 
   final CruIconData icon;
-  final TileTone tone;
+
+  /// Only to say a state (waiting, done, allergy) or to match a page; left out,
+  /// the icon's own colour.
+  final TileTone? tone;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    final tone = this.tone ?? icon.tone;
     return Container(
       width: size,
       height: size,

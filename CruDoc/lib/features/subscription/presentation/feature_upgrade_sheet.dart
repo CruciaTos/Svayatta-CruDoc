@@ -338,7 +338,7 @@ class _FeatureUpgradeSheetState extends State<FeatureUpgradeSheet> {
           ),
           child: Row(
             children: [
-              ToneTile(icon: _iconFor(item.iconName), tone: TileTone.opinion),
+              ToneTile(icon: _iconFor(item.iconName)),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

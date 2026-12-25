@@ -2010,12 +2010,7 @@ class _FollowUpRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              ToneTile(
-                icon: icon,
-                // Referral or lab case.
-                tone: icon == CruIcons.box ? TileTone.range : TileTone.opinion,
-                size: 38,
-              ),
+              ToneTile(icon: icon, size: 38),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

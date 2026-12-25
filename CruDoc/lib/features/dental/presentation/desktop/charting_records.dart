@@ -266,7 +266,7 @@ List<RecordCluster> chartRecords(
           id: 'sedation',
           label: 'Sedation',
           title: 'Sedation and pre-op',
-          icon: CruIcons.moon,
+          icon: RecIcons.sedation,
           detail: 'Pre-op check, fitness and the sedation plan.',
           status: sedation.isEmpty
               ? null
@@ -895,25 +895,6 @@ class _RecordCard extends StatelessWidget {
   }
 }
 
-/// Each kind of record keeps its own colour, so the dock is found by eye.
-TileTone _recordTone(CruIconData icon) {
-  if (icon == RecIcons.perio) return TileTone.health;
-  if (icon == RecIcons.endo) return TileTone.nerves;
-  if (icon == RecIcons.pain) return TileTone.safety;
-  if (icon == RecIcons.camera) return TileTone.range;
-  if (icon == RecIcons.srp) return TileTone.treat;
-  if (icon == RecIcons.checklist) return TileTone.tests;
-  if (icon == RecIcons.consent) return TileTone.story;
-  if (icon == RecIcons.form) return TileTone.opinion;
-  if (icon == RecIcons.frankl) return TileTone.nerves;
-  if (icon == CruIcons.moon) return TileTone.opinion;
-  if (icon == CruIcons.flask) return TileTone.safety;
-  if (icon == CruIcons.box) return TileTone.nerves;
-  if (icon == CruIcons.arrowUpRight) return TileTone.health;
-  if (icon == CruIcons.scan) return TileTone.range;
-  return TileTone.story;
-}
-
 /// One tool tile for phone and tablet, as Home's Quick actions: a rounded
 /// white square with a glyph in the record's colour, the name and then the
 /// status under it on the background, and an amber dot when the
@@ -950,11 +931,7 @@ class RecordIconCell extends StatelessWidget {
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    ToneTile(
-                      icon: r.icon,
-                      tone: _recordTone(r.icon),
-                      size: side,
-                    ),
+                    ToneTile(icon: r.icon, size: side),
                     if (r.tone == RecordTone.warn && r.status != null)
                       Positioned(
                         top: 0,
@@ -1120,7 +1097,7 @@ class RecentRecords extends ConsumerWidget {
     RecKind.endo: ('Endo', RecIcons.endo),
     RecKind.consent: ('Consent', RecIcons.consent),
     RecKind.checklist: ('Checklist', RecIcons.checklist),
-    RecKind.sedationCase: ('Sedation', CruIcons.moon),
+    RecKind.sedationCase: ('Sedation', RecIcons.sedation),
     RecKind.pain: ('Pain score', RecIcons.pain),
     RecKind.tmd: ('TMD screen', RecIcons.pain),
     RecKind.frankl: ('Behaviour', RecIcons.frankl),
@@ -1181,7 +1158,7 @@ class RecentRecords extends ConsumerWidget {
                         : null;
                     return Row(
                       children: [
-                        CruIconTile(icon: icon, tone: CruTileTone.neutral),
+                        CruIconTile(icon: icon),
                         const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Column(

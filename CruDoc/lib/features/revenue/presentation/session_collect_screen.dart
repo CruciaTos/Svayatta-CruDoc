@@ -1035,8 +1035,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   }
 
   /// Cash's tile, in the size of the brand marks beside it.
-  Widget _cashTile() =>
-      const ToneTile(icon: CruIcons.rupee, tone: TileTone.treat, size: _tile);
+  Widget _cashTile() => const ToneTile(icon: CruIcons.rupee, size: _tile);
 
   static final _money = <TextInputFormatter>[
     // A pasted "1,500" would otherwise be cut to 1.

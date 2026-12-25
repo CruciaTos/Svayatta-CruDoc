@@ -123,7 +123,6 @@ Future<void> showScanUses(
         MobileSheetAction(
           label: 'Just extract text',
           icon: CruIcons.fileText,
-          tone: MobileTone.violet,
           onTap: onExtract,
         ),
       if (clinical)
@@ -131,7 +130,6 @@ Future<void> showScanUses(
           label: 'Session note',
           detail: 'Handwritten notes, written up into session history',
           icon: CruIcons.pen,
-          tone: MobileTone.blue,
           onTap: () async {
             final p = await whose('Whose session notes are these?');
             if (p == null || !root.mounted) return;
@@ -143,7 +141,6 @@ Future<void> showScanUses(
           label: 'Patient record',
           detail: 'A report, prescription or letter, digitised into files',
           icon: CruIcons.fileText,
-          tone: MobileTone.sky,
           onTap: () async {
             final p = await whose('Whose record is this?');
             if (p == null || !root.mounted) return;
@@ -155,7 +152,6 @@ Future<void> showScanUses(
           label: 'Supplier bill',
           detail: 'Adds the medicines and supplies bought to inventory',
           icon: CruIcons.box,
-          tone: MobileTone.teal,
           onTap: () => open(ScanBillPage(pages: pages, revenue: revenue)),
         ),
     ],

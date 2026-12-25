@@ -89,10 +89,7 @@ abstract final class InventoryActions {
                     ),
                     leading: Semantics(
                       label: 'Camera',
-                      child: const ToneTile(
-                        icon: InventoryIcons.camera,
-                        tone: TileTone.story,
-                      ),
+                      child: const ToneTile(icon: InventoryIcons.camera),
                     ),
                     title: Text(
                       'Take a photo',
@@ -116,8 +113,7 @@ abstract final class InventoryActions {
                   leading: Semantics(
                     label: 'Gallery',
                     child: const ToneTile(
-                      icon: CruIcons.box,
-                      tone: TileTone.range,
+                      icon: CruIconData.glyph(PhosphorIconsRegular.image),
                     ),
                   ),
                   title: Text(

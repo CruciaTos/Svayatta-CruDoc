@@ -127,7 +127,7 @@ Future<void> showScreeningSheet(
   await showPhysioForm<void>(
     context,
     ScreeningForm(patient: patient, existing: existing),
-    tone: PhysioTone.safety,
+    tone: PhysioTone.attention,
   );
 }
 

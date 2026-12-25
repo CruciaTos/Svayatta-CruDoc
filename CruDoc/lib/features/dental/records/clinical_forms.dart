@@ -104,7 +104,7 @@ class _PainDialogState extends ConsumerState<_PainDialog> {
     return DentalPanelDialog(
       title: 'Pain and TMD',
       subtitle: widget.patient.fullName,
-      leading: const CruIconTile(icon: RecIcons.pain, tone: CruTileTone.accent),
+      leading: const CruIconTile(icon: RecIcons.pain),
       width: CruSize.formDialog,
       body: Padding(
         padding: const EdgeInsets.all(CruSpace.s8),
@@ -467,10 +467,7 @@ class _FranklDialogState extends ConsumerState<_FranklDialog> {
     return DentalPanelDialog(
       title: 'Behaviour (Frankl scale)',
       subtitle: widget.patient.fullName,
-      leading: const CruIconTile(
-        icon: RecIcons.frankl,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RecIcons.frankl),
       body: Padding(
         padding: const EdgeInsets.all(CruSpace.s8),
         child: Column(
@@ -674,10 +671,7 @@ class _ChecklistDialogState extends ConsumerState<_ChecklistDialog> {
     return DentalPanelDialog(
       title: 'Surgical safety checklist',
       subtitle: '${widget.patient.fullName} · WHO, adapted for dental surgery',
-      leading: const CruIconTile(
-        icon: RecIcons.checklist,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RecIcons.checklist),
       width: CruSize.formDialog,
       body: Padding(
         padding: const EdgeInsets.all(CruSpace.s8),

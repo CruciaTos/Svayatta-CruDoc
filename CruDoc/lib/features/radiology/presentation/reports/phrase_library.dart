@@ -47,10 +47,7 @@ class _PhraseLibraryState extends ConsumerState<_PhraseLibrary> {
     return DentalPanelDialog(
       title: 'Phrases',
       subtitle: 'Type a shortcut and a space in any report field to expand it',
-      leading: const CruIconTile(
-        icon: RadIcons.phrase,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.phrase),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -252,10 +249,7 @@ class _PhraseEditorState extends ConsumerState<_PhraseEditor> {
     return CruFormDialog(
       title: widget.existing == null ? 'New phrase' : 'Edit phrase',
       subtitle: widget.existing?.trigger,
-      leading: const CruIconTile(
-        icon: RadIcons.phrase,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.phrase),
       submitLabel: widget.existing == null ? 'Add phrase' : 'Save phrase',
       onSubmit: _save,
       busy: _busy,

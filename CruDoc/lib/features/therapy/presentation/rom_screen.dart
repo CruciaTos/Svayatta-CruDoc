@@ -25,7 +25,7 @@ Future<void> pickRomRegion(BuildContext context, Patient patient) async {
         ]),
       ),
     ),
-    tone: PhysioTone.range,
+    tone: PhysioTone.body,
   );
   if (region == null || !context.mounted) return;
   openRomRegion(context, patient, region);
@@ -273,7 +273,7 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
 
     final head = CruType.caption.w600.tint(c.label2);
     return PhysioPageFrame(
-      tone: PhysioTone.range,
+      tone: PhysioTone.body,
       title: widget.region.label,
       line: _editing == null
           ? widget.patient.fullName

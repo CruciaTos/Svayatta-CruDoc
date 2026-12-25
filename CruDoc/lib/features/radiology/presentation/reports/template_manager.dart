@@ -95,10 +95,7 @@ class _TemplateManager extends ConsumerWidget {
     }
     return DentalPanelDialog(
       title: 'Report templates',
-      leading: const CruIconTile(
-        icon: RadIcons.template,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.template),
       body: templates.isEmpty
           ? const DentalEmptyState(
               icon: RadIcons.template,
@@ -355,10 +352,7 @@ class _TemplateEditorState extends ConsumerState<_TemplateEditor> {
     final c = context.cru;
     return CruFormDialog(
       title: widget.isNew ? 'New template' : 'Edit template',
-      leading: const CruIconTile(
-        icon: RadIcons.template,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.template),
       submitLabel: widget.isNew ? 'Add template' : 'Save template',
       onSubmit: _save,
       busy: _busy,

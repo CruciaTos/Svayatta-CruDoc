@@ -754,10 +754,7 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
     return CruFormDialog(
       title: widget.existing == null ? 'Log procedure' : 'Procedure',
       subtitle: widget.patient.fullName,
-      leading: const CruIconTile(
-        icon: DentalIcons.tooth,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: DentalIcons.tooth),
       submitLabel: widget.existing == null ? 'Log procedure' : 'Save changes',
       onSubmit: _save,
       busy: _saving,
@@ -1117,10 +1114,7 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
     return CruFormDialog(
       title: widget.existing == null ? 'Add to treatment plan' : 'Plan item',
       subtitle: widget.patient.fullName,
-      leading: const CruIconTile(
-        icon: DentalIcons.plan,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: DentalIcons.plan),
       submitLabel: widget.existing == null ? 'Add to plan' : 'Save changes',
       onSubmit: _save,
       busy: _saving,
@@ -1409,10 +1403,7 @@ class _TreatmentPlanDialog extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Treatment plan',
       subtitle: patient.fullName,
-      leading: const CruIconTile(
-        icon: DentalIcons.plan,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: DentalIcons.plan),
       body: items.isEmpty
           ? DentalEmptyState(
               icon: DentalIcons.plan,

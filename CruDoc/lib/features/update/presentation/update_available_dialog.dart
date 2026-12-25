@@ -71,7 +71,6 @@ class UpdateAvailableDialog extends ConsumerWidget {
           children: [
             const ToneTile(
               icon: CruIconData.glyph(PhosphorIconsRegular.arrowCircleUp),
-              tone: TileTone.story,
             ),
             const SizedBox(width: CruSpace.s12),
             Expanded(

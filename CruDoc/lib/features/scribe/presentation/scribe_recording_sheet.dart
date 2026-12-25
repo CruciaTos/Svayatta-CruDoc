@@ -234,7 +234,7 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
     final token = widget.tokenNumber;
     return Row(
       children: [
-        const CruIconTile(icon: CruIcons.mic, tone: CruTileTone.accent),
+        const CruIconTile(icon: CruIcons.mic),
         const SizedBox(width: CruSpace.s12),
         Expanded(
           child: Column(
@@ -396,7 +396,7 @@ class _LastSessionTile extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              const ToneTile(icon: CruIcons.clock, tone: TileTone.tests),
+              const ToneTile(icon: CruIcons.clock),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

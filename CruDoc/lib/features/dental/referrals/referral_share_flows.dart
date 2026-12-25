@@ -342,7 +342,7 @@ class ReferralSendOptionsDialog extends ConsumerWidget {
       },
       child: Row(
         children: [
-          CruIconTile(icon: icon, tone: CruTileTone.neutral),
+          CruIconTile(icon: icon),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(
@@ -361,10 +361,7 @@ class ReferralSendOptionsDialog extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Send to ${drName(contact.name)}',
       subtitle: '${contact.name} isn\'t on CruDoc yet',
-      leading: const CruIconTile(
-        icon: CruIcons.arrowUpRight,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.arrowUpRight),
       width: 480,
       footer: CruButton(
         label: 'Later',
@@ -721,7 +718,6 @@ class _SharedReferralDialogState extends ConsumerState<SharedReferralDialog> {
       ].join(' · '),
       leading: CruIconTile(
         icon: incoming ? CruIcons.chevronLeft : CruIcons.arrowUpRight,
-        tone: CruTileTone.accent,
       ),
       width: 600,
       footer: Wrap(

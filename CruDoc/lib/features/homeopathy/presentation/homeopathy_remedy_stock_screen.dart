@@ -379,10 +379,7 @@ class _EditStockSheetState extends ConsumerState<_EditStockSheet> {
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Remove this stock line?',
-        leading: const CruIconTile(
-          icon: CruIcons.warning,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: CruIcons.warning),
         submitLabel: 'Remove',
         onSubmit: () => Navigator.of(ctx).pop(true),
         body: Padding(

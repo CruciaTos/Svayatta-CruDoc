@@ -363,10 +363,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
       color: context.cru.inset,
       child: Row(
         children: [
-          const CruIconTile(
-            icon: CruIcons.megaphone,
-            tone: CruTileTone.neutral,
-          ),
+          const CruIconTile(icon: CruIcons.megaphone),
           const SizedBox(width: 14),
           Expanded(
             child: Column(

@@ -105,7 +105,7 @@ class _PatientPickerDialogState extends ConsumerState<_PatientPickerDialog> {
               ),
               child: Row(
                 children: [
-                  CruIconTile(icon: CruIcons.search, tone: CruTileTone.neutral),
+                  CruIconTile(icon: CruIcons.search),
                   const SizedBox(width: CruSpace.s12),
                   Expanded(
                     child: Text(

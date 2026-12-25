@@ -699,7 +699,6 @@ class _DesktopAddEditPatientDialogState
       leading: name.isEmpty
           ? const CruIconTile(
               icon: CruIcons.userPlus,
-              tone: CruTileTone.neutral,
             )
           : CruMonogram(name: name, size: CruSize.iconTile),
       submitLabel: _isEditing ? 'Save changes' : 'Add patient',

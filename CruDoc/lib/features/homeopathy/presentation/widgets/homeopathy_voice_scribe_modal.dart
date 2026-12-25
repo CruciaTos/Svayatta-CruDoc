@@ -279,7 +279,7 @@ class _HomeopathyVoiceScribeModalState extends State<HomeopathyVoiceScribeModal>
           const SizedBox(height: CruSpace.s16),
           Row(
             children: [
-              const ToneTile(icon: CruIcons.sparkle, tone: TileTone.ai),
+              const ToneTile(icon: CruIcons.sparkle),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

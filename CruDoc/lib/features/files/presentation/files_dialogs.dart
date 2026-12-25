@@ -74,7 +74,7 @@ class _NameDialogState extends State<_NameDialog> {
   Widget build(BuildContext context) {
     return CruFormDialog(
       title: widget.title,
-      leading: CruIconTile(icon: widget.icon, tone: CruTileTone.neutral),
+      leading: CruIconTile(icon: widget.icon),
       submitLabel: widget.submitLabel,
       onSubmit: _save,
       notice: _notice,
@@ -106,10 +106,7 @@ Future<bool> confirmFilesDelete(
     context: context,
     builder: (ctx) => CruFormDialog(
       title: title,
-      leading: const CruIconTile(
-        icon: FileIcons.trash,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: FileIcons.trash),
       submitLabel: 'Delete',
       onSubmit: () => Navigator.of(ctx).pop(true),
       width: CruSize.dialog + 60,
@@ -193,10 +190,7 @@ class _MoveDialogState extends State<_MoveDialog> {
     ];
     return CruFormDialog(
       title: widget.title,
-      leading: const CruIconTile(
-        icon: FileIcons.folder,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: FileIcons.folder),
       submitLabel: 'Move here',
       onSubmit: () => Navigator.of(context).pop(_choice),
       body: Padding(
@@ -291,10 +285,7 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
     return CruFormDialog(
       title: 'Share “${widget.folder.name}”',
       subtitle: 'Folders and files inside it are shared the same way',
-      leading: const CruIconTile(
-        icon: FileIcons.shared,
-        tone: CruTileTone.teal,
-      ),
+      leading: const CruIconTile(icon: FileIcons.shared),
       submitLabel: 'Save',
       onSubmit: _save,
       busy: _saving,

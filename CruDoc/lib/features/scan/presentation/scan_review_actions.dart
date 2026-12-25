@@ -73,7 +73,6 @@ extension _ScanReviewActions on _ScanReviewPageState {
                 label: candidate.patient.fullName.trim(),
                 detail: scanCandidateDetail(candidate),
                 icon: CruIcons.user,
-                tone: MobileTone.blue,
                 onTap: () => give(candidate.patient),
               ),
           ],
@@ -96,7 +95,6 @@ extension _ScanReviewActions on _ScanReviewPageState {
               label: 'Switch to ${named.fullName.trim()}',
               detail: scanCandidateDetail(hint.candidates.first),
               icon: CruIcons.userCheck,
-              tone: MobileTone.amber,
               onTap: () => give(named),
             ),
             MobileSheetAction(

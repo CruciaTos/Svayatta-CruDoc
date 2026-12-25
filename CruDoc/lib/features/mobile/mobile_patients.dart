@@ -102,13 +102,11 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
           MobileSheetAction(
             label: 'Call',
             icon: CruIcons.phone,
-            tone: MobileTone.green,
             onTap: () => PatientActions.call(context, p),
           ),
           MobileSheetAction(
             label: 'WhatsApp',
             icon: CruIcons.whatsapp,
-            tone: MobileTone.teal,
             onTap: () => PatientActions.whatsApp(context, p),
           ),
         ],
@@ -117,7 +115,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             label: 'Send payment reminder',
             detail: '${PatientFormat.rupees(s.balance)} due',
             icon: CruIcons.megaphone,
-            tone: MobileTone.amber,
             onTap: () =>
                 PatientActions.paymentReminder(context, s, clinicName: clinic),
           ),
@@ -125,7 +122,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
           MobileSheetAction(
             label: 'Send follow-up reminder',
             icon: CruIcons.megaphone,
-            tone: MobileTone.amber,
             onTap: () => PatientActions.whatsApp(
               context,
               p,
@@ -139,7 +135,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
           MobileSheetAction(
             label: 'Book a visit',
             icon: CruIcons.calendar,
-            tone: MobileTone.blue,
             onTap: () => PatientActions.newVisit(mobileRoot(context), ref, p),
           ),
         if (canBill && s.hasBalance)
@@ -147,7 +142,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             label: 'Record payment',
             detail: '${PatientFormat.rupees(s.balance)} due',
             icon: CruIcons.rupee,
-            tone: MobileTone.green,
             onTap: () =>
                 PatientActions.recordPayment(mobileRoot(context), ref, s),
           ),
@@ -156,20 +150,17 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             label: 'Dictate a note',
             detail: "For today's visit",
             icon: CruIcons.mic,
-            tone: MobileTone.violet,
             onTap: () => PatientActions.dictate(mobileRoot(context), s, now),
           ),
         if (_can(ClinicPermission.clinicalView))
           MobileSheetAction(
             label: ref.read(isPhysiotherapyProvider) ? 'Body chart' : 'Physio',
             icon: PhysioIcons.physio,
-            tone: MobileTone.teal,
             onTap: () => openPhysio(mobileRoot(context), p),
           ),
         MobileSheetAction(
           label: 'Open record',
           icon: CruIcons.fileText,
-          tone: MobileTone.sky,
           onTap: () => openMobilePatient(context, p),
         ),
         if (canEdit) ...[
@@ -177,7 +168,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             label: 'Edit details',
             detail: hasPhone ? null : 'No phone number yet',
             icon: CruIcons.pen,
-            tone: MobileTone.slate,
             onTap: () => PatientActions.edit(mobileRoot(context), ref, p),
           ),
           MobileSheetAction(

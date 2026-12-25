@@ -934,10 +934,7 @@ class _DesktopCreateInvoiceDialogState extends State<DesktopCreateInvoiceDialog>
     return CruFormDialog(
       title: isEdit ? 'Edit invoice' : 'New invoice',
       leading: name.isEmpty
-          ? const CruIconTile(
-              icon: RevenueIcons.receipt,
-              tone: CruTileTone.neutral,
-            )
+          ? const CruIconTile(icon: RevenueIcons.receipt)
           : CruMonogram(name: name, size: CruSize.iconTile),
       submitLabel: 'Save & preview',
       onSubmit: _handleSave,

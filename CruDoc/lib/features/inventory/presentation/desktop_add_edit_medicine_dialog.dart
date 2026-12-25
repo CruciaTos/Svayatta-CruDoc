@@ -570,7 +570,7 @@ class _DesktopAddEditMedicineDialogState
     return CruFormDialog(
       title: _isEditing ? 'Edit item' : 'New item',
       subtitle: _isEditing ? widget.medicine!.name : null,
-      leading: CruIconTile(icon: _itemIcon, tone: CruTileTone.neutral),
+      leading: CruIconTile(icon: _itemIcon),
       submitLabel: _isEditing ? 'Save changes' : 'Add item',
       onSubmit: _save,
       busy: _saving,
@@ -837,10 +837,7 @@ class _DesktopAddEditMedicineDialogState
     final receipt = _receiptImage;
     if (receipt == null) {
       return _AttachTile(
-        leading: const CruIconTile(
-          icon: _receiptIcon,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: _receiptIcon),
         title: 'Fill from a bill',
         subtitle: 'Supplier bill or a photo of the strip',
         onTap: _saving
@@ -926,7 +923,7 @@ class _DesktopAddEditMedicineDialogState
     return _AttachTile(
       leading: has
           ? _Thumb(path: url, fallback: _imageIcon)
-          : const CruIconTile(icon: _imageIcon, tone: CruTileTone.neutral),
+          : const CruIconTile(icon: _imageIcon),
       title: 'Item photo',
       subtitle: has
           ? 'Shown with the item'
@@ -1177,7 +1174,7 @@ class _Thumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget fail(BuildContext _, Object _, StackTrace? _) =>
-        CruIconTile(icon: fallback, tone: CruTileTone.neutral);
+        CruIconTile(icon: fallback);
     return ClipRRect(
       borderRadius: BorderRadius.circular(CruRadius.iconTile),
       child: SizedBox.square(

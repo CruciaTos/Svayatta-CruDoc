@@ -128,7 +128,6 @@ class _NearbySharingSettingsCardState
         ),
         SettingsRow(
           icon: CruIcons.pen,
-          tone: TileTone.nerves,
           title: 'Name of this device',
           detail: _deviceName.isEmpty ? 'Loading…' : _deviceName,
           chevron: true,
@@ -155,9 +154,6 @@ class _NearbySharingSettingsCardState
                           ? PhosphorIconsRegular.deviceMobile
                           : PhosphorIconsRegular.desktop,
                     ),
-                    tone: dev.id == myDeviceId
-                        ? TileTone.story
-                        : TileTone.tests,
                     title: dev.name,
                     detail: dev.hasLanEndpoint
                         ? 'Available on Wi-Fi (${dev.ips.first}:${dev.port})'
@@ -184,7 +180,6 @@ class _NearbySharingSettingsCardState
         if (Platform.isIOS || Platform.isMacOS)
           SettingsRow(
             icon: CruIcons.settings,
-            tone: TileTone.tests,
             title: 'Colleagues not showing up?',
             detail:
                 'Turn on Local Network for CruDoc in Settings. Both devices '

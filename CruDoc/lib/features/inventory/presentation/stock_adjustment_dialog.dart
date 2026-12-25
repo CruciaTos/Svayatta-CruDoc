@@ -137,7 +137,6 @@ class _StockAdjustmentDialogState extends ConsumerState<StockAdjustmentDialog> {
           '${InventoryFormat.quantity(m.currentStock, m.unit)} in stock',
       leading: CruIconTile(
         icon: pills.any(u.startsWith) ? InventoryIcons.pill : CruIcons.box,
-        tone: CruTileTone.neutral,
       ),
       submitLabel: _restock ? 'Add stock' : 'Dispense',
       onSubmit: _save,

@@ -94,7 +94,6 @@ class _ClinicInvitesSectionState extends ConsumerState<ClinicInvitesSection> {
           children: [
             SettingsRow(
               icon: CruIcons.phone,
-              tone: TileTone.treat,
               title: 'Phone number',
               detail: phone ?? 'Not confirmed',
               trailing: phone == null
@@ -109,7 +108,6 @@ class _ClinicInvitesSectionState extends ConsumerState<ClinicInvitesSection> {
               icon: const CruIconData.glyph(
                 PhosphorIconsRegular.magnifyingGlass,
               ),
-              tone: TileTone.tests,
               title: 'Let clinics find me by my phone number',
               on: findable,
               onTap: _savingFindable ? null : () => _setFindable(!findable),

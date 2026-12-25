@@ -112,7 +112,7 @@ class _TransactionHeader extends StatelessWidget {
         children: [
           CruIconTile(
             icon: isExpense ? RevenueIcons.receipt : CruIcons.rupee,
-            tone: isExpense ? CruTileTone.red : CruTileTone.green,
+            tone: isExpense ? CruTileTone.neutral : CruTileTone.green,
           ),
           const SizedBox(width: CruSpace.s14),
           Expanded(
@@ -172,7 +172,6 @@ class _TransactionInfoCard extends StatelessWidget {
             icon: CruIcons.patients,
             // "Paid to" for money going out, "Received from" for money
             // coming in: the same underlying `payer` field either way.
-            tone: TileTone.story,
             label: isExpense ? 'Paid to' : 'Received from',
             value: hasPayer ? entry.payer! : 'Not specified',
             quiet: !hasPayer,
@@ -181,7 +180,6 @@ class _TransactionInfoCard extends StatelessWidget {
             const CruSeparator(indent: _infoTextInset),
             _InfoRow(
               icon: CruIcons.rupee,
-              tone: TileTone.treat,
               label: isExpense ? 'Spent on' : 'Paid by',
               value: tagLabel,
             ),
@@ -190,38 +188,21 @@ class _TransactionInfoCard extends StatelessWidget {
             const CruSeparator(indent: _infoTextInset),
             _InfoRow(
               icon: CruIcons.rupee,
-              tone: TileTone.treat,
               label: 'Paid from',
               value: modeLabel,
             ),
           ],
           if (procedure.isNotEmpty) ...[
             const CruSeparator(indent: _infoTextInset),
-            _InfoRow(
-              icon: CruIcons.pen,
-              tone: TileTone.health,
-              label: 'Treatment',
-              value: procedure,
-            ),
+            _InfoRow(icon: CruIcons.pen, label: 'Treatment', value: procedure),
           ],
           const CruSeparator(indent: _infoTextInset),
-          _InfoRow(
-            icon: CruIcons.calendar,
-            tone: TileTone.opinion,
-            label: 'Date',
-            value: dateStr,
-          ),
+          _InfoRow(icon: CruIcons.calendar, label: 'Date', value: dateStr),
           const CruSeparator(indent: _infoTextInset),
-          _InfoRow(
-            icon: CruIcons.clock,
-            tone: TileTone.tests,
-            label: 'Day',
-            value: dayStr,
-          ),
+          _InfoRow(icon: CruIcons.clock, label: 'Day', value: dayStr),
           const CruSeparator(indent: _infoTextInset),
           _InfoRow(
             icon: CruIcons.pen,
-            tone: TileTone.nerves,
             label: 'Payment note',
             value: hasNote ? entry.description : 'No note added',
             quiet: !hasNote,
@@ -241,14 +222,12 @@ const double _infoTextInset = CruSize.iconTile + CruSpace.s12;
 
 class _InfoRow extends StatelessWidget {
   final CruIconData icon;
-  final TileTone tone;
   final String label;
   final String value;
   final bool quiet;
 
   const _InfoRow({
     required this.icon,
-    required this.tone,
     required this.label,
     required this.value,
     this.quiet = false,
@@ -262,7 +241,7 @@ class _InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ToneTile(icon: icon, tone: tone),
+          ToneTile(icon: icon),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(

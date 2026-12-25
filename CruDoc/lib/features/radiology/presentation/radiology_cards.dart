@@ -134,10 +134,7 @@ class RadiologyTodayCard extends ConsumerWidget {
               minHeight: 60,
               child: Row(
                 children: [
-                  const CruIconTile(
-                    icon: RadIcons.import,
-                    tone: CruTileTone.accent,
-                  ),
+                  const CruIconTile(icon: RadIcons.import),
                   const SizedBox(width: CruSpace.s12),
                   Expanded(
                     child: Column(
@@ -188,7 +185,7 @@ class _Row extends StatelessWidget {
       minHeight: 60,
       child: Row(
         children: [
-          CruIconTile(icon: icon, tone: CruTileTone.accent),
+          CruIconTile(icon: icon),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(

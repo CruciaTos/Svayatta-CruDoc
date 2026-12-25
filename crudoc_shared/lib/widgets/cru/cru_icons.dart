@@ -1,3 +1,4 @@
+import 'package:crudoc_shared/widgets/cru/cru_tone_tile.dart';
 import 'package:flutter/widgets.dart';
 import 'phosphor_icons.dart';
 
@@ -14,15 +15,16 @@ class CruIconData {
     this.rects = const [],
     this.filled = false,
     this.viewBox = 24,
+    this.subject,
   }) : glyph = null;
 
   /// A glyph from a real icon font (Phosphor). Preferred over drawn paths.
-  const CruIconData.glyph(IconData this.glyph)
-      : path = '',
-        circles = const [],
-        rects = const [],
-        filled = false,
-        viewBox = 24;
+  const CruIconData.glyph(IconData this.glyph, {this.subject})
+    : path = '',
+      circles = const [],
+      rects = const [],
+      filled = false,
+      viewBox = 24;
 
   /// Set for font icons; then [path], [circles] and [rects] are unused.
   final IconData? glyph;
@@ -40,7 +42,120 @@ class CruIconData {
   final bool filled;
 
   final double viewBox;
+
+  /// What it stands for, where the picture alone does not say: a drawn icon,
+  /// or a glyph that means something else here than in [_subjects].
+  final TileTone? subject;
+
+  /// Its colour on an icon tile: the same picture has the same one everywhere.
+  TileTone get tone => subject ?? _toneOf[glyph?.codePoint] ?? TileTone.papers;
 }
+
+/// What each picture is about, and so its colour. One that is not here is a
+/// plain tool (search, edit, print, lock): [TileTone.papers].
+const _subjects = <TileTone, List<IconData>>{
+  TileTone.people: [
+    PhosphorIconsRegular.users,
+    PhosphorIconsRegular.user,
+    PhosphorIconsRegular.userPlus,
+    PhosphorIconsRegular.userCheck,
+    PhosphorIconsRegular.userSwitch,
+    PhosphorIconsRegular.calendarBlank,
+    PhosphorIconsRegular.clock,
+    PhosphorIconsRegular.clockCounterClockwise,
+    PhosphorIconsRegular.listDashes,
+    PhosphorIconsRegular.squaresFour,
+    PhosphorIconsRegular.house,
+    PhosphorIconsRegular.arrowUpRight,
+  ],
+  TileTone.body: [
+    PhosphorIconsRegular.tooth,
+    PhosphorIconsRegular.pulse,
+    PhosphorIconsRegular.heart,
+    PhosphorIconsRegular.heartbeat,
+    PhosphorIconsRegular.chartLineUp,
+    PhosphorIconsRegular.stethoscope,
+    PhosphorIconsRegular.thermometer,
+    PhosphorIconsRegular.firstAid,
+    PhosphorIconsRegular.smiley,
+    PhosphorIconsRegular.personSimple,
+    PhosphorIconsRegular.genderFemale,
+    PhosphorIconsRegular.snowflake,
+    PhosphorIconsRegular.fire,
+    PhosphorIconsRegular.lightning,
+    PhosphorIconsRegular.hammer,
+    PhosphorIconsRegular.handPointing,
+  ],
+  TileTone.treatment: [
+    PhosphorIconsRegular.clipboardText,
+    PhosphorIconsRegular.barbell,
+    PhosphorIconsRegular.waveSine,
+    PhosphorIconsRegular.target,
+    PhosphorIconsRegular.repeat,
+    PhosphorIconsRegular.listBullets,
+  ],
+  TileTone.supplies: [
+    PhosphorIconsRegular.pill,
+    PhosphorIconsRegular.package,
+    PhosphorIconsRegular.flask,
+    PhosphorIconsRegular.shoppingCart,
+  ],
+  TileTone.files: [
+    PhosphorIconsRegular.camera,
+    PhosphorIconsRegular.image,
+    PhosphorIconsRegular.scan,
+    PhosphorIconsRegular.bone,
+    PhosphorIconsRegular.cube,
+    PhosphorIconsRegular.videoCamera,
+    PhosphorIconsRegular.musicNote,
+    PhosphorIconsRegular.folder,
+    PhosphorIconsRegular.folderPlus,
+    PhosphorIconsRegular.folderOpen,
+    PhosphorIconsRegular.uploadSimple,
+    PhosphorIconsRegular.downloadSimple,
+    PhosphorIconsRegular.trayArrowDown,
+    PhosphorIconsRegular.arrowsDownUp,
+    PhosphorIconsRegular.hardDrives,
+    PhosphorIconsRegular.cloud,
+    PhosphorIconsRegular.wifiHigh,
+  ],
+  TileTone.messages: [
+    PhosphorIconsRegular.whatsappLogo,
+    PhosphorIconsRegular.chatCircle,
+    PhosphorIconsRegular.chatText,
+    PhosphorIconsRegular.envelope,
+    PhosphorIconsRegular.envelopeSimple,
+    PhosphorIconsRegular.megaphone,
+    PhosphorIconsRegular.bell,
+    PhosphorIconsRegular.bellRinging,
+    PhosphorIconsRegular.phone,
+    PhosphorIconsRegular.microphone,
+    PhosphorIconsRegular.paperPlaneRight,
+    PhosphorIconsRegular.shareNetwork,
+    PhosphorIconsRegular.export,
+  ],
+  TileTone.money: [
+    PhosphorIconsRegular.currencyInr,
+    PhosphorIconsRegular.wallet,
+    PhosphorIconsRegular.bank,
+    PhosphorIconsRegular.receipt,
+    PhosphorIconsRegular.qrCode,
+    // Done.
+    PhosphorIconsRegular.check,
+    PhosphorIconsRegular.checks,
+  ],
+  TileTone.attention: [
+    PhosphorIconsRegular.warning,
+    PhosphorIconsRegular.flag,
+    PhosphorIconsRegular.radioactive,
+  ],
+  TileTone.ai: [PhosphorIconsRegular.sparkle, PhosphorIconsRegular.starFour],
+};
+
+final _toneOf = <int?, TileTone>{
+  for (final MapEntry(key: tone, value: icons) in _subjects.entries)
+    for (final icon in icons) icon.codePoint: tone,
+};
 
 abstract final class CruIcons {
   // Phosphor icons (regular weight). Names stay the app's own, so a
@@ -48,10 +163,14 @@ abstract final class CruIcons {
   static const plus = CruIconData.glyph(PhosphorIconsRegular.plus);
   static const minus = CruIconData.glyph(PhosphorIconsRegular.minus);
   static const copy = CruIconData.glyph(PhosphorIconsRegular.copy);
-  static const chevronsUpDown = CruIconData.glyph(PhosphorIconsRegular.caretUpDown);
+  static const chevronsUpDown = CruIconData.glyph(
+    PhosphorIconsRegular.caretUpDown,
+  );
   static const chevronDown = CruIconData.glyph(PhosphorIconsRegular.caretDown);
   static const chevronLeft = CruIconData.glyph(PhosphorIconsRegular.caretLeft);
-  static const chevronRight = CruIconData.glyph(PhosphorIconsRegular.caretRight);
+  static const chevronRight = CruIconData.glyph(
+    PhosphorIconsRegular.caretRight,
+  );
   static const dashboard = CruIconData.glyph(PhosphorIconsRegular.squaresFour);
   static const queue = CruIconData.glyph(PhosphorIconsRegular.listDashes);
   static const calendar = CruIconData.glyph(PhosphorIconsRegular.calendarBlank);
@@ -89,9 +208,15 @@ abstract final class CruIcons {
   static const whatsapp = CruIconData.glyph(PhosphorIconsRegular.whatsappLogo);
   static const share = CruIconData.glyph(PhosphorIconsRegular.shareNetwork);
   static const close = CruIconData.glyph(PhosphorIconsRegular.x);
-  static const arrowUpRight = CruIconData.glyph(PhosphorIconsRegular.arrowUpRight);
-  static const importExport = CruIconData.glyph(PhosphorIconsRegular.arrowsDownUp);
-  static const download = CruIconData.glyph(PhosphorIconsRegular.downloadSimple);
+  static const arrowUpRight = CruIconData.glyph(
+    PhosphorIconsRegular.arrowUpRight,
+  );
+  static const importExport = CruIconData.glyph(
+    PhosphorIconsRegular.arrowsDownUp,
+  );
+  static const download = CruIconData.glyph(
+    PhosphorIconsRegular.downloadSimple,
+  );
   static const sparkleSingle = CruIconData.glyph(PhosphorIconsRegular.starFour);
   static const autoMode = CruIconData.glyph(PhosphorIconsRegular.circleHalf);
   static const play = CruIconData.glyph(PhosphorIconsRegular.play);

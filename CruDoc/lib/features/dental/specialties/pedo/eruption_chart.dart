@@ -375,10 +375,7 @@ class _EruptionDialogState extends ConsumerState<_EruptionDialog> {
     return DentalPanelDialog(
       title: 'Eruption chart',
       subtitle: '${widget.patient.fullName} · ${ageText(months)}',
-      leading: const CruIconTile(
-        icon: DentalIcons.tooth,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: DentalIcons.tooth),
       width: CruSize.formDialog,
       body: Padding(
         padding: const EdgeInsets.all(CruSpace.s8),

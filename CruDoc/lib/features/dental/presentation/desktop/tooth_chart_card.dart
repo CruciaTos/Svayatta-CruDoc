@@ -918,7 +918,7 @@ class NoPlanCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
       child: Row(
         children: [
-          const CruIconTile(icon: DentalIcons.plan, tone: CruTileTone.accent),
+          const CruIconTile(icon: DentalIcons.plan),
           const SizedBox(width: CruSpace.s14),
           Expanded(
             child: Column(

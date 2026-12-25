@@ -251,10 +251,7 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Reset the layout?',
-        leading: const CruIconTile(
-          icon: EditorIcons.reset,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: EditorIcons.reset),
         submitLabel: 'Reset',
         width: CruSize.dialog + CruSpace.s32 * 2,
         onSubmit: () => Navigator.of(ctx).pop(true),
@@ -665,10 +662,7 @@ class _TemplateEditorScreenState extends ConsumerState<TemplateEditorScreen>
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Discard your changes?',
-        leading: const CruIconTile(
-          icon: EditorIcons.trash,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: EditorIcons.trash),
         submitLabel: 'Discard',
         width: CruSize.dialog + CruSpace.s32 * 2,
         onSubmit: () => Navigator.of(ctx).pop(true),
@@ -1196,7 +1190,7 @@ class _CopyForDialogState extends State<_CopyForDialog> {
     final c = context.cru;
     return CruFormDialog(
       title: 'Customize a copy',
-      leading: const CruIconTile(icon: CruIcons.pen, tone: CruTileTone.neutral),
+      leading: const CruIconTile(icon: CruIcons.pen),
       submitLabel: 'Customize',
       width: CruSize.dialog + CruSpace.s32 * 2,
       onSubmit: () => Navigator.of(context).pop(_clinic),

@@ -205,10 +205,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Delete this repertorization?',
-        leading: const CruIconTile(
-          icon: CruIcons.warning,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: CruIcons.warning),
         submitLabel: 'Delete',
         onSubmit: () => Navigator.of(ctx).pop(true),
         body: Padding(
@@ -259,10 +256,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
         context: context,
         builder: (ctx) => CruFormDialog(
           title: 'Set $name as the prescribed remedy?',
-          leading: const CruIconTile(
-            icon: CruIcons.check,
-            tone: CruTileTone.neutral,
-          ),
+          leading: const CruIconTile(icon: CruIcons.check),
           submitLabel: 'Set remedy',
           onSubmit: () => Navigator.of(ctx).pop(true),
           body: Padding(

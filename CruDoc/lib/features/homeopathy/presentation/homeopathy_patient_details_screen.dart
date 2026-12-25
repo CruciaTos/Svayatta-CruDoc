@@ -153,10 +153,7 @@ class _HomeopathyPatientDetailsScreenState
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Delete ${currentPatient.fullName}?',
-        leading: const CruIconTile(
-          icon: CruIcons.warning,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: CruIcons.warning),
         submitLabel: 'Delete',
         onSubmit: () => Navigator.of(ctx).pop(true),
         body: Padding(
@@ -590,7 +587,7 @@ class _HomeopathyCaseSheetCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CruIconTile(icon: CruIcons.fileText, tone: CruTileTone.neutral),
+              CruIconTile(icon: CruIcons.fileText),
               const SizedBox(width: CruSpace.s10),
               Expanded(
                 child: Text(
@@ -765,7 +762,7 @@ class _VisitItemCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            CruIconTile(icon: CruIcons.calendar, tone: CruTileTone.neutral),
+            CruIconTile(icon: CruIcons.calendar),
             const SizedBox(width: CruSpace.s12),
             Expanded(
               child: Column(

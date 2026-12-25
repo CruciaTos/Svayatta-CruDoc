@@ -105,7 +105,7 @@ typedef NoteFact = ({
   String label,
   String value,
   CruIconData icon,
-  PhysioTone tone,
+  PhysioTone? tone,
   VoidCallback? onTap,
 });
 
@@ -581,7 +581,7 @@ class _PatientNoteTabState extends ConsumerState<PatientNoteTab>
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     stops: const [0, 0.42],
-                    colors: [PhysioTone.story.wash(c), c.surface],
+                    colors: [PhysioTone.people.wash(c), c.surface],
                   ),
                 ),
                 padding: EdgeInsets.zero,

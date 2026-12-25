@@ -41,7 +41,6 @@ class RadSettingsSection extends ConsumerWidget {
           children: [
             SettingsRow(
               icon: CruIcons.rupee,
-              tone: TileTone.treat,
               title: 'Reading fees',
               detail: fees.isEmpty
                   ? 'None set'
@@ -51,7 +50,6 @@ class RadSettingsSection extends ConsumerWidget {
             ),
             SettingsRow(
               icon: const CruIconData.glyph(PhosphorIconsRegular.hardDrives),
-              tone: TileTone.opinion,
               title: 'PACS',
               detail: servers.isEmpty
                   ? 'None added'
@@ -61,7 +59,6 @@ class RadSettingsSection extends ConsumerWidget {
             ),
             SettingsRow(
               icon: const CruIconData.glyph(PhosphorIconsRegular.scan),
-              tone: TileTone.range,
               title: 'Receive from scanners',
               detail: !settings.dicomReceiverOn
                   ? 'Off'
@@ -251,7 +248,6 @@ class _StorageCardState extends ConsumerState<_StorageCard> {
       children: [
         SettingsRow(
           icon: const CruIconData.glyph(PhosphorIconsRegular.folder),
-          tone: TileTone.tests,
           title: 'Scans on this device',
           detail: _bytes == null
               ? 'Adding up…'
@@ -264,14 +260,12 @@ class _StorageCardState extends ConsumerState<_StorageCard> {
         ),
         SettingsRow(
           icon: CruIcons.warning,
-          tone: TileTone.safety,
           title: 'Radiation dose log',
           chevron: true,
           onTap: () => showRadDoseLogDialog(context),
         ),
         SettingsRow(
           icon: CruIcons.clock,
-          tone: TileTone.tests,
           title: 'Audit log',
           chevron: true,
           onTap: () => showRadAuditDialog(context),

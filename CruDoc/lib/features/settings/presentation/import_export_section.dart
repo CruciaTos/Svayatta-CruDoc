@@ -474,7 +474,6 @@ class _ImportExportSectionState extends ConsumerState<ImportExportSection> {
       icon: CruIconData.glyph(
         out ? PhosphorIconsRegular.export : PhosphorIconsRegular.tray,
       ),
-      tone: out ? TileTone.treat : TileTone.range,
       title: title,
       line: body,
     );

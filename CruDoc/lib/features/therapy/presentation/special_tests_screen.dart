@@ -61,7 +61,7 @@ class _SpecialTestsScreenState extends ConsumerState<SpecialTestsScreen> {
     ];
 
     return PhysioPageFrame(
-      tone: PhysioTone.tests,
+      tone: PhysioTone.body,
       title: 'Special tests',
       pinned: Column(
         children: [
@@ -147,7 +147,7 @@ class SpecialTestDetailScreen extends ConsumerWidget {
     final data = await showPhysioForm<Map<String, dynamic>>(
       context,
       _ResultSheet(test: test),
-      tone: PhysioTone.tests,
+      tone: PhysioTone.body,
     );
     if (data == null) return;
     await saveDentalRecord(
@@ -190,7 +190,7 @@ class SpecialTestDetailScreen extends ConsumerWidget {
     );
 
     return PhysioPageFrame(
-      tone: PhysioTone.tests,
+      tone: PhysioTone.body,
       title: test.name,
       line: test.region.label,
       action: 'Record result',

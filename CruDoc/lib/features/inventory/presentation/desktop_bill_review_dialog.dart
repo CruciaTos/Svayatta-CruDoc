@@ -580,10 +580,7 @@ class _DesktopBillReviewDialogState extends State<DesktopBillReviewDialog> {
         },
         _ => widget.image.name,
       },
-      leading: const CruIconTile(
-        icon: CruIcons.fileText,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.fileText),
       submitLabel: switch (_phase) {
         _Phase.failed => 'Add by hand',
         _Phase.ready when n > 0 => 'Add $n ${n == 1 ? 'item' : 'items'}',

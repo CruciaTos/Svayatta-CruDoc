@@ -231,10 +231,7 @@ class _ShortcutsDialogState extends State<_ShortcutsDialog> {
       child: DentalPanelDialog(
         title: 'Shortcuts and mouse',
         subtitle: 'Click a key to change it',
-        leading: const CruIconTile(
-          icon: RadViewerIcons.keyboard,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: RadViewerIcons.keyboard),
         width: CruSize.formDialog,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

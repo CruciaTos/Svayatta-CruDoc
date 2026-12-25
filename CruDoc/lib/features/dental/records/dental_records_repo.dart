@@ -603,6 +603,7 @@ abstract final class RecIcons {
   // Kept drawn: no Phosphor match.
   static const endo = CruIconData(
     'M8 3.5h8M9 3.5c0 5 1 10 3 17 2-7 3-12 3-17M12 6v10',
+    subject: TileTone.treatment,
   );
 
   /// Consent: a page with a signature.
@@ -612,7 +613,16 @@ abstract final class RecIcons {
   static const recall = CruIconData.glyph(PhosphorIconsRegular.bell);
 
   /// Pain: a pulse line.
-  static const pain = CruIconData.glyph(PhosphorIconsRegular.pulse);
+  static const pain = CruIconData.glyph(
+    PhosphorIconsRegular.pulse,
+    subject: TileTone.attention,
+  );
+
+  /// Sedation: sleep.
+  static const sedation = CruIconData.glyph(
+    PhosphorIconsRegular.moon,
+    subject: TileTone.treatment,
+  );
 
   /// Behaviour: a face.
   static const frankl = CruIconData.glyph(PhosphorIconsRegular.smiley);
@@ -624,6 +634,7 @@ abstract final class RecIcons {
   // Kept drawn: no Phosphor match.
   static const srp = CruIconData(
     'M4.5 19.5l9.5-9.5M14 10c-1-2-.5-4 1.3-5.2 1.6-1.1 3.7-.6 4.2 1',
+    subject: TileTone.treatment,
   );
 
   /// Photo series: a camera.

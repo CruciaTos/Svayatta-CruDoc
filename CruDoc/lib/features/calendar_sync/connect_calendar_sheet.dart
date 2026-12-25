@@ -337,7 +337,7 @@ class _Header extends StatelessWidget {
       children: [
         CruIconTile(
           icon: CruIcons.calendar,
-          tone: connected ? CruTileTone.green : CruTileTone.neutral,
+          tone: connected ? CruTileTone.green : null,
         ),
         const SizedBox(width: CruSpace.s12),
         Expanded(

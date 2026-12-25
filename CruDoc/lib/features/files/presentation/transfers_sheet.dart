@@ -400,10 +400,7 @@ class _OfferRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: CruSpace.s12),
       child: Row(
         children: [
-          CruIconTile(
-            icon: _icon(offer.contentType),
-            tone: CruTileTone.neutral,
-          ),
+          CruIconTile(icon: _icon(offer.contentType)),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(

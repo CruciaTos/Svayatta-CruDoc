@@ -231,7 +231,6 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
                       children: [
                         const CruIconTile(
                           icon: CruIcons.box,
-                          tone: CruTileTone.accent,
                         ),
                         const SizedBox(height: CruSpace.s16),
                         Row(

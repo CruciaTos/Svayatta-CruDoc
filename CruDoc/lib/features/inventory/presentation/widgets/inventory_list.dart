@@ -218,7 +218,7 @@ class InventoryRow extends StatelessWidget {
       children: [
         CruIconTile(
           icon: inventoryItemIcon(item),
-          tone: item.low ? CruTileTone.amber : CruTileTone.neutral,
+          tone: item.low ? CruTileTone.amber : null,
         ),
         const SizedBox(width: CruSpace.s12),
         Expanded(

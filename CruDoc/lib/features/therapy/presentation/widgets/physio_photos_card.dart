@@ -47,7 +47,6 @@ class PhysioPhotosCard extends ConsumerWidget {
               // Card Header
               PhysioCardHead(
                 icon: const CruIconData.glyph(PhosphorIconsRegular.camera),
-                tone: PhysioTone.range,
                 title: 'Posture & Movement Photos',
                 line: sets.isEmpty
                     ? 'Record photo series per treatment session'

@@ -48,7 +48,6 @@ class ProgressCard extends ConsumerWidget {
           children: [
             PhysioCardHead(
               icon: const CruIconData.glyph(PhosphorIconsRegular.chartLineUp),
-              tone: PhysioTone.opinion,
               title: 'Progress',
               line: last == null
                   ? 'Track pain and daily function'

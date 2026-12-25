@@ -323,7 +323,6 @@ class _CampaignRow extends ConsumerWidget {
             icon: x.channels == CampaignChannel.email
                 ? CruIcons.megaphone
                 : CruIcons.whatsapp,
-            tone: CruTileTone.neutral,
           ),
           const SizedBox(width: CruSpace.s12),
           Expanded(

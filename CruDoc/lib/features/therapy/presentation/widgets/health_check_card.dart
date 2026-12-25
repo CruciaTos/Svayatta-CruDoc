@@ -60,7 +60,7 @@ Future<bool> showHealthCheck(
   return await showPhysioForm<bool>(
         context,
         HealthCheckForm(patient: patient, check: h),
-        tone: PhysioTone.health,
+        tone: PhysioTone.body,
       ) ??
       false;
 }

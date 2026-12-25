@@ -307,7 +307,7 @@ class _HistoryRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
       child: Row(
         children: [
-          CruIconTile(icon: icon, tone: CruTileTone.neutral),
+          CruIconTile(icon: icon),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(

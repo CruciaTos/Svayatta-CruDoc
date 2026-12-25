@@ -120,10 +120,7 @@ class _DoctorPickerDialogState extends State<_DoctorPickerDialog> {
     return DentalPanelDialog(
       title: 'Find a doctor on CruDoc',
       subtitle: 'Anyone by their CruDoc ID, or listed doctors by name',
-      leading: const CruIconTile(
-        icon: CruIcons.search,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.search),
       width: 520,
       footer: CruButton(
         label: 'Close',

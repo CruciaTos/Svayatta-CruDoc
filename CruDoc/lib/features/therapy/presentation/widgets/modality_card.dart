@@ -55,7 +55,6 @@ class ModalityCard extends ConsumerWidget {
         children: [
           PhysioCardHead(
             icon: const CruIconData.glyph(PhosphorIconsRegular.waveSine),
-            tone: PhysioTone.range,
             title: 'Electrotherapy',
             line: apps.isEmpty
                 ? 'TENS, IFT, ultrasound and the rest'

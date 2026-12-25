@@ -155,10 +155,7 @@ class _CalibrationDialogState extends State<_CalibrationDialog> {
       title: 'Calibrate',
       subtitle:
           'The line you drew is ${widget.pixels.toStringAsFixed(0)} pixels long',
-      leading: const CruIconTile(
-        icon: RadViewerIcons.calibrate,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: RadViewerIcons.calibrate),
       width: CruSize.dialog + 60,
       body: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -329,10 +326,7 @@ class _ToothDialogState extends State<_ToothDialog> {
     return DentalPanelDialog(
       title: 'Tooth number',
       subtitle: 'FDI numbering, as you face the patient',
-      leading: const CruIconTile(
-        icon: RadViewerIcons.tooth,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: RadViewerIcons.tooth),
       width: CruSize.formDialog,
       body: Padding(
         padding: const EdgeInsets.all(CruSpace.s8),

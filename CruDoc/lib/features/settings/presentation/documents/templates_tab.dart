@@ -113,10 +113,7 @@ class _TemplatesTabState extends ConsumerState<TemplatesTab> {
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Delete "${t.name}"?',
-        leading: const CruIconTile(
-          icon: DocIcons.trash,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: DocIcons.trash),
         submitLabel: 'Delete',
         onSubmit: () => Navigator.of(ctx).pop(true),
         width: CruSize.dialog + CruSpace.s32 * 2,
@@ -752,10 +749,7 @@ class _NewTemplateDialogState extends State<_NewTemplateDialog> {
   Widget build(BuildContext context) {
     return CruFormDialog(
       title: 'New template',
-      leading: const CruIconTile(
-        icon: CruIcons.fileText,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.fileText),
       submitLabel: 'Create and edit',
       onSubmit: _create,
       notice: _notice,
@@ -840,7 +834,7 @@ class _RenameDialogState extends State<_RenameDialog> {
   Widget build(BuildContext context) {
     return CruFormDialog(
       title: 'Rename template',
-      leading: const CruIconTile(icon: CruIcons.pen, tone: CruTileTone.neutral),
+      leading: const CruIconTile(icon: CruIcons.pen),
       submitLabel: 'Save',
       onSubmit: _save,
       notice: _notice,

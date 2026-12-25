@@ -223,7 +223,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
     return DentalPanelDialog(
       title: 'RVG Sensor Capture',
       subtitle: 'Direct digital X-ray capture from intraoral sensor',
-      leading: const CruIconTile(icon: RadIcons.xray, tone: CruTileTone.accent),
+      leading: const CruIconTile(icon: RadIcons.xray),
       width: CruSize.dialog + 260,
       body: SingleChildScrollView(
         child: Padding(
@@ -325,11 +325,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Row(
                   children: [
-                    const ToneTile(
-                      icon: RadIcons.referrer,
-                      tone: TileTone.story,
-                      size: 32,
-                    ),
+                    const ToneTile(icon: RadIcons.referrer, size: 32),
                     const SizedBox(width: CruSpace.s8),
                     Expanded(
                       child: Column(

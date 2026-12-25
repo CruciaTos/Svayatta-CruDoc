@@ -81,7 +81,7 @@ class _OpinionSheetState extends ConsumerState<OpinionSheet> {
         _OpinionForm(
           text: from == null ? text : '${from.pattern.name}. ${from.reasons}.',
         ),
-        tone: PhysioTone.opinion,
+        tone: PhysioTone.treatment,
       );
       if (next == null) return;
       await save({'text': next, 'patternId': from?.pattern.id ?? ''});

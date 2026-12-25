@@ -8,6 +8,7 @@ abstract final class DentalIcons {
   // Kept drawn: no Phosphor match.
   static const chart = CruIconData(
     '',
+    subject: TileTone.body,
     rects: [
       (3, 5.5, 3.5, 5.5, 1.5),
       (7.83, 5.5, 3.5, 5.5, 1.5),

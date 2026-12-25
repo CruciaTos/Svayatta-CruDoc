@@ -122,7 +122,6 @@ class VisitSteps extends ConsumerWidget {
       _Step(
         group: 'Ask',
         title: 'First assessment',
-        tone: PhysioTone.story,
         icon: CruIcons.patients,
         done: story != null,
         line: story == null
@@ -133,7 +132,7 @@ class VisitSteps extends ConsumerWidget {
         onTap: story != null
             ? () => sheet(
                 FirstAssessmentSheet(patient: patient),
-                PhysioTone.story,
+                PhysioTone.people,
               )
             : canEdit
             ? () => showFirstAssessment(context, patient, null)
@@ -142,7 +141,6 @@ class VisitSteps extends ConsumerWidget {
       _Step(
         group: 'Ask',
         title: 'Health check',
-        tone: PhysioTone.health,
         icon: const CruIconData.glyph(PhosphorIconsRegular.heartbeat),
         done: health.started && !ask,
         line: !health.started
@@ -172,8 +170,10 @@ class VisitSteps extends ConsumerWidget {
       _Step(
         group: 'Ask',
         title: 'Screening',
-        tone: PhysioTone.safety,
-        icon: const CruIconData.glyph(PhosphorIconsRegular.shieldCheck),
+        icon: const CruIconData.glyph(
+          PhosphorIconsRegular.shieldCheck,
+          subject: TileTone.attention,
+        ),
         done: screening.started,
         line: !screening.started
             ? 'Is it safe to treat?'
@@ -197,8 +197,10 @@ class VisitSteps extends ConsumerWidget {
       _Step(
         group: 'Examine',
         title: 'Range and strength',
-        tone: PhysioTone.range,
-        icon: const CruIconData.glyph(PhosphorIconsRegular.ruler),
+        icon: const CruIconData.glyph(
+          PhosphorIconsRegular.ruler,
+          subject: TileTone.body,
+        ),
         done: rom.isNotEmpty,
         line: rom.isEmpty
             ? 'How far it moves, and how strong'
@@ -207,7 +209,7 @@ class VisitSteps extends ConsumerWidget {
                   if (rom.containsKey(r.id)) r.label,
               ].join(', '),
         onTap: rom.isNotEmpty
-            ? () => sheet(RomSheet(patient: patient), PhysioTone.range)
+            ? () => sheet(RomSheet(patient: patient), PhysioTone.body)
             : canEdit
             ? () => pickRomRegion(context, patient)
             : null,
@@ -215,7 +217,6 @@ class VisitSteps extends ConsumerWidget {
       _Step(
         group: 'Examine',
         title: 'Neuro screen',
-        tone: PhysioTone.nerves,
         icon: const CruIconData.glyph(PhosphorIconsRegular.lightning),
         done: neuro.isNotEmpty,
         optional: true,
@@ -226,7 +227,7 @@ class VisitSteps extends ConsumerWidget {
             ? c.amberText
             : null,
         onTap: neuro.isNotEmpty
-            ? () => sheet(NeuroSheet(patient: patient), PhysioTone.nerves)
+            ? () => sheet(NeuroSheet(patient: patient), PhysioTone.body)
             : canEdit
             ? () => pickNeuroRegion(context, ref, patient)
             : null,
@@ -234,8 +235,10 @@ class VisitSteps extends ConsumerWidget {
       _Step(
         group: 'Examine',
         title: 'Special tests',
-        tone: PhysioTone.tests,
-        icon: const CruIconData.glyph(PhosphorIconsRegular.listChecks),
+        icon: const CruIconData.glyph(
+          PhosphorIconsRegular.listChecks,
+          subject: TileTone.body,
+        ),
         done: tests.isNotEmpty,
         optional: true,
         line: tests.isEmpty
@@ -247,14 +250,16 @@ class VisitSteps extends ConsumerWidget {
                 if (tests.length > 2) '${tests.length - 2} more',
               ].join(', '),
         onTap: tests.isNotEmpty
-            ? () => sheet(SpecialTestsSheet(patient: patient), PhysioTone.tests)
+            ? () => sheet(SpecialTestsSheet(patient: patient), PhysioTone.body)
             : () => openSpecialTests(context, patient),
       ),
       _Step(
         group: 'Decide',
         title: 'Your opinion',
-        tone: PhysioTone.opinion,
-        icon: CruIcons.pen,
+        icon: const CruIconData.glyph(
+          PhosphorIconsRegular.pencilSimple,
+          subject: TileTone.treatment,
+        ),
         done: said.isNotEmpty,
         line: said.isNotEmpty
             ? said
@@ -264,12 +269,12 @@ class VisitSteps extends ConsumerWidget {
         note: refer.isEmpty ? null : 'Rule out first: ${refer.join(', ')}',
         color: c.redText,
         start: fits.isEmpty ? 'Start' : 'See why',
-        onTap: () => sheet(OpinionSheet(patient: patient), PhysioTone.opinion),
+        onTap: () =>
+            sheet(OpinionSheet(patient: patient), PhysioTone.treatment),
       ),
       _Step(
         group: 'Treat',
         title: 'Today\'s session',
-        tone: PhysioTone.treat,
         icon: const CruIconData.glyph(PhosphorIconsRegular.barbell),
         done: session != null,
         line: session?.summary ?? 'Exercises and treatments, shown in 3D',
@@ -378,7 +383,6 @@ class _Step {
     required this.group,
     required this.title,
     required this.icon,
-    required this.tone,
     required this.done,
     required this.line,
     required this.onTap,
@@ -394,7 +398,6 @@ class _Step {
   final String group;
   final String title;
   final CruIconData icon;
-  final PhysioTone tone;
   final bool done;
 
   /// What was found, or what the step is about.
@@ -442,7 +445,7 @@ class _StepRow extends StatelessWidget {
           gradient: LinearGradient(
             colors: [
               next
-                  ? s.tone.wash(c)
+                  ? s.icon.tone.wash(c)
                   : hovered
                   ? cruHoverShade(c.surface, c)
                   : c.surface,
@@ -460,7 +463,7 @@ class _StepRow extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  PhysioTile(icon: s.icon, tone: s.tone),
+                  PhysioTile(icon: s.icon),
                   Positioned(
                     right: -CruSpace.s4,
                     bottom: -CruSpace.s4,

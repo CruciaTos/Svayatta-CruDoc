@@ -81,11 +81,17 @@ class CruButton extends StatelessWidget {
       semanticLabel: semanticLabel ?? label,
       builder: (context, hovered) {
         final bg = hovered ? cruHoverShade(fill, c) : fill;
-        return AnimatedContainer(
+        // `expand` means "fill the width the parent offers". Where the parent
+        // offers no bounded width -- a Row child without Expanded, a
+        // horizontally scrolling list -- double.infinity is an illegal
+        // constraint: Flutter throws during performLayout on every frame and
+        // the screen wedges with nothing drawn. Shrink-wrap in that case, so a
+        // misplaced button merely looks wrong instead of taking the app down.
+        Widget box(bool stretch) => AnimatedContainer(
           duration: CruMotion.of(context, CruMotion.fast),
           curve: CruMotion.curve,
           height: height,
-          width: expand ? double.infinity : null,
+          width: stretch ? double.infinity : null,
           padding: padding,
           decoration: ShapeDecoration(
             color: bg,
@@ -100,7 +106,7 @@ class CruButton extends StatelessWidget {
             shadows: const [],
           ),
           child: Row(
-            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[
@@ -122,6 +128,11 @@ class CruButton extends StatelessWidget {
               ),
             ],
           ),
+        );
+
+        if (!expand) return box(false);
+        return LayoutBuilder(
+          builder: (context, constraints) => box(constraints.hasBoundedWidth),
         );
       },
     );

@@ -129,6 +129,8 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+          # Its key hashes the whole checkout, which times out on this Mac.
+          pub-cache: 'false'
 
       - name: Write build config
         env:

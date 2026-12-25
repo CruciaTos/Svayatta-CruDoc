@@ -328,6 +328,37 @@ class PostureMeasure {
 
   bool get noted => finding != null;
 
+  /// The points it is measured from. The first and last of two or three are
+  /// joined through the middle one.
+  List<PosturePart> get parts => switch (kind) {
+    PostureMeasureKind.headTilt => const [PosturePart.earL, PosturePart.earR],
+    PostureMeasureKind.shoulders => const [
+      PosturePart.shoulderL,
+      PosturePart.shoulderR,
+    ],
+    PostureMeasureKind.pelvis => const [PosturePart.hipL, PosturePart.hipR],
+    PostureMeasureKind.trunkSide => const [
+      PosturePart.shoulderL,
+      PosturePart.shoulderR,
+      PosturePart.hipL,
+      PosturePart.hipR,
+    ],
+    PostureMeasureKind.kneeFront =>
+      side == 'left'
+          ? const [PosturePart.hipL, PosturePart.kneeL, PosturePart.ankleL]
+          : const [PosturePart.hipR, PosturePart.kneeR, PosturePart.ankleR],
+    PostureMeasureKind.headForward => const [PosturePart.c7, PosturePart.ear],
+    PostureMeasureKind.trunkFore => const [
+      PosturePart.hip,
+      PosturePart.shoulder,
+    ],
+    PostureMeasureKind.kneeSide => const [
+      PosturePart.hip,
+      PosturePart.knee,
+      PosturePart.ankle,
+    ],
+  };
+
   /// "Right shoulder higher (4°)", "Knee line, left: inwards (8°)".
   String get line => side == null
       ? '$text ($value)'

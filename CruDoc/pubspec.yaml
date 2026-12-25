@@ -162,6 +162,9 @@ flutter:
     # (45° steps), occlusal, apical. Source PNGs: assets/images/bonebox_teeth/
     # (git-ignored, not bundled).
     - assets/images/teeth/
+    # How to stand for a posture photo, rendered from the physio 3D body
+    # (Z-Anatomy, CC BY-SA 4.0, see LICENSE.txt in the folder).
+    - assets/images/posture/
     # Sarvam AI's mark (black for light, white for dark), the button that
     # reads a visit's pictures with Sarvam.
     - assets/images/sarvam/

@@ -363,7 +363,7 @@ class _PostureEditorState extends State<PostureEditor> {
         onChanged: (v) => setState(() => _reading = r.copyWith(tilt: v)),
       ),
       Text(
-        'Move it until the dashed line runs along the floor or a door frame. '
+        'Move it until the dashed lines run along the floor and a door frame. '
         'A tilted phone makes level shoulders look uneven.',
         style: CruType.callout.tint(c.label2),
       ),
@@ -405,8 +405,12 @@ class _PostureEditorState extends State<PostureEditor> {
                     child: CustomPaint(
                       painter: _PosturePainter(
                         reading: r,
+                        measures: postureMeasures(r),
                         held: _held,
                         colors: context.cru,
+                        textScaler: MediaQuery.textScalerOf(
+                          context,
+                        ).clamp(maxScaleFactor: 1.3),
                       ),
                     ),
                   ),
@@ -453,13 +457,17 @@ class _PostureEditorState extends State<PostureEditor> {
 class _PosturePainter extends CustomPainter {
   _PosturePainter({
     required this.reading,
+    required this.measures,
     required this.held,
     required this.colors,
+    required this.textScaler,
   });
 
   final PostureReading reading;
+  final List<PostureMeasure> measures;
   final PosturePart? held;
   final CruColors colors;
+  final TextScaler textScaler;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -477,8 +485,8 @@ class _PosturePainter extends CustomPainter {
         a,
         b,
         Paint()
-          ..color = CruBrand.ink900.withValues(alpha: 0.45)
-          ..strokeWidth = width + 2
+          ..color = CruBrand.ink900.withValues(alpha: 0.35 * color.a)
+          ..strokeWidth = width + 1.5
           ..strokeCap = StrokeCap.round,
       );
       canvas.drawLine(
@@ -495,11 +503,11 @@ class _PosturePainter extends CustomPainter {
       final length = (b - a).distance;
       if (length == 0) return;
       final step = (b - a) / length;
-      for (var d = 0.0; d < length; d += 12) {
+      for (var d = 0.0; d < length; d += 8) {
         line(
           a + step * d,
-          a + step * math.min(d + 6, length),
-          CruBrand.white.withValues(alpha: 0.85),
+          a + step * math.min(d + 4, length),
+          CruBrand.white.withValues(alpha: 0.8),
           1,
         );
       }
@@ -507,22 +515,20 @@ class _PosturePainter extends CustomPainter {
 
     // What is level and what is upright in the room, through the body.
     final turn = r.tilt * math.pi / 180;
+    final level = Offset(math.cos(turn), math.sin(turn));
+    final upright = Offset(math.sin(turn), -math.cos(turn));
     final middle = Offset(size.width / 2, size.height * 0.94);
-    final across =
-        Offset(math.cos(turn), math.sin(turn)) * (size.width / 2);
-    dashed(middle - across, middle + across);
+    dashed(
+      middle - level * (size.width / 2),
+      middle + level * (size.width / 2),
+    );
     final base = r.view.side
         ? at(PosturePart.ankle)
         : switch ((at(PosturePart.ankleL), at(PosturePart.ankleR))) {
             (final a?, final b?) => (a + b) / 2,
             _ => null,
           };
-    if (base != null) {
-      dashed(
-        base,
-        base + Offset(math.sin(turn), -math.cos(turn)) * (size.height * 0.85),
-      );
-    }
+    if (base != null) dashed(base, base + upright * (size.height * 0.85));
 
     for (final (a, b) in r.view.bones) {
       final p = at(a), q = at(b);
@@ -531,19 +537,83 @@ class _PosturePainter extends CustomPainter {
       line(
         p,
         q,
-        known ? CruBrand.ink300 : CruBrand.white.withValues(alpha: 0.35),
-        known ? 2.5 : 1.5,
+        CruBrand.white.withValues(alpha: known ? 0.9 : 0.35),
+        known ? 2 : 1.5,
       );
+    }
+
+    // An angle is drawn on the body when it stands out, or while one of its
+    // points is being moved. The rest stay in the list, so the photo is not
+    // covered.
+    final badges = <(PostureMeasure, Offset, double)>[];
+    for (final m in measures) {
+      if (!m.noted && !(held != null && m.parts.contains(held))) continue;
+      final on = [for (final p in m.parts) ?at(p)];
+      if (on.length != m.parts.length) continue;
+      final color = m.noted ? colors.amber : CruBrand.white;
+      final ahead = r.facing.toDouble();
+      switch (m.kind) {
+        case PostureMeasureKind.headTilt ||
+            PostureMeasureKind.shoulders ||
+            PostureMeasureKind.pelvis:
+          final (a, b) = on.first.dx <= on.last.dx
+              ? (on.first, on.last)
+              : (on.last, on.first);
+          final end = a + level * ((b - a).distance + 12);
+          dashed(a, end);
+          line(a, b, color, 3);
+          badges.add((m, Offset(math.max(b.dx, end.dx), b.dy), 1));
+        case PostureMeasureKind.trunkSide:
+          final top = (on[0] + on[1]) / 2, foot = (on[2] + on[3]) / 2;
+          dashed(foot, foot + upright * (top - foot).distance);
+          line(foot, top, color, 3);
+          badges.add((m, (foot + top) / 2, 1));
+        case PostureMeasureKind.trunkFore:
+          dashed(on[0], on[0] + upright * (on[1] - on[0]).distance);
+          line(on[0], on[1], color, 3);
+          badges.add((m, (on[0] + on[1]) / 2, -ahead));
+        case PostureMeasureKind.headForward:
+          final reach = (on[1] - on[0]).distance * 1.2;
+          final end = on[0] + level * (ahead * reach);
+          dashed(on[0], end);
+          line(on[0], on[1], color, 3);
+          final from = (end - on[0]).direction;
+          // The short way round from level up to the ear.
+          final sweep =
+              ((on[1] - on[0]).direction - from + 3 * math.pi) %
+                  (2 * math.pi) -
+              math.pi;
+          canvas.drawArc(
+            Rect.fromCircle(center: on[0], radius: reach * 0.55),
+            from,
+            sweep,
+            false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2
+              ..color = color,
+          );
+          badges.add((m, end, ahead));
+        case PostureMeasureKind.kneeFront || PostureMeasureKind.kneeSide:
+          dashed(on[0], on[2]);
+          line(on[0], on[1], color, 3);
+          line(on[1], on[2], color, 3);
+          badges.add((
+            m,
+            on[1],
+            r.view.side ? ahead : (on[1].dx < size.width / 2 ? -1 : 1),
+          ));
+      }
     }
 
     for (final part in r.view.parts) {
       final p = at(part);
       if (p == null) continue;
-      final radius = part == held ? 9.0 : 6.0;
+      final radius = part == held ? 8.0 : 5.0;
       canvas.drawCircle(
         p,
-        radius + 2,
-        Paint()..color = CruBrand.ink900.withValues(alpha: 0.6),
+        radius + 1.5,
+        Paint()..color = CruBrand.ink900.withValues(alpha: 0.4),
       );
       if (sure(part)) {
         canvas.drawCircle(p, radius, Paint()..color = CruBrand.white);
@@ -559,9 +629,61 @@ class _PosturePainter extends CustomPainter {
         );
       }
     }
+
+    for (final (m, beside, way) in badges) {
+      _badge(canvas, size, m, beside, way);
+    }
+  }
+
+  /// The angle in a small pill, to the right of [beside] when [way] is 1 and
+  /// to its left when -1.
+  void _badge(
+    Canvas canvas,
+    Size size,
+    PostureMeasure m,
+    Offset beside,
+    double way,
+  ) {
+    final text = TextPainter(
+      text: TextSpan(
+        text: m.value,
+        style: CruType.caption.w600.tabular.tint(
+          m.noted ? CruBrand.ink900 : CruBrand.white,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+    )..layout();
+    final w = text.width + CruSpace.s8 * 2, h = text.height + CruSpace.s4;
+    final x = way > 0
+        ? beside.dx + CruSpace.s10
+        : beside.dx - CruSpace.s10 - w;
+    final box = Rect.fromLTWH(
+      x.clamp(0.0, math.max(0.0, size.width - w)).toDouble(),
+      (beside.dy - h / 2)
+          .clamp(0.0, math.max(0.0, size.height - h))
+          .toDouble(),
+      w,
+      h,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(box, Radius.circular(h / 2)),
+      Paint()
+        ..color = m.noted
+            ? colors.amber
+            : CruBrand.ink900.withValues(alpha: 0.8),
+    );
+    text.paint(
+      canvas,
+      box.topLeft + const Offset(CruSpace.s8, CruSpace.s4 / 2),
+    );
+    text.dispose();
   }
 
   @override
   bool shouldRepaint(_PosturePainter old) =>
-      old.reading != reading || old.held != held || old.colors != colors;
+      old.reading != reading ||
+      old.held != held ||
+      old.colors != colors ||
+      old.textScaler != textScaler;
 }

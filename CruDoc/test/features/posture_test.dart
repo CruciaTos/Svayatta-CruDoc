@@ -35,6 +35,24 @@ const _hips = {
 };
 
 void main() {
+  test('every angle names points of its own view', () {
+    for (final view in PostureView.values) {
+      // Every point in place, so every angle is there.
+      final all = PostureReading.blank(view, 1000, 2000);
+      final r = all.copyWith(
+        points: {
+          for (final e in all.points.entries)
+            e.key: PosturePoint(e.value.x, e.value.y),
+        },
+      );
+      final measures = postureMeasures(r);
+      expect(measures, isNotEmpty);
+      for (final m in measures) {
+        expect(view.parts, containsAll(m.parts), reason: m.label);
+      }
+    }
+  });
+
   group('front and back', () {
     test('level shoulders say level', () {
       final m = _of(

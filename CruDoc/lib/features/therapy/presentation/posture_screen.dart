@@ -278,6 +278,12 @@ class _PostureScreenState extends ConsumerState<PostureScreen> {
             'the picture, feet flat, arms relaxed. Ask before you take it.',
             style: CruType.body.tint(c.label2),
           ),
+          const SizedBox(height: CruSpace.s12),
+          // Their licence asks for this wherever the figures are shown.
+          Text(
+            'Guide figures: Z-Anatomy, BodyParts3D, CC BY-SA 4.0, modified',
+            style: CruType.caption.tint(c.label3),
+          ),
         ],
       ],
     );
@@ -330,16 +336,7 @@ class _ViewTile extends StatelessWidget {
             AspectRatio(
               aspectRatio: 3 / 4,
               child: path == null
-                  ? ColoredBox(
-                      color: c.inset,
-                      child: Center(
-                        child: CruIcon(
-                          const CruIconData.glyph(PhosphorIconsRegular.camera),
-                          size: 28,
-                          color: c.label3,
-                        ),
-                      ),
-                    )
+                  ? _Guide(view: view)
                   : Image.file(
                       File(path!),
                       fit: BoxFit.cover,
@@ -366,6 +363,55 @@ class _ViewTile extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// How to stand for this photo, until there is one.
+class _Guide extends StatelessWidget {
+  const _Guide({required this.view});
+
+  final PostureView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    // One figure serves both sides: it faces right, as the right side does.
+    final name = view.side ? 'side' : view.name;
+    return ColoredBox(
+      color: c.inset,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Transform.flip(
+            flipX: view == PostureView.leftSide,
+            child: Image.asset(
+              'assets/images/posture/$name.webp',
+              fit: BoxFit.contain,
+              excludeFromSemantics: true,
+              opacity: const AlwaysStoppedAnimation(0.7),
+            ),
+          ),
+          PositionedDirectional(
+            end: CruSpace.s8,
+            bottom: CruSpace.s8,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.surface,
+                shape: BoxShape.circle,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(CruSpace.s8),
+                child: CruIcon(
+                  const CruIconData.glyph(PhosphorIconsRegular.camera),
+                  size: 20,
+                  color: c.label2,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

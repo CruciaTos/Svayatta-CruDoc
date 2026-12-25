@@ -1179,6 +1179,10 @@ const cuff = (o, a, b, t, R, h, c) => {
   };
 };
 
+/* a bar of length 1 stretched from a to b */
+const _y = V(0, 1, 0);
+function span(m, a, b) { const d = b.clone().sub(a), L = Math.max(.001, d.length()); m.position.copy(a).addScaledVector(d, .5); m.quaternion.setFromUnitVectors(_y, d.multiplyScalar(1 / L)); m.scale.set(1, L, 1); }
+
 /* ---------- EQUIPMENT CATALOG ---------- */
 export const PROPS = {
   dumbbell: o => {
@@ -2325,6 +2329,90 @@ export const PROPS = {
       }
     };
   },
+
+  /* ---- treatment room ---- */
+  /* knee machine: two frames that hinge beside the knee, cloth slings, a foot plate, and a carriage that runs on rails */
+  cpm: o => {
+    const s = o.side || 'R', y0 = o.y || 0, w = .112, bars = [], g = grp();
+    const bar = (r, c, gl = .8) => { const m = M(cyl(r, 1, 18), c, gl, c === 'steel' ? { metal: .8 } : null); g.add(m); bars.push(m); return m; };
+    const S2 = [-1, 1];
+    const thigh = S2.map(() => bar(.010, 'steel')), shin = S2.map(() => bar(.010, 'steel')), post = S2.map(() => bar(.009, 'steel')), rail = S2.map(() => bar(.012, 'steel'));
+    const hinge = S2.map(() => { const m = M(rcyl(.030, .022, .005, 32), 'teal', .5); g.add(m); return m; });
+    const foot = S2.map(() => { const m = M(rcyl(.017, .026, .004, 24), 'dark', .3); g.add(m); return m; });
+    const sling = (R, L) => { const m = M(new THREE.CylinderGeometry(R, R * .9, L, 30, 1, true, -Math.PI / 2, Math.PI), 'white', .08, { tex: clothTex(false), uvScale: 2, bump: .0004, sheen: .2 }); g.add(m); return m; };
+    const sl = [sling(w - .004, .20), sling(w - .010, .20)];
+    const plate = M(rbox(.115, .014, .27, .006), 'white', .3), strapB = M(tor(.055, .006, 10, 30), 'blue', .15, { tex: strapTex() });
+    strapB.scale.set(1, .95, 1.6);
+    const base = M(rbox(.30, .045, .16, .016), 'white', .4), motor = M(rbox(.13, .085, .20, .02), 'white', .4), lamp = M(rbox(.05, .004, .09, .001), 'teal', .5);
+    g.add(plate, base, motor, lamp);
+    return {
+      g,
+      up(rig) {
+        const H = rig.joint('fem' + s), K = rig.joint('tib' + s), A = rig.joint('tal' + s), x = K.x, r = y0 + .03, z0 = H.z + .16, z1 = H.z + 1.02;
+        const u = K.clone().sub(H).setX(0).normalize(), d = A.clone().sub(K).setX(0).normalize(), dn = (q) => V(0, -q.z, q.y).multiplyScalar(q.z > 0 ? 1 : -1);
+        const T0 = V(x, y0 + .075, z0), Kc = V(x, K.y, K.z), Ac = V(x, A.y, A.z).addScaledVector(d, -.02);
+        S2.forEach((q, i) => {
+          const off = V(q * w, 0, 0), e = m => m.clone().add(off);
+          span(thigh[i], e(T0), e(Kc)); span(shin[i], e(Kc), e(Ac)); span(post[i], e(Ac), e(V(x, r, Ac.z))); span(rail[i], V(x + q * w, r, z0 - .05), V(x + q * w, r, z1));
+          hinge[i].position.copy(e(Kc)).x += q * .008; hinge[i].rotation.z = Math.PI / 2;
+          foot[i].position.set(x + q * w, r, Ac.z); foot[i].rotation.z = Math.PI / 2;
+        });
+        [[H, K, u, .60], [K, A, d, .50]].forEach(([a, b, dir, t], i) => {
+          const m = sl[i], n = dn(dir), X = V().crossVectors(dir, n);
+          m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, dir, V().crossVectors(X, dir)));
+          m.position.set(x, 0, 0).add(V(0, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)).addScaledVector(n, i ? -.034 : -.012);
+        });
+        const f = rig.b[rig.ix['foot' + s]], J = rig.J('tal' + s);
+        plate.quaternion.copy(f.q); plate.position.copy(rig.at('foot' + s, V(J.x, -.003, .030)));
+        base.position.set(x, y0 + .0225, z0 - .06); motor.position.set(x, y0 + .066, z1 + .03); lamp.position.set(x, y0 + .110, z1 + .03);
+      }
+    };
+  },
+  /* traction: straps from the belts to a bar, and a rope to the pulling unit; pose.obj.pull is 0 slack to 1 pulling */
+  traction: o => {
+    const y0 = o.y || 0, neck = o.kind === 'neck', g = grp(), sgn = neck ? -1 : 1, zU = neck ? -1.36 : 1.22;
+    const tape = c => { const m = M(rbox(.026, 1, .004, .0015), c, .12, { tex: strapTex() }); g.add(m); return m; };
+    const st = [-1, 1].map(() => tape('blue')), st2 = [-1, 1].map(() => tape('blue')), barM = at(M(rcyl(.008, neck ? .25 : .42, .003, 18), 'steel', .8, { metal: .8 }), 0, 0, 0, 0, 0, 90), hold = new THREE.Group(); hold.add(barM); g.add(hold);
+    const ropeM = [0, 1].map(() => { const m = M(cyl(.0032, 1, 12), 'dark', .2); g.add(m); return m; });
+    const hU = y0 + (neck ? .34 : .30), unit = grp(
+      at(M(rbox(.40, .05, .34, .02), 'dark', .3), 0, .03, 0), at(M(rbox(.10, hU - .12, .09, .02), 'white', .4), 0, (hU - .12) / 2 + .04, 0),
+      at(M(rbox(.26, .20, .17, .03), 'white', .45), 0, hU, 0), at(M(rbox(.17, .10, .006, .002), 'dark', .6), 0, hU + .02, sgn * -.0 + .087 * sgn), at(M(rbox(.07, .016, .008, .003), 'teal', .5), 0, hU - .06, .087 * sgn),
+      at(M(rcyl(.024, .020, .005, 24), 'steel', .8, { metal: .8 }), 0, hU - .02, -.092 * sgn, 0, 0, 90));
+    unit.position.set(0, 0, zU); g.add(unit);
+    const out = V(0, hU - .02, zU - .10 * sgn);
+    return {
+      g,
+      up(rig, _, pose) {
+        const k = pose?.obj?.pull?.[0] ?? 0;
+        const bar = neck ? V(0, y0 + .185 + .018 * k, -1.07 - .012 * k) : V(0, y0 + .165 + .03 * k, .74 + .018 * k);
+        hold.position.copy(bar);
+        [-1, 1].forEach((q, i) => {
+          const e = bar.clone().add(V(q * (neck ? .10 : .185), 0, 0));
+          if (neck) { span(st[i], rig.at('head', V(q * .060, 1.508, .030)), e); span(st2[i], rig.at('head', V(q * .056, 1.532, -.058)), e); }
+          else { span(st[i], rig.at('pelvis', V(q * .172, .985, .010)), e); span(st2[i], rig.at('T10', V(q * .150, 1.160, .005)), V(q * .20, y0 + .02, -.93)); }
+        });
+        const mid = bar.clone().lerp(out, .5); mid.y -= .035 * (1 - k); span(ropeM[0], bar, mid); span(ropeM[1], mid, out);
+      }
+    };
+  },
+  /* wax bath: a warm box with a rim; the wax hides what is dipped */
+  waxbath: o => {
+    const w = .26, d = .34, h = .20, t = .016, g = grp(
+      at(M(rbox(w - .02, h - .03, d - .02, .02), 'white', .5), 0, (h - .03) / 2, 0), at(M(rbox(w - 2 * t, .004, d - 2 * t, .002), [250, 236, 200], .9), 0, h - .022, 0),
+      at(M(rbox(.06, .03, .006, .002), 'dark', .6), 0, .07, d / 2 - .008), at(M(rbox(.012, .012, .008, .003), 'teal', .5), .05, .07, d / 2 - .008));
+    for (const q of [-1, 1]) g.add(at(M(rbox(t, .05, d, .006), 'white', .5), q * (w - t) / 2, h - .02, 0), at(M(rbox(w, .05, t, .006), 'white', .5), 0, h - .02, q * (d - t) / 2));
+    const st = grp(at(M(rbox(.34, .03, .42, .01), 'white', .4), 0, -.015, 0)); for (const x of [-1, 1]) for (const z of [-1, 1]) st.add(at(M(cyl(.011, (o.at?.[1] || .4) - .03, 14), 'steel', .8, { metal: .8 }), x * .15, -(o.at?.[1] || .4) / 2 - .015, z * .19));
+    g.add(st); return fixed(g, o);
+  },
+  /* foot tub with water; tone 'warm' or 'cool' */
+  tub: o => {
+    const c = o.tone === 'cool' ? [96, 168, 214] : [236, 150, 96], wall = (r0, r1) => { const G_ = new THREE.CylinderGeometry(r1, r0, .20, 48, 1, true); G_.scale(.92, 1, 1.12); return G_; };
+    const m = M(wall(.140, .158), 'white', .5, { alpha: .55 }), rim = M(tor(.158, .006, 12, 60), 'white', .5); m.material = m.material.clone(); m.material.side = THREE.DoubleSide; rim.rotation.x = Math.PI / 2; rim.scale.set(.92, 1.12, 1);
+    const floor = M(new THREE.CylinderGeometry(.139, .139, .006, 48), 'white', .4), w = M(new THREE.CylinderGeometry(.152, .150, .002, 48), c, .9, { alpha: .5 }), body = M(wall(.137, .150), c, .6, { alpha: .22 }); floor.scale.set(.92, 1, 1.12); w.scale.set(.92, 1, 1.12); body.scale.y = .72;
+    return fixed(grp(at(floor, 0, .004, 0), at(body, 0, .078, 0), at(w, 0, .150, 0), at(m, 0, .10, 0), at(rim, 0, .20, 0, 90)), o);
+  },
+  /* padded box that holds the lower legs */
+  legrest: o => fixed(grp(at(M(rbox(o.w || .36, o.h || .4, o.d || .34, .035), 'teal', .24, { tex: vinylTex(), uvScale: 2, bump: .0003 }), 0, (o.h || .4) / 2, 0)), o),
 
   block: o => fixed(grp(at(M(rbox(o.w || 0.23, o.h || 0.1, o.d || 0.15, 0.012), 'wood', 0.22, { tex: woodTex(true), uvScale: 2, bump: 0.0003 }), 0, (o.h || 0.1) / 2, 0)), o)
 };

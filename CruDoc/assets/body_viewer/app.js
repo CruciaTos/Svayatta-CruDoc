@@ -171,6 +171,8 @@ function paint(){const chartOn=hook.mode==='chart',F=chartOn?flagged():new Map()
 
 /* ---------- camera ---------- */
 const C={yaw:Math.PI+.42,pitch:.05,dist:5.2,t:V(0,.86,0)};let fly=null,home=true;
+/* the body may lie down: nothing on it moves, only which way is up. LIE turns the room's up into the body's own directions */
+const LIE=new THREE.Quaternion(),lieTo=new THREE.Quaternion(),lie=q=>{q?lieTo.copy(q):lieTo.identity();dirty=true};
 const wide=()=>innerWidth>820;
 /* room the app's own controls take at each edge, in pixels */
 export const PAD={l:0,t:0,r:0,b:0};export const HL=new Set();
@@ -178,9 +180,10 @@ export const PAD={l:0,t:0,r:0,b:0};export const HL=new Set();
 export const BOX={w:0,h:0};const boxW=()=>BOX.w||stage.clientWidth,boxH=()=>BOX.h||stage.clientHeight;
 const fit=()=>{const h=boxH(),w=boxW(),a=w/h,t=Math.tan(cam.fov*Math.PI/360);return Math.max(.95/t*h/(h-PAD.t-PAD.b),.46/(t*a)*w/(w-PAD.l-PAD.r))};
 const stage=$('#stage');
-function to(o,ms=850){const s={yaw:C.yaw,pitch:C.pitch,dist:C.dist,t:C.t.clone()};let dy=(o.yaw-s.yaw)%(2*Math.PI);if(dy>Math.PI)dy-=2*Math.PI;if(dy<-Math.PI)dy+=2*Math.PI;fly={s,e:{...o,yaw:s.yaw+dy},t0:performance.now(),ms:calm?1:ms};dirty=true}
+function to(o,ms=850){const s={yaw:C.yaw,pitch:C.pitch,dist:C.dist,t:C.t.clone()};let dy=(o.yaw-s.yaw)%(2*Math.PI);if(dy>Math.PI)dy-=2*Math.PI;if(dy<-Math.PI)dy+=2*Math.PI;s.q=LIE.clone();fly={s,e:{...o,yaw:s.yaw+dy},t0:performance.now(),ms:calm?1:ms};dirty=true}
 const view=n=>{home=true;to({yaw:{front:0,back:Math.PI,side:-Math.PI/2}[n],pitch:.04,dist:fit(),t:V(0,.86,0)})};
-function place(){const w=boxW(),h=boxH(),W=stage.clientWidth,H=stage.clientHeight;bgMat.uniforms.asp.value=w/h;bgMat.uniforms.bx.value.set(W/w,H/h);cam.position.set(Math.sin(C.yaw)*Math.cos(C.pitch),Math.sin(C.pitch),Math.cos(C.yaw)*Math.cos(C.pitch)).multiplyScalar(C.dist).add(C.t);cam.lookAt(C.t);cam.near=Math.max(.02,C.dist-1.6);cam.far=C.dist+2.2;
+function place(){const w=boxW(),h=boxH(),W=stage.clientWidth,H=stage.clientHeight;bgMat.uniforms.asp.value=w/h;bgMat.uniforms.bx.value.set(W/w,H/h);cam.position.set(Math.sin(C.yaw)*Math.cos(C.pitch),Math.sin(C.pitch),Math.cos(C.yaw)*Math.cos(C.pitch))
+ .multiplyScalar(C.dist).applyQuaternion(fly?LIE:LIE.copy(lieTo)).add(C.t);cam.up.set(0,1,0).applyQuaternion(LIE);cam.lookAt(C.t);cam.near=Math.max(.02,C.dist-1.6);cam.far=C.dist+2.2;
  if(hook.off){const o=hook.off(w,h);cam.setViewOffset(w,h,o[0],o[1],W,H)}else cam.setViewOffset(w,h,(PAD.r-PAD.l)/2,(PAD.b-PAD.t)/2,W,H);cam.updateProjectionMatrix();cam.updateMatrixWorld()}
 let page='',live=false;
 function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;const grew=page!==w+'x'+h;if(grew){page=w+'x'+h;R.setSize(w,h,false)}document.body.toggleAttribute('data-narrow',boxW()<560);if(hook.size)hook.size();else if(home){if(fly)fly.e.dist=fit();else if(hook.ease)to({yaw:C.yaw,pitch:C.pitch,dist:fit(),t:C.t.clone()},hook.ease);else C.dist=fit()}$('#lines').setAttribute('viewBox',`0 0 ${w} ${h}`);dirty=true;/* a new size empties the canvas: fill it before it is shown */if(grew&&live){dirty=false;draw(hook.moves?q:0)}}
@@ -231,14 +234,14 @@ function level(k){const[r,f,s]=STEP[k];U.uFast.value=f;const px=2*C.dist*Math.ta
 function frame(t){requestAnimationFrame(frame);if(hook.asleep)return;hook.tick?.(t);const act=pts.size>0||fly;
  if(dirty){run++;rest=0}else{rest++;if(run>2&&rest>7&&!act){run=0;dirty=true}else if(run<=2&&rest>7)run=0}
  const mv=run>2||!!hook.moves;if(mv&&dirty&&last){const d=Math.min(120,t-last);slow=slow?slow*.82+d*.18:d;if(t-since>260){if(slow>25&&q<STEP.length-1){q++;cap=t+6000;since=t;slow=0}else if(slow<18.5&&q>0&&t>cap){q--;since=t;slow=0}}}last=mv?t:0;if(!mv)since=t;
- if(fly){const k=Math.min(1,(t-fly.t0)/fly.ms),e=k<0?0:1-(1-k)**4,s=fly.s,q=fly.e;C.yaw=s.yaw+(q.yaw-s.yaw)*e;C.pitch=s.pitch+(q.pitch-s.pitch)*e;C.dist=s.dist+(q.dist-s.dist)*e;C.t.lerpVectors(s.t,q.t,e);if(k>=1)fly=null;dirty=true}
+ if(fly){const k=Math.min(1,(t-fly.t0)/fly.ms),e=k<0?0:1-(1-k)**4,s=fly.s,q=fly.e;C.yaw=s.yaw+(q.yaw-s.yaw)*e;C.pitch=s.pitch+(q.pitch-s.pitch)*e;C.dist=s.dist+(q.dist-s.dist)*e;C.t.lerpVectors(s.t,q.t,e);LIE.slerpQuaternions(s.q,lieTo,e);if(k>=1)fly=null;dirty=true}
  if(!dirty)return;dirty=false;live=true;draw(Qs.lock??(mv?q:0))}
-function draw(k){level(k);place();L1.fit(solid);if(PERSON){hook.before?.();L3.fit(...thru);L4.fit(...deep);faceD.set(0,0,1).applyQuaternion(rig.b[rig.ix.head].q);faceV.copy(cam.position).sub(rig.joint('head')).normalize();uJaw.value.y=THREE.MathUtils.smoothstep(faceV.dot(faceD),-.35,.05)}else L2.fit(pre,gm);R.clear();R.render(bgS,cam);sh.visible=true;R.render(scene,cam);if(!PERSON)R.render(ghosts,cam);R.render(extra,cam);if(hook.mode==='chart')layout();hook.after?.()}
+function draw(k){level(k);place();L1.fit(solid);if(PERSON){hook.before?.();L3.fit(...thru);L4.fit(...deep);faceD.set(0,0,1).applyQuaternion(rig.b[rig.ix.head].q);faceV.copy(cam.position).sub(rig.joint('head')).normalize();uJaw.value.y=THREE.MathUtils.smoothstep(faceV.dot(faceD),-.35,.05)}else L2.fit(pre,gm);R.clear();R.render(bgS,cam);sh.visible=!hook.lying;R.render(scene,cam);if(!PERSON)R.render(ghosts,cam);R.render(extra,cam);if(hook.mode==='chart')layout();hook.after?.()}
 
 window.chart={q:Qs,only:(rx,s)=>{const r=new RegExp(rx),z=new RegExp(s||'^$');parts.forEach(p=>{ST[p.i*4]=r.test(p.id)||z.test(p.id)?1:0;ST[p.i*4+1]=0});U.uDim.value=0;stTex.needsUpdate=true;U.uSpot.value.forEach(s=>s.w=0);find.length=0;tags();dirty=true},cam:(y,p,d,x,Y,z)=>{fly=null;home=false;C.yaw=y;C.pitch=p;C.dist=d;C.t.set(x,Y,z);dirty=true},choose:i=>choose(find[i]??null),view,look:setLook,layer:l=>{layer=l;ui();paint()},mode:m=>{mode=m;paint();card();tags()},C,info:()=>R.info.render,table:()=>parts.map(p=>({id:p.id,name:nice(p),side:p.side,kind:['muscle','bone','ligament','cartilage'][p.k],group:group(p),layer:p.k===0?(p.surf?'surface':'deep'):'joint',centre:p.c,size:p.s})),opts:()=>({issues:ISS,treatments:TRT}),group:id=>{const p=byId.get(id);sel={id,at:V(...p.c),r:.03,sev:0};pickG={name:group(p),side:p.side};groupPeel();paint();card()},settle:()=>{if(fly){fly.t0=-1e9;dirty=true}},pickAt:(x,y)=>pick(x,y)?.p.id};
 export const app={tags,size,opts:()=>({issues:ISS,treatments:TRT}),get mode(){return mode},setMode:m=>{mode=m;paint();card();tags()},get pickG(){return pickG},pickGroup(){const p=byId.get(sel.id);if(p.k===5)return;pickG=pickG?null:{name:group(p),side:p.side};groupPeel();paint();card()},paint,choose,view,setLook,place,cast,nice,sideOf,group,get look(){return look},get layer(){return layer},get sel(){return sel},get find(){return find},setLayer:l=>{layer=l;ui();paint()},sh,extra,scene,clearFly:()=>{fly=null},draw:()=>{dirty=false;draw(0)},get still(){return home},get flying(){return !!fly},home:v=>{home=v}};
 rig.solve(merge({}));mus.base=new Map(mus.len);size();setLook(look);tags();$('#load').remove();requestAnimationFrame(frame);
 /* pose hook */
-export const stage3={THREE,muscles,rig,skin,parts,byId,vert,ST,stTex,U,R,scene,extra,cam,C,to,fit,material:mk,wide,rigTex,musTex,mus,index:tri,merge,lerp,skinPoint,redraw:()=>{dirty=true}};
+export const stage3={THREE,muscles,rig,skin,parts,byId,vert,ST,stTex,U,R,scene,extra,cam,C,to,fit,material:mk,wide,rigTex,musTex,mus,index:tri,merge,lerp,skinPoint,lie,lieTo,redraw:()=>{dirty=true}};
 window.chart.pose=(p,q)=>{rig.solve(merge(p,q));U.uPosed.value=1;rigTex.needsUpdate=true;musTex.needsUpdate=true;dirty=true;return [...rig.warn].join('; ')};
 window.chart.rig=rig;

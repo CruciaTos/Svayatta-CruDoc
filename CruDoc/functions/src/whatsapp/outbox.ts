@@ -49,6 +49,7 @@ export type OutboxKind =
   | "confirmation"
   | "reminder"
   | "reschedule"
+  | "travel"
   | "cancellation"
   | "invoice"
   | "prescription"

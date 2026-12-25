@@ -26,7 +26,8 @@ final whatsAppRemindersAvailableProvider = Provider<bool>((ref) {
   final profile = ref.watch(doctorProfileProvider).value;
   if (profile == null) return false;
 
-  final modules = (profile['enabledModules'] as List?)
+  final modules =
+      (profile['enabledModules'] as List?)
           ?.map((m) => m.toString().toLowerCase())
           .toList() ??
       const <String>[];
@@ -70,6 +71,10 @@ const String kRecallsField = 'recallsEnabled';
 /// counter and the patient is emailed straight away, so a clinic opts in
 /// rather than discovering it has started mailing people.
 const String kReceiptsField = 'receiptsEnabled';
+
+/// Messages about a visit that was booked, moved or cancelled, and when the
+/// doctor sets off for a home visit. Absent means off.
+const String kVisitUpdatesField = 'visitUpdatesEnabled';
 
 /// `["whatsapp", "email"]` in the order the clinic prefers.
 const String kChannelOrderField = 'reminderChannelOrder';
@@ -179,6 +184,11 @@ final receiptsEnabledProvider = Provider<bool>((ref) {
   return profile?[kReceiptsField] == true;
 });
 
+final visitUpdatesEnabledProvider = Provider<bool>((ref) {
+  final profile = ref.watch(doctorProfileProvider).value;
+  return profile?[kVisitUpdatesField] == true;
+});
+
 final reminderChannelOrderProvider = Provider<List<ReminderChannel>>((ref) {
   final profile = ref.watch(doctorProfileProvider).value;
   final raw = profile?[kChannelOrderField];
@@ -228,6 +238,13 @@ Future<void> setRecallsEnabled(bool enabled) async {
 Future<void> setReceiptsEnabled(bool enabled) async {
   await _profileRef()?.set({
     kReceiptsField: enabled,
+    'updatedAt': FieldValue.serverTimestamp(),
+  }, SetOptions(merge: true));
+}
+
+Future<void> setVisitUpdatesEnabled(bool enabled) async {
+  await _profileRef()?.set({
+    kVisitUpdatesField: enabled,
     'updatedAt': FieldValue.serverTimestamp(),
   }, SetOptions(merge: true));
 }

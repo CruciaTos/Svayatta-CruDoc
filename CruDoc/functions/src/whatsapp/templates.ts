@@ -202,12 +202,89 @@ export const SCAN_CREDITS_LOW: TemplateSpec = {
   },
 };
 
+/**
+ * News about one visit: booked, moved, cancelled, and the doctor setting off
+ * for a home visit (src/reminders/visit_updates.ts).
+ *
+ * REGISTER ALL FOUR IN WHATSAPP MANAGER (UTILITY, en), then set
+ * WHATSAPP_VISIT_TEMPLATES=approved. Until then these go by email, and a
+ * moved visit uses the appointment reminder template.
+ */
+const VISIT_EXAMPLE = {
+  patientFirstName: "Rahul",
+  clinicName: "Smile Dental Clinic",
+  doctorName: "Dr. Mehta",
+  date: "Tue, 6 Oct",
+  time: "11:00 AM",
+  clinicPhone: "9812345678",
+};
+const VISIT_PARAMS = [
+  "patientFirstName", "clinicName", "doctorName", "date", "time", "clinicPhone",
+];
+
+export const VISIT_BOOKED: TemplateSpec = {
+  key: "visit_booked",
+  name: "visit_booked_v1",
+  category: "UTILITY",
+  language: "en",
+  paramOrder: VISIT_PARAMS,
+  body:
+    "Hi {{1}}, your appointment at {{2}} with {{3}} is booked for {{4}} at " +
+    "{{5}}. To change it, please call the clinic on {{6}}. " +
+    "Reply STOP to stop these messages.",
+  example: VISIT_EXAMPLE,
+};
+
+export const VISIT_MOVED: TemplateSpec = {
+  key: "visit_moved",
+  name: "visit_moved_v1",
+  category: "UTILITY",
+  language: "en",
+  paramOrder: VISIT_PARAMS,
+  body:
+    "Hi {{1}}, your appointment at {{2}} with {{3}} has moved. It is now on " +
+    "{{4}} at {{5}}. If this does not suit you, please call the clinic on " +
+    "{{6}}. Reply STOP to stop these messages.",
+  example: VISIT_EXAMPLE,
+};
+
+export const VISIT_CANCELLED: TemplateSpec = {
+  key: "visit_cancelled",
+  name: "visit_cancelled_v1",
+  category: "UTILITY",
+  language: "en",
+  paramOrder: VISIT_PARAMS,
+  body:
+    "Hi {{1}}, your appointment at {{2}} with {{3}} on {{4}} at {{5}} is " +
+    "cancelled. To book another time, please call the clinic on {{6}}. " +
+    "Reply STOP to stop these messages.",
+  example: VISIT_EXAMPLE,
+};
+
+export const VISIT_ON_THE_WAY: TemplateSpec = {
+  key: "visit_on_the_way",
+  name: "visit_on_the_way_v1",
+  category: "UTILITY",
+  language: "en",
+  paramOrder: [
+    "patientFirstName", "doctorName", "clinicName", "clinicPhone",
+  ],
+  body:
+    "Hi {{1}}, {{2}} from {{3}} has left for your home visit. If you need to " +
+    "reach us, please call {{4}}. Reply STOP to stop these messages.",
+  example: VISIT_EXAMPLE,
+};
+
 export const TEMPLATES: Record<string, TemplateSpec> = {
   [APPOINTMENT_REMINDER.key]: APPOINTMENT_REMINDER,
   [RECALL_REMINDER.key]: RECALL_REMINDER,
   [FOLLOWUP_SLOT_REQUEST.key]: FOLLOWUP_SLOT_REQUEST,
   [CLINIC_CAMPAIGN.key]: CLINIC_CAMPAIGN,
   [SCAN_CREDITS_LOW.key]: SCAN_CREDITS_LOW,
+  [VISIT_BOOKED.key]: VISIT_BOOKED,
+  [VISIT_MOVED.key]: VISIT_MOVED,
+  [VISIT_CANCELLED.key]: VISIT_CANCELLED,
+  [VISIT_ON_THE_WAY.key]: VISIT_ON_THE_WAY,
 };
 
 export const TEMPLATE_KEYS = Object.keys(TEMPLATES);

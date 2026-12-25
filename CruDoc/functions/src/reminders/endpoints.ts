@@ -1,6 +1,8 @@
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
-import {onDocumentUpdated} from "firebase-functions/v2/firestore";
+import {
+  onDocumentCreated, onDocumentUpdated, onDocumentWritten,
+} from "firebase-functions/v2/firestore";
 import * as admin from "firebase-admin";
 import {getDb} from "../whatsapp/db";
 import {patientKekPepperSecret} from "../crypto/patientCipher";
@@ -13,6 +15,7 @@ import {GMAIL_PRIVATE_DOC, GMAIL_STATUS_DOC} from "./deliver";
 import {sendDueRecalls} from "./recalls";
 import {sendReceiptForInvoice} from "./receipts";
 import {openToken, sealToken} from "./vault";
+import {noticeOnTheWay, noticeVisitChange} from "./visit_updates";
 
 /**
  * Connecting a clinic's own Gmail, and the daily recall schedule.
@@ -165,6 +168,22 @@ export const sendDueRecallsDaily = onSchedule(
   },
 );
 
+const sendSecrets = [
+  patientKekPepperSecret, gmailClientIdSecret, gmailClientSecretSecret,
+];
+
+async function receipt(
+  invoiceId: string,
+  before: admin.firestore.DocumentData | undefined,
+  after: admin.firestore.DocumentData | undefined,
+): Promise<void> {
+  try {
+    await sendReceiptForInvoice(invoiceId, before, after);
+  } catch (err) {
+    console.error(`[receipts] ${invoiceId}: ${(err as Error)?.message}`);
+  }
+}
+
 /**
  * The receipt, the moment an invoice is marked paid.
  *
@@ -178,21 +197,79 @@ export const sendReceiptOnInvoicePaid = onDocumentUpdated(
     document: "invoices/{invoiceId}",
     region: REGION,
     retry: false,
-    secrets: [
-      patientKekPepperSecret, gmailClientIdSecret, gmailClientSecretSecret,
-    ],
+    secrets: sendSecrets,
+  },
+  (event) => receipt(
+    event.params.invoiceId,
+    event.data?.before.data(),
+    event.data?.after.data(),
+  ),
+);
+
+/**
+ * The same receipt for an invoice that is created already paid, which is how
+ * the app makes one when the money is taken on the spot. A function of its
+ * own because a deployed function cannot change the kind of event it is for.
+ */
+export const sendReceiptOnInvoiceCreated = onDocumentCreated(
+  {
+    document: "invoices/{invoiceId}",
+    region: REGION,
+    retry: false,
+    secrets: sendSecrets,
+  },
+  (event) => receipt(event.params.invoiceId, undefined, event.data?.data()),
+);
+
+/**
+ * Booked, moved and cancelled visits, for clinics that turned visit updates
+ * on, and a corrected time for anyone already reminded of the old one. See
+ * visit_updates.ts for why it waits and what it ignores.
+ */
+const onVisitWritten = (collection: "appointments" | "visitations") =>
+  onDocumentWritten(
+    {
+      document: `${collection}/{visitId}`,
+      region: REGION,
+      retry: false,
+      timeoutSeconds: 120,
+      secrets: sendSecrets,
+    },
+    async (event) => {
+      const before = event.data?.before;
+      const after = event.data?.after;
+      const {visitId} = event.params as {visitId: string};
+      try {
+        await noticeVisitChange(
+          visitId, collection, before?.data(), after?.data(),
+          {asOfMs: (before?.updateTime ?? after?.updateTime)?.toMillis()},
+        );
+      } catch (err) {
+        console.error(`[visit_updates] ${visitId}: ${(err as Error)?.message}`);
+      }
+    },
+  );
+
+export const sendVisitUpdateOnAppointment = onVisitWritten("appointments");
+export const sendVisitUpdateOnHomeVisit = onVisitWritten("visitations");
+
+/** The doctor has set off for a home visit. */
+export const sendVisitUpdateOnTheWay = onDocumentWritten(
+  {
+    document: "walk_in_queue/{entryId}",
+    region: REGION,
+    retry: false,
+    timeoutSeconds: 120,
+    secrets: sendSecrets,
   },
   async (event) => {
+    const {entryId} = event.params;
     try {
-      await sendReceiptForInvoice(
-        event.params.invoiceId,
-        event.data?.before.data(),
-        event.data?.after.data(),
+      await noticeOnTheWay(
+        entryId, event.data?.before.data(), event.data?.after.data(),
       );
     } catch (err) {
-      console.error(
-        `[receipts] ${event.params.invoiceId}: ${(err as Error)?.message}`,
-      );
+      console.error(`[visit_updates] ${entryId}: ${(err as Error)?.message}`);
     }
   },
 );

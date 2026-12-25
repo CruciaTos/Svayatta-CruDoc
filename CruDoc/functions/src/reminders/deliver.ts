@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
 import {getDb} from "../whatsapp/db";
+import {istDateKey} from "../whatsapp/format";
 import {enqueueWhatsApp, OutboxKind} from "../whatsapp/outbox";
 import {getConfig} from "../whatsapp/config";
 import {getTenantConfig} from "../whatsapp/tenants";
@@ -52,6 +53,10 @@ const OUTBOX_KIND: Record<ReminderKind, OutboxKind> = {
   reminder: "reminder",
   recall: "recall",
   receipt: "payment",
+  booked: "confirmation",
+  moved: "reschedule",
+  cancelled: "cancellation",
+  on_the_way: "travel",
 };
 
 export interface GmailSender {
@@ -82,6 +87,13 @@ export interface Rendered {
   refId: string;
   /** Clinic-local date the message is about (YYYY-MM-DD). */
   dayKey: string;
+  /**
+   * Tells apart two messages of one kind about the same visit and day: a
+   * visit can be moved twice. Part of the log id.
+   */
+  attempt?: string;
+  /** Reminders only: the start time the patient is being told. */
+  startsAtMs?: number;
   whatsapp: {
     templateKey: string;
     params: Record<string, string>;
@@ -106,9 +118,29 @@ function logRef(clinicId: string, id: string) {
     .collection(REMINDER_LOG).doc(id);
 }
 
-function logId(kind: ReminderKind, refId: string, dayKey: string): string {
-  return `${kind}_${refId}_${dayKey}`.replace(/[^A-Za-z0-9_.-]/g, "_")
+function logId(
+  kind: ReminderKind,
+  refId: string,
+  dayKey: string,
+  attempt?: string,
+): string {
+  const id = `${kind}_${refId}_${dayKey}${attempt ? `_${attempt}` : ""}`;
+  return id.replace(/[^A-Za-z0-9_.-]/g, "_")
     .slice(0, 400);
+}
+
+/** Whether the automatic reminder for this visit, at this time, went out. */
+export async function reminderWentOut(
+  clinicId: string,
+  visitId: string,
+  startMs: number,
+): Promise<boolean> {
+  const id = logId("reminder", visitId, istDateKey(new Date(startMs)));
+  const log = (await logRef(clinicId, id).get()).data();
+  if (!log || !["sent", "queued"].includes(log.status)) return false;
+  // Logs from before the time was kept are matched on the day alone.
+  return log.startsAtMs === undefined || log.startsAtMs === null ||
+    log.startsAtMs === startMs;
 }
 
 /**
@@ -262,12 +294,15 @@ export async function deliver(
   kind: ReminderKind,
   rendered: Rendered,
 ): Promise<DeliverResult> {
-  const id = logId(kind, rendered.refId, rendered.dayKey);
+  const id = logId(
+    kind, rendered.refId, rendered.dayKey, rendered.attempt,
+  );
   const claimed = await claim(ctx.clinicId, id, {
     kind,
     refId: rendered.refId,
     dayKey: rendered.dayKey,
     patientId: patient.patientId,
+    startsAtMs: rendered.startsAtMs ?? null,
   });
   if (!claimed) return {status: "already_handled", channel: null};
 
@@ -357,8 +392,9 @@ export async function logSkip(
   dayKey: string,
   patientId: string | null,
   reason: string,
+  attempt?: string,
 ): Promise<void> {
-  const id = logId(kind, refId, dayKey);
+  const id = logId(kind, refId, dayKey, attempt);
   const ok = await claim(clinicId, id, {kind, refId, dayKey, patientId});
   if (ok) await finish(clinicId, id, {status: "skipped", channel: null, reason});
 }

@@ -160,6 +160,38 @@ test('an expired clinic sends no receipt', async () => {
   assert.strictEqual(out, 'skipped');
 });
 
+// ------------------------------------------------------- created already paid
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = new Date(Date.UTC(2026, 11, 21, 6, 0, 0));
+const paidOnCreate = (extra = {}) => sendReceiptForInvoice(
+  'inv1', undefined,
+  invoice('Paid', {createdAt: NOW.getTime(), date: NOW.getTime(), ...extra}),
+  undefined, NOW,
+);
+
+test('an invoice created already paid is receipted', async () => {
+  reset();
+  assert.strictEqual(await paidOnCreate(), 'skipped');
+  assert.strictEqual(logs()[0].reason, 'no_channel', 'it reached the channels');
+  assert.strictEqual(await paidOnCreate(), 'already_handled');
+});
+
+test('an invoice created still owing waits for the payment', async () => {
+  reset();
+  assert.strictEqual(await paidOnCreate({status: 'Pending'}), 'ignored');
+  assert.strictEqual(logs().length, 0);
+});
+
+test('a restored or backdated paid invoice is not news', async () => {
+  reset();
+  const old = NOW.getTime() - 30 * DAY;
+  assert.strictEqual(await paidOnCreate({createdAt: old, date: old}), 'ignored');
+  assert.strictEqual(await paidOnCreate({date: old}), 'ignored');
+  assert.strictEqual(await paidOnCreate({createdAt: undefined}), 'ignored');
+  assert.strictEqual(logs().length, 0);
+});
+
 // ------------------------------------------------- never say the wrong thing
 
 test('an unreadable amount is never sent as a figure', async () => {

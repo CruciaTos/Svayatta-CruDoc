@@ -59,6 +59,17 @@ class _SwitchesCard extends ConsumerWidget {
           ),
         ),
         SettingsRow(
+          icon: const CruIconData.glyph(PhosphorIconsRegular.bellRinging),
+          tone: TileTone.chat,
+          title: 'Visit updates',
+          detail:
+              'When a visit is booked, moved or cancelled, and when you set '
+              'off for a home visit. Mostly by email for now.',
+          on: ref.watch(visitUpdatesEnabledProvider),
+          onTap: () =>
+              setVisitUpdatesEnabled(!ref.read(visitUpdatesEnabledProvider)),
+        ),
+        SettingsRow(
           icon: const CruIconData.glyph(PhosphorIconsRegular.arrowsClockwise),
           tone: TileTone.range,
           title: 'Recalls',
@@ -570,7 +581,7 @@ class _ActivityRow extends ConsumerWidget {
       _ => ('Pending', c.inset, c.label2),
     };
     final detail = [
-      entry.kind.label,
+      entry.label,
       if (entry.channel != null) entry.channel!.label,
       if (entry.status == 'skipped') _reason(entry.reason),
       DateFormat('d MMM, h:mm a').format(entry.at),
@@ -585,7 +596,7 @@ class _ActivityRow extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  name ?? entry.kind.label,
+                  name ?? entry.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: CruType.row.tint(c.label),

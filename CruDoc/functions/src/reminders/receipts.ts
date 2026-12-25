@@ -52,24 +52,42 @@ function paidAtOf(data: admin.firestore.DocumentData): Date {
   return Number.isFinite(ms) && ms > 0 ? new Date(ms) : new Date();
 }
 
+/** An invoice first seen already paid is news for this long. */
+const NEW_INVOICE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * Whether an invoice that arrived already paid was paid just now. A restored
+ * backup, an import and an old bill typed in today arrive the same way, and
+ * none of those is money the patient handed over this week.
+ */
+function paidJustNow(data: admin.firestore.DocumentData, now: Date): boolean {
+  const recent = (value: unknown) => {
+    const ms = Number(value ?? NaN);
+    return Math.abs(now.getTime() - ms) <= NEW_INVOICE_MAX_AGE_MS;
+  };
+  return recent(data.createdAt) && recent(data.date);
+}
+
 /**
  * Sends the receipt for one invoice that has just been paid.
  *
  * `before` and `after` are the raw documents either side of the write. Only
  * the crossing into "Paid" sends: an edit to an invoice that was already
  * paid must not mail the patient a second time, and the reminder log's own
- * id guards the rest.
+ * id guards the rest. An invoice created already paid has no `before`.
  */
 export async function sendReceiptForInvoice(
   invoiceId: string,
   before: admin.firestore.DocumentData | undefined,
   after: admin.firestore.DocumentData | undefined,
   keyring?: PatientKeyring,
+  now: Date = new Date(),
 ): Promise<ReceiptOutcome> {
   if (!after) return "ignored";
   const wasPaid = String(before?.status || "").toLowerCase() === PAID;
   const isPaid = String(after.status || "").toLowerCase() === PAID;
   if (!isPaid || wasPaid) return "ignored";
+  if (!before && !paidJustNow(after, now)) return "ignored";
 
   const clinicId = String(after.doctorId || "");
   const patientId = String(after.patientId || "") || null;

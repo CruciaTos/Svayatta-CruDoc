@@ -9,6 +9,8 @@ import * as admin from "firebase-admin";
  *   whatsappRemindersEnabled  appointment reminders on/off (absent = on)
  *   recallsEnabled            automatic recalls on/off (absent = off)
  *   receiptsEnabled           payment receipts on/off (absent = off)
+ *   visitUpdatesEnabled       booked, moved, cancelled and on-the-way
+ *                             messages on/off (absent = off)
  *   reminderChannelOrder      ["whatsapp", "email"] in the clinic's order
  *   reminderTemplates         { reminder: {emailSubject, emailBody},
  *                               recall:   {emailSubject, emailBody},
@@ -18,7 +20,11 @@ import * as admin from "firebase-admin";
  * clinic only ever uses CruDoc's approved names.
  */
 
-export type ReminderKind = "reminder" | "recall" | "receipt";
+/** The kinds a clinic can reword. */
+export type WordedKind = "reminder" | "recall" | "receipt";
+/** News about one visit, in CruDoc's own words. See visit_updates.ts. */
+export type VisitKind = "booked" | "moved" | "cancelled" | "on_the_way";
+export type ReminderKind = WordedKind | VisitKind;
 export type Channel = "whatsapp" | "email";
 
 export interface EmailTemplate {
@@ -30,8 +36,9 @@ export interface ReminderSettings {
   remindersEnabled: boolean;
   recallsEnabled: boolean;
   receiptsEnabled: boolean;
+  visitUpdatesEnabled: boolean;
   channelOrder: Channel[];
-  email: Record<ReminderKind, EmailTemplate>;
+  email: Record<WordedKind, EmailTemplate>;
 }
 
 export interface TemplateVars {
@@ -48,7 +55,7 @@ export interface TemplateVars {
   invoice?: string;
 }
 
-export const DEFAULT_EMAIL_TEMPLATES: Record<ReminderKind, EmailTemplate> = {
+export const DEFAULT_EMAIL_TEMPLATES: Record<WordedKind, EmailTemplate> = {
   reminder: {
     subject: "Appointment reminder from {clinic}",
     body:
@@ -121,8 +128,8 @@ export function readSettings(
   const stored = (d.reminderTemplates && typeof d.reminderTemplates === "object") ?
     d.reminderTemplates as Record<string, Record<string, unknown>> :
     {};
-  const email = {} as Record<ReminderKind, EmailTemplate>;
-  for (const kind of ["reminder", "recall", "receipt"] as ReminderKind[]) {
+  const email = {} as Record<WordedKind, EmailTemplate>;
+  for (const kind of ["reminder", "recall", "receipt"] as WordedKind[]) {
     const def = DEFAULT_EMAIL_TEMPLATES[kind];
     const mine = stored[kind] || {};
     email[kind] = {
@@ -137,6 +144,9 @@ export function readSettings(
     // Off unless the clinic turns it on. Receipts go to real patients the
     // moment money is taken, so no clinic starts sending them by surprise.
     receiptsEnabled: d.receiptsEnabled === true,
+    // Off for the same reason: the first booking after an update would
+    // otherwise mail a patient nobody meant to mail.
+    visitUpdatesEnabled: d.visitUpdatesEnabled === true,
     channelOrder: order,
     email,
   };
@@ -154,11 +164,64 @@ export function fill(template: string, vars: TemplateVars): string {
 export function renderEmail(
   template: EmailTemplate,
   vars: TemplateVars,
-  kind: ReminderKind = "reminder",
+  kind: WordedKind = "reminder",
 ): EmailTemplate {
   const footer = kind === "receipt" ? RECEIPT_FOOTER : EMAIL_FOOTER;
   return {
     subject: fill(template.subject, vars),
     body: `${fill(template.body, vars)}\n\n--\n${fill(footer, vars)}`,
+  };
+}
+
+export const VISIT_FOOTER =
+  "You're receiving this because you're a patient of {clinic}. " +
+  "To stop these messages, reply to this email or let the clinic know.";
+
+/**
+ * The email for a change to one visit. Names no treatment and no address: it
+ * may be read on a locked screen.
+ */
+export function visitEmail(
+  kind: VisitKind,
+  vars: TemplateVars & {
+    /** Moved only: the time they had before, e.g. "Tue, 6 Oct at 11:00 AM". */
+    was?: string;
+  },
+): EmailTemplate {
+  const {patient, date, time, clinic, doctor, was} = vars;
+  const change = "If this does not suit you, please call the clinic.";
+  const text: Record<VisitKind, [string, string[]]> = {
+    booked: [
+      `Your appointment at ${clinic} is booked`,
+      [
+        `Your appointment with ${doctor} at ${clinic} is booked for ${date} at ${time}.`,
+        change,
+      ],
+    ],
+    moved: [
+      `Your appointment at ${clinic} has a new time`,
+      [
+        `Your appointment with ${doctor} at ${clinic} is now on ${date} at ${time}.` +
+          (was ? ` It was on ${was}.` : ""),
+        change,
+      ],
+    ],
+    cancelled: [
+      `Your appointment at ${clinic} is cancelled`,
+      [
+        `Your appointment with ${doctor} at ${clinic} on ${date} at ${time} is cancelled.`,
+        "To book another time, please call the clinic.",
+      ],
+    ],
+    on_the_way: [
+      `Your home visit from ${clinic} is on the way`,
+      [`${doctor} from ${clinic} has left for your home visit.`],
+    ],
+  };
+  const [subject, lines] = text[kind];
+  return {
+    subject,
+    body: `Hi ${patient},\n\n${lines.join("\n\n")}\n\n${clinic}` +
+      `\n\n--\n${fill(VISIT_FOOTER, vars)}`,
   };
 }

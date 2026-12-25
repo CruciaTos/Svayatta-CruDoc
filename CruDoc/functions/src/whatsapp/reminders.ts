@@ -406,7 +406,10 @@ async function sendReminders(
             spec: APPOINTMENT_REMINDER,
             config: shared,
             params: waParams,
-            idempotencyKey: `reminder_${r.candidate.appointmentId}`,
+            // The time is part of the key: the gateway refuses one key for
+            // two different messages, and a moved visit is reminded again.
+            idempotencyKey:
+              `reminder_${r.candidate.appointmentId}_${start.getTime()}`,
           });
           await markSent(r.candidate.appointmentId, messageId);
           await recordApiUsage(r.candidate.doctorId, "whatsapp", "reminder");
@@ -439,6 +442,7 @@ async function sendReminders(
         {
           refId: r.candidate.appointmentId,
           dayKey: istDateKey(start),
+          startsAtMs: start.getTime(),
           whatsapp: {
             templateKey: APPOINTMENT_REMINDER.key,
             params: waParams,

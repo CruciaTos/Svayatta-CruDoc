@@ -3,8 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
+import 'package:http/http.dart' as http;
 
-import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
 
@@ -116,15 +116,15 @@ List<LatLng> decodePolyline(String text) {
 abstract final class RouteService {
   /// Null with no key, no road between them, or no network. Never guesses.
   static Future<DriveRoute?> drive(LatLng from, LatLng to) async {
-    final key = ApiGateway.enabled ? '' : await MapsKey.load();
-    if (key.isEmpty && !ApiGateway.enabled) return null;
+    final key = await MapsKey.load();
+    if (key.isEmpty) return null;
     Map<String, Object> place(LatLng p) => {
       'location': {
         'latLng': {'latitude': p.latitude, 'longitude': p.longitude},
       },
     };
     try {
-      final response = await ApiGateway.post(
+      final response = await http.post(
         Uri.parse(
           'https://routes.googleapis.com/directions/v2:computeRoutes',
         ),

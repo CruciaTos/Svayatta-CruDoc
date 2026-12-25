@@ -60,30 +60,20 @@ void main() {
       expect(r.body, '{"contents":[]}');
     });
 
-    test('Places details and geocode: relay with params, no key', () async {
+    test('Google Maps goes direct, with its own key', () async {
       final (mock, seen) = recorder();
       final c = GatewayHttpClient(mock);
-      await c.get(
-        Uri.parse('https://places.googleapis.com/v1/places/ChIJabc12345'),
-        headers: {'X-Goog-Api-Key': 'ours', 'X-Goog-FieldMask': 'location'},
-      );
-      expect(seen[0].url.path, '/v1/relay/places.details');
-      expect(seen[0].headers['X-Relay-Method'], 'GET');
-      expect(jsonDecode(seen[0].headers['X-Relay-Params']!), {
-        'placeId': 'ChIJabc12345',
-      });
-      expect(seen[0].headers['X-Goog-FieldMask'], 'location');
-      expect(seen[0].headers.containsKey('X-Goog-Api-Key'), isFalse);
-
-      await c.get(
-        Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
-          'latlng': '19.07,72.87',
-          'key': 'ours',
-        }),
-      );
-      expect(jsonDecode(seen[1].headers['X-Relay-Params']!), {
-        'latlng': '19.07,72.87',
-      });
+      for (final url in [
+        'https://places.googleapis.com/v1/places:autocomplete',
+        'https://places.googleapis.com/v1/places/ChIJabc12345',
+        'https://routes.googleapis.com/directions/v2:computeRoutes',
+        'https://maps.googleapis.com/maps/api/geocode/json?latlng=19.07%2C72.87&key=ours',
+      ]) {
+        await c.post(Uri.parse(url), headers: {'X-Goog-Api-Key': 'ours'});
+        expect(seen.last.url.toString(), url);
+        expect(seen.last.headers['X-Goog-Api-Key'], 'ours');
+        expect(seen.last.headers.containsKey('Authorization'), isFalse);
+      }
     });
 
     test('Google sign-in: our client secret is removed', () async {

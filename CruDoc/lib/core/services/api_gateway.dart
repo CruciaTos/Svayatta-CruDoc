@@ -7,8 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 /// The Svayatta API gateway (CruDoc/api-gateway): the one server that holds
-/// the vendor keys (Gemini, Google Places, the Google sign-in client secret,
-/// GitHub) and calls the vendors for the app.
+/// the vendor keys (Gemini, the Google sign-in client secret, GitHub) and calls
+/// the vendors for the app. Google Maps is not among them: the app always calls
+/// it directly with its own key (maps_key.dart).
 ///
 /// Off until the build sets it:
 /// `--dart-define=API_GATEWAY_URL=https://api.svayatta.in`
@@ -128,23 +129,6 @@ GatewayRoute? gatewayRouteFor(Uri u) {
         return GatewayRoute.gemini(
           '/v1/gemini/native/${m.group(1)}/models/${m.group(2)}$sse',
         );
-      }
-    case 'places.googleapis.com':
-      if (path == '/v1/places:autocomplete') {
-        return const GatewayRoute.relay('places.autocomplete');
-      }
-      m = RegExp(r'^/v1/places/([A-Za-z0-9_-]{5,400})$').firstMatch(path);
-      if (m != null) {
-        return GatewayRoute.relay('places.details', {'placeId': m.group(1)!});
-      }
-    case 'routes.googleapis.com':
-      if (path == '/directions/v2:computeRoutes') {
-        return const GatewayRoute.relay('routes.compute');
-      }
-    case 'maps.googleapis.com':
-      if (path == '/maps/api/geocode/json') {
-        final q = Map<String, Object>.of(u.queryParameters)..remove('key');
-        return GatewayRoute.relay('places.geocode', q);
       }
     case 'oauth2.googleapis.com':
       // The app signs in with the desktop OAuth client; the gateway adds its

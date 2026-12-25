@@ -23,7 +23,6 @@ import 'package:doctor_management_app/features/messaging/data/repo/messaging_rep
 import 'package:doctor_management_app/core/services/maps_key.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
-import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Standard fee recorded when an appointment ([VisitType.clinic]) is
 /// marked [VisitStatus.completed] — see [VisitRepository.updateStatus].
@@ -1374,7 +1373,7 @@ class VisitRepository {
     final trimmed = address.trim();
     late final Map<String, dynamic> body;
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty && !ApiGateway.enabled) {
+    if (apiKey.isEmpty) {
       throw const GeocodingException('No Google Maps key is set up.');
     }
     final uri = Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
@@ -1384,7 +1383,7 @@ class VisitRepository {
 
     final http.Response response;
     try {
-      response = await ApiGateway.get(uri);
+      response = await http.get(uri);
     } catch (_) {
       throw const GeocodingException(
         'Could not reach the geocoding service. Check your connection '

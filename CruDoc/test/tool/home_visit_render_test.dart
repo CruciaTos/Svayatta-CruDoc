@@ -15,7 +15,7 @@ import 'package:http/testing.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:doctor_management_app/core/services/api_gateway.dart';
+import 'package:doctor_management_app/core/services/maps_key.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -232,8 +232,7 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         GoogleMapsFlutterPlatform.instance = _Maps();
         GeolocatorPlatform.instance = _Gps();
-        ApiGateway.urlForTesting = 'https://gateway.test';
-        ApiGateway.idToken = () async => 't';
+        MapsKey.valueForTesting = 'maps-key';
         t.view.devicePixelRatio = 2;
         t.view.physicalSize = const Size(822, 1826);
         t.view.padding = const FakeViewPadding(top: 80, bottom: 48);

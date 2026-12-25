@@ -12,7 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
-import 'package:doctor_management_app/core/services/api_gateway.dart';
+import 'package:doctor_management_app/core/services/maps_key.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/presentation/home_visit/home_visit_drive.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
@@ -107,8 +107,7 @@ void main() {
   }) => fakeAsync((time) {
     debugDefaultTargetPlatformOverride = on;
     GeolocatorPlatform.instance = gps = _Gps();
-    ApiGateway.urlForTesting = 'https://gateway.test';
-    ApiGateway.idToken = () async => 't';
+    MapsKey.valueForTesting = 'maps-key';
     repo = _Queue();
     queue = StreamController();
     calls = [];

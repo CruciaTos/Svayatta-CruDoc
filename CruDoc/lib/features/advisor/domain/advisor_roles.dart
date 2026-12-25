@@ -59,6 +59,7 @@ const Map<AdviceKind, Set<AdvisorRole>> adviceKindRoles = {
   AdviceKind.noPhone: {AdvisorRole.receptionist},
   AdviceKind.followUpOverdue: {AdvisorRole.receptionist},
   AdviceKind.treatmentNotBooked: {AdvisorRole.receptionist},
+  AdviceKind.findingNoPlan: {AdvisorRole.doctor},
   AdviceKind.stalledPackage: {AdvisorRole.receptionist},
   AdviceKind.packageExpiring: {AdvisorRole.receptionist},
   AdviceKind.treatmentStopped: {AdvisorRole.doctor},

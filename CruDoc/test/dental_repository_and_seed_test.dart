@@ -4,6 +4,7 @@ import 'package:doctor_management_app/core/services/local_database_service.dart'
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/dental_procedure_log_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/sterilization_log_model.dart';
+import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
 import 'package:doctor_management_app/features/dental/data/seed/dental_catalog_seed.dart';
 
@@ -122,6 +123,66 @@ void main() {
       final visitLogs = await repository.getProcedureLogsForVisit('visit-10');
       expect(visitLogs, hasLength(1));
       expect(visitLogs.first.procedureName, equals('Scaling & Polishing'));
+    });
+
+    test('untreated rows cover patients with a finding or an open plan', () async {
+      ToothChartEntryModel row(String patient, String? condition) =>
+          ToothChartEntryModel(
+            id: 'unt-$patient',
+            doctorId: testDoctorId,
+            patientId: patient,
+            toothNumber: '36',
+            condition: condition,
+            notes: 'private',
+            recordedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          );
+      await repository.saveToothChartEntry(row('unt-found', 'boneLoss'));
+      await repository.saveToothChartEntry(row('unt-planned', 'restored'));
+      await repository.saveToothChartEntry(row('unt-fine', 'restored'));
+      await repository.saveTreatmentPlanLineItem(
+        TreatmentPlanLineItemModel(
+          id: 'unt-item',
+          doctorId: testDoctorId,
+          patientId: 'unt-planned',
+          treatmentPlanId: 't',
+          procedureName: 'Crown',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      final rows = [
+        for (final r in await repository.getUntreatedChartRows(testDoctorId))
+          if (r.id.startsWith('unt-')) r,
+      ];
+      expect({for (final r in rows) r.patientId}, {'unt-found', 'unt-planned'});
+      // The notes stay in the database.
+      expect({for (final r in rows) r.notes}, {''});
+    });
+
+    test('completed procedures are read for the whole clinic', () async {
+      for (final status in ['completed', 'planned']) {
+        await repository.saveProcedureLog(
+          DentalProcedureLogModel(
+            id: 'unt-log-$status',
+            doctorId: testDoctorId,
+            patientId: 'unt-found',
+            procedureName: 'Filling',
+            toothNumbers: const ['36'],
+            status: status,
+            performedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      }
+      final logs = [
+        for (final l in await repository.getCompletedProcedureLogs(testDoctorId))
+          if (l.id.startsWith('unt-')) l,
+      ];
+      expect(logs.single.id, 'unt-log-completed');
+      expect(logs.single.toothNumbers, ['36']);
     });
 
     test('Sterilization log repository operations query by doctorId', () async {

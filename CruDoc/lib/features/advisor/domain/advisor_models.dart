@@ -3,6 +3,7 @@ library;
 
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/dental/domain/untreated.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 
 /// The few patient facts the rules need.
@@ -69,6 +70,7 @@ class AdvisorSnapshot {
     this.stalledPackages = const [],
     this.pendingLabCases = const [],
     this.acceptedTreatments = const [],
+    this.untreated = const [],
     this.dues = const {},
     this.unbilledVisitIds = const [],
     this.consentPatientIds,
@@ -120,8 +122,13 @@ class AdvisorSnapshot {
   /// Lab work not yet received back.
   final List<AdvisorFact> pendingLabCases;
 
-  /// Treatment the patient agreed to and that is not yet done.
+  /// Treatment the patient agreed to and that is not yet invoiced. Some of it
+  /// may be done: see [untreated].
   final List<AdvisorFact> acceptedTreatments;
+
+  /// Dental work agreed, suggested or found and never done, the most serious
+  /// first.
+  final List<UntreatedPatient> untreated;
 
   /// Unpaid balance per patient.
   final Map<String, double> dues;
@@ -232,6 +239,10 @@ class AdvisorSnapshot {
       stalledPackages: ownFacts(stalledPackages),
       pendingLabCases: ownFacts(pendingLabCases),
       acceptedTreatments: ownFacts(acceptedTreatments),
+      untreated: [
+        for (final u in untreated)
+          if (ownPatientIds.contains(u.patientId)) u,
+      ],
       dues: {
         for (final e in dues.entries)
           if (ownPatientIds.contains(e.key)) e.key: e.value,
@@ -289,6 +300,7 @@ enum AdviceKind {
   noPhone,
   followUpOverdue,
   treatmentNotBooked,
+  findingNoPlan,
   stalledPackage,
   packageExpiring,
   treatmentStopped,
@@ -394,6 +406,9 @@ enum AdviceTarget {
   todos,
   subscription,
   documents,
+
+  /// Treatment plans, on "Not done yet".
+  untreated,
 }
 
 class AdviceRow {

@@ -54,6 +54,11 @@ abstract final class RecKind {
   /// Prosthodontic lab cases (patientId = patient).
   static const labCase = 'labCase';
 
+  /// Untreated work someone closed by hand `{keys: [UntreatedItem.key],
+  /// outcome: watching|elsewhere|notInterested, until?}` (patientId =
+  /// patient, one per closing).
+  static const untreatedClosed = 'untreatedClosed';
+
   /// Orthodontic photo series (patientId = patient).
   static const photoSet = 'photoSet';
 

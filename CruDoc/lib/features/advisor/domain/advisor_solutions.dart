@@ -17,6 +17,7 @@ List<AdviceDo> solutionsFor(AdviceKind kind, AdviceRow row) {
       AdviceKind.noShowRisk ||
       AdviceKind.repeatCanceller ||
       AdviceKind.oftenMissedSlot => visit ? AdviceDo.reschedule : null,
+      AdviceKind.treatmentNotBooked ||
       AdviceKind.stalledPackage ||
       AdviceKind.packageExpiring ||
       AdviceKind.packageUsedUp ||

@@ -3,6 +3,7 @@ import 'package:doctor_management_app/features/advisor/domain/advisor_models.dar
 import 'package:doctor_management_app/features/advisor/domain/learned_durations.dart';
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/dental/domain/untreated.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -63,6 +64,28 @@ QueueEntry token(
   linkedVisitId: visitId,
   createdAt: checkedIn,
   updatedAt: checkedIn,
+);
+
+UntreatedPatient undonePatient(
+  String patient, {
+  UntreatedGroup group = UntreatedGroup.agreed,
+  String label = 'Crown',
+  DateTime? next,
+  bool older = false,
+}) => UntreatedPatient(
+  patientId: patient,
+  nextVisit: next,
+  items: [
+    UntreatedItem(
+      key: 'k-$patient',
+      group: group,
+      label: label,
+      teeth: const ['36'],
+      since: at(-30, 10),
+      rank: 3,
+      older: older,
+    ),
+  ],
 );
 
 Advice? card(AdvisorSnapshot s, AdviceKind kind) =>
@@ -373,14 +396,14 @@ void main() {
   test('a quiet multi-sitting treatment is told once, unless finished', () {
     AdvisorSnapshot snapshot({
       List<AdvisorFact> finished = const [],
-      List<AdvisorFact> accepted = const [],
+      List<UntreatedPatient> undone = const [],
     }) => AdvisorSnapshot(
       now: now,
       hours: hours,
       patients: known,
       visits: [done('a', -20, treatment: 'Root canal')],
       finishedTreatments: finished,
-      acceptedTreatments: accepted,
+      untreated: undone,
     );
     final advice = card(snapshot(), AdviceKind.treatmentStopped);
     expect(advice!.rows.single.action, AdviceDo.book);
@@ -394,10 +417,81 @@ void main() {
     // Already on the agreed treatment card.
     expect(
       card(
-        snapshot(accepted: [fact(-30, label: 'Root canal')]),
+        snapshot(undone: [undonePatient('p')]),
         AdviceKind.treatmentStopped,
       ),
       isNull,
+    );
+  });
+
+  test('one logged sitting finishes a filling, not a root canal', () {
+    Advice? stopped(String label) => card(
+      AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        patients: known,
+        acceptedTreatments: [fact(-40, label: label)],
+        completedProcedures: [fact(-20, label: label)],
+      ),
+      AdviceKind.treatmentStopped,
+    );
+    expect(who(stopped('Root canal')), ['p']);
+    expect(stopped('Filling'), isNull);
+  });
+
+  test('untreated work is messaged, or raised at the visit already booked', () {
+    final snapshot = AdvisorSnapshot(
+      now: now,
+      hours: hours,
+      patients: {
+        for (final id in ['p', 'q', 'r'])
+          id: AdvisorPatient(name: id, phone: '9800000000'),
+      },
+      untreated: [
+        undonePatient('p', next: at(2, 11)),
+        undonePatient('q'),
+        undonePatient('r', group: UntreatedGroup.noPlan, label: 'Decay'),
+      ],
+    );
+    final planned = card(snapshot, AdviceKind.treatmentNotBooked)!;
+    expect(who(planned), ['q', 'p']);
+    expect(planned.rows.first.action, AdviceDo.message);
+    expect(planned.rows.first.message, isNot(contains('Crown')));
+    expect(planned.rows.last.action, AdviceDo.openPatient);
+    expect(planned.rows.last.subtitle, contains('raise it then'));
+    // The dentist decides first, so it is on a card of its own.
+    final found = card(snapshot, AdviceKind.findingNoPlan)!;
+    expect(who(found), ['r']);
+    expect(found.rows.single.action, AdviceDo.openPatient);
+  });
+
+  test('more than fit end in the whole list', () {
+    final ids = [for (var i = 0; i < 12; i++) 'x$i'];
+    final rows = card(
+      AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        patients: {for (final id in ids) id: AdvisorPatient(name: id)},
+        untreated: [for (final id in ids) undonePatient(id)],
+      ),
+      AdviceKind.treatmentNotBooked,
+    )!.rows;
+    expect(rows, hasLength(8));
+    expect(rows.last.title, 'See all 12');
+    expect(rows.last.target, AdviceTarget.untreated);
+  });
+
+  test('older than a year stays off the cards', () {
+    expect(
+      advise(
+        AdvisorSnapshot(
+          now: now,
+          hours: hours,
+          patients: known,
+          untreated: [undonePatient('p', older: true)],
+        ),
+      ),
+      isEmpty,
     );
   });
 

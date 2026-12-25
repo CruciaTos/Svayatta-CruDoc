@@ -12,7 +12,10 @@ import 'package:doctor_management_app/features/consult/data/consult_parts.dart';
 import 'package:doctor_management_app/features/consult/data/session_plan.dart';
 import 'package:doctor_management_app/features/consult/presentation/consult_forms.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
+import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/untreated_list.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/untreated_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
 import 'package:doctor_management_app/features/files/data/file_models.dart';
@@ -677,6 +680,9 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           : null,
     );
     final red = k?.health.screening.hasRed ?? false;
+    final undone = !_physio && ref.watch(isDentistProvider)
+        ? ref.watch(patientUntreatedProvider(patient.id))
+        : null;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
       child: Column(
@@ -719,6 +725,16 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
                 if (allergies != null && !allergies.none)
                   _Alert('Allergy: ${allergies.text}'),
               ],
+            ),
+          ],
+          // They are in the chair: the best time to raise it.
+          if (undone != null && !tight) ...[
+            const SizedBox(height: CruSpace.s8),
+            Text(
+              'Still to do: ${untreatedStillOpen(undone, ref.watch(toothNumberingProvider).value ?? ToothNumbering.fdi)}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: MobileType.subhead.w500.tabular.tint(c.label2),
             ),
           ],
         ],

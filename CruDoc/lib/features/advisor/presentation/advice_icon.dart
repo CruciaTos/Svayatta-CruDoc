@@ -16,6 +16,7 @@ CruIconData adviceIcon(AdviceKind kind) => switch (kind) {
   AdviceKind.invoicesUnpaid ||
   AdviceKind.notesUnfinished ||
   AdviceKind.consentMissing ||
+  AdviceKind.findingNoPlan ||
   AdviceKind.documentsIncomplete => CruIcons.fileText,
   AdviceKind.freedSlot ||
   AdviceKind.requestsWaiting ||

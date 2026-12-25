@@ -26,7 +26,9 @@ import 'package:doctor_management_app/features/appointments/data/model/visits_mo
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/dental/data/models/sterilization_log_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
+import 'package:doctor_management_app/features/dental/domain/untreated.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/untreated_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/recalls.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_models.dart';
@@ -443,6 +445,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
   var expiring = const <AdvisorFact>[];
   var lab = const <AdvisorFact>[];
   var accepted = const <AdvisorFact>[];
+  var untreated = const <UntreatedPatient>[];
   Set<String>? consents;
   Set<String>? withHistory;
   var plans = const <TreatmentPlanLineItemModel>[];
@@ -502,6 +505,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
             date: p.updatedAt,
           ),
     ];
+    untreated = _optional(() => ref.watch(untreatedProvider)) ?? const [];
     procedures =
         _optional(() => ref.watch(_proceduresProvider).value) ?? const [];
     finished = [
@@ -731,6 +735,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
     stalledPackages: stalled,
     pendingLabCases: lab,
     acceptedTreatments: accepted,
+    untreated: untreated,
     dues: dues,
     unbilledVisitIds: unbilled,
     consentPatientIds: consents,

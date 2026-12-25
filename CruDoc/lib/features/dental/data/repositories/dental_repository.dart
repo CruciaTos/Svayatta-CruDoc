@@ -170,6 +170,45 @@ class DentalRepository {
     return rows.map((r) => ToothChartEntryModel.fromMap(r)).toList();
   }
 
+  /// Chart rows of every patient who may have untreated work: something that
+  /// needs care, or an open plan. Without the notes, which would be decrypted
+  /// row by row for the whole clinic.
+  Future<List<ToothChartEntryModel>> getUntreatedChartRows(
+    String doctorId,
+  ) async {
+    final db = await _localDbService.localDatabase;
+    final rows = await db.query(
+      'tooth_chart_entries',
+      columns: const [
+        'id',
+        'doctorId',
+        'patientId',
+        'toothNumber',
+        'notationSystem',
+        'surface',
+        'condition',
+        'treatment',
+        'procedureLogId',
+        'visitId',
+        'baseEntryId',
+        'recordedAt',
+        'isDeleted',
+        'createdAt',
+        'updatedAt',
+      ],
+      where:
+          'doctorId = ? AND isDeleted = 0 AND ('
+          'patientId IN (SELECT patientId FROM tooth_chart_entries '
+          'WHERE doctorId = ? AND isDeleted = 0 AND LOWER(condition) IN '
+          "('caries', 'fractured', 'boneloss', 'periapicallesion')) "
+          'OR patientId IN (SELECT patientId FROM treatment_plan_line_items '
+          'WHERE doctorId = ? AND isDeleted = 0 AND LOWER(status) IN '
+          "('proposed', 'accepted')))",
+      whereArgs: [doctorId, doctorId, doctorId],
+    );
+    return rows.map((r) => ToothChartEntryModel.fromMap(r)).toList();
+  }
+
   Future<List<ToothChartEntryModel>> getHistoryForTooth(
     String patientId,
     String toothNumber,
@@ -216,6 +255,35 @@ class DentalRepository {
       where: 'patientId = ? AND isDeleted = 0',
       whereArgs: [patientId],
       orderBy: 'performedAt DESC',
+    );
+    return rows.map((r) => DentalProcedureLogModel.fromMap(r)).toList();
+  }
+
+  /// Every completed procedure in the clinic, without its notes and
+  /// materials (see [getUntreatedChartRows]).
+  Future<List<DentalProcedureLogModel>> getCompletedProcedureLogs(
+    String doctorId,
+  ) async {
+    final db = await _localDbService.localDatabase;
+    final rows = await db.query(
+      'procedure_log_entries',
+      columns: const [
+        'id',
+        'doctorId',
+        'patientId',
+        'visitId',
+        'procedureCatalogId',
+        'procedureName',
+        'toothNumbers',
+        'notationSystem',
+        'status',
+        'performedAt',
+        'isDeleted',
+        'createdAt',
+        'updatedAt',
+      ],
+      where: "doctorId = ? AND isDeleted = 0 AND status = 'completed'",
+      whereArgs: [doctorId],
     );
     return rows.map((r) => DentalProcedureLogModel.fromMap(r)).toList();
   }

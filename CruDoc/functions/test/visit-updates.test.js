@@ -40,6 +40,9 @@ db.runTransaction = (fn) => {
 let mails = [];
 let gmailStatus = 200;
 let whatsapps = [];
+let whatsappStatus = 200;
+let gmailFailures = 0;
+let onMail = null;
 global.fetch = async (url, init) => {
   const reply = (status, json) => ({
     ok: status < 400, status, json: async () => json, text: async () => JSON.stringify(json),
@@ -47,6 +50,10 @@ global.fetch = async (url, init) => {
   });
   if (String(url).includes('oauth2')) return reply(200, {access_token: 'at'});
   if (String(url).includes('gmail')) {
+    if (gmailFailures > 0) {
+      gmailFailures--;
+      return reply(503, {});
+    }
     if (gmailStatus === 200) {
       const mime = Buffer.from(JSON.parse(init.body).raw, 'base64url').toString();
       const [head, body] = mime.split('\r\n\r\n');
@@ -55,10 +62,12 @@ global.fetch = async (url, init) => {
         subject: Buffer.from(/\?B\?(.*)\?=/.exec(head)[1], 'base64').toString(),
         body: Buffer.from(body, 'base64').toString(),
       });
+      if (onMail) onMail(mails[mails.length - 1].to);
     }
     return reply(gmailStatus, {id: 'm1'});
   }
   if (String(url).includes('graph.facebook')) {
+    if (whatsappStatus !== 200) return reply(whatsappStatus, {error: {code: 132001, message: 'no such template'}});
     whatsapps.push(JSON.parse(init.body));
     return reply(200, {messages: [{id: `wamid.${whatsapps.length}`}]});
   }
@@ -70,7 +79,6 @@ const {sealToken} = require('../lib/reminders/vault');
 const {noticeVisitChange, noticeOnTheWay, decideNotice, SETTLE_MS} =
   require('../lib/reminders/visit_updates');
 const {sendDayBeforeReminders} = require('../lib/whatsapp/reminders');
-const {VISIT_BOOKED, toPositionalParams} = require('../lib/whatsapp/templates');
 
 const CLINIC = 'clinic1';
 const DEK = crypto.randomBytes(32);
@@ -92,6 +100,9 @@ function reset(user = {}) {
   mails = [];
   whatsapps = [];
   gmailStatus = 200;
+  whatsappStatus = 200;
+  gmailFailures = 0;
+  onMail = null;
   nowMs = START_OF_TEST;
   writes = 0;
   waiting = [];
@@ -124,7 +135,9 @@ const visit = (startMs, extra = {}) => ({
 
 const deps = () => ({
   now: () => new Date(nowMs),
-  wait: () => new Promise((resolve) => waiting.push(resolve)),
+  // Only the settling is under the test's control; a retry goes at once.
+  wait: (ms) => ms === SETTLE_MS ?
+    new Promise((resolve) => waiting.push(resolve)) : Promise.resolve(),
   asOfMs: ++writes,
 });
 
@@ -464,22 +477,129 @@ test('until Meta approves, a move goes by the reminder template, a booking by em
   await change(visit(T1));
   assert.strictEqual(mails.length, 1);
   assert.strictEqual(db.all('whatsapp_outbox').length, 0);
-  assert.strictEqual(await change(visit(T2)), 'queued');
-  const [row] = db.all('whatsapp_outbox');
-  assert.strictEqual(row.templateKey, 'appointment_reminder');
-  assert.strictEqual(row.params.time.replace(/\s/g, ' '), '3:00 PM');
-  assert.strictEqual(row.kind, 'reschedule');
+  assert.strictEqual(await change(visit(T2)), 'sent');
+  assert.strictEqual(whatsapps[0].template.name, 'appointment_reminder_v1');
+  assert.match(JSON.stringify(whatsapps[0]), /3:00.PM/);
+  assert.strictEqual(mails.length, 1, 'WhatsApp or email, not both');
 });
 
 test('once approved, a booking goes by WhatsApp with every blank filled', async () => {
   reset();
   process.env.WHATSAPP_PHONE_NUMBER_ID = '1';
   process.env.WHATSAPP_VISIT_TEMPLATES = 'approved';
-  assert.strictEqual(await change(visit(T1)), 'queued');
-  const [row] = db.all('whatsapp_outbox');
-  assert.strictEqual(row.templateKey, 'visit_booked');
-  assert.strictEqual(toPositionalParams(VISIT_BOOKED, row.params).length, 6);
+  assert.strictEqual(await change(visit(T1)), 'sent');
+  const {template} = whatsapps[0];
+  assert.strictEqual(template.name, 'visit_booked_v1');
+  assert.strictEqual(template.components[0].parameters.length, 6);
   assert.strictEqual(mails.length, 0);
+});
+
+test('WhatsApp refuses: the email goes instead', async () => {
+  reset();
+  process.env.WHATSAPP_PHONE_NUMBER_ID = '1';
+  whatsappStatus = 400;
+  db.seed('appointments/v1', visit(T1));
+  assert.strictEqual(await change(visit(T2)), 'sent');
+  assert.strictEqual(mails.length, 1);
+});
+
+test('no shared number: a clinic with its own has it queued', async () => {
+  reset();
+  db.seed(`whatsapp_tenants/${CLINIC}`, {status: 'connected'});
+  db.seed('appointments/v1', visit(T1));
+  assert.strictEqual(await change(visit(T2)), 'queued');
+  assert.strictEqual(db.all('whatsapp_outbox')[0].kind, 'reschedule');
+});
+
+// ------------------------------------------------------- found in review
+
+test('cancelled through Curo (cancelled and deleted at once) is told', async () => {
+  reset();
+  db.seed('appointments/v1', visit(T1));
+  await change(visit(T1, {status: 'cancelled', isDeleted: true}));
+  assert.match(mails[0].subject, /cancelled/);
+  assert.match(mails[0].body, /11:00 AM/);
+});
+
+test('an imported visit still to come is not announced, but its move is', async () => {
+  reset();
+  await change(visit(T1, {reminderStatus: 'imported'}));
+  assert.strictEqual(mails.length, 0);
+  await change(visit(T2, {reminderStatus: 'imported'}));
+  assert.match(mails[0].subject, /new time/);
+});
+
+test('one failed send is tried again', async () => {
+  reset();
+  gmailFailures = 1;
+  assert.strictEqual(await change(visit(T1)), 'sent');
+  assert.strictEqual(mails.length, 1);
+});
+
+test('booked then cancelled, delivered the wrong way round, says nothing', async () => {
+  reset();
+  const made = visit(T1);
+  const off = visit(T1, {status: 'cancelled'});
+  db.seed('appointments/v1', off);
+  running.push(noticeVisitChange('v1', 'appointments', made, off, {...deps(), asOfMs: 10}));
+  await new Promise((r) => setTimeout(r, 5));
+  running.push(noticeVisitChange('v1', 'appointments', undefined, made, {...deps(), asOfMs: 9}));
+  await settle();
+  assert.strictEqual(mails.length, 0);
+});
+
+for (const updates of [true, false]) {
+  test(`reminded, then made a home visit at a new time (updates ${updates ? 'on' : 'off'})`, async () => {
+    reset({visitUpdatesEnabled: updates});
+    const at = (ms) => ({updatedAt: Timestamp.fromMillis(ms)});
+    const made = {createdAt: Timestamp.fromMillis(nowMs - 5 * DAY)};
+    db.seed('appointments/v1', visit(T1, {...made, ...at(1)}));
+    await eveningReminder();
+    // The app leaves the clinic copy behind.
+    await change(visit(T2, {...made, ...at(2), visitType: 'home'}), {in: 'visitations'});
+    assert.strictEqual(mails.length, 2);
+    assert.match(mails[1].body, /now on .*3:00 PM/i);
+    // And the copy left behind is never what the reminder reads.
+    await sendDayBeforeReminders(new Date(nowMs));
+    assert.strictEqual(mails.length, 2);
+  });
+}
+
+test('type first, then the time, seconds apart', async () => {
+  reset();
+  const at = (ms) => ({
+    updatedAt: Timestamp.fromMillis(ms), createdAt: Timestamp.fromMillis(nowMs - 5 * DAY),
+  });
+  db.seed('appointments/v1', visit(T1, at(1)));
+  await eveningReminder();
+  await write(visit(T1, at(2)), {in: 'visitations'});
+  await write(visit(T2, at(3)), {in: 'visitations'});
+  await settle();
+  assert.strictEqual(mails.length, 2);
+  assert.match(mails[1].body, /It was on .*11:00 AM/i);
+});
+
+test('moved while the evening reminders are going out: the new time wins', async () => {
+  reset({visitUpdatesEnabled: false});
+  db.seed('patients/p0', {...db.peek('patients/p1'), email: encryptField('first@example.com', DEK)});
+  db.seed('appointments/v0', visit(T1 - HOUR, {patientId: 'p0'}));
+  db.seed('appointments/v1', visit(T1));
+  onMail = (to) => {
+    if (to === 'first@example.com') db.seed('appointments/v1', visit(T2));
+  };
+  await eveningReminder();
+  assert.strictEqual(mails.length, 2);
+  assert.match(mails[1].body, /3:00 PM/);
+});
+
+test('cancelled while the evening reminders are going out: not reminded', async () => {
+  reset({visitUpdatesEnabled: false});
+  db.seed('patients/p0', {...db.peek('patients/p1'), email: encryptField('first@example.com', DEK)});
+  db.seed('appointments/v0', visit(T1 - HOUR, {patientId: 'p0'}));
+  db.seed('appointments/v1', visit(T1));
+  onMail = () => db.seed('appointments/v1', visit(T1, {status: 'cancelled'}));
+  await eveningReminder();
+  assert.strictEqual(mails.length, 1);
 });
 
 // ----------------------------------------------------------------- on the way

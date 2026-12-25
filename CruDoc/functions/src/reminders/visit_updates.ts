@@ -5,7 +5,11 @@ import {
   normalisePhone,
 } from "../whatsapp/format";
 import {filterOptedOut} from "../whatsapp/optouts";
+import {getConfig, WhatsAppConfig} from "../whatsapp/config";
+import {recordApiUsage} from "../api-usage";
 import {assessDoctor, DoctorProfile} from "../whatsapp/reminders";
+import {sendTemplateMessage} from "../whatsapp/send";
+import {readVisit, VISIT_COLLECTIONS, visitWrittenMs} from "../whatsapp/visits";
 import {
   APPOINTMENT_REMINDER, TemplateSpec, VISIT_BOOKED, VISIT_CANCELLED,
   VISIT_MOVED, VISIT_ON_THE_WAY,
@@ -45,6 +49,9 @@ export const SETTLE_MS = 20_000;
 /** A visit written later than this after it was made is a restore, not news. */
 const BOOKED_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 
+/** Between a failed send and the one retry. No sweep comes back for these. */
+const RETRY_MS = 10_000;
+
 /** Nobody needs a message about a visit that is about to start. */
 const MIN_LEAD_MS = 10 * 60 * 1000;
 
@@ -52,7 +59,6 @@ const MIN_LEAD_MS = 10 * 60 * 1000;
 const TRAVEL_MAX_AGE_MS = 30 * 60 * 1000;
 
 export const VISIT_NOTICES = "visit_notices";
-const VISIT_COLLECTIONS = ["appointments", "visitations"];
 
 export type VisitNoticeOutcome =
   "sent" | "queued" | "failed" | "skipped" | "already_handled" | "ignored" |
@@ -101,11 +107,13 @@ function msOf(value: unknown): number | null {
 
 function shapeOf(data: Doc, missing: string): VisitShape {
   if (!data) return {startMs: null, status: missing};
-  if (data.isDeleted === true) return {startMs: null, status: GONE};
-  return {
-    startMs: msOf(data.scheduledStart),
-    status: String(data.status || "scheduled"),
-  };
+  const status = String(data.status || "scheduled");
+  // Curo and the receptionist cancel a visit by marking it both. That is a
+  // cancellation; a deleted one is only a mistake being cleared away.
+  if (data.isDeleted === true && status !== "cancelled") {
+    return {startMs: null, status: GONE};
+  }
+  return {startMs: msOf(data.scheduledStart), status};
 }
 
 const same = (a: VisitShape, b: VisitShape) =>
@@ -134,17 +142,6 @@ export function decideNotice(
   return null;
 }
 
-/** The visit as it is now. It changes collection when its type changes. */
-async function readVisit(visitId: string, collection: string): Promise<Doc> {
-  const db = getDb();
-  const others = VISIT_COLLECTIONS.filter((c) => c !== collection);
-  for (const name of [collection, ...others]) {
-    const snap = await db.collection(name).doc(visitId).get();
-    if (snap.exists) return snap.data();
-  }
-  return undefined;
-}
-
 /**
  * Whether Meta has approved the four visit templates. Until then sending one
  * fails, and a failed WhatsApp would cost the patient the email as well, since
@@ -163,15 +160,40 @@ const VISIT_TEMPLATES: Record<VisitKind, TemplateSpec> = {
 
 function whatsappFor(
   kind: VisitKind,
+  clinicId: string,
+  phone: string | null,
   params: Record<string, string>,
 ): Rendered["whatsapp"] {
-  if (visitTemplatesApproved()) {
-    return {templateKey: VISIT_TEMPLATES[kind].key, params};
-  }
   // The reminder template states the date and time, which is what someone
   // whose visit moved needs. It says nothing true about the other three.
-  return kind === "moved" ?
-    {templateKey: APPOINTMENT_REMINDER.key, params} : null;
+  const spec = visitTemplatesApproved() ? VISIT_TEMPLATES[kind] :
+    kind === "moved" ? APPOINTMENT_REMINDER : null;
+  if (!spec) return null;
+
+  let shared: WhatsAppConfig | null = null;
+  try {
+    shared = getConfig();
+  } catch (_) {
+    // No shared number: deliver() queues it for the clinic's own.
+  }
+  if (!shared || !phone) return {templateKey: spec.key, params};
+  const config = shared;
+  return {
+    templateKey: spec.key,
+    params,
+    // Straight from the shared number, like the reminder this may correct.
+    // A refusal is known at once, so the email can still go instead.
+    direct: async () => {
+      try {
+        await sendTemplateMessage({to: phone, spec, config, params});
+      } catch (err) {
+        await recordApiUsage(clinicId, "whatsapp", spec.key, {error: true});
+        throw err;
+      }
+      await recordApiUsage(clinicId, "whatsapp", spec.key);
+      return "sent";
+    },
+  };
 }
 
 interface Clinic {
@@ -252,7 +274,7 @@ async function tell(
     clinic.id, clinic.userData, clinic.profile.clinicPhone,
   );
 
-  const result = await deliver(
+  const send = () => deliver(
     ctx,
     {
       patientId,
@@ -265,7 +287,7 @@ async function tell(
       refId: about.refId,
       dayKey,
       attempt: about.attempt,
-      whatsapp: whatsappFor(kind, {
+      whatsapp: whatsappFor(kind, clinic.id, phone, {
         patientFirstName: firstName,
         clinicName: clinic.profile.clinicName,
         doctorName: doctor,
@@ -285,6 +307,11 @@ async function tell(
       }),
     },
   );
+  let result = await send();
+  if (result.status === "failed") {
+    await (deps.wait ?? sleep)(RETRY_MS);
+    result = await send();
+  }
   return result.status;
 }
 
@@ -299,10 +326,9 @@ export async function noticeVisitChange(
   after: Doc,
   deps: VisitNoticeDeps = {},
 ): Promise<VisitNoticeOutcome> {
-  const was = shapeOf(before, NEW);
   const is = shapeOf(after, GONE);
   // Most writes to a visit are notes, payments and sync stamps.
-  if (same(was, is)) return "ignored";
+  if (before && same(shapeOf(before, NEW), is)) return "ignored";
   if (!["scheduled", "cancelled", GONE].includes(is.status)) return "ignored";
 
   const db = getDb();
@@ -311,6 +337,19 @@ export async function noticeVisitChange(
   if (!clinic) return "ignored";
   const {visitUpdatesEnabled, remindersEnabled} = clinic.settings;
   if (!visitUpdatesEnabled && !remindersEnabled) return "ignored";
+
+  // A visit that changes between clinic and home starts a new document in the
+  // other collection, and what it was before is in the one it left.
+  let old = before;
+  if (after) {
+    for (const name of VISIT_COLLECTIONS.filter((c) => c !== collection)) {
+      const left = (await db.collection(name).doc(visitId).get()).data();
+      if (left && visitWrittenMs(left) <= visitWrittenMs(after) &&
+          (!old || visitWrittenMs(left) > visitWrittenMs(old))) old = left;
+    }
+  }
+  const was = shapeOf(old, NEW);
+  if (same(was, is)) return "ignored";
 
   const ref = db.collection("clinics").doc(clinic.id)
     .collection(VISIT_NOTICES).doc(visitId);
@@ -328,7 +367,7 @@ export async function noticeVisitChange(
   await db.runTransaction(async (tx) => {
     const known = (await tx.get(ref)).data() as Told | undefined;
     const keep = known && (known.pending ?
-      known.told || known.asOfMs <= asOfMs :
+      known.told || (known.asOfMs <= asOfMs && !reminded) :
       known.told && !reminded);
     if (known && keep) {
       if (!known.pending) tx.set(ref, {...known, pending: true, asOfMs});
@@ -369,6 +408,11 @@ export async function noticeVisitChange(
     const news = told.status !== NEW ||
       (createdMs !== null && nowMs - createdMs <= BOOKED_MAX_AGE_MS);
     if (!news) {
+      await settle({});
+      return "ignored";
+    }
+    // Brought over from other software: the patient made it long ago.
+    if (told.status === NEW && data.reminderStatus === "imported") {
       await settle({});
       return "ignored";
     }

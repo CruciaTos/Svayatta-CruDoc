@@ -15,19 +15,25 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var paymentSms: PaymentSms? = null
+    private var widgetTaps: ((String) -> Unit)? = null
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         paymentSms?.dispose()
         // Nothing is left to keep the trip card right.
         TripService.listener = null
         TripService.stop(applicationContext)
+        CruWidgets.detach(widgetTaps)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
-    /** The trip card was tapped: back to the trip. */
+    /** The trip card, or a home-screen widget, tapped while the app is running. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(TripService.EXTRA_OPEN, false)) TripService.tell("open")
+        if (intent.getBooleanExtra(TripService.EXTRA_OPEN, false)) {
+            TripService.tell("open")
+        } else {
+            CruWidgets.onNewIntent(this, intent)
+        }
     }
 
     override fun onResume() {
@@ -53,6 +59,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Settings → Receive money → Confirm from bank SMS.
         paymentSms = PaymentSms(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Home-screen widgets (CruWidgets.kt).
+        widgetTaps = CruWidgets.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         // The screen's rounded-corner radius in pixels, so the phone island
         // never gets cut by the display corners (lib/features/mobile/display_corners.dart).
         // -1 when the phone can't say (Android 11 and older).

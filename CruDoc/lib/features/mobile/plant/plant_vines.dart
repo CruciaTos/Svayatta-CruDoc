@@ -24,6 +24,7 @@ class VinePlan {
     this.sway,
     this.leaf = 17,
     this.bare = 48,
+    this.gap = 14,
     this.offshootOf,
   });
 
@@ -48,6 +49,10 @@ class VinePlan {
   /// the same mouth, so these differ to keep it from crowding.
   final double bare;
 
+  /// The least stem between one leaf and the next, on a vine that is not
+  /// [far].
+  final double gap;
+
   /// The earlier vine it branches off, rather than coming out of the
   /// mouth itself.
   final int? offshootOf;
@@ -60,6 +65,98 @@ class VinePlan {
 /// The size of card the far vines are laid out on, and its bottom strip.
 const Size plantReferenceCard = Size(358, 262);
 const double plantReferenceGround = 46;
+
+/// Leaves without the bowl, for the phone's home screen. Each widget gets its
+/// own arrangement of them (CruWidgetScene.kt).
+enum PlantSprig {
+  /// Fanning out from the bottom right corner.
+  corner(Size(150, 170), Offset(150, 170), _cornerPlans),
+
+  /// One long vine from the right, along an edge.
+  trail(Size(360, 44), Offset(360, 90), _trailPlans),
+
+  /// One vine hanging down.
+  hanging(Size(44, 200), Offset(22, 300), _hangingPlans),
+
+  /// One vine climbing up from the bottom.
+  climbing(Size(44, 200), Offset(22, 200), _climbingPlans);
+
+  const PlantSprig(this.card, this.foot, this.plans);
+
+  final Size card;
+
+  /// What the plans are measured from.
+  final Offset foot;
+  final List<VinePlan> plans;
+}
+
+const List<VinePlan> _cornerPlans = [
+  VinePlan(0, 1, [
+    (6, 4),
+    (-14, -24),
+    (-20, -54),
+    (-12, -84),
+    (-21, -112),
+    (-13, -138),
+    (-17, -156),
+  ], leaf: 18, bare: 26, gap: 23),
+  VinePlan(0, 1, [
+    (6, 0),
+    (-28, -16),
+    (-52, -40),
+    (-62, -66),
+    (-84, -82),
+  ], leaf: 18, bare: 34, gap: 23),
+  VinePlan(0, 1, [
+    (6, -2),
+    (-36, -8),
+    (-70, -28),
+    (-100, -30),
+    (-132, -52),
+  ], leaf: 18, bare: 50, gap: 24),
+];
+
+const List<VinePlan> _trailPlans = [
+  VinePlan(0, 1, [
+    (8, -64),
+    (-28, -72),
+    (-62, -61),
+    (-98, -71),
+    (-134, -62),
+    (-170, -72),
+    (-206, -63),
+    (-242, -71),
+    (-278, -62),
+    (-314, -70),
+    (-342, -64),
+  ], leaf: 18, bare: 16, gap: 22),
+];
+
+const List<VinePlan> _hangingPlans = [
+  VinePlan(0, 1, [
+    (4, -306),
+    (4, -280),
+    (-4, -254),
+    (4, -228),
+    (-4, -202),
+    (4, -176),
+    (-3, -150),
+    (0, -118),
+  ], leaf: 17, bare: 16, gap: 21),
+];
+
+const List<VinePlan> _climbingPlans = [
+  VinePlan(0, 1, [
+    (2, 4),
+    (-4, -24),
+    (4, -52),
+    (-4, -80),
+    (4, -108),
+    (-4, -136),
+    (3, -162),
+    (0, -184),
+  ], leaf: 17, bare: 18, gap: 21),
+];
 
 /// Where the bowl stands on a card of [card] whose bottom strip is
 /// [ground] tall.
@@ -330,8 +427,21 @@ class PlantVine {
 /// same shape.
 class PlantGeometry {
   PlantGeometry(this.seed, this.card, this.ground)
-    : foot = plantBowlFoot(card, ground) {
-    for (var i = 0; i < vinePlans.length; i++) {
+    : foot = plantBowlFoot(card, ground),
+      _plans = vinePlans {
+    _grow();
+  }
+
+  PlantGeometry.sprig(this.seed, PlantSprig sprig)
+    : card = sprig.card,
+      ground = 0,
+      foot = sprig.foot,
+      _plans = sprig.plans {
+    _grow();
+  }
+
+  void _grow() {
+    for (var i = 0; i < _plans.length; i++) {
       vines.add(_vine(i));
     }
   }
@@ -340,6 +450,7 @@ class PlantGeometry {
   final Size card;
   final double ground;
   final Offset foot;
+  final List<VinePlan> _plans;
   final List<PlantVine> vines = [];
 
   static final _references = <int, PlantGeometry>{};
@@ -380,7 +491,7 @@ class PlantGeometry {
   }
 
   PlantVine _vine(int index) {
-    final plan = vinePlans[index];
+    final plan = _plans[index];
     final random = math.Random(seed * 31 + index * 1009 + 7);
     double wobble(double by) => (random.nextDouble() - 0.5) * 2 * by;
 
@@ -470,7 +581,7 @@ class PlantGeometry {
       at < strand.length - 5;
       at += plan.far
           ? 14.5 + random.nextDouble() * 6
-          : 14 + random.nextDouble() * 4
+          : plan.gap + random.nextDouble() * 4
     ) {
       final along = at / strand.length;
       var size = plan.leaf - (plan.leaf - 9.5) * along * along;

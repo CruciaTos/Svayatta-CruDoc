@@ -16,6 +16,7 @@ import {
 } from "../reminders/deliver";
 import {renderEmail} from "../reminders/settings";
 import {recordApiUsage} from "../api-usage";
+import {readVisit, VISIT_COLLECTIONS} from "./visits";
 
 /**
  * The evening sweep that sends tomorrow's reminders.
@@ -31,8 +32,6 @@ import {recordApiUsage} from "../api-usage";
 /** The module a clinic must hold for its patients to get reminders. */
 const MESSAGING_MODULE = "omnichannel_messaging";
 
-const VISIT_COLLECTIONS = ["appointments", "visitations"] as const;
-
 export interface SweepSummary {
   considered: number;
   sent: number;
@@ -42,6 +41,7 @@ export interface SweepSummary {
 
 interface Candidate {
   appointmentId: string;
+  collection: string;
   doctorId: string;
   patientId: string | null;
   scheduledStart: Date;
@@ -165,6 +165,7 @@ async function findVisits(
 
       out.push({
         appointmentId: doc.id,
+        collection,
         doctorId: (data.doctorId || "").toString(),
         patientId: data.patientId ? String(data.patientId) : null,
         scheduledStart: startsAt,
@@ -366,7 +367,20 @@ async function sendReminders(
       contexts.set(clinicId, ctx);
     }
 
-    const start = r.candidate.scheduledStart;
+    // Reaching this patient can take minutes on a busy evening. Send the time
+    // the visit has now, not the one it had when the sweep began.
+    const visit = await readVisit(
+      r.candidate.appointmentId, r.candidate.collection,
+    );
+    const start = (visit?.scheduledStart as admin.firestore.Timestamp | undefined)
+      ?.toDate?.();
+    if (!visit || !start || visit.isDeleted === true ||
+        visit.status !== "scheduled" ||
+        istDateKey(start) !== istDateKey(r.candidate.scheduledStart)) {
+      skip("changed");
+      continue;
+    }
+    r.candidate.scheduledStart = start;
     const date = formatDate(start, CLINIC_TIME_ZONE);
     const time = formatTime(start, CLINIC_TIME_ZONE);
     const vars = {

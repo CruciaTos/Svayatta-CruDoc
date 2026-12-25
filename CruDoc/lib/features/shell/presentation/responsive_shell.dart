@@ -13,6 +13,7 @@ import 'package:doctor_management_app/core/services/demo_session_service.dart';
 import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_network_watcher.dart';
+import 'package:doctor_management_app/features/mobile/home_widgets.dart';
 import 'package:doctor_management_app/features/mobile/mobile_shell.dart';
 import 'package:doctor_management_app/features/onboarding/data/loyalty_card.dart';
 import 'package:doctor_management_app/features/onboarding/presentation/onboarding_art.dart'
@@ -136,18 +137,21 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
         _revealWhenSettled();
         return KeyedSubtree(
           key: ValueKey(access?.clinicId),
-          // The first-run tour, separately per layout.
-          child: usesDesktopLayout(context)
-              ? const TutorialGate(
-                  key: ValueKey(TutorialPlatform.desktop),
-                  platform: TutorialPlatform.desktop,
-                  child: DesktopShell(),
-                )
-              : const TutorialGate(
-                  key: ValueKey(TutorialPlatform.mobile),
-                  platform: TutorialPlatform.mobile,
-                  child: MobileShell(),
-                ),
+          // Feeds the phone's home-screen widgets and answers their taps.
+          child: HomeWidgetsHost(
+            // The first-run tour, separately per layout.
+            child: usesDesktopLayout(context)
+                ? const TutorialGate(
+                    key: ValueKey(TutorialPlatform.desktop),
+                    platform: TutorialPlatform.desktop,
+                    child: DesktopShell(),
+                  )
+                : const TutorialGate(
+                    key: ValueKey(TutorialPlatform.mobile),
+                    platform: TutorialPlatform.mobile,
+                    child: MobileShell(),
+                  ),
+          ),
         );
       },
     );

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_ink"
+    android:clipToOutline="true"
+    android:padding="16dp" android:orientation="vertical">
+<LinearLayout android:id="@+id/w_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical">
+    <LinearLayout android:id="@+id/w_head" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/w_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_ink_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:text="@string/widget_label_next" />
+        <TextView android:id="@+id/w_with" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_ink_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_weight="1" android:gravity="end" android:paddingStart="8dp" />
+    </LinearLayout>
+    <TextView android:id="@+id/w_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="20sp" android:textColor="@color/widget_white" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:textStyle="bold" android:layout_marginTop="4dp" android:text="@string/widget_preview_name" />
+    <TextView android:id="@+id/w_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="@color/widget_ink_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_marginTop="4dp" android:text="@string/widget_preview_time" />
+    <TextView android:id="@+id/w_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_ink_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_marginTop="4dp" android:text="@string/widget_preview_detail" />
+</LinearLayout>
+
+</LinearLayout>

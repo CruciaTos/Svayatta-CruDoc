@@ -17,6 +17,8 @@ import 'package:doctor_management_app/features/radiology/presentation/radiology_
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/mobile/mobile_kit.dart'
+    show MobileSheetAction, showMobileActionSheet;
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart';
 import 'package:doctor_management_app/core/models/device_session.dart';
@@ -24,6 +26,7 @@ import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/auth_service.dart';
 import 'package:doctor_management_app/core/services/device_session_service.dart';
+import 'package:doctor_management_app/core/services/home_widget_channel.dart';
 import 'package:doctor_management_app/core/update/models/app_release.dart';
 import 'package:doctor_management_app/features/update/presentation/update_progress_sheet.dart';
 import 'package:doctor_management_app/core/update/models/update_check_result.dart';
@@ -953,6 +956,11 @@ class _DeviceRow extends StatelessWidget {
 // APPEARANCE
 // =============================================================================
 
+/// Android phones whose home screen takes widgets from an app.
+final _canPinWidgetsProvider = FutureProvider<bool>(
+  (ref) => HomeWidgetChannel.canPin(),
+);
+
 class _AppearanceSection extends ConsumerWidget {
   const _AppearanceSection();
 
@@ -980,6 +988,30 @@ class _AppearanceSection extends ConsumerWidget {
           selected: textSize,
           onChanged: ref.read(textSizePreferenceProvider.notifier).select,
         ),
+        if (ref.watch(_canPinWidgetsProvider).value ?? false)
+          SettingsRow(
+            title: 'Home screen widgets',
+            icon: const CruIconData.glyph(PhosphorIconsRegular.squaresFour),
+            chevron: true,
+            onTap: () => showMobileActionSheet(
+              context,
+              title: 'Add to your home screen',
+              actions: [
+                for (final kind in HomeWidgetKind.values)
+                  MobileSheetAction(
+                    label: kind.label,
+                    detail: kind.detail,
+                    icon: switch (kind) {
+                      HomeWidgetKind.today => CruIcons.calendar,
+                      HomeWidgetKind.next => CruIcons.user,
+                      HomeWidgetKind.actions => CruIcons.dashboard,
+                      HomeWidgetKind.money => CruIcons.rupee,
+                    },
+                    onTap: () => HomeWidgetChannel.pin(kind),
+                  ),
+              ],
+            ),
+          ),
       ],
     );
   }

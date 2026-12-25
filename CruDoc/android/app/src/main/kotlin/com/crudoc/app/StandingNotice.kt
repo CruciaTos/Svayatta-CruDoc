@@ -244,5 +244,11 @@ class StandingNoticeReceiver : BroadcastReceiver() {
             "android.intent.action.QUICKBOOT_POWERON",
             -> StandingNotice.refresh(context, fromBoot = true)
         }
+        // The home-screen widgets ride the same ticks ("late", a new day).
+        try {
+            CruWidgets.refreshAll(context)
+        } catch (e: Exception) {
+            // Never at the notification's expense.
+        }
     }
 }

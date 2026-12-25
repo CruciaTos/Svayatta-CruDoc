@@ -3,6 +3,7 @@ import {onSchedule} from "firebase-functions/v2/scheduler";
 import {
   onDocumentCreated, onDocumentUpdated, onDocumentWritten,
 } from "firebase-functions/v2/firestore";
+import {defineSecret} from "firebase-functions/params";
 import * as admin from "firebase-admin";
 import {getDb} from "../whatsapp/db";
 import {patientKekPepperSecret} from "../crypto/patientCipher";
@@ -16,6 +17,8 @@ import {sendDueRecalls} from "./recalls";
 import {sendReceiptForInvoice} from "./receipts";
 import {openToken, sealToken} from "./vault";
 import {noticeOnTheWay, noticeVisitChange} from "./visit_updates";
+
+const whatsappTokenSecret = defineSecret("WHATSAPP_ACCESS_TOKEN");
 
 /**
  * Connecting a clinic's own Gmail, and the daily recall schedule.
@@ -172,6 +175,8 @@ const sendSecrets = [
   patientKekPepperSecret, gmailClientIdSecret, gmailClientSecretSecret,
 ];
 
+const visitSecrets = [...sendSecrets, whatsappTokenSecret];
+
 async function receipt(
   invoiceId: string,
   before: admin.firestore.DocumentData | undefined,
@@ -233,7 +238,7 @@ const onVisitWritten = (collection: "appointments" | "visitations") =>
       region: REGION,
       retry: false,
       timeoutSeconds: 120,
-      secrets: sendSecrets,
+      secrets: visitSecrets,
     },
     async (event) => {
       const before = event.data?.before;
@@ -242,7 +247,12 @@ const onVisitWritten = (collection: "appointments" | "visitations") =>
       try {
         await noticeVisitChange(
           visitId, collection, before?.data(), after?.data(),
-          {asOfMs: (before?.updateTime ?? after?.updateTime)?.toMillis()},
+          // A new visit counts as just before its first write, so a change to
+          // it that is delivered first is still seen to come after.
+          {
+            asOfMs: before?.updateTime?.toMillis() ??
+              (after?.updateTime ? after.updateTime.toMillis() - 1 : undefined),
+          },
         );
       } catch (err) {
         console.error(`[visit_updates] ${visitId}: ${(err as Error)?.message}`);
@@ -260,7 +270,7 @@ export const sendVisitUpdateOnTheWay = onDocumentWritten(
     region: REGION,
     retry: false,
     timeoutSeconds: 120,
-    secrets: sendSecrets,
+    secrets: visitSecrets,
   },
   async (event) => {
     const {entryId} = event.params;

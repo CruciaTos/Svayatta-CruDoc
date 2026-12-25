@@ -156,6 +156,14 @@ export const deleteAccount = onCall(
       released = await releaseMembers(uid);
     }
 
+    // Visits go before the clinic does. Without this, patients would be told
+    // each one is cancelled (src/reminders/visit_updates.ts).
+    if (!memberOf) {
+      await db.collection("users").doc(uid).set({
+        visitUpdatesEnabled: false, whatsappRemindersEnabled: false,
+      }, {merge: true});
+    }
+
     const writer = db.bulkWriter();
     let documents = 0;
     const roots = await db.listCollections();

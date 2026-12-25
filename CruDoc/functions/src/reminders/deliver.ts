@@ -137,7 +137,8 @@ export async function reminderWentOut(
 ): Promise<boolean> {
   const id = logId("reminder", visitId, istDateKey(new Date(startMs)));
   const log = (await logRef(clinicId, id).get()).data();
-  if (!log || !["sent", "queued"].includes(log.status)) return false;
+  // "pending" is being sent this moment.
+  if (!log || !["pending", "sent", "queued"].includes(log.status)) return false;
   // Logs from before the time was kept are matched on the day alone.
   return log.startsAtMs === undefined || log.startsAtMs === null ||
     log.startsAtMs === startMs;

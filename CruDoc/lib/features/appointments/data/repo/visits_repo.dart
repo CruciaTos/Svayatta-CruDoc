@@ -440,6 +440,9 @@ class VisitRepository {
       amountCharged: visit.amountCharged,
       treatmentType: visit.treatmentType,
       therapistNotes: visit.therapistNotes,
+      // The server reads this: an imported visit still to come is not news to
+      // the patient (functions/src/reminders/visit_updates.ts).
+      reminderStatus: 'imported',
       createdByUid: FirebaseAuth.instance.currentUser?.uid ?? '',
       // The visit happened before CruDoc: createdAt is when it was recorded
       // here, scheduledStart is when the patient was actually seen.

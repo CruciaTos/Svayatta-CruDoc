@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label_today">Today</string>
+    <string name="widget_label_next">Up next</string>
+    <string name="widget_label_actions">Quick actions</string>
+    <string name="widget_label_money">Collected</string>
+    <string name="widget_desc_today">The day\'s patients and who is waiting</string>
+    <string name="widget_desc_next">Who is next, with call and directions</string>
+    <string name="widget_desc_actions">Check in, scan, book and more in one tap</string>
+    <string name="widget_desc_money">Money collected, against last week</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_tomorrow">Tomorrow</string>
+    <string name="widget_seen">%1$d of %2$d seen</string>
+    <string name="widget_one_patient">1 patient</string>
+    <string name="widget_patients">%1$d patients</string>
+    <string name="widget_with_you">With you</string>
+    <string name="widget_waiting">Waiting</string>
+    <string name="widget_widest_time" translatable="false">00:00</string>
+    <string name="widget_late">Late</string>
+    <string name="widget_with_you_name">With you: %1$s</string>
+    <string name="widget_empty_day">No patients booked</string>
+    <string name="widget_all_seen">Everyone seen</string>
+    <string name="widget_book_visit">Book visit</string>
+    <string name="widget_no_one_next">No one next</string>
+    <string name="widget_here_since">Here since %1$s</string>
+    <string name="widget_call">Call</string>
+    <string name="widget_directions">Directions</string>
+    <string name="widget_sign_in">Sign in to CruDoc</string>
+    <string name="widget_no_schedule">The schedule isn\'t available to you</string>
+    <string name="widget_no_money">Revenue isn\'t available to you</string>
+    <string name="widget_collected_today">Collected today</string>
+    <string name="widget_collected_yesterday">Collected yesterday</string>
+    <string name="widget_collected_on">Collected %1$s</string>
+    <string name="widget_more_than">+%1$s vs last %2$s</string>
+    <string name="widget_less_than">−%1$s vs last %2$s</string>
+    <string name="widget_same_as">Same as last %1$s</string>
+    <string name="widget_updated">Updated %1$s</string>
+    <string name="widget_progress">Progress</string>
+    <string name="widget_chart">Last 7 days</string>
+    <string name="widget_preview_name">Patient name</string>
+    <string name="widget_preview_detail">Visit details</string>
+    <string name="widget_preview_time">Time</string>
+    <string name="widget_preview_amount">₹ —</string>
+    <string name="widget_preview_check_in">Check in</string>
+    <string name="widget_preview_scan">Scan</string>
+    <string name="widget_preview_book">Book</string>
+    <string name="widget_preview_patient">Patient</string>
+</resources>

@@ -47,6 +47,25 @@ class MessagingRepository {
     return (uid != null && uid.isNotEmpty) ? uid : 'anonymous';
   }
 
+  /// Whether the server emails patients about bookings for this clinic.
+  Future<bool> _clinicTellsPatients(String clinicId) async {
+    if (clinicId.isEmpty) return false;
+    try {
+      final db = FirebaseFirestore.instance;
+      final owner = await db.collection('users').doc(clinicId).get();
+      if (owner.data()?['visitUpdatesEnabled'] != true) return false;
+      final gmail = await db
+          .collection('clinics')
+          .doc(clinicId)
+          .collection('messaging_status')
+          .doc('gmail')
+          .get();
+      return gmail.data()?['state'] == 'connected';
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Sends an automated appointment confirmation email to the patient.
   ///
   /// This method is deliberately safe and non-throwing so callers (e.g. [VisitRepository])
@@ -68,6 +87,10 @@ class MessagingRepository {
     if (senderEmail == null || senderEmail.isEmpty) return false;
 
     try {
+      // The clinic's own mailbox already tells the patient, a few seconds from
+      // now (Campaigns > Visit updates). One booking, one email.
+      if (await _clinicTellsPatients(visit.doctorId)) return false;
+
       // 2. Fetch patient details to retrieve email and full name
       final patient = await _patientRepository.getPatient(visit.patientId);
       if (patient == null) {

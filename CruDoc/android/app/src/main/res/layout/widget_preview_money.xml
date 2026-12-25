@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_money"
+    android:clipToOutline="true"
+    android:padding="16dp" android:orientation="vertical">
+<TextView android:id="@+id/w_label" android:layout_marginEnd="32dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:text="@string/widget_collected_today" />
+<TextView android:id="@+id/w_amount" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="26sp" android:textColor="@color/widget_white" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textStyle="bold" android:fontFeatureSettings="tnum" android:layout_marginTop="4dp" android:text="@string/widget_preview_amount" />
+<TextView android:id="@+id/w_compare" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_marginTop="4dp"  />
+<TextView android:id="@+id/w_updated" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="11sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_marginTop="4dp" android:visibility="gone" />
+<FrameLayout android:id="@+id/w_chart" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="8dp" android:visibility="gone">
+    <ImageView android:id="@+id/w_bars" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:tint="@color/widget_money_bar" android:contentDescription="@string/widget_chart" />
+    <ImageView android:id="@+id/w_bar_last" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:tint="@color/widget_gold" android:importantForAccessibility="no" />
+</FrameLayout>
+<LinearLayout android:id="@+id/w_days" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:visibility="gone">
+    <TextView android:id="@+id/w_day_0" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_weight="1" android:gravity="center" />
+    <TextView android:id="@+id/w_day_1" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_weight="1" android:gravity="center" />
+    <TextView android:id="@+id/w_day_2" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_weight="1" android:gravity="center" />
+    <TextView android:id="@+id/w_day_3" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_weight="1" android:gravity="center" />
+    <TextView android:id="@+id/w_day_4" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_weight="1" android:gravity="center" />
+    <TextView android:id="@+id/w_day_5" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_weight="1" android:gravity="center" />
+    <TextView android:id="@+id/w_day_6" android:layout_width="0dp" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_money_soft" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:layout_weight="1" android:gravity="center" />
+</LinearLayout>
+</LinearLayout>

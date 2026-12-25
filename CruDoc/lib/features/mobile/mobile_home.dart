@@ -7,21 +7,11 @@ import 'package:doctor_management_app/features/advisor/presentation/suggestions_
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/hero_stat_card.dart';
 import 'package:doctor_management_app/core/services/ai_consent_prompt.dart';
-import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
-import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
-import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/home_visit/home_visit_trip.dart';
 import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_map_backdrop.dart';
 import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_place.dart';
-import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
-import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
-import 'package:doctor_management_app/features/inventory/presentation/desktop_add_edit_medicine_dialog.dart';
-import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
-import 'package:doctor_management_app/features/revenue/presentation/session_collect_screen.dart';
-import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
-import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
 import 'package:doctor_management_app/features/consult/presentation/consult_screen.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
@@ -32,6 +22,7 @@ import 'package:doctor_management_app/features/mobile/activity/activity_feed.dar
     show activityUnreadProvider;
 import 'package:doctor_management_app/features/mobile/grow_card.dart';
 import 'package:doctor_management_app/features/mobile/home_desk_scene.dart';
+import 'package:doctor_management_app/features/mobile/home_quick_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_entrance.dart';
 import 'package:doctor_management_app/features/mobile/mobile_ink.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -1139,13 +1130,6 @@ class _GlanceRow extends ConsumerWidget {
   }
 }
 
-class _Action {
-  const _Action(this.label, this.icon, this.run);
-  final String label;
-  final CruIconData icon;
-  final Future<void> Function(BuildContext context, WidgetRef ref) run;
-}
-
 /// The everyday "make something" tasks: two rows of four big tiles within
 /// thumb reach. Each one opens its form straight away.
 class _QuickActions extends ConsumerWidget {
@@ -1153,100 +1137,12 @@ class _QuickActions extends ConsumerWidget {
 
   final List<String> modules;
 
-  static Future<void> _bookVisit(BuildContext context, WidgetRef ref) async {
-    final root = mobileRoot(context);
-    final patient = await showPatientPickerDialog(
-      root,
-      title: 'Book a visit for',
-    );
-    if (patient == null || !root.mounted) return;
-    await showScheduleVisitSheet(
-      root,
-      patient: patient,
-      visitRepository: ref.read(visitRepositoryProvider),
-    );
-  }
-
-  /// Scribe writes up the consultation in progress; with none, its list.
-  static Future<void> _dictate(BuildContext context, WidgetRef ref) async {
-    final today = DateTime.now();
-    final items =
-        ref
-            .read(
-              apptDayItemsProvider(
-                DateTime(today.year, today.month, today.day),
-              ),
-            )
-            .value ??
-        const <ApptItem>[];
-    for (final i in items) {
-      if (i.status == ApptStatus.inConsultation) {
-        await showScribeFlow(
-          mobileRoot(context),
-          visit: i.visit,
-          patient: i.patient,
-        );
-        return;
-      }
-    }
-    if (context.mounted) openMobileDestination(context, DesktopTab.scribe);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    bool on(String m) => DoctorFeatureGuard.isEnabled(modules, m);
-    final actions = [
-      // Check-in adds a walk-in to the queue; booking needs Appointments.
-      if (on('queue'))
-        _Action(
-          'Check in',
-          CruIcons.userCheck,
-          (ctx, _) => DashboardActions.newVisit(ctx),
-        ),
-      // Paper in: handwritten notes, reports, supplier bills.
-      if (documentScanSupported)
-        _Action(
-          'Scan',
-          CruIcons.scan,
-          (ctx, r) => startScanFlow(
-            ctx,
-            clinical: r.read(clinicCanProvider(ClinicPermission.clinicalEdit)),
-            inventory:
-                on('inventory') &&
-                r.read(clinicCanProvider(ClinicPermission.inventory)),
-            revenue:
-                on('revenue') &&
-                r.read(clinicCanProvider(ClinicPermission.revenue)),
-          ),
-        ),
-      if (on('appointments'))
-        _Action('Book visit', CruIcons.calendar, _bookVisit),
-      _Action(
-        'New patient',
-        CruIcons.userPlus,
-        (ctx, _) => DashboardActions.addPatient(ctx),
-      ),
-      if (on('revenue')) ...[
-        if (ref.watch(clinicCanProvider(ClinicPermission.billing)))
-          _Action(
-            'Payment',
-            CruIcons.rupee,
-            (ctx, _) => openSessionCollect(ctx),
-          ),
-        _Action(
-          'Invoice',
-          CruIcons.fileText,
-          (ctx, _) => showDesktopCreateInvoiceDialog(mobileRoot(ctx)),
-        ),
-      ],
-      if (on('ai_assistant')) _Action('Dictate', CruIcons.mic, _dictate),
-      if (on('inventory'))
-        _Action(
-          'Medicine',
-          CruIcons.box,
-          (ctx, _) => showDesktopAddEditMedicineDialog(mobileRoot(ctx)),
-        ),
-    ];
+    final actions = homeQuickActions(
+      modules,
+      billing: ref.watch(clinicCanProvider(ClinicPermission.billing)),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
       // No fill, shadow or border: the tiles sit straight on the background.
@@ -1286,7 +1182,7 @@ class _QuickActions extends ConsumerWidget {
 class _ActionTile extends ConsumerWidget {
   const _ActionTile({required this.action});
 
-  final _Action action;
+  final HomeAction action;
 
   /// Every tile the same deep blue, Day and Evening.
   static const _blue = [Color(0xFF2563EB), Color(0xFF1E3A8A)];

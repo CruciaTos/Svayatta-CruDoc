@@ -153,7 +153,6 @@ export async function buildClinicContext(
   userData: admin.firestore.DocumentData | undefined,
   clinicPhone: string | null,
 ): Promise<ClinicContext> {
-  const db = getDb();
   const settings = readSettings(userData);
 
   let whatsappReady = false;
@@ -172,9 +171,23 @@ export async function buildClinicContext(
     console.error(`[reminders] tenant read failed for ${clinicId}`, err);
   }
 
-  let gmail: GmailSender | null = null;
+  const gmail = await loadGmailSender(clinicId);
+
+  return {clinicId, settings, whatsappReady, gmail};
+}
+
+/**
+ * The clinic's connected Gmail account, or null when it has none, the link
+ * needs renewing, or the sealed token will not open.
+ *
+ * Shared with the payment receipt, which sends outside the sweep and so
+ * never builds a full ClinicContext.
+ */
+export async function loadGmailSender(
+  clinicId: string,
+): Promise<GmailSender | null> {
   try {
-    const clinic = db.collection("clinics").doc(clinicId);
+    const clinic = getDb().collection("clinics").doc(clinicId);
     const [privateSnap, statusSnap] = await Promise.all([
       clinic.collection(GMAIL_PRIVATE_DOC[0]).doc(GMAIL_PRIVATE_DOC[1]).get(),
       clinic.collection(GMAIL_STATUS_DOC[0]).doc(GMAIL_STATUS_DOC[1]).get(),
@@ -185,13 +198,17 @@ export async function buildClinicContext(
         clinicId, privateSnap.data()?.refreshTokenSealed,
       );
       const address = String(privateSnap.data()?.address || "");
-      if (refreshToken && address) gmail = {address, refreshToken};
+      if (refreshToken && address) return {address, refreshToken};
     }
   } catch (err) {
     console.error(`[reminders] gmail read failed for ${clinicId}`, err);
   }
+  return null;
+}
 
-  return {clinicId, settings, whatsappReady, gmail};
+/** Flags the clinic's Gmail link as needing reconnection. */
+export async function flagGmailReauth(clinicId: string): Promise<void> {
+  await markGmailReauth(clinicId);
 }
 
 /**

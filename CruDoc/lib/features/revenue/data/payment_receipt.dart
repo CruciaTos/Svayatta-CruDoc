@@ -125,21 +125,94 @@ PdfInvoiceDocumentData paymentReceiptPdfData(PaymentReceipt r) {
 }
 
 /// Why a receipt did not reach the patient, when nothing went wrong.
+/// Why one channel did not carry the receipt.
 enum ReceiptSkip {
-  /// The patient has no phone number on file.
-  noPhone,
+  /// Nothing on file to send to: no number, or no address.
+  noContact,
 
-  /// The patient replied STOP.
+  /// The patient replied STOP to the shared number.
   optedOut,
+
+  /// The clinic has not connected this channel yet.
+  notConnected,
+
+  /// It was tried and refused.
+  failed,
+}
+
+ReceiptSkip? _skipFrom(Object? reason) => switch (reason) {
+  'no_contact' || 'no_phone' => ReceiptSkip.noContact,
+  'opted_out' => ReceiptSkip.optedOut,
+  'not_connected' => ReceiptSkip.notConnected,
+  'failed' => ReceiptSkip.failed,
+  _ => null,
+};
+
+/// What happened on one channel.
+class ReceiptChannelResult {
+  const ReceiptChannelResult({this.sent = false, this.skip});
+
+  factory ReceiptChannelResult.fromMap(Object? raw) {
+    if (raw is! Map) return const ReceiptChannelResult();
+    return ReceiptChannelResult(
+      sent: raw['sent'] == true,
+      skip: _skipFrom(raw['reason']),
+    );
+  }
+
+  final bool sent;
+  final ReceiptSkip? skip;
 }
 
 /// What came of trying to send the receipt to the patient.
+/// What happened across both channels.
+///
+/// The receipt goes to WhatsApp and email together, so one of these can
+/// report a send and a refusal at the same time: a patient with an address
+/// but no number gets it by email alone, and that counts as sent.
 class ReceiptSendResult {
-  const ReceiptSendResult({this.skip});
+  const ReceiptSendResult({
+    this.whatsapp = const ReceiptChannelResult(),
+    this.email = const ReceiptChannelResult(),
+  });
 
-  final ReceiptSkip? skip;
+  factory ReceiptSendResult.fromMap(Object? raw) {
+    if (raw is! Map) return const ReceiptSendResult();
+    // Older builds of the function answered with a single `skipped`. Read
+    // it so an app newer than the deployed function still tells the truth.
+    if (raw['whatsapp'] == null && raw['email'] == null) {
+      final skip = _skipFrom(raw['skipped']);
+      final ok = skip == null;
+      return ReceiptSendResult(
+        whatsapp: ReceiptChannelResult(sent: ok, skip: skip),
+      );
+    }
+    return ReceiptSendResult(
+      whatsapp: ReceiptChannelResult.fromMap(raw['whatsapp']),
+      email: ReceiptChannelResult.fromMap(raw['email']),
+    );
+  }
 
-  bool get sent => skip == null;
+  final ReceiptChannelResult whatsapp;
+  final ReceiptChannelResult email;
+
+  /// True when the receipt reached the patient at least one way.
+  bool get sent => whatsapp.sent || email.sent;
+
+  /// "WhatsApp and email", "WhatsApp", "email" — or null when nothing went.
+  String? get channels {
+    if (whatsapp.sent && email.sent) return 'WhatsApp and email';
+    if (whatsapp.sent) return 'WhatsApp';
+    if (email.sent) return 'email';
+    return null;
+  }
+
+  /// The single reason to show when nothing went at all.
+  ReceiptSkip? get skip {
+    if (sent) return null;
+    if (whatsapp.skip == ReceiptSkip.optedOut) return ReceiptSkip.optedOut;
+    return whatsapp.skip ?? email.skip ?? ReceiptSkip.noContact;
+  }
 }
 
 /// Sends the receipt to the patient's own WhatsApp.
@@ -157,7 +230,7 @@ Future<ReceiptSendResult> sendPaymentReceiptToPatient(
 }) async {
   final patientId = receipt.patient?.id;
   if (patientId == null || patientId.isEmpty) {
-    return const ReceiptSendResult(skip: ReceiptSkip.noPhone);
+    return const ReceiptSendResult();
   }
 
   final data = paymentReceiptPdfData(receipt);
@@ -170,17 +243,14 @@ Future<ReceiptSendResult> sendPaymentReceiptToPatient(
       'fileName': data.fileName,
       'amount': '\u20B9${receipt.amount.toStringAsFixed(2)}',
       'clinicName': clinicName,
+      'invoice': receipt.reference,
       'pdfBase64': base64Encode(rendered.bytes),
     },
-    timeout: const Duration(seconds: 90),
+    // Two sends, one of which uploads the PDF to Meta before it can start.
+    timeout: const Duration(seconds: 120),
   );
 
-  final skipped = (result is Map) ? result['skipped'] : null;
-  return switch (skipped) {
-    'no_phone' => const ReceiptSendResult(skip: ReceiptSkip.noPhone),
-    'opted_out' => const ReceiptSendResult(skip: ReceiptSkip.optedOut),
-    _ => const ReceiptSendResult(),
-  };
+  return ReceiptSendResult.fromMap(result);
 }
 
 /// Renders the receipt and opens the share sheet. Throws if the PDF cannot

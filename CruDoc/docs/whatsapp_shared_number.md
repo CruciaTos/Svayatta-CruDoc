@@ -181,14 +181,55 @@ in front of Meta's reviewers.
 The token is the permanent System User token from section 3 step 7, with
 `whatsapp_business_messaging` **and** `whatsapp_business_management`.
 
-Nothing sends until WhatsApp Manager shows the template **Approved**. Until
-then the app falls back to the share sheet on its own, so the Send invoice
-button keeps working — it just asks the doctor to pick the patient.
+Nothing sends on WhatsApp until WhatsApp Manager shows the template
+**Approved**. Email does not wait for Meta, so until approval the receipt
+goes out by email alone; if neither channel can carry it the app falls back
+to the share sheet, so the Send invoice button keeps working — it just asks
+the doctor to pick the patient.
 
 Why a template at all: a receipt goes out after the patient has paid and
 walked away, which is well outside the 24 hours their own reply would open.
 Business-initiated messages need an approved template; free text would be
 refused with error 131047.
+
+## 4c. The receipt also goes by email
+
+Send invoice sends on **both** channels, not the first that works. One press
+means "give this patient their receipt", and a patient who has left both a
+number and an address is reachable at both; a receipt is worth having in a
+mailbox as well as a chat.
+
+This is the opposite of `reminders/deliver.ts`, whose job is to pick the one
+cheapest channel that can reach someone, so the receipt does not route
+through it. `whatsapp/receipt.ts` calls both and reports each:
+
+```
+{ whatsapp: {sent, reason}, email: {sent, reason}, sent }
+```
+
+Neither can fail the other. With the template still pending, WhatsApp comes
+back `{sent: false, reason: "failed"}` and the email goes anyway.
+
+What email needs, all of which already existed for reminders:
+
+- The clinic connects its own Gmail in Settings (`connectClinicGmail`). The
+  refresh token is sealed in `clinics/{id}/private/gmail`; only the
+  `gmail.send` scope is ever asked for, so CruDoc can send as the clinic but
+  never read its mail.
+- `GMAIL_OAUTH_CLIENT_ID` and `GMAIL_OAUTH_CLIENT_SECRET` must be bound to
+  `sendPaymentReceipt`. Without them no token is minted and every receipt
+  quietly goes WhatsApp-only.
+- The patient needs an address on their record. Unlike the phone, it is
+  stored in plain text.
+
+Wording is the clinic's own editable receipt template
+(`reminders/settings.ts`), with the fixed receipt footer. The PDF rides as a
+`multipart/mixed` attachment. Note that `receiptsEnabled` is deliberately
+**not** checked here: that switch governs the automatic receipt sent when an
+invoice is marked paid, while this one was asked for by hand.
+
+Opt-out (`whatsapp_optouts`) is keyed by phone and applies to WhatsApp only.
+Email carries `List-Unsubscribe` back to the clinic's own address.
 
 ## 5. Code changes
 

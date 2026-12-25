@@ -694,10 +694,10 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
       note: note.isEmpty ? null : note,
     );
 
-    // Straight to the patient's own WhatsApp when we can. The share sheet
-    // is the fallback, not the first offer: it makes the doctor pick the
-    // patient out of their contacts for a receipt we already know belongs
-    // to one.
+    // Straight to the patient, on WhatsApp and by email, when we can. The
+    // share sheet is the fallback, not the first offer: it makes the doctor
+    // pick the patient out of their contacts for a receipt we already know
+    // belongs to one.
     if (clinic != null && clinic.trim().isNotEmpty) {
       try {
         final result = await sendPaymentReceiptToPatient(
@@ -706,7 +706,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
         );
         if (result.sent) {
           final first = patientName.split(' ').first;
-          return 'Sent to $first on WhatsApp';
+          return 'Sent to $first on ${result.channels}';
         }
       } catch (e) {
         debugPrint('receipt send failed, falling back to share: $e');

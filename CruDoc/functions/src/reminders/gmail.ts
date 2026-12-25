@@ -1,3 +1,5 @@
+import {randomBytes} from "crypto";
+
 import {defineSecret} from "firebase-functions/params";
 import {gatewayEnabled, idempotencyHeader, vendorFetch} from "../gateway";
 
@@ -172,9 +174,9 @@ export async function revokeToken(token: string): Promise<void> {
   }
 }
 
-function b64Lines(text: string): string {
-  return (Buffer.from(text, "utf8").toString("base64").match(/.{1,76}/g) ?? [])
-    .join("\r\n");
+function b64Lines(value: string | Buffer): string {
+  const buf = typeof value === "string" ? Buffer.from(value, "utf8") : value;
+  return (buf.toString("base64").match(/.{1,76}/g) ?? []).join("\r\n");
 }
 
 /** Headers must never carry a line break from patient or clinic text. */
@@ -187,33 +189,109 @@ export function isPlausibleEmail(value: string | null | undefined): boolean {
     /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(value);
 }
 
-function buildMime(params: {
+/** A file to hang off the message. The bytes are sent as they are. */
+export interface MailAttachment {
+  filename: string;
+  mimeType: string;
+  bytes: Buffer;
+}
+
+/**
+ * A filename safe to put in a MIME header: no quotes, no line breaks, no
+ * path separators. A receipt filename comes from the device, so it is not
+ * trusted to be header-clean.
+ */
+function safeFilename(name: string, fallback: string): string {
+  const clean = Array.from(oneLine(name))
+    .filter((ch) => {
+      const code = ch.codePointAt(0) ?? 0;
+      // Control characters, the quote that would close the header value,
+      // and path separators all have to go.
+      return code >= 0x20 && code !== 0x7f && !"\"\\/".includes(ch);
+    })
+    .join("")
+    .trim();
+  return clean.slice(0, 120) || fallback;
+}
+
+/**
+ * A boundary that cannot appear inside the parts. Random rather than derived
+ * from the clock: two receipts sent in the same millisecond would otherwise
+ * share one, and a part containing the boundary truncates the message.
+ */
+function mimeBoundary(): string {
+  return `=_crudoc_${randomBytes(18).toString("hex")}`;
+}
+
+/** Exported for tests: the exact bytes handed to Gmail. */
+export function buildMime(params: {
   to: string;
   subject: string;
   body: string;
   fromAddress: string;
+  attachments?: MailAttachment[];
 }): string {
   const subject = oneLine(params.subject).slice(0, 200);
-  return [
+  const head = [
     `To: ${params.to}`,
     `Subject: =?UTF-8?B?${Buffer.from(subject, "utf8").toString("base64")}?=`,
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=\"UTF-8\"",
-    "Content-Transfer-Encoding: base64",
+  ];
+  const tail = [
     "Auto-Submitted: auto-generated",
     `List-Unsubscribe: <mailto:${params.fromAddress}?subject=STOP>`,
+  ];
+
+  const files = params.attachments ?? [];
+  if (!files.length) {
+    return [
+      ...head,
+      "Content-Type: text/plain; charset=\"UTF-8\"",
+      "Content-Transfer-Encoding: base64",
+      ...tail,
+      "",
+      b64Lines(params.body),
+    ].join("\r\n");
+  }
+
+  // multipart/mixed: the note first, so a reader that shows only the first
+  // part still shows the words, then each file.
+  const boundary = mimeBoundary();
+  const lines = [
+    ...head,
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    ...tail,
+    "",
+    `--${boundary}`,
+    "Content-Type: text/plain; charset=\"UTF-8\"",
+    "Content-Transfer-Encoding: base64",
     "",
     b64Lines(params.body),
-  ].join("\r\n");
+  ];
+  files.forEach((file, i) => {
+    const name = safeFilename(file.filename, `attachment-${i + 1}`);
+    const type = oneLine(file.mimeType) || "application/octet-stream";
+    lines.push(
+      `--${boundary}`,
+      `Content-Type: ${type}; name="${name}"`,
+      `Content-Disposition: attachment; filename="${name}"`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      b64Lines(file.bytes),
+    );
+  });
+  lines.push(`--${boundary}--`, "");
+  return lines.join("\r\n");
 }
 
-/** Sends one plain-text email as the connected account. */
+/** Sends one email as the connected account, with files if given. */
 export async function sendGmail(params: {
   accessToken: string;
   fromAddress: string;
   to: string;
   subject: string;
   body: string;
+  attachments?: MailAttachment[];
   refreshTokenRef?: string;
   idempotencyKey?: string;
 }): Promise<{messageId: string}> {

@@ -1,9 +1,20 @@
 /**
  * Sending a payment receipt to the patient who just paid.
  *
- * The PDF is uploaded to Meta and sent as a document header on an approved
- * template, so it reaches the patient as an attachment inside WhatsApp and
- * never sits at a URL a stranger could fetch.
+ * Both channels, not the first that works. The doctor pressed one button
+ * meaning "give this patient their receipt", and a patient who has given the
+ * clinic a number and an address is reachable at both; this is a record of
+ * money taken, so it is worth having in a mailbox as well as a chat. That is
+ * why this does not go through reminders/deliver.ts, whose job is the
+ * opposite: pick the single cheapest channel that can reach someone.
+ *
+ * On WhatsApp the PDF is uploaded to Meta and sent as a document header on
+ * an approved template, so it arrives as an attachment and never sits at a
+ * URL a stranger could fetch. On email it is a MIME attachment sent from the
+ * clinic's own connected Gmail account.
+ *
+ * Neither channel can fail the other: each is tried, and the result says
+ * what happened on both.
  *
  * The caller passes a patient id, never a phone number. An earlier endpoint
  * in this module took a phone straight from the request body, which let
@@ -17,12 +28,19 @@ import {defineSecret} from "firebase-functions/params";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 
 import {getDb} from "./db";
+import {CLINIC_TIME_ZONE, formatDate} from "./format";
 import {isOptedOut} from "./optouts";
 import {MetaSendError, sendTemplateMessage, uploadMedia} from "./send";
 import {PAYMENT_RECEIPT} from "./templates";
 import {
   decryptField, PatientKeyring, patientKekPepperSecret,
 } from "../crypto/patientCipher";
+import {flagGmailReauth, loadGmailSender} from "../reminders/deliver";
+import {
+  gmailClientIdSecret, gmailClientSecretSecret, GmailError, isPlausibleEmail,
+  refreshAccessToken, sendGmail,
+} from "../reminders/gmail";
+import {readSettings, renderEmail} from "../reminders/settings";
 
 const REGION = "asia-south1";
 
@@ -71,16 +89,155 @@ async function requireClinic(request: CallableRequest): Promise<string> {
   return clinicId;
 }
 
-export interface SendReceiptResult {
-  /** Meta's message id, when it went. */
+/** Why a channel did not carry the receipt. */
+export type SkipReason =
+  /** No number, or no address, on the patient record. */
+  | "no_contact"
+  /** The patient replied STOP to the shared number. */
+  | "opted_out"
+  /** The clinic has not connected this channel. */
+  | "not_connected"
+  /** It was tried and the other end refused. */
+  | "failed";
+
+export interface ChannelOutcome {
+  sent: boolean;
+  reason?: SkipReason;
+  /** The provider's id for the message, when it went. */
   messageId?: string;
-  /** Why it did not go, for the app to show plainly. */
+  /** The provider's own words, for the log. Never shown to a patient. */
+  detail?: string;
+}
+
+export interface SendReceiptResult {
+  whatsapp: ChannelOutcome;
+  email: ChannelOutcome;
+  /** True when the receipt reached the patient on at least one channel. */
+  sent: boolean;
+  /**
+   * Set only when nothing went, so builds older than this change -- which
+   * read a single `skipped` field and knew nothing of channels -- still show
+   * the right thing rather than claiming a send that never happened.
+   */
   skipped?: "no_phone" | "opted_out";
 }
 
+/** The WhatsApp half. Never throws: a refusal is an outcome, not a failure. */
+async function sendOnWhatsApp(params: {
+  phone: string | null;
+  firstName: string;
+  pdf: Buffer;
+  fileName: string;
+  amount: string;
+  clinicName: string;
+  patientId: string;
+}): Promise<ChannelOutcome> {
+  if (!params.phone) return {sent: false, reason: "no_contact"};
+  try {
+    if (await isOptedOut(params.phone)) {
+      return {sent: false, reason: "opted_out"};
+    }
+    const mediaId = await uploadMedia({
+      bytes: params.pdf,
+      filename: params.fileName,
+      mimeType: "application/pdf",
+    });
+    const {messageId} = await sendTemplateMessage({
+      to: params.phone,
+      spec: PAYMENT_RECEIPT,
+      mediaId,
+      params: {
+        patientFirstName: params.firstName,
+        amount: params.amount,
+        clinicName: params.clinicName,
+        fileName: params.fileName,
+      },
+      // One receipt per record, however many times the button is pressed.
+      idempotencyKey: `receipt:${params.patientId}:${params.fileName}`,
+    });
+    return {sent: true, messageId};
+  } catch (err) {
+    const detail = err instanceof MetaSendError ?
+      `${err.code}: ${err.message}` :
+      (err as Error).message;
+    console.error(`[receipt] whatsapp failed for ${params.patientId}: ${detail}`);
+    return {sent: false, reason: "failed", detail: detail.slice(0, 200)};
+  }
+}
+
+/** The email half. Never throws, for the same reason. */
+async function sendOnEmail(params: {
+  clinicId: string;
+  patientId: string;
+  email: string | null;
+  patientName: string;
+  pdf: Buffer;
+  fileName: string;
+  amount: string;
+  clinicName: string;
+  invoice: string;
+}): Promise<ChannelOutcome> {
+  if (!isPlausibleEmail(params.email)) {
+    return {sent: false, reason: "no_contact"};
+  }
+
+  const sender = await loadGmailSender(params.clinicId);
+  if (!sender) return {sent: false, reason: "not_connected"};
+
+  try {
+    // The clinic's own wording, which it can edit in Settings, with the
+    // fixed receipt footer. `receiptsEnabled` is deliberately not consulted:
+    // that switch governs the automatic receipt sent when an invoice is
+    // marked paid, and this one was asked for by hand.
+    const user = (
+      await getDb().collection("users").doc(params.clinicId).get()
+    ).data();
+    const settings = readSettings(user);
+    const {subject, body} = renderEmail(
+      settings.email.receipt,
+      {
+        patient: params.patientName,
+        date: formatDate(new Date(), CLINIC_TIME_ZONE),
+        time: "",
+        clinic: params.clinicName,
+        doctor: params.clinicName,
+        amount: params.amount,
+        invoice: params.invoice,
+      },
+      "receipt",
+    );
+
+    const accessToken = await refreshAccessToken(sender.refreshToken);
+    const {messageId} = await sendGmail({
+      accessToken,
+      fromAddress: sender.address,
+      to: params.email as string,
+      subject,
+      body,
+      attachments: [{
+        filename: params.fileName,
+        mimeType: "application/pdf",
+        bytes: params.pdf,
+      }],
+      idempotencyKey: `receipt:${params.patientId}:${params.fileName}:email`,
+    });
+    return {sent: true, messageId};
+  } catch (err) {
+    if (err instanceof GmailError && err.reauth) {
+      // The clinic must reconnect; the app watches this flag and says so.
+      await flagGmailReauth(params.clinicId).catch(() => undefined);
+    }
+    const detail = err instanceof GmailError ?
+      `${err.code}: ${err.message}` :
+      (err as Error).message;
+    console.error(`[receipt] email failed for ${params.patientId}: ${detail}`);
+    return {sent: false, reason: "failed", detail: detail.slice(0, 200)};
+  }
+}
+
 /**
- * Uploads the receipt and sends it. Separated from the callable so it can be
- * tested without a request.
+ * Sends the receipt on both channels. Separated from the callable so it can
+ * be tested without a request.
  */
 export async function sendReceiptToPatient(params: {
   clinicId: string;
@@ -89,6 +246,7 @@ export async function sendReceiptToPatient(params: {
   fileName: string;
   amount: string;
   clinicName: string;
+  invoice?: string;
 }): Promise<SendReceiptResult> {
   const db = getDb();
   const snap = await db.collection("patients").doc(params.patientId).get();
@@ -104,38 +262,50 @@ export async function sendReceiptToPatient(params: {
     throw new HttpsError("permission-denied", "That patient is not yours.");
   }
 
-  // Patient fields are encrypted with the clinic's key: read as they are,
-  // the phone would be ciphertext, not a number.
+  // Names and the phone are encrypted with the clinic's key: read as they
+  // are, the phone would be ciphertext, not a number. The address is stored
+  // in plain text (see PatientRepository._encryptedForFirestore), so it is
+  // taken as it comes.
   const dek = await new PatientKeyring(db).dekFor(params.clinicId);
   const plain = (value: unknown) => decryptField(value, dek) ?? "";
 
   const phone = normalisePhone(plain(patient.phone));
-  if (!phone) return {skipped: "no_phone"};
-  if (await isOptedOut(phone)) return {skipped: "opted_out"};
-
   const firstName = plain(patient.firstName) || "there";
+  const fullName = [firstName, plain(patient.lastName)]
+    .filter((part) => part && part !== "there").join(" ") || firstName;
+  const email = typeof patient.email === "string" ? patient.email.trim() : "";
 
-  const mediaId = await uploadMedia({
-    bytes: params.pdf,
-    filename: params.fileName,
-    mimeType: "application/pdf",
-  });
-
-  const {messageId} = await sendTemplateMessage({
-    to: phone,
-    spec: PAYMENT_RECEIPT,
-    mediaId,
-    params: {
-      patientFirstName: firstName,
+  // Both are attempted together: the PDF is already in hand and neither
+  // depends on the other's outcome.
+  const [whatsapp, emailed] = await Promise.all([
+    sendOnWhatsApp({
+      phone,
+      firstName,
+      pdf: params.pdf,
+      fileName: params.fileName,
       amount: params.amount,
       clinicName: params.clinicName,
+      patientId: params.patientId,
+    }),
+    sendOnEmail({
+      clinicId: params.clinicId,
+      patientId: params.patientId,
+      email,
+      patientName: fullName,
+      pdf: params.pdf,
       fileName: params.fileName,
-    },
-    // One receipt per record, however many times the button is pressed.
-    idempotencyKey: `receipt:${params.patientId}:${params.fileName}`,
-  });
+      amount: params.amount,
+      clinicName: params.clinicName,
+      invoice: params.invoice ?? "",
+    }),
+  ]);
 
-  return {messageId};
+  const sent = whatsapp.sent || emailed.sent;
+  const result: SendReceiptResult = {whatsapp, email: emailed, sent};
+  if (!sent) {
+    result.skipped = whatsapp.reason === "opted_out" ? "opted_out" : "no_phone";
+  }
+  return result;
 }
 
 /**
@@ -151,7 +321,14 @@ export const sendPaymentReceipt = onCall(
     region: REGION,
     memory: "512MiB",
     timeoutSeconds: 120,
-    secrets: [accessToken, patientKekPepperSecret],
+    secrets: [
+      accessToken,
+      patientKekPepperSecret,
+      // Without these two declared the email half refreshes no token and
+      // every receipt silently goes WhatsApp-only.
+      gmailClientIdSecret,
+      gmailClientSecretSecret,
+    ],
   },
   async (request): Promise<SendReceiptResult> => {
     const clinicId = await requireClinic(request);
@@ -161,6 +338,7 @@ export const sendPaymentReceipt = onCall(
     const fileName = cleanString(data.fileName, 200) || "receipt.pdf";
     const amount = cleanString(data.amount, 40);
     const clinicName = cleanString(data.clinicName, 120);
+    const invoice = cleanString(data.invoice, 60);
     const pdfBase64 = typeof data.pdfBase64 === "string" ? data.pdfBase64 : "";
 
     if (!patientId) {
@@ -185,6 +363,9 @@ export const sendPaymentReceipt = onCall(
     }
 
     try {
+      // A channel refusing is reported in the result, not thrown: one dead
+      // channel must not hide a receipt the other one delivered. Only a bad
+      // request or an unreadable patient reaches the catch below.
       return await sendReceiptToPatient({
         clinicId,
         patientId,
@@ -192,18 +373,10 @@ export const sendPaymentReceipt = onCall(
         fileName,
         amount,
         clinicName,
+        invoice,
       });
     } catch (err) {
       if (err instanceof HttpsError) throw err;
-      if (err instanceof MetaSendError) {
-        // Meta's own words are often the useful ones ("template does not
-        // exist", "re-engagement needed"), so they are passed through
-        // rather than flattened to a generic failure.
-        throw new HttpsError("unavailable", err.message, {
-          code: err.code,
-          permanent: err.permanent,
-        });
-      }
       console.error(
         `[receipt] send failed for ${patientId}: ${(err as Error).message}`,
       );

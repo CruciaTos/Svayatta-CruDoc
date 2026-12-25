@@ -86,7 +86,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
       }
     });
     _problemSub = _engine.problems.listen(
-      (why) => _onTalkFailed(StateError(why)),
+      (why) => _voice.understood.value = why,
     );
     _sub = _engine.transcripts.listen((t) {
       if (t.dictation) return;

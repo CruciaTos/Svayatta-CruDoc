@@ -98,7 +98,7 @@ export async function handleVoiceTranscribe(
   if (!request.auth?.uid) {
     throw new HttpsError("unauthenticated", "Authentication required.");
   }
-  const data = (request.data ?? {}) as {clinicId?: unknown; audioBase64?: unknown; hints?: unknown};
+  const data = (request.data ?? {}) as {clinicId?: unknown; audioBase64?: unknown; hints?: unknown; style?: unknown};
   const clinicId = typeof data.clinicId === "string" ? data.clinicId : "";
   if (clinicId.includes("/")) throw new HttpsError("invalid-argument", "clinicId is invalid.");
   await loadCaller(request, clinicId);
@@ -120,7 +120,8 @@ export async function handleVoiceTranscribe(
   const form = new FormData();
   form.append("model", SARVAM_MODEL);
   form.append("language_code", SARVAM_LANGUAGE);
-  form.append("mode", SARVAM_MODE);
+  // The doctor asked for English (Settings > AI assistance).
+  form.append("mode", data.style === "translate" ? "translate" : SARVAM_MODE);
   form.append("keyterms", JSON.stringify(keyterms(hints)));
   form.append("file", new Blob([new Uint8Array(wav(pcm))], {type: "audio/wav"}), "audio.wav");
 

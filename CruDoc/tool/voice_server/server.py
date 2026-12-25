@@ -26,6 +26,7 @@ POST /transcribe   body: 16 kHz mono PCM16 little-endian
                    header X-Hints: URL-encoded patient names, comma separated
                    header X-Model: fast | short | accurate (default; Whisper only)
                    header X-Mode: dictation for a consultation
+                   header X-Style: translit | translate (Sarvam only)
                    header X-Context: the end of the dictation so far (Whisper only)
                    -> {"text": "...", "ms": 123}
 POST /intent       body: {"text": "...", "options": [{"id": "...", "phrases": [...]}]}
@@ -261,10 +262,13 @@ def _multipart(fields: dict, wav: bytes) -> tuple:
     return out, f"multipart/form-data; boundary={boundary}"
 
 
-def _speech(mode: str) -> dict:
+def _speech(mode: str, style: str = "") -> dict:
     """Language, and how to write it. Commands come in any language, with the
     English words in English letters ("dashboard दिखाओ"): the app matches on
-    those. Dictation keeps its own setting."""
+    those. Dictation keeps its own setting. The doctor's chosen [style]
+    ("translit" or "translate") wins, in any language."""
+    if style in ("translit", "translate") and SARVAM_MODEL.startswith("saaras:v4"):
+        return {"language_code": "unknown", "mode": style}
     if mode == "dictation":
         return {"language_code": SARVAM_LANGUAGE}
     fields = {"language_code": SARVAM_COMMAND_LANGUAGE}
@@ -273,8 +277,8 @@ def _speech(mode: str) -> dict:
     return fields
 
 
-def _sarvam(pcm: bytes, hints: str, mode: str) -> str:
-    fields = {"model": SARVAM_MODEL, **_speech(mode)}
+def _sarvam(pcm: bytes, hints: str, mode: str, style: str = "") -> str:
+    fields = {"model": SARVAM_MODEL, **_speech(mode, style)}
     terms = _keyterms(hints, mode)
     if terms and SARVAM_MODEL.startswith("saaras:v4"):
         fields["keyterms"] = json.dumps(terms)
@@ -323,13 +327,14 @@ def _prompt(hints: str, mode: str, context: str) -> str:
 
 
 def transcribe(
-    pcm: bytes, hints: str, which: str, mode: str = "", context: str = ""
+    pcm: bytes, hints: str, which: str, mode: str = "", context: str = "",
+    style: str = "",
 ) -> str:
     audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
     if audio.size == 0 or float(np.sqrt(np.mean(audio * audio))) < SILENCE_RMS:
         return ""
     if ENGINE == "sarvam":
-        return _sarvam(pcm, hints, mode)
+        return _sarvam(pcm, hints, mode, style)
     which = which if which in models else "accurate"
     prompt = _prompt(hints, mode, context)
     with locks[which]:
@@ -361,7 +366,7 @@ async def _relay(client):
     except Exception:
         return
     hints, mode = cfg.get("hints", ""), cfg.get("mode", "")
-    speech = _speech(mode)
+    speech = _speech(mode, cfg.get("style", ""))
     if speech["language_code"] == "unknown":
         speech["language_code"] = "auto"
     query = {
@@ -503,7 +508,8 @@ class Handler(BaseHTTPRequestHandler):
         mode = self.headers.get("X-Mode", "")
         context = unquote(self.headers.get("X-Context", ""))
         t0 = time.perf_counter()
-        text = transcribe(pcm, hints, which, mode, context) if pcm else ""
+        style = self.headers.get("X-Style", "")
+        text = transcribe(pcm, hints, which, mode, context, style) if pcm else ""
         ms = int((time.perf_counter() - t0) * 1000)
         if DEBUG:
             audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0

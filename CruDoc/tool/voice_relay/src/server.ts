@@ -53,6 +53,7 @@ interface StreamConfig {
   hints: string;
   mode: string;
   context: string;
+  style: string;
 }
 
 interface PendingFrame {
@@ -197,7 +198,11 @@ function handleConnection(client: WebSocket): void {
     }
 
     const dictation = cfg.mode === "dictation";
-    const language = dictation ? SARVAM_LANGUAGE : SARVAM_COMMAND_LANGUAGE;
+    // The doctor's choice of how it is written, in whatever language was
+    // spoken: "translit" (English letters) or "translate" (English).
+    const v4 = SARVAM_MODEL.startsWith("saaras:v4");
+    const styled = v4 && (cfg.style === "translit" || cfg.style === "translate");
+    const language = styled ? "unknown" : dictation ? SARVAM_LANGUAGE : SARVAM_COMMAND_LANGUAGE;
     const params = new URLSearchParams({
       model: SARVAM_MODEL,
       language_code: language === "unknown" ? "auto" : language,
@@ -207,7 +212,8 @@ function handleConnection(client: WebSocket): void {
       keyterms: JSON.stringify(buildKeyterms(cfg.hints, cfg.mode)),
     });
     // English words in English letters ("dashboard दिखाओ"), final words only.
-    if (!dictation && SARVAM_MODEL.startsWith("saaras:v4")) params.set("mode", "codemix");
+    if (styled) params.set("mode", cfg.style);
+    else if (!dictation && v4) params.set("mode", "codemix");
 
     const upstream = new WebSocket(`${SARVAM_WS}?${params.toString()}`, {
       headers: { "api-subscription-key": sarvamKey },
@@ -294,6 +300,7 @@ function handleConnection(client: WebSocket): void {
         hints: typeof cfg.hints === "string" ? cfg.hints : "",
         mode: typeof cfg.mode === "string" ? cfg.mode : "",
         context: typeof cfg.context === "string" ? cfg.context : "",
+        style: typeof cfg.style === "string" ? cfg.style : "",
       });
       return;
     }

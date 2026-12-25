@@ -523,7 +523,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
       if (SpeechEngine.onPhone) {
         await engine.listenOnce();
       } else {
-        await engine.startDictation();
+        await engine.startDictation(styled: false);
       }
     } catch (e) {
       _voiceCleanup();

@@ -50,6 +50,26 @@ test("speech-to-text: a command is heard in any language, English words in Engli
   assert.deepEqual([form.get("language_code"), form.get("mode")], ["unknown", "codemix"]);
 });
 
+test("speech-to-text: the doctor's choice of writing, from any language", async () => {
+  for (const style of ["translit", "translate"]) {
+    const {app, calls} = await makeApp();
+    const res = await app.inject({
+      method: "POST", url: "/v1/sarvam/stt", payload: tone(1),
+      headers: {...pcmHeaders(MEMBER), "x-mode": "dictation", "x-style": style},
+    });
+    assert.equal(res.statusCode, 200);
+    const form = calls[0].init.body as FormData;
+    assert.deepEqual([form.get("language_code"), form.get("mode")], ["unknown", style]);
+  }
+  // Anything else is ignored: dictation as before.
+  const {app, calls} = await makeApp();
+  await app.inject({
+    method: "POST", url: "/v1/sarvam/stt", payload: tone(1),
+    headers: {...pcmHeaders(MEMBER), "x-mode": "dictation", "x-style": "poem"},
+  });
+  assert.equal((calls[0].init.body as FormData).get("mode"), null);
+});
+
 test("speech-to-text: silence is answered without calling Sarvam", async () => {
   const {app, calls} = await makeApp();
   const res = await app.inject({

@@ -9,7 +9,6 @@ import 'package:doctor_management_app/core/update/models/update_manifest.dart';
 import 'package:doctor_management_app/core/update/sources/update_source.dart';
 import 'package:doctor_management_app/core/update/update_exceptions.dart';
 import 'package:doctor_management_app/core/update/version/version_comparator.dart';
-import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// The only concrete [UpdateSource]. Talks exclusively to GitHub's
 /// public REST API for `CruciaTos/Svayatta-CruDoc` — no Firestore, no
@@ -18,7 +17,7 @@ import 'package:doctor_management_app/core/services/api_gateway.dart';
 /// here and nowhere else in the update framework.
 class GithubReleaseSource implements UpdateSource {
   GithubReleaseSource({http.Client? client, String? repoSlug})
-    : _client = client ?? ApiGateway.client(),
+    : _client = client ?? http.Client(),
       _repoSlug = repoSlug ?? _defaultRepoSlug;
 
   // A public repo that only holds release binaries; the source repo is

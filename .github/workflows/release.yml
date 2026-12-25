@@ -222,6 +222,7 @@ jobs:
           --dart-define=GOOGLE_MAPS_API_KEY=$env:MAPS_KEY
           --dart-define=GMAIL_OAUTH_CLIENT_ID=$env:GMAIL_CLIENT_ID
           --dart-define=CURO_API_URL=$env:CURO_URL
+          --dart-define=API_GATEWAY_URL=https://api-gateway-3g3sbngmnq-el.a.run.app
 
       - name: Build installer
         run: |

@@ -6,6 +6,7 @@
  *   body     16 kHz mono PCM16 little-endian (Content-Type: application/octet-stream)
  *   X-Hints  URL-encoded patient names, comma separated
  *   X-Mode   "dictation" for a consultation
+ *   X-Style  "translit" or "translate": how to write it, from any language
  *   → {"text": "...", "ms": 123}
  */
 import {FastifyInstance} from "fastify";
@@ -13,7 +14,7 @@ import {FastifyInstance} from "fastify";
 import {GatewayDeps, admit, header} from "../app";
 import {badRequest, notConfigured, timedOut, vendorError} from "../errors";
 import {policyFor} from "../policy";
-import {SILENCE_RMS, keyterms, rms, wav} from "../sarvam-terms";
+import {SILENCE_RMS, keyterms, rms, speech, wav} from "../sarvam-terms";
 
 const KEY = "sarvam.stt";
 
@@ -50,10 +51,11 @@ export function registerSarvam(app: FastifyInstance, deps: GatewayDeps): void {
     const mode = header(req, "x-mode") === "dictation" ? "dictation" : "";
     const form = new FormData();
     form.set("model", deps.sarvam.model);
-    form.set("language_code", mode ? deps.sarvam.language : deps.sarvam.commandLanguage);
+    const {language, output} = speech(deps.sarvam, mode, header(req, "x-style") ?? "");
+    form.set("language_code", language);
     // Commands in any language, with the English words in English letters:
     // "dashboard दिखाओ", never "डैशबोर्ड दिखाओ". The app matches on those.
-    if (!mode && deps.sarvam.model.startsWith("saaras:v4")) form.set("mode", "codemix");
+    if (output) form.set("mode", output);
     const terms = keyterms(hints, mode);
     if (terms.length && deps.sarvam.model.startsWith("saaras:v4")) {
       form.set("keyterms", JSON.stringify(terms));

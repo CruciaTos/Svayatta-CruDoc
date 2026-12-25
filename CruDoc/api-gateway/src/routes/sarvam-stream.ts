@@ -3,7 +3,8 @@
  * speech-to-text, with the same protocol as the PC voice server's port 8766
  * (tool/voice_server/server.py), so the app's stream client works as is:
  *
- *   app → {"hints": "...", "mode": "dictation"|"", "context": "..."}   (first)
+ *   app → {"hints": "...", "mode": "dictation"|"", "context": "...",
+ *          "style": "translit"|"translate"|""}   (first)
  *   app → binary 16 kHz mono PCM16 chunks
  *   app → {"event": "end"} when the utterance ends (closing instead cancels)
  *   ←    {"type": "partial", "text": "..."}
@@ -21,7 +22,7 @@ import WebSocket from "ws";
 import {CallContext, GatewayDeps, admit, auditCall, header} from "../app";
 import {GatewayError, notConfigured} from "../errors";
 import {OperationPolicy, policyFor} from "../policy";
-import {keyterms, prompt} from "../sarvam-terms";
+import {keyterms, prompt, speech} from "../sarvam-terms";
 
 const KEY = "sarvam.stt-stream";
 const OPEN_TIMEOUT_MS = 8_000;
@@ -136,7 +137,7 @@ function relay(client: WebSocket, req: FastifyRequest, deps: GatewayDeps, policy
 
       const hints = str(cfg.hints);
       const mode = cfg.mode === "dictation" ? "dictation" : "";
-      const language = mode ? deps.sarvam.language : deps.sarvam.commandLanguage;
+      const {language, output} = speech(deps.sarvam, mode, str(cfg.style));
       const query = new URLSearchParams({
         model: deps.sarvam.model,
         language_code: language === "unknown" ? "auto" : language,
@@ -148,7 +149,7 @@ function relay(client: WebSocket, req: FastifyRequest, deps: GatewayDeps, policy
       });
       // English words in English letters ("dashboard दिखाओ"). Sarvam does this
       // for the final words only; partials come in the speaker's script.
-      if (!mode && deps.sarvam.model.startsWith("saaras:v4")) query.set("mode", "codemix");
+      if (output) query.set("mode", output);
       const up = deps.sarvam.connect(`${deps.sarvam.wsUrl}?${query}`, {
         "api-subscription-key": deps.sarvam.apiKey,
       });

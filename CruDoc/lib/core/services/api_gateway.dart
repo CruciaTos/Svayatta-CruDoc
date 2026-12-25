@@ -7,9 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 /// The Svayatta API gateway (CruDoc/api-gateway): the one server that holds
-/// the vendor keys (Gemini, the Google sign-in client secret, GitHub) and calls
+/// the vendor keys (Gemini, Sarvam, the Google sign-in client secret) and calls
 /// the vendors for the app. Google Maps is not among them: the app always calls
-/// it directly with its own key (maps_key.dart).
+/// it directly with its own key (maps_key.dart). Nor are update checks: the
+/// releases are public, and must be found by someone who can't sign in.
 ///
 /// Off until the build sets it:
 /// `--dart-define=API_GATEWAY_URL=https://api.svayatta.in`
@@ -149,24 +150,6 @@ GatewayRoute? gatewayRouteFor(Uri u) {
       if (path == '/gmail/v1/users/me/messages/send') {
         return const GatewayRoute.relay('gmail.send');
       }
-    case 'api.github.com':
-      m = RegExp(
-        r'^/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/latest$',
-      ).firstMatch(path);
-      if (m != null) {
-        return GatewayRoute.relay('github.latest-release', {
-          'repo': m.group(1)!,
-        });
-      }
-    case 'github.com':
-      // Only the small JSON manifest; installers stay direct.
-      if (RegExp(
-        r'^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/[^/]+/[^/]+\.json$',
-      ).hasMatch(path)) {
-        return GatewayRoute.relay('github.release-asset', {
-          'url': Uri(scheme: 'https', host: u.host, path: path).toString(),
-        });
-      }
   }
   return null;
 }
@@ -195,6 +178,16 @@ class GatewayHttpClient extends http.BaseClient {
         '[ApiGateway] no connector for ${request.url.host}; calling it directly',
       );
       return _inner.send(request);
+    }
+
+    final String idToken;
+    try {
+      idToken = await ApiGateway.idToken();
+    } catch (_) {
+      // Signing in to CruDoc with Google: nobody the gateway knows yet, so
+      // the build's own desktop client is used.
+      if (route.connector == 'google.oauth-token') return _inner.send(request);
+      rethrow;
     }
 
     var body = await request.finalize().toBytes();
@@ -227,7 +220,7 @@ class GatewayHttpClient extends http.BaseClient {
       ..followRedirects = request.followRedirects
       ..persistentConnection = request.persistentConnection
       ..headers.addAll(headers)
-      ..headers['Authorization'] = 'Bearer ${await ApiGateway.idToken()}'
+      ..headers['Authorization'] = 'Bearer $idToken'
       ..bodyBytes = body;
     if (route.nativePath == null) {
       out.headers['X-Relay-Method'] = request.method;

@@ -16,6 +16,7 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
+import 'package:doctor_management_app/core/services/speech_style.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
 
 /// One transcript update. [isFinal] is true once the doctor lets go of the
@@ -135,6 +136,10 @@ class SpeechEngine {
   bool get isDictating => _dictating;
   bool _dictating = false;
 
+  /// Dictation written the way the doctor chose ([SpeechStyle]); off for
+  /// numbers read out to a chart.
+  bool _styled = true;
+
   /// The end of what has been dictated so far, sent with each piece so
   /// Whisper keeps names and spellings consistent across pauses.
   String _dictationContext = '';
@@ -142,8 +147,12 @@ class SpeechEngine {
   Future<void> setHandsFree(bool on) async {
     // Phones listen only while the island is held (or after a tap).
     if (!voiceInputSupported || onPhone) return;
+    if (on && !await AiConsent.granted) {
+      _problems.add(_consentOff);
+      return;
+    }
     await init();
-    await _ensureMic();
+    if (on) await _ensureMic();
     _handsFree = on;
     if (!on && _listening) await stop();
   }
@@ -151,16 +160,21 @@ class SpeechEngine {
   /// Starts writing down a consultation. Transcripts arrive with
   /// [VoiceTranscript.dictation] set: live partials for the sentence being
   /// spoken, and a final for each sentence once the speaker pauses.
-  Future<void> startDictation() async {
+  ///
+  /// [styled]: in the doctor's chosen [SpeechStyle], from any language. Off:
+  /// plain English, for numbers read out to a chart.
+  Future<void> startDictation({bool styled = true}) async {
     if (!voiceInputSupported) return;
     // The phone's recognizer stops at every pause and can't share the mic
     // with the scribe's recording.
     if (onPhone) {
       throw StateError('Live transcription needs the clinic PC');
     }
+    await _needConsent();
     await init();
     await _ensureMic();
     if (_dictating) return;
+    _styled = styled;
     // A command half-spoken when the scribe opened is dropped.
     if (_listening) {
       _utterance++;
@@ -215,6 +229,8 @@ class SpeechEngine {
     if (!voiceInputSupported) return;
     if (onPhone) return _initPhone();
     await _startServer();
+    // Never open the mic for a doctor who has not allowed AI.
+    if (!await AiConsent.granted) return;
     try {
       await _ensureMic();
     } catch (e) {
@@ -406,8 +422,26 @@ class SpeechEngine {
         endSilence: untilQuiet ? _dictationEndSilence : null,
       );
     }
+    if (!await AiConsent.granted) {
+      _problems.add(_consentOff);
+      return;
+    }
     await _begin();
   }
+
+  static const _offline = 'Voice needs the internet. Check your connection.';
+  static const _consentOff =
+      'Turn on AI in Settings > AI assistance to use voice';
+
+  /// What is said goes to the cloud: only after the doctor said yes.
+  Future<void> _needConsent() async {
+    if (!await AiConsent.granted) throw StateError(_consentOff);
+  }
+
+  /// The [SpeechStyle] to ask the server for.
+  Future<String> _style(bool dictation) async => dictation && !_styled
+      ? ''
+      : (await SpeechStyle.read()).wire(dictation: dictation);
 
   /// Phones: listens until the speaker pauses, for a tap on the mic
   /// rather than a hold.
@@ -570,11 +604,12 @@ class SpeechEngine {
   /// partials as it's spoken, and the final soon after [_streamedFinal]
   /// says it ended. Null when the relay can't be reached.
   Future<WebSocket?> _openStream(int utterance, bool dictation) async {
-    if (onPhone && !await AiConsent.granted) return null;
+    if (!await AiConsent.granted) return null;
     final done = Completer<(String, int)>();
     // A stream that fails while nobody waits is not an error to report.
     done.future.ignore();
     _streamFinal = done;
+    final style = await _style(dictation);
     final spare = _spare;
     _spare = null;
     WebSocket? ws;
@@ -634,6 +669,7 @@ class SpeechEngine {
       jsonEncode({
         'hints': hints.join(', '),
         'mode': dictation ? 'dictation' : '',
+        'style': style,
         'context': dictation ? _dictationContext : '',
       }),
     );
@@ -776,7 +812,9 @@ class SpeechEngine {
     String pass,
     bool dictation,
   ) async {
+    if (!await AiConsent.granted) return ('', 0);
     try {
+      final style = await _style(dictation);
       final viaGateway = ApiGateway.enabled;
       final r = await _http.post(
         viaGateway
@@ -790,6 +828,7 @@ class SpeechEngine {
           'X-Hints': Uri.encodeComponent(hints.join(', ')),
           'X-Model': pass,
           if (dictation) 'X-Mode': 'dictation',
+          if (style.isNotEmpty) 'X-Style': style,
           if (dictation && _dictationContext.isNotEmpty)
             'X-Context': Uri.encodeComponent(_dictationContext),
         },
@@ -802,6 +841,10 @@ class SpeechEngine {
       );
     } catch (e) {
       debugPrint('[SpeechEngine] server error: $e');
+      if (ApiGateway.enabled && !dictation) {
+        // Once the empty final has gone out, which clears the pill.
+        Timer.run(() => _problems.add(_offline));
+      }
       return ('', 0);
     }
   }
@@ -904,9 +947,7 @@ class SpeechEngine {
     _starting = true;
     try {
       await init();
-      if (!await AiConsent.granted) {
-        throw StateError('Turn on AI in Settings > AI assistance to use voice');
-      }
+      await _needConsent();
     } finally {
       _starting = false;
     }
@@ -1035,7 +1076,7 @@ class SpeechEngine {
     );
     // After the empty final, which clears what the pill says.
     if (failed) {
-      _problems.add('Voice needs the internet. Check your connection.');
+      _problems.add(_offline);
     }
   }
 
@@ -1050,6 +1091,7 @@ class SpeechEngine {
         'clinicId': clinic,
         'audioBase64': base64Encode(_pcm16(clip)),
         'hints': hints.join(', '),
+        'style': await _style(false),
       }, timeout: const Duration(seconds: 20));
       final text = r is Map ? r['text'] : null;
       return text is String ? _clean(text) : null;

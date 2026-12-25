@@ -1278,34 +1278,3 @@ String? navTargetId(NavTarget t) {
   if (spots.isEmpty && t.tab != null) return 'tab:${t.tab}';
   return null;
 }
-
-/// Words the local recognizer should favour: every place's name and the
-/// handful of commands, upper-case as its model writes them.
-List<String> voiceHotwords(List<({int tab, String label})> visible) {
-  final out = <String>{
-    'GO TO',
-    'OPEN',
-    'SHOW ME',
-    'TAKE ME TO',
-    'GO BACK',
-    'ADD PATIENT',
-    'NEW PATIENT',
-    'BOOK APPOINTMENT',
-    'NEW APPOINTMENT',
-    'RESCHEDULE',
-    'START CONSULTATION',
-    'CALL NEXT PATIENT',
-    'MARK DONE',
-    'RECORD PAYMENT',
-    'HELP',
-  };
-  for (final g in fastGatePhrases(visible)) {
-    final w = g.phrase
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z ]'), ' ')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ');
-    if (w.length >= 3) out.add(w);
-  }
-  return out.toList();
-}

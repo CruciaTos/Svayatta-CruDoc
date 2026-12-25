@@ -145,23 +145,13 @@ extension _VoiceControllerNavigation on VoiceController {
 
   // ── The fast lane's confidence gate ────────────────────────────────
 
-  /// Builds the gate for the screens this login has (again if they change)
-  /// and gives the phone's quick model the names to listen for: the screens
-  /// and commands, then the patients' names (on the device only), refreshed
-  /// each utterance.
+  /// Builds the gate for the screens this login has (again if they change).
   void _prepareGate() {
     final visible = _visibleTabs();
     final key = visible.map((v) => v.tab).join(',');
-    if (_screenHotwords == null || key != _gateKey) {
+    if (key != _gateKey) {
       _gateKey = key;
       _policy.configure(visible: visible, usage: _usage);
-      _screenHotwords = voiceHotwords(visible);
-    }
-    if (SpeechEngine.onPhone) {
-      SpeechEngine.instance.hotwords = [
-        ..._screenHotwords!,
-        ...patientHotwords(_patients),
-      ];
     }
     if (!_usageLoaded) {
       _usageLoaded = true;

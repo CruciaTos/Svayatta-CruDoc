@@ -85,6 +85,9 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
         });
       }
     });
+    _problemSub = _engine.problems.listen(
+      (why) => _onTalkFailed(StateError(why)),
+    );
     _sub = _engine.transcripts.listen((t) {
       if (t.dictation) return;
       if (t.isFinal) VoiceHold.ended();
@@ -119,6 +122,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
   }
 
   StreamSubscription<void>? _startSub;
+  StreamSubscription<String>? _problemSub;
   DateTime? _keyDownAt;
 
   /// The last result stays up a few seconds, then the pill shrinks back
@@ -272,16 +276,18 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
       _stopHint = 'Tap to stop';
       _heard = '';
     });
-    _engine.start().then(
-      (_) {
-        // The scribe has the mic, or a tap came first.
-        if (!_engine.isListening) VoiceHold.ended();
-      },
-      onError: (Object e) {
-        VoiceHold.ended();
-        _onTalkFailed(e);
-      },
-    );
+    _engine
+        .start(untilQuiet: true)
+        .then(
+          (_) {
+            // The scribe has the mic, or a tap came first.
+            if (!_engine.isListening) VoiceHold.ended();
+          },
+          onError: (Object e) {
+            VoiceHold.ended();
+            _onTalkFailed(e);
+          },
+        );
   }
 
   /// Tablets: a tap on the pill's mic listens until the doctor pauses.
@@ -313,6 +319,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _sub?.cancel();
     _startSub?.cancel();
+    _problemSub?.cancel();
     _shrink?.cancel();
     _voice.understood.removeListener(_onUnderstood);
     _voice.dispose();
@@ -332,6 +339,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
       if (voiceInputSupported && signedIn && _loaded && _error == null) {
         VoiceHold.attach(
           start: _holdTalk,
+          prepare: _engine.prepare,
           stop: _engine.stop,
           level: _engine.level,
         );
@@ -927,7 +935,9 @@ class _Strip extends StatelessWidget {
           children: [
             _micIcon(
               c,
-              handsFree ? PhosphorIconsRegular.ear : PhosphorIconsRegular.microphone,
+              handsFree
+                  ? PhosphorIconsRegular.ear
+                  : PhosphorIconsRegular.microphone,
               lit: ready || handsFree,
             ),
             const SizedBox(width: CruSpace.s8),

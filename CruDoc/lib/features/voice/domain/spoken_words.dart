@@ -88,7 +88,7 @@ String plainSpeech(String text, {Map<String, String> Function()? names}) {
   // நாளை மறுநாள், "tomorrow's next day": one day, not two.
   s = s.replaceAll('tomorrow day after tomorrow', 'day after tomorrow');
   // The verb comes last in these languages and first in English.
-  for (final verb in const ['show', 'open']) {
+  for (final verb in const ['show', 'open', 'go to']) {
     if (s.endsWith(' $verb')) {
       s = '$verb ${s.substring(0, s.length - verb.length - 1)}';
     }
@@ -152,7 +152,17 @@ String _native(
   final spelled = _spell(w, known);
   // English said in the middle of Hindi, as the live words write it before
   // the final ones put it in English letters: "डैशबोर्ड".
-  return _borrowed[_bones(spelled)] ?? spelled;
+  final borrowed = _borrowed[_bones(spelled)];
+  if (borrowed != null) return borrowed;
+  // A patient's name is never a screen's.
+  if (known[_soundKey(spelled)] == spelled) return spelled;
+  for (final (sound, one, many) in _screenWords) {
+    final m = sound.firstMatch(spelled);
+    if (m != null) {
+      return m.groupCount > 0 && m[1] != null ? many : one;
+    }
+  }
+  return spelled;
 }
 
 String _roman(
@@ -405,14 +415,28 @@ final _words = _table(const {
       'हफ्ते हफ्ता सप्ताह आठवड्यात आठवडा અઠવાડિયે અઠવાડિયામાં সপ্তাহে সপ্তাহ '
       'ਹਫਤੇ ਹਫ਼ਤੇ ସପ୍ତାହରେ ସପ୍ତାହ வாரம் వారం ವಾರ ആഴ്ച',
   'show':
-      'दिखाओ दिखाइए दिखा दिखाना दाखव दाखवा બતાવો બતાવ દેખાડો দেখাও দেখান '
+      'दिखाओ दिखाएं दिखाएँ दिखाये दिखाइए दिखा दिखाना दाखव दाखवा બતાવો બતાવ દેખાડો দেখাও দেখান '
       'দেখাওক দেখুৱাওক ਦਿਖਾਓ ਵਿਖਾਓ ਦਿਖਾ ଦେଖାଅ ଦେଖାନ୍ତୁ காட்டு காட்டுங்கள் '
       'காட்டுங்க காமி చూపించు చూపించండి చూపు ತೋರಿಸಿ ತೋರಿಸು കാണിക്കൂ കാണിക്കുക '
       'കാണിക്ക്',
   'open':
-      'खोलो खोल खोलिए खोलना उघड उघडा ખોલો ખોલ খোলো খুলুন খোল খোলক ਖੋਲ੍ਹੋ ਖੋਲੋ '
+      'खोलो खोलें खोलिये खोल खोलिए खोलना उघड उघडा ખોલો ખોલ খোলো খুলুন খোল খোলক ਖੋਲ੍ਹੋ ਖੋਲੋ '
       'ଖୋଲ ଖୋଲନ୍ତୁ திற திறக்கவும் திறங்க తెరువు తెరవండి ತೆರೆ ತೆರೆಯಿರಿ '
       'തുറക്കൂ തുറക്കുക',
+  // "Schedule पर जाओ", "schedule ಗೆ ಹೋಗಿ".
+  'go to':
+      'जाओ जाइए जाइये चलो चलिए जा जाऊ चला જાઓ જાવ ચાલો যাও যান চলো চলুন যাওক '
+      'ਜਾਓ ਚਲੋ ਚੱਲੋ ଯାଅ ଯାଆନ୍ତୁ ଚାଲ போ போங்க போங்கள் செல் செல்லவும் '
+      'వెళ్ళు వెళ్లు వెళ్ళండి వెళ్లండి ಹೋಗು ಹೋಗಿ ಹೋಗೋಣ പോകൂ പോകുക പോ',
+  'patients':
+      'मरीजों मरीजो रुग्णांची रुग्णांचे रुग्णांना દર્દીઓ દર્દીઓની রোগীদের রোগীরা '
+      'ৰোগীসকলৰ ਮਰੀਜਾਂ ਮਰੀਜ਼ਾਂ ରୋଗୀମାନେ ରୋଗୀମାନଙ୍କ நோயாளிகள் நோயாளிகளை రోగులు '
+      'రోగుల ರೋಗಿಗಳು ರೋಗಿಗಳ രോഗികൾ രോഗികളെ',
+  'list': 'सूची यादी યાદી তালিকা ਸੂਚੀ ତାଲିକା பட்டியல் జాబితా ಪಟ್ಟಿ പട്ടിക',
+  'medicines':
+      'दवाई दवाइयाँ दवाइयां दवाएं औषध औषधे औषधं દવા દવાઓ ওষুধ ঔষধ ਦਵਾਈ ਦਵਾਈਆਂ '
+      'ଔଷଧ மருந்து மருந்துகள் మందులు ಔಷಧಿ ಔಷಧಿಗಳು മരുന്ന് മരുന്നുകൾ',
+  'earnings': 'कमाई आमदनी उत्पन्न આવક আয় ਕਮਾਈ ଆୟ வருமானம் ఆదాయం ಆದಾಯ വരുമാനം',
   'cancel':
       'कैंसल कैंसिल कॅन्सल કેન્સલ ক্যান্সেল ਕੈਂਸਲ କ୍ୟାନ୍ସଲ கேன்சல் '
       'క్యాన్సిల్ ಕ್ಯಾನ್ಸಲ್ ക്യാൻസൽ रद्द રદ বাতিল ਰੱਦ ବାତିଲ ரத்து రద్దు ರದ್ದು റദ്ദാക്കൂ റദ്ദാക്കുക',
@@ -449,7 +473,7 @@ final _words = _table(const {
       'వద్దు ಬೇಡ വേണ്ട',
   // Small words English does without, and "do it".
   '':
-      'को का की के से में पर ने है हैं जी मुझे मेरा मेरे मेरी लिए वाला करो कर '
+      'वर ले এ তে வுக்கு को का की के से में पर ने है हैं जी मुझे मेरा मेरे मेरी लिए वाला करो कर '
       'करिए कीजिए बुलाओ बोलव बोलवा करें करना दो दीजिए दें देना लो लीजिए लेना चाहिए ला चा ची चे च्या ना आहे मला '
       'साठी करू करु करा करावी कराल द्या दे घ्या घे આપો લો પર માં ને નો ની નું ના માટે છે મને કરો કરી દો '
       'কে র এর জন্য আমাকে করো করুন করে দাও দিন ৰ ক বাবে মোক কৰা কৰক দিয়া '
@@ -523,6 +547,33 @@ final _borrowed = {
   _bones('priskripshan'): 'prescription',
   _bones('analitiks'): 'analytics',
 };
+
+/// The other screens' English names as the nine scripts spell them, once in
+/// English letters ("पेशेंट्स" is "peshentsa", "ഷെഡ്യൂൾ" "shedyul"): how each
+/// sounds, one, and many (the plural "s" is the group). Written tightly, so
+/// that no common name fits.
+final _screenWords = [
+  (RegExp(r'^s[a-z]{0,3}[dt][yi]u+l'), 'schedule', 'schedule'),
+  (
+    RegExp(r'^[aey]+p+[aeioy]+[nr][tr]?a?me?[nr][tr]?a?(sa?)?$'),
+    'appointment',
+    'appointments',
+  ),
+  (RegExp(r'^pe[iy]?sh?y?[ae]n[tr]a?(sa?)?$'), 'patient', 'patients'),
+  (RegExp(r'^pe+[iy]*me?n[tr]a?(sa?)?$'), 'payment', 'payments'),
+  (RegExp(r'^(?:ph|f)ail(?:e?sa?|en|on)?$'), 'files', 'files'),
+  (RegExp(r'^stok(?:sa?)?$'), 'stock', 'stock'),
+  (RegExp(r'^in[bv]h?e?n[dt][aeou]?ri$'), 'inventory', 'inventory'),
+  (RegExp(r'^re[bv]h?[aei]?n[iy]u+$'), 'revenue', 'revenue'),
+  (RegExp(r'^in[bv]h?[oa][iy]+sa?(es)?$'), 'invoice', 'invoices'),
+  (RegExp(r'^k[ae]i?len[dt]ar$'), 'calendar', 'calendar'),
+  (RegExp(r'^sett?in[gk]?(?:sa?)?$'), 'settings', 'settings'),
+  (RegExp(r'^k[iy]u+$'), 'queue', 'queue'),
+  (RegExp(r'^ho+m$'), 'home', 'home'),
+  (RegExp(r'^lista?$'), 'list', 'list'),
+  (RegExp(r'^skraib$'), 'scribe', 'scribe'),
+  (RegExp(r'^r[ie]m[ai]+n[dt]ara?(sa?)?$'), 'reminder', 'reminders'),
+];
 
 final _eveningOrName = _set('সন্ধ্যা संध्या સંધ્યા ସନ୍ଧ୍ୟା');
 final _newOrName = _set('नवीन નવીન');
@@ -634,6 +685,8 @@ const _romanWords = {
   'kholo': 'open', 'kholiye': 'open', 'ughad': 'open', 'ughada': 'open',
   'khulun': 'open', 'thirakkavum': 'open', 'teruvu': 'open',
   'tereyiri': 'open', 'thurakku': 'open',
+  'jao': 'go to', 'jaao': 'go to', 'jaiye': 'go to', 'chalo': 'go to',
+  'hogu': 'go to', 'hogi': 'go to', 'vellandi': 'go to',
   'karo': '', 'karna': '', 'kijiye': '', 'kariye': '', 'korun': '',
   'koro': '', 'pannunga': '', 'cheyyandi': '', 'cheyandi': '',
   'maadi': '', 'cheyyuka': '', 'cheyyu': '', 'aahe': '', 'chahiye': '',
@@ -645,7 +698,14 @@ const _romanWords = {
 /// Dropped or read only in a sentence already known to be Indian: each is
 /// also an English word, or somebody's name.
 const _romanLoose = {
-  'ka': '', 'ki': '', 'ke': '', 'ko': '', 'mein': '', 'hai': '', //
+  'par': '',
+  'pe': '',
+  'ka': '',
+  'ki': '',
+  'ke': '',
+  'ko': '',
+  'mein': '',
+  'hai': '', //
   'la': '', 'cha': '', 'chi': '', 'che': '', 'na': '', 'ne': '', 'no': '',
   'nu': '', 'ni': '', 'te': '', 'kar': '', 'kara': '', 'kare': '',
   'karun': '', 'sathi': '', 'saathi': '', 'liye': '', 'maate': '',

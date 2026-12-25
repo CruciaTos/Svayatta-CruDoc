@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -10,7 +9,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:record/record.dart';
-import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import 'package:doctor_management_app/features/voice/services/voice_timing.dart';
 import 'package:doctor_management_app/core/services/api_gateway.dart';
@@ -19,7 +17,6 @@ import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
-import 'package:doctor_management_app/features/voice/services/fast_lane.dart';
 
 /// One transcript update. [isFinal] is true once the doctor lets go of the
 /// talk key; partials arrive while they are still speaking.
@@ -61,41 +58,25 @@ class VoiceTranscript {
   );
 }
 
-/// Speech-to-text for the Windows demo build: through
-/// tool/voice_server/server.py (Sarvam saaras:v4 by default, or local
-/// Whisper), or on-device with Parakeet or Whisper through sherpa-onnx.
+/// Speech-to-text, always in the cloud (Sarvam saaras:v4): there is no speech
+/// model in the app, so voice needs the internet.
 ///
-/// With Sarvam, each utterance is streamed as it's spoken (the server
-/// relays it to Sarvam's realtime API): live partials come back while the
-/// doctor talks, and the final shortly after they stop. The others don't
-/// stream, so while the talk key is held the audio so far is re-transcribed
-/// every so often for that live, filling-in feel, and a last pass runs when
-/// the key is released. On-device decoding happens in a background isolate
-/// so the UI never stalls.
-///
-/// Phones have no speech server. One mic stream is split two ways, see
-/// [onPhone]: a small offline model on the phone writes down the words as
-/// they are said (the fast lane, enough to open a screen at once), and the
-/// same audio streams live to Sarvam through a Cloud Run relay (the accurate
-/// lane: names, values, and the final text).
+/// Each utterance is streamed as it's spoken: live partials come back while
+/// the doctor talks, and the final shortly after they stop. Phones stream
+/// through a Cloud Run relay; the clinic PC through the API gateway or, in
+/// development, tool/voice_server/server.py (which can also run Whisper on
+/// the PC's own GPU).
 class SpeechEngine {
   SpeechEngine._();
   static final instance = SpeechEngine._();
 
-  /// 'server': tool/voice_server/server.py, which sends the audio to
-  /// Sarvam's saaras:v4 (STT_ENGINE=sarvam, the default) or runs Whisper
-  /// large-v3-turbo on the laptop GPU (STT_ENGINE=whisper).
-  /// On-device fallbacks via sherpa-onnx: 'parakeet' (CPU, slow on long
-  /// clips) or a Whisper size, 'base.en' / 'small.en'; their files live in
-  /// assets/voice/parakeet/ or assets/voice/whisper/.
-  static const model = 'server';
   static const _server = 'http://127.0.0.1:8765';
   static const _sampleRate = 16000;
 
   /// New audio needed before the next live pass. Every pass on the server
   /// runs large-v3-turbo, so going again every 120 ms only queued live
   /// passes in front of the accurate ones; a fifth of a second is plenty.
-  static const _minNewSamples = model == 'server' ? 3200 : 8000;
+  static const _minNewSamples = 3200;
 
   /// Audio kept from just before the talk key goes down, so the first
   /// word isn't clipped, and after it comes up, for the last syllable.
@@ -111,10 +92,6 @@ class SpeechEngine {
 
   final _recorder = AudioRecorder();
   final _transcripts = StreamController<VoiceTranscript>.broadcast();
-
-  SendPort? _worker;
-  final _replies = <int, Completer<(String, int)>>{};
-  int _nextJob = 0;
 
   final _http = http.Client();
   bool _micOn = false;
@@ -215,7 +192,7 @@ class SpeechEngine {
   }
 
   bool get isListening => _listening;
-  bool get isReady => _worker != null || _serverUp || _phoneReady;
+  bool get isReady => _serverUp || _phoneReady;
   bool _serverUp = false;
 
   /// The server sends audio to Sarvam: each pass is a paid API call, so
@@ -237,7 +214,7 @@ class SpeechEngine {
   Future<void> init() => _initFuture ??= () async {
     if (!voiceInputSupported) return;
     if (onPhone) return _initPhone();
-    await (model == 'server' ? _startServer() : _spawnWorker());
+    await _startServer();
     try {
       await _ensureMic();
     } catch (e) {
@@ -414,35 +391,20 @@ class SpeechEngine {
     return null;
   }
 
-  Future<void> _spawnWorker() async {
-    // The Android build leaves the offline engine's libraries out
-    // (android/app/build.gradle.kts), so it must never start on a phone.
-    if (onPhone) {
-      throw UnsupportedError('The offline speech engine is desktop-only.');
-    }
-    final fromWorker = ReceivePort();
-    final ready = Completer<SendPort>();
-    fromWorker.listen((msg) {
-      if (msg is SendPort) {
-        ready.complete(msg);
-      } else if (msg is (int, String, int)) {
-        _replies.remove(msg.$1)?.complete((msg.$2, msg.$3));
-      } else if (msg is String && !ready.isCompleted) {
-        ready.completeError(StateError(msg));
-      }
-    });
-    await Isolate.spawn(_workerMain, (fromWorker.sendPort, _modelDir(), model));
-    _worker = await ready.future;
-  }
-
   /// Starts listening. Call on talk-key down. Ignored while dictating:
   /// the scribe owns the mic then, and cuts sentences itself.
-  Future<void> start() async {
+  ///
+  /// [untilQuiet], phones only: the finger may lift, and the speaker going
+  /// quiet ends it (or [stop]).
+  Future<void> start({bool untilQuiet = false}) async {
     if (!voiceInputSupported || _dictating) return;
     VoiceTiming.press();
     if (onPhone) {
       _phoneHeld = true;
-      return _beginOnPhone(held: true);
+      return _beginOnPhone(
+        held: true,
+        endSilence: untilQuiet ? _dictationEndSilence : null,
+      );
     }
     await _begin();
   }
@@ -453,7 +415,7 @@ class SpeechEngine {
     if (!voiceInputSupported || _dictating || !onPhone) return;
     VoiceTiming.press();
     _phoneHeld = false;
-    await _beginOnPhone(held: false);
+    await _beginOnPhone(held: false, endSilence: _endSilence);
   }
 
   /// Stops listening and emits the final text. Call on talk-key up.
@@ -496,9 +458,7 @@ class SpeechEngine {
     // Dictation only needs the accurate partials; a second live stream
     // would just compete with them for the GPU.
     if (!_dictating && !_cloud) unawaited(_pumpFast(_utterance));
-    if (model == 'server') {
-      unawaited(_pumpAccurate(_utterance));
-    }
+    unawaited(_pumpAccurate(_utterance));
   }
 
   /// The final pass in progress, so a second caller waits for the same one.
@@ -550,7 +510,7 @@ class SpeechEngine {
         await _transcribe(clip, pass: pass, dictation: dictation);
     // Sarvam bills by audio: one utterance's length (the live passes while
     // it was spoken are not counted separately).
-    if (_cloud && model == 'server') {
+    if (_cloud) {
       ApiUsage.record(
         ApiService.sarvam,
         feature: dictation ? 'scribe' : 'voice_command',
@@ -580,6 +540,32 @@ class SpeechEngine {
   /// Sarvam's REST endpoint also takes up to 30 s.
   static const _maxWindow = _sampleRate * 30;
 
+  /// Connects to whatever relays speech to Sarvam, signed in. Phones use the
+  /// relay in the cloud with the doctor's own token (asked for while
+  /// connecting); through the API gateway, the gateway signs the stream in.
+  Future<WebSocket> _connect() async {
+    if (ApiGateway.enabled) {
+      return WebSocket.connect(
+        '${ApiGateway.url.replaceFirst(RegExp('^http'), 'ws')}'
+        '/v1/sarvam/stt-stream',
+        headers: {'Authorization': 'Bearer ${await ApiGateway.idToken()}'},
+      ).timeout(const Duration(seconds: 6));
+    }
+    final token = onPhone ? _idToken() : null;
+    final ws = await WebSocket.connect(
+      onPhone ? _relayUrl : 'ws://127.0.0.1:$_streamPort',
+    ).timeout(Duration(seconds: onPhone ? 5 : 2));
+    if (token != null) {
+      final t = await token;
+      if (t == null) {
+        unawaited(ws.close());
+        throw StateError('not signed in');
+      }
+      ws.add(jsonEncode({'type': 'auth', 'token': t}));
+    }
+    return ws;
+  }
+
   /// Streams this utterance to Sarvam through the server's relay: live
   /// partials as it's spoken, and the final soon after [_streamedFinal]
   /// says it ended. Null when the relay can't be reached.
@@ -589,32 +575,18 @@ class SpeechEngine {
     // A stream that fails while nobody waits is not an error to report.
     done.future.ignore();
     _streamFinal = done;
-    // Phones reach Sarvam through the relay in the cloud, signed in with the
-    // doctor's own token (asked for while connecting).
-    // Through the API gateway the gateway signs the stream in instead.
-    final viaGateway = ApiGateway.enabled;
-    final token = onPhone && !viaGateway ? _idToken() : null;
-    final WebSocket ws;
-    try {
-      ws = viaGateway
-          ? await WebSocket.connect(
-              '${ApiGateway.url.replaceFirst(RegExp('^http'), 'ws')}'
-              '/v1/sarvam/stt-stream',
-              headers: {
-                'Authorization': 'Bearer ${await ApiGateway.idToken()}',
-              },
-            ).timeout(const Duration(seconds: 6))
-          : await WebSocket.connect(
-              onPhone ? _relayUrl : 'ws://127.0.0.1:$_streamPort',
-            ).timeout(Duration(seconds: onPhone ? 5 : 2));
-      if (token != null) {
-        final t = await token;
-        if (t == null) {
-          unawaited(ws.close());
-          throw StateError('not signed in');
-        }
-        ws.add(jsonEncode({'type': 'auth', 'token': t}));
+    final spare = _spare;
+    _spare = null;
+    WebSocket? ws;
+    if (spare != null && DateTime.now().difference(spare.at) < _spareLife) {
+      try {
+        ws = await spare.ws;
+      } catch (_) {
+        // Tried again below.
       }
+    }
+    try {
+      ws ??= await _connect();
     } catch (e) {
       debugPrint('[SpeechEngine] stream unavailable: $e');
       return null;
@@ -789,7 +761,7 @@ class SpeechEngine {
   }
 
   /// [pass]: 'fast' (live), 'short' or 'accurate' (final). Only the GPU
-  /// server has more than one model; on-device modes ignore it.
+  /// server has more than one model.
   ///
   /// [dictation]: a consultation, not a command; the server steers the
   /// model with clinical words (and, for Whisper, what was said before).
@@ -797,16 +769,7 @@ class SpeechEngine {
     Float32List samples, {
     required String pass,
     bool dictation = false,
-  }) {
-    if (model == 'server') {
-      return _transcribeOnServer(samples, pass, dictation);
-    }
-    final id = _nextJob++;
-    final done = Completer<(String, int)>();
-    _replies[id] = done;
-    _worker!.send((id, samples));
-    return done.future.then((r) => (_clean(r.$1, keepCase: dictation), r.$2));
-  }
+  }) => _transcribeOnServer(samples, pass, dictation);
 
   Future<(String, int)> _transcribeOnServer(
     Float32List samples,
@@ -850,7 +813,7 @@ class SpeechEngine {
     List<({String id, List<String> phrases})> options,
   ) async {
     // The sentence matcher runs only on the local GPU server.
-    if (model != 'server' || !_serverUp || ApiGateway.enabled) return null;
+    if (!_serverUp || ApiGateway.enabled) return null;
     try {
       final r = await _http
           .post(
@@ -876,17 +839,8 @@ class SpeechEngine {
 
   // ── Phones ─────────────────────────────────────────────────────────
 
-  /// Android and iOS: no speech server. The mic is opened while the island
-  /// is held (or after a tap) and each chunk goes two ways at once:
-  ///  * the fast lane, a small offline model in a background isolate, whose
-  ///    words arrive as `source: 'fast'` partials within a fraction of a
-  ///    second (enough to open a screen);
-  ///  * the Sarvam relay in the cloud ([_relayUrl]), over the same
-  ///    protocol as the clinic PC's relay, whose words arrive as `'accurate'`
-  ///    partials and the final.
-  /// If the relay can't be used, the whole utterance goes to the
-  /// `voiceTranscribe` Cloud Function after release; offline, the fast
-  /// lane's words are the final.
+  /// Phones: the mic streams to the relay, and Sarvam's partials open screens
+  /// while the doctor is still talking; its final words end the utterance.
   static bool get onPhone => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   /// The relay's address, from `--dart-define=VOICE_RELAY_URL=wss://...`.
@@ -897,52 +851,62 @@ class SpeechEngine {
     defaultValue: 'wss://voice-relay-474729174031.asia-south1.run.app',
   );
 
-  /// Upper-case phrases the fast lane should favour: the names of screens
-  /// and places. Set by the voice controller.
-  List<String> hotwords = const [];
-
-  final _fast = FastLane.instance;
-  StreamSubscription<(int, String)>? _fastSub;
   bool _phoneReady = false;
-  int _fastGen = 0;
-  String _fastText = '';
 
   /// The island is still held; false after a tap ([listenOnce]), which ends
   /// at a pause instead.
   bool _phoneHeld = false;
-  bool _phoneOnce = false;
+
+  /// How long a quiet ends the utterance; null while a finger decides.
+  Duration? _phoneEndSilence;
   bool _heardVoice = false;
   StreamSubscription<Uint8List>? _phoneMic;
   Future<void>? _micStopping;
 
-  /// Asks for the mic the first time voice is used, not at launch, and
-  /// starts loading the fast lane's model.
+  /// Why voice could not do what was asked, to show the doctor.
+  Stream<String> get problems => _problems.stream;
+  final _problems = StreamController<String>.broadcast();
+
+  /// Asks for the mic the first time voice is used, not at launch.
   Future<void> _initPhone() async {
     if (!await _recorder.hasPermission()) {
       _initFuture = null; // ask again on the next hold
       throw StateError('Allow the microphone to talk to CruDoc');
     }
-    _fastSub ??= _fast.partials.listen(_onFastPartial);
-    unawaited(_fast.load());
     _phoneReady = true;
   }
 
-  void _onFastPartial((int, String) heard) {
-    if (heard.$1 != _fastGen || !_listening) return;
-    final text = _clean(heard.$2);
-    _fastText = text;
-    if (text.isNotEmpty) {
-      _transcripts.add(VoiceTranscript(text, isFinal: false, source: 'fast'));
+  /// A connection opened ahead of the utterance that will use it.
+  ({Future<WebSocket> ws, DateTime at})? _spare;
+  static const _spareLife = Duration(seconds: 4);
+
+  /// The finger is down and may become a hold: connects now, so the relay is
+  /// there when the doctor speaks. Signs in and nothing more; no audio and no
+  /// names are sent, and it hangs up if no command follows.
+  Future<void> prepare() async {
+    if (!voiceInputSupported || !onPhone || _listening || _spare != null) {
+      return;
     }
+    if (!await AiConsent.granted || _listening || _spare != null) return;
+    final spare = _spare = (ws: _connect(), at: DateTime.now());
+    spare.ws.ignore();
+    Timer(_spareLife, () {
+      if (!identical(_spare, spare)) return; // in use
+      _spare = null;
+      spare.ws.then((ws) => ws.close()).ignore();
+    });
   }
 
   /// [held]: started by a hold, so a release while the mic permission
   /// prompt was up means it shouldn't start at all.
-  Future<void> _beginOnPhone({required bool held}) async {
+  Future<void> _beginOnPhone({required bool held, Duration? endSilence}) async {
     if (_listening || _starting) return;
     _starting = true;
     try {
       await init();
+      if (!await AiConsent.granted) {
+        throw StateError('Turn on AI in Settings > AI assistance to use voice');
+      }
     } finally {
       _starting = false;
     }
@@ -951,14 +915,12 @@ class SpeechEngine {
     _began = DateTime.now();
     _lastVoice = null;
     _heardVoice = false;
-    _phoneOnce = !held;
+    _phoneEndSilence = endSilence;
     _starts.add(null);
     _audio.clear();
     _samples = 0;
-    _fastText = '';
     _listening = true;
     _stream = null;
-    _fastGen = _fast.begin(hotwords);
     if (_relayUrl.isNotEmpty) _streamReady = _openStream(_utterance, false);
     try {
       await _micStopping;
@@ -991,7 +953,6 @@ class SpeechEngine {
     level.value = math.min(1, peak * 3);
     _audio.add(f);
     _samples += f.length;
-    _fast.feed(f);
     if (_stream?.readyState == WebSocket.open) {
       try {
         _stream!.add(bytes);
@@ -1003,8 +964,9 @@ class SpeechEngine {
     final now = DateTime.now();
     // Whatever the hold, an utterance has a limit (Sarvam's, 30 s).
     var over = now.difference(_began ?? now) > const Duration(seconds: 29);
-    if (_phoneOnce) {
-      // A tap: listens until the speaker pauses.
+    final endSilence = _phoneEndSilence;
+    if (endSilence != null) {
+      // Listens until the speaker pauses.
       final rms = f.isEmpty ? 0.0 : math.sqrt(sum / f.length);
       if (rms > math.max(0.012, _noise * 3)) {
         _lastVoice = now;
@@ -1015,7 +977,7 @@ class SpeechEngine {
       over =
           over ||
           (_heardVoice
-              ? now.difference(_lastVoice ?? now) > _endSilence
+              ? now.difference(_lastVoice ?? now) > endSilence
               : now.difference(_began ?? now) > const Duration(seconds: 5));
     }
     if (over) unawaited(_end());
@@ -1029,7 +991,7 @@ class SpeechEngine {
     if (utterance != _utterance) return;
     _listening = false;
     _phoneHeld = false;
-    _phoneOnce = false;
+    _phoneEndSilence = null;
     level.value = 0;
     final mic = _phoneMic;
     _phoneMic = null;
@@ -1045,29 +1007,7 @@ class SpeechEngine {
     _stream = null;
     _streamReady = null;
     _streamFinal = null;
-    // The fast lane finishes its last word while Sarvam finishes the final.
-    final fastEnd = _fast.end();
-    var finished = false;
-    // Its last words, once finished: nothing newer is coming, so a keyword
-    // said last (no later partial to confirm it) can act now.
-    unawaited(
-      fastEnd.then((end) {
-        final text = _clean(end);
-        if (text.isNotEmpty && utterance == _utterance && !finished) {
-          _transcripts.add(
-            VoiceTranscript(
-              text,
-              isFinal: false,
-              source: 'fast',
-              settled: true,
-            ),
-          );
-        }
-      }),
-    );
-
     if (_samples < _sampleRate ~/ 4) {
-      finished = true;
       unawaited(ready?.then((ws) => ws?.close()));
       _transcripts.add(
         const VoiceTranscript('', isFinal: true, source: 'accurate'),
@@ -1076,6 +1016,7 @@ class SpeechEngine {
     }
     final clip = _snapshot(maxSamples: _maxWindow);
     final streamed = await _streamedFinal(ready, done);
+    var failed = false;
     String text;
     int ms;
     if (streamed != null) {
@@ -1085,19 +1026,17 @@ class SpeechEngine {
       final watch = Stopwatch()..start();
       final whole = await _transcribeWhole(clip);
       ms = watch.elapsedMilliseconds;
-      if (whole != null) {
-        text = whole;
-      } else {
-        // Offline: what the fast lane heard is all there is.
-        final fast = _clean(await fastEnd);
-        text = fast.isNotEmpty ? fast : _fastText;
-      }
+      text = whole ?? '';
+      failed = whole == null;
     }
     if (utterance != _utterance) return;
-    finished = true;
     _transcripts.add(
       VoiceTranscript(text, isFinal: true, latencyMs: ms, source: 'accurate'),
     );
+    // After the empty final, which clears what the pill says.
+    if (failed) {
+      _problems.add('Voice needs the internet. Check your connection.');
+    }
   }
 
   /// The fallback when the relay isn't used: the utterance sent to the
@@ -1158,75 +1097,4 @@ class SpeechEngine {
     }
     return out;
   }
-
-  /// On Windows the bundled assets sit next to the exe, so the model is
-  /// read in place instead of being copied out of the asset bundle.
-  static String _modelDir() {
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
-    final dir = p.join(
-      exeDir,
-      'data',
-      'flutter_assets',
-      'assets',
-      'voice',
-      model == 'parakeet' ? 'parakeet' : 'whisper',
-    );
-    if (!Directory(dir).existsSync()) {
-      debugPrint('[SpeechEngine] model folder missing: $dir');
-    }
-    return dir;
-  }
-}
-
-/// Background isolate: owns the recognizer and transcribes each
-/// clip it is sent, replying (job id, text, milliseconds).
-void _workerMain((SendPort, String, String) args) {
-  final (reply, dir, model) = args;
-  final sherpa.OfflineRecognizer recognizer;
-  try {
-    sherpa.initBindings();
-    String f(String name) => p.join(dir, '$model-$name');
-    String g(String name) => p.join(dir, name);
-    recognizer = sherpa.OfflineRecognizer(
-      sherpa.OfflineRecognizerConfig(
-        model: model == 'parakeet'
-            ? sherpa.OfflineModelConfig(
-                transducer: sherpa.OfflineTransducerModelConfig(
-                  encoder: g('encoder.int8.onnx'),
-                  decoder: g('decoder.int8.onnx'),
-                  joiner: g('joiner.int8.onnx'),
-                ),
-                tokens: g('tokens.txt'),
-                modelType: 'nemo_transducer',
-                numThreads: 4,
-              )
-            : sherpa.OfflineModelConfig(
-                whisper: sherpa.OfflineWhisperModelConfig(
-                  encoder: f('encoder.int8.onnx'),
-                  decoder: f('decoder.int8.onnx'),
-                  language: 'en',
-                  task: 'transcribe',
-                ),
-                tokens: f('tokens.txt'),
-                numThreads: 4,
-              ),
-      ),
-    );
-  } catch (e) {
-    reply.send('Speech model failed to load: $e');
-    return;
-  }
-
-  final inbox = ReceivePort();
-  reply.send(inbox.sendPort);
-  inbox.listen((msg) {
-    final (id, samples) = msg as (int, Float32List);
-    final watch = Stopwatch()..start();
-    final stream = recognizer.createStream();
-    stream.acceptWaveform(samples: samples, sampleRate: 16000);
-    recognizer.decode(stream);
-    final text = recognizer.getResult(stream).text;
-    stream.free();
-    reply.send((id, text, watch.elapsedMilliseconds));
-  });
 }

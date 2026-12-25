@@ -318,25 +318,6 @@ jobs:
       # One APK per processor type, so each phone downloads only its own
       # code. x86_64 is left out: only emulators use it (use flutter run).
       # Flutter numbers them abi*1000 + build number (arm 1xxx, arm64 2xxx).
-      # The phone's on-device voice model (sherpa-onnx streaming zipformer
-      # en 2023-06-26, Apache-2.0) is too big for git: fetch the official
-      # release and check it against the files tested locally.
-      - name: Fetch the phone voice model
-        run: |
-          M=sherpa-onnx-streaming-zipformer-en-2023-06-26
-          curl -fsSL -o /tmp/m.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$M.tar.bz2"
-          tar xjf /tmp/m.tar.bz2 -C /tmp
-          D=assets/voice/fast_en
-          cp /tmp/$M/encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx $D/encoder.int8.onnx
-          cp /tmp/$M/joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx $D/joiner.int8.onnx
-          cp /tmp/$M/decoder-epoch-99-avg-1-chunk-16-left-128.onnx $D/decoder.onnx
-          sha256sum -c <<'SUMS'
-          5022b2eca5b19d1bc104fcf33e26bc32604b7df553cd2e1f62e31dc7b05e9c87  assets/voice/fast_en/encoder.int8.onnx
-          abd5e30f3f16fc510605c6029dba33f10e4386bd75c5bdc30cf94076864db10d  assets/voice/fast_en/joiner.int8.onnx
-          85914f840b71110487ece7a30ebd0bd4b8fb5c2623215bba3aa5ab4c138fc591  assets/voice/fast_en/decoder.onnx
-          SUMS
-          rm -rf /tmp/m.tar.bz2 /tmp/$M
-
       - name: Build APKs
         env:
           RUN_NUMBER: ${{ github.run_number }}

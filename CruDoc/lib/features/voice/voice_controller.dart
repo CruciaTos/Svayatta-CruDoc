@@ -268,10 +268,9 @@ class VoiceController {
   VoiceTranscript? _earlyFor;
   EarlyDecision _early = const EarlyDecision(EarlyKind.none);
 
-  /// Quick-lane partials only arrive when the text changes, so a keyword
-  /// said last never gets a second one. 250 ms with nothing newer counts as
-  /// the same words, settled (phone only; the end of the utterance sends the
-  /// same).
+  /// Partials only arrive when the text changes, so a keyword said last never
+  /// gets a second one. 450 ms with nothing newer counts as the same words,
+  /// settled (phone only), so "schedule" opens without waiting for the final.
   Timer? _settle;
 
   /// The accurate final words came: the quick lane has nothing more to say.
@@ -312,8 +311,7 @@ class VoiceController {
   /// Tabs visited by voice, for "go back".
   final _history = <int>[];
 
-  String _gateKey = '';
-  List<String>? _screenHotwords;
+  String? _gateKey;
 
   /// [_patients] for [plainSpeech], built when a sentence first needs it.
   Map<String, String>? _nameSounds;
@@ -341,14 +339,14 @@ class VoiceController {
   void _armSettle(VoiceTranscript t) {
     _settle?.cancel();
     if (!SpeechEngine.onPhone || t.settled || t.isFinal) return;
-    _settle = Timer(const Duration(milliseconds: 250), () {
+    _settle = Timer(const Duration(milliseconds: 450), () {
       if (_utteranceDone) return;
       unawaited(
         onTranscript(
           VoiceTranscript(
             t.text,
             isFinal: false,
-            source: 'fast',
+            source: t.source,
             settled: true,
           ),
         ),
@@ -445,6 +443,9 @@ class VoiceController {
       if (t.isFinal) {
         _utteranceDone = true;
         _settle?.cancel();
+      } else {
+        if (_utteranceDone) return;
+        _armSettle(t);
       }
       await _onAccurateTranscript(t);
     }

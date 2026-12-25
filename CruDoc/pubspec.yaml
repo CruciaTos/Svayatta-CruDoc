@@ -88,7 +88,6 @@ dependencies:
   archive: ^4.0.9
   image: ^4.9.2
   desktop_drop: ^0.8.4
-  sherpa_onnx: ^1.13.8
   # 3D muscle chart (three.js in WebView2 on Windows, WKWebView on iPad).
   flutter_inappwebview: ^6.1.5
   sensors_plus: ^7.1.1
@@ -185,13 +184,6 @@ flutter:
     - assets/dental3d/assets/
     - assets/dental3d/models/
     - assets/dental3d/draco/
-    # Offline speech model for the voice demo (lib/features/voice).
-    # Fast lane on phones: sherpa-onnx streaming zipformer en 20M (int8) that
-    # opens screens at once while Sarvam writes the accurate text; see
-    # assets/voice/fast_en/README.md.
-    - assets/voice/fast_en/
-    # - assets/voice/parakeet/
-    # - assets/voice/whisper/   # uncomment for on-device Whisper (see tool/voice_server/README.md)
 
   fonts:
     # Calm Clinical design font. Bundled (never fetched at runtime) because

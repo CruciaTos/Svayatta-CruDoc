@@ -915,7 +915,7 @@ TileTone _recordTone(CruIconData icon) {
 }
 
 /// One tool tile for phone and tablet, as Home's Quick actions: a rounded
-/// square in the record's colour with a white glyph, the name and then the
+/// white square with a glyph in the record's colour, the name and then the
 /// status under it on the background, and an amber dot when the
 /// record is waiting. With [dock] the short [ChartRecord.dockLabel] is the name and an
 /// empty record reads "New".

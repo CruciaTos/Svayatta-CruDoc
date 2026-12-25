@@ -37,7 +37,8 @@ enum TileTone {
   );
 }
 
-/// A white glyph on its part's colour.
+/// A glyph in its part's colour on a white tile. The thin outline keeps the
+/// tile's shape on a white card.
 class ToneTile extends StatelessWidget {
   const ToneTile({
     super.key,
@@ -51,23 +52,25 @@ class ToneTile extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    alignment: Alignment.center,
-    decoration: ShapeDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [tone.light, tone.deep],
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(
+        color: c.isEvening ? c.inset : CruBrand.white,
+        shape: cruShape(
+          size * CruRadius.iconTile / CruSize.iconTile,
+          side: BorderSide(color: c.cardBorder),
+        ),
       ),
-      shape: cruShape(size * CruRadius.iconTile / CruSize.iconTile),
-    ),
-    child: CruIcon(
-      icon,
-      size: size * 20 / CruSize.iconTile,
-      strokeWidth: 2,
-      color: CruBrand.white,
-    ),
-  );
+      child: CruIcon(
+        icon,
+        size: size * 20 / CruSize.iconTile,
+        strokeWidth: 2,
+        color: c.isEvening ? tone.light : tone.deep,
+      ),
+    );
+  }
 }

@@ -902,7 +902,7 @@ class MobilePatientPhotoCircle extends ConsumerWidget {
   }
 }
 
-/// A white glyph on a tile in its tone's colour.
+/// A glyph in its tone's colour on a white tile.
 class MobileIconTile extends StatelessWidget {
   const MobileIconTile({
     super.key,

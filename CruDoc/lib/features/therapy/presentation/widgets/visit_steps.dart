@@ -14,7 +14,10 @@ import 'package:doctor_management_app/features/therapy/data/physio_flags.dart';
 import 'package:doctor_management_app/features/therapy/data/special_tests.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_assess_models.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
+import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/body_studio_screen.dart';
+import 'package:doctor_management_app/features/therapy/presentation/physio_icons.dart';
+import 'package:doctor_management_app/features/therapy/presentation/posture_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/rom_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/first_assessment_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
@@ -47,6 +50,7 @@ class VisitSteps extends ConsumerWidget {
         romRecs = of(RecKind.physioRom),
         neuroRecs = of(RecKind.physioNeuroScreen),
         testRecs = of(RecKind.physioTestResult),
+        photoRecs = of(RecKind.physioPhotoSet),
         opinions = of(RecKind.physioOpinion),
         sessions = of(RecKind.physioSession);
     // Nothing is called "not done" before it has been looked up.
@@ -57,6 +61,7 @@ class VisitSteps extends ConsumerWidget {
       romRecs,
       neuroRecs,
       testRecs,
+      photoRecs,
       opinions,
       sessions,
     ].contains(null);
@@ -77,9 +82,12 @@ class VisitSteps extends ConsumerWidget {
       tests: testRecs ?? const [],
       rom: romRecs ?? const [],
       neuro: neuroRecs ?? const [],
+      photos: photoRecs ?? const [],
       now: DateTime.now(),
     );
     final refer = ruleOutFirst(facts);
+    final posture = latestPosture(photoRecs ?? const []);
+    final stands = postureNotes(posture.values);
     final said = opinion?.str('text') ?? '';
     final fits = said.isNotEmpty
         ? const <OpinionSuggestion>[]
@@ -193,6 +201,19 @@ class VisitSteps extends ConsumerWidget {
             : null,
         color: c.amberText,
         onTap: canEdit ? () => showScreeningSheet(context, ref, patient) : null,
+      ),
+      _Step(
+        group: 'Examine',
+        title: 'Posture',
+        icon: PhysioIcons.physio,
+        done: posture.isNotEmpty,
+        optional: true,
+        line: posture.isEmpty
+            ? 'How they stand, measured on a photo'
+            : stands.isEmpty
+            ? 'Nothing stands out'
+            : stands.join(', '),
+        onTap: () => openPosture(context, patient),
       ),
       _Step(
         group: 'Examine',

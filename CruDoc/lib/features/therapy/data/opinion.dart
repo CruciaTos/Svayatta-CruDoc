@@ -16,6 +16,7 @@ import 'package:doctor_management_app/features/therapy/data/special_tests.dart';
 import 'package:doctor_management_app/features/therapy/domain/neuro_screen_models.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_assess_models.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
+import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 
 /// Everything recorded about the problem the patient has now.
 class CaseFacts {
@@ -25,6 +26,7 @@ class CaseFacts {
     Iterable<DentalRecord> tests = const [],
     Iterable<DentalRecord> rom = const [],
     Iterable<DentalRecord> neuro = const [],
+    Iterable<DentalRecord> photos = const [],
     required DateTime now,
   }) {
     // Findings of an earlier problem say nothing about this one.
@@ -44,6 +46,7 @@ class CaseFacts {
     for (final n in neuroScreens(neuro.where(current))) {
       if (n.started) _neuro.putIfAbsent(n.region, () => n);
     }
+    _posture = latestPosture(photos.where(current)).values.toList();
   }
 
   final FirstAssessment? story;
@@ -51,6 +54,7 @@ class CaseFacts {
   final _tests = <(String, String), bool>{};
   final _rom = <String, RomAssessment>{};
   final _neuro = <NeuroRegion, NeuroScreen>{};
+  late final List<PostureReading> _posture;
 
   late final Set<BodyZone> zones = {
     for (final p in story?.places ?? const []) p.zone,
@@ -94,6 +98,16 @@ class CaseFacts {
     final n = _neuro[r];
     return n == null || n.testedCount == 0 ? null : n.involvedLevels.isNotEmpty;
   }
+
+  /// Pointed out on a posture photo, on the painful side where it has one.
+  bool posture(String finding) => _posture.any(
+    (r) => postureMeasures(r).any(
+      (m) => m.finding == finding && (m.side == null || _counts(m.side!)),
+    ),
+  );
+
+  /// Everything the posture photos point out, for the physio to read.
+  List<String> get postureLines => postureNotes(_posture);
 
   bool get cordSigns => _neuro.values.any((n) => n.hasUpperMotorConcern);
 
@@ -167,6 +181,18 @@ class AgeClue extends Clue {
       : 'age $from to $to';
 }
 
+/// Seen on a posture photo. It only adds a little to what the story or a test
+/// already says: many people without pain stand the same way. Not seeing it
+/// is not evidence against.
+class PostureClue extends Clue {
+  const PostureClue(this.finding, this.text) : super(1);
+  final String finding;
+  @override
+  final String text;
+  @override
+  bool? on(CaseFacts f) => f.posture(finding) ? true : null;
+}
+
 class HealthClue extends Clue {
   const HealthClue(this.id, this.text) : super(1);
   final String id;
@@ -234,6 +260,7 @@ const List<OpinionPattern> kOpinionPatterns = [
         'study',
       }, 'long hours sitting'),
       StiffClue('neck', 'Rotation', 'stiff neck rotation', 1),
+      PostureClue('forward-head', 'head carried forward on the photo'),
     ],
   ),
   // ------------------------------------------------------------- shoulder
@@ -376,6 +403,7 @@ const List<OpinionPattern> kOpinionPatterns = [
       }, 'shooting or tingling'),
       StoryClue(_q, {'cough'}, 'worse coughing or sneezing'),
       StoryClue(_q, {'sitting', 'bending'}, 'worse sitting or bending'),
+      PostureClue('trunk-side', 'leaning to one side on the photo'),
     ],
   ),
   OpinionPattern(
@@ -412,6 +440,7 @@ const List<OpinionPattern> kOpinionPatterns = [
       }, 'eased by moving or lying down'),
       StoryClue(IntakeQuestion.feels, {'ache', 'stiff'}, 'aching or stiff'),
       TestClue('prone_instability', 1),
+      PostureClue('pelvis', 'hips not level on the photo'),
     ],
   ),
   OpinionPattern(
@@ -442,6 +471,7 @@ const List<OpinionPattern> kOpinionPatterns = [
       TestClue('gaenslen'),
       TestClue('faber', 1),
       StoryClue(_q, {'stairs', 'standing'}, 'worse on stairs or standing'),
+      PostureClue('pelvis', 'hips not level on the photo'),
     ],
   ),
   // ------------------------------------------------------------------ hip
@@ -551,6 +581,7 @@ const List<OpinionPattern> kOpinionPatterns = [
       StoryClue(_q, {'stairs', 'squatting'}, 'worse on stairs or squatting', 2),
       StoryClue(_q, {'sitting', 'running'}, 'worse sitting long or running'),
       AgeClue(to: 45),
+      PostureClue('knee-in', 'knee inwards on the photo'),
     ],
   ),
   OpinionPattern(
@@ -566,6 +597,7 @@ const List<OpinionPattern> kOpinionPatterns = [
       StoryClue(_q, {'walking', 'stairs'}, 'worse walking or on stairs'),
       StoryClue(IntakeQuestion.onset, {'gradual'}, 'came on slowly'),
       StiffClue('knee', 'Flexion', 'little knee bend', 1),
+      PostureClue('knee-out', 'knee outwards on the photo'),
     ],
   ),
   OpinionPattern(
@@ -675,7 +707,9 @@ class OpinionSuggestion {
       fits.any((c) => c is TestClue || c is StiffClue || c is RootClue);
 
   String get strength => !examined
-      ? 'From the story only'
+      ? fits.any((c) => c is PostureClue)
+            ? 'From the story and photos'
+            : 'From the story only'
       : score >= 6
       ? 'Many signs fit'
       : 'Some signs fit';

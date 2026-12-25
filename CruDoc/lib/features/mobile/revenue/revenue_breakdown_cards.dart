@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_payment_mode_sheet.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_breakdown.dart';
@@ -14,17 +15,16 @@ import 'package:doctor_management_app/features/revenue/domain/revenue_models.dar
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-const double _cardHeight = 312;
-const double _carouselViewport = 0.92;
 const double _ringStroke = 7;
 
 String _signedCompact(double amount) => amount < 0
     ? '−${DashFormat.rupeesCompact(amount.abs())}'
     : DashFormat.rupeesCompact(amount);
 
-/// "Breakdown": horizontally swipeable cards for treatments, payment modes,
-/// expenses (with recurring suggestions), and margin. Hides empty cards, and
-/// collapses completely when no card has data.
+/// "Breakdown": cards one under another for payment modes, treatments and
+/// margin, or (on Expenses) where the money went with recurring suggestions.
+/// Each card is as tall as its content. Hides empty cards, and collapses
+/// completely when no card has data.
 class MobileRevenueBreakdown extends ConsumerWidget {
   const MobileRevenueBreakdown({
     super.key,
@@ -65,9 +65,13 @@ class MobileRevenueBreakdown extends ConsumerWidget {
     final showMargin = margin.collected > 0;
 
     final cards = <Widget>[
+      if (!expenses && showModes)
+        _PaymentModeCard(
+          rows: modes,
+          onUnrecorded: () => showPaymentModeFixSheet(context, period),
+        ),
       if (!expenses && showTreatments)
         _TreatmentCard(rows: treatments.take(5).toList()),
-      if (!expenses && showModes) _PaymentModeCard(rows: modes),
       if (expenses && showExpenses)
         _ExpenseCard(
           categories: categories,
@@ -89,66 +93,17 @@ class MobileRevenueBreakdown extends ConsumerWidget {
             onBackground: true,
           ),
           const SizedBox(height: CruSpace.s4),
-          _BreakdownCarousel(cards: cards),
-        ],
-      ),
-    );
-  }
-}
-
-class _BreakdownCarousel extends StatefulWidget {
-  const _BreakdownCarousel({required this.cards});
-
-  final List<Widget> cards;
-
-  @override
-  State<_BreakdownCarousel> createState() => _BreakdownCarouselState();
-}
-
-class _BreakdownCarouselState extends State<_BreakdownCarousel> {
-  late final PageController _controller = PageController(
-    viewportFraction: _carouselViewport,
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.cards.length == 1) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(
-          MobileMetrics.gutter,
-          0,
-          MobileMetrics.gutter,
-          CruSpace.s16,
-        ),
-        child: SizedBox(height: _cardHeight, child: widget.cards.first),
-      );
-    }
-
-    return SizedBox(
-      height: _cardHeight + CruSpace.s16,
-      child: Padding(
-        padding: const EdgeInsets.only(left: MobileMetrics.gutter),
-        child: PageView.builder(
-          controller: _controller,
-          padEnds: false,
-          clipBehavior: Clip.none,
-          itemCount: widget.cards.length,
-          itemBuilder: (context, i) => Padding(
-            padding: EdgeInsets.only(
-              right: i == widget.cards.length - 1
-                  ? MobileMetrics.gutter
-                  : CruSpace.s12,
-              bottom: CruSpace.s16,
+          for (var i = 0; i < cards.length; i++)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                MobileMetrics.gutter,
+                i == 0 ? 0 : CruSpace.s12,
+                MobileMetrics.gutter,
+                0,
+              ),
+              child: cards[i],
             ),
-            child: widget.cards[i],
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -163,28 +118,30 @@ class _BreakdownCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return SizedBox(
-      height: _cardHeight,
-      child: MobileCard(
-        padding: const EdgeInsets.all(CruSpace.s16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: MobileType.groupLabel.tint(c.label)),
-            const SizedBox(height: CruSpace.s12),
-            Expanded(child: child),
-          ],
-        ),
+    return MobileCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: MobileType.groupLabel.tint(c.label)),
+          const SizedBox(height: CruSpace.s12),
+          child,
+        ],
       ),
     );
   }
 }
 
 class _ShareBar extends StatelessWidget {
-  const _ShareBar({required this.share, required this.color});
+  const _ShareBar({
+    required this.share,
+    required this.color,
+    this.height = CruSpace.s4,
+  });
 
   final double share;
   final Color color;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -193,7 +150,7 @@ class _ShareBar extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(CruRadius.full),
       child: SizedBox(
-        height: CruSpace.s4,
+        height: height,
         child: DecoratedBox(
           decoration: BoxDecoration(color: c.inset),
           child: Align(
@@ -296,22 +253,23 @@ class _TreatmentRow extends StatelessWidget {
 }
 
 class _PaymentModeCard extends StatelessWidget {
-  const _PaymentModeCard({required this.rows});
+  const _PaymentModeCard({required this.rows, required this.onUnrecorded});
 
   final List<PaymentModeShare> rows;
 
-  Color _colorFor(CruColors c, PaymentMode? mode) => switch (mode) {
+  /// "Not recorded" was tapped.
+  final VoidCallback onUnrecorded;
+
+  static CruIconData _icon(PaymentMode? mode) => switch (mode) {
+    PaymentMode.cash => CruIcons.rupee,
     PaymentMode.upi ||
     PaymentMode.gpay ||
     PaymentMode.phonepe ||
-    PaymentMode.paytm => mobileTone(c, MobileTone.teal).$2,
-    PaymentMode.cash => mobileTone(c, MobileTone.green).$2,
-    PaymentMode.card => mobileTone(c, MobileTone.indigo).$2,
-    PaymentMode.bankTransfer => mobileTone(c, MobileTone.sky).$2,
-    PaymentMode.cheque => mobileTone(c, MobileTone.slate).$2,
-    PaymentMode.insurance => mobileTone(c, MobileTone.amber).$2,
-    PaymentMode.other => mobileTone(c, MobileTone.sky).$2,
-    null => c.label3,
+    PaymentMode.paytm => CruIcons.qrCode,
+    PaymentMode.bankTransfer => CruIcons.bank,
+    PaymentMode.cheque || PaymentMode.insurance => CruIcons.fileText,
+    PaymentMode.card || PaymentMode.other => CruIcons.wallet,
+    null => CruIcons.help,
   };
 
   @override
@@ -319,64 +277,94 @@ class _PaymentModeCard extends StatelessWidget {
     final c = context.cru;
     return _BreakdownCard(
       title: 'How they paid',
-      // Scrolls: many modes can outgrow the fixed card height.
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                for (var i = 0; i < rows.length; i++)
-                  Expanded(
-                    flex: rows[i].total.round().clamp(1, 1 << 30),
-                    child: Container(
-                      height: CruSpace.s8,
-                      margin: EdgeInsets.only(
-                        right: i == rows.length - 1 ? 0 : CruSpace.s2,
-                      ),
-                      decoration: ShapeDecoration(
-                        color: _colorFor(c, rows[i].mode),
-                        shape: const StadiumBorder(),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: CruSpace.s16),
-            for (var i = 0; i < rows.length; i++) ...[
-              if (i > 0) const SizedBox(height: CruSpace.s8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, r) in rows.indexed) ...[
+            if (i > 0) const SizedBox(height: CruSpace.s16),
+            _row(c, r),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _row(CruColors c, PaymentModeShare r) {
+    final unrecorded = r.mode == null;
+    final percent = '${(r.share * 100).round()}%';
+    final line = Row(
+      children: [
+        MobileIconTile(icon: _icon(r.mode)),
+        const SizedBox(width: CruSpace.s12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Row(
                 children: [
-                  Container(
-                    width: CruSize.smallDot,
-                    height: CruSize.smallDot,
-                    decoration: BoxDecoration(
-                      color: _colorFor(c, rows[i].mode),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: CruSpace.s8),
                   Expanded(
                     child: Text(
-                      rows[i].label,
+                      r.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: MobileType.subhead.tint(
-                        rows[i].mode == null ? c.label2 : c.label,
-                      ),
+                      style: MobileType.callout.tint(c.label),
                     ),
                   ),
                   const SizedBox(width: CruSpace.s8),
                   Text(
-                    '${DashFormat.rupeesCompact(rows[i].total)} · '
-                    '${(rows[i].share * 100).round()}%',
-                    style: MobileType.caption.tabular.tint(c.label2),
+                    DashFormat.rupees(r.total),
+                    style: MobileType.callout.tabular.tint(c.label),
+                  ),
+                ],
+              ),
+              const SizedBox(height: CruSpace.s6),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ShareBar(
+                      share: r.share,
+                      // One blue for every method; grey marks the gap.
+                      color: unrecorded ? c.label3 : c.barActive,
+                      height: CruSpace.s8,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      percent,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      style: MobileType.caption.tabular.tint(c.label2),
+                    ),
                   ),
                 ],
               ),
             ],
-          ],
+          ),
         ),
+        if (unrecorded) ...[
+          const SizedBox(width: CruSpace.s8),
+          CruIcon(
+            CruIcons.chevronRight,
+            size: 16,
+            strokeWidth: 2,
+            color: c.label3,
+          ),
+        ],
+      ],
+    );
+    if (!unrecorded) return line;
+    return CruPressable(
+      onTap: () {
+        MobileHaptics.tap();
+        onUnrecorded();
+      },
+      semanticLabel:
+          'Not recorded, ${DashFormat.rupees(r.total)}, $percent. '
+          'See these payments',
+      builder: (context, _) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: CruSize.actionButton),
+        child: line,
       ),
     );
   }
@@ -398,60 +386,58 @@ class _ExpenseCard extends StatelessWidget {
     final c = context.cru;
     return _BreakdownCard(
       title: 'Where it went',
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < categories.length; i++) ...[
-              if (i > 0) const SizedBox(height: CruSpace.s8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      categories[i].label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: MobileType.subhead.tint(
-                        categories[i].category == null ? c.label2 : c.label,
-                      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < categories.length; i++) ...[
+            if (i > 0) const SizedBox(height: CruSpace.s8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    categories[i].label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MobileType.subhead.tint(
+                      categories[i].category == null ? c.label2 : c.label,
                     ),
                   ),
-                  const SizedBox(width: CruSpace.s8),
-                  Text(
-                    DashFormat.rupeesCompact(categories[i].total),
-                    style: MobileType.caption.tabular.tint(c.label2),
-                  ),
-                ],
-              ),
-              const SizedBox(height: CruSpace.s4),
-              _ShareBar(
-                share: categories[i].share,
-                color: categories[i].category == null ? c.label3 : c.label2,
-              ),
-            ],
-            if (suggestions.isNotEmpty) ...[
-              if (categories.isNotEmpty) ...[
-                const SizedBox(height: CruSpace.s12),
-                const CruSeparator(),
-                const SizedBox(height: CruSpace.s10),
-              ],
-              Text(
-                'Repeat from recent months',
-                style: MobileType.micro.tint(c.label3),
-              ),
-              const SizedBox(height: CruSpace.s6),
-              for (var i = 0; i < suggestions.length; i++) ...[
-                if (i > 0) const SizedBox(height: CruSpace.s6),
-                _RecurringRow(
-                  suggestion: suggestions[i],
-                  onAdd: onAddRecurring == null
-                      ? null
-                      : () => onAddRecurring!(suggestions[i]),
+                ),
+                const SizedBox(width: CruSpace.s8),
+                Text(
+                  DashFormat.rupeesCompact(categories[i].total),
+                  style: MobileType.caption.tabular.tint(c.label2),
                 ),
               ],
+            ),
+            const SizedBox(height: CruSpace.s4),
+            _ShareBar(
+              share: categories[i].share,
+              color: categories[i].category == null ? c.label3 : c.label2,
+            ),
+          ],
+          if (suggestions.isNotEmpty) ...[
+            if (categories.isNotEmpty) ...[
+              const SizedBox(height: CruSpace.s12),
+              const CruSeparator(),
+              const SizedBox(height: CruSpace.s10),
+            ],
+            Text(
+              'Repeat from recent months',
+              style: MobileType.micro.tint(c.label3),
+            ),
+            const SizedBox(height: CruSpace.s6),
+            for (var i = 0; i < suggestions.length; i++) ...[
+              if (i > 0) const SizedBox(height: CruSpace.s6),
+              _RecurringRow(
+                suggestion: suggestions[i],
+                onAdd: onAddRecurring == null
+                    ? null
+                    : () => onAddRecurring!(suggestions[i]),
+              ),
             ],
           ],
-        ),
+        ],
       ),
     );
   }

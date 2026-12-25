@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
 import 'package:doctor_management_app/core/services/route_service.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/appointments/presentation/home_visit/home_visit_drive.dart';
 import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_map_backdrop.dart';
 import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_place.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
@@ -99,14 +100,15 @@ Future<void> openHomeVisitTrip(
   required String name,
   Patient? patient,
   String? mapsUrl,
+  ThemeData? theme,
 }) {
-  final theme = Theme.of(context);
+  final look = theme ?? Theme.of(context);
   return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
       transitionDuration: CruMotion.of(context, _grow),
       reverseTransitionDuration: CruMotion.of(context, _grow),
       pageBuilder: (_, animation, _) => Theme(
-        data: theme,
+        data: look,
         child: _GrowingTrip(
           animation: animation,
           visit: visit,
@@ -465,8 +467,6 @@ class _Green extends StatelessWidget {
   }
 }
 
-enum _Here { finding, found, off, refused }
-
 /// The way to a home visit: the road there from where the phone is, how long
 /// is left, then arriving and starting the treatment. Opening it for a booked
 /// visit sets off.
@@ -498,14 +498,6 @@ class HomeVisitTripScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
-  /// Off the road by more than this, the drive is asked for again.
-  static const _offRoad = 120.0;
-
-  /// Each ask is billed: never closer together than [_askGap], and for fresh
-  /// traffic only every [_askAgain].
-  static const _askGap = Duration(seconds: 30);
-  static const _askAgain = Duration(minutes: 5);
-
   double _panelHeight = 260;
 
   /// The map is drawn, so the green can melt off it.
@@ -515,18 +507,14 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
   /// map stalls the screen for a moment, and asking for location covers it.
   bool _mapWanted = false;
   GoogleMapController? _map;
-  StreamSubscription<Position>? _moves;
-  Timer? _minute;
 
-  LatLng? _home;
-  bool _looked = false;
-  LatLng? _me;
-  double _heading = 0;
-  _Here _here = _Here.finding;
-  DriveRoute? _route;
-  bool _asking = false;
-  bool _noRoute = false;
-  DateTime? _askedAt;
+  /// It goes on without this screen, for the card in the notification shade.
+  late final _drive = ref.read(homeVisitDriveProvider);
+  int _routes = 0;
+
+  LatLng? get _home => _drive.home;
+  LatLng? get _me => _drive.me;
+  Here get _here => _drive.here;
 
   /// The map keeps the phone in the middle, turned the way it drives.
   bool _follow = false;
@@ -536,9 +524,7 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
   @override
   void initState() {
     super.initState();
-    _minute = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
+    _drive.addListener(_onDrive);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_stage(ref.read(todaysQueueProvider).value) == VisitStage.booked) {
@@ -549,8 +535,8 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
 
   @override
   void dispose() {
-    _minute?.cancel();
-    unawaited(_moves?.cancel());
+    _drive.removeListener(_onDrive);
+    _drive.close(this);
     super.dispose();
   }
 
@@ -580,57 +566,46 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
     }
   }
 
-  Future<void> _findHome() async {
-    final at = await ref.read(
-      visitPointProvider(visitPlaceOf(widget.visit)).future,
+  void _start() {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final theme = Theme.of(context);
+    final (visit, name) = (widget.visit, widget.name);
+    final (patient, mapsUrl) = (widget.patient, widget.mapsUrl);
+    _drive.open(
+      this,
+      visit,
+      name: name,
+      mapsUrl: mapsUrl,
+      reopen: () {
+        if (!navigator.mounted) return;
+        unawaited(
+          openHomeVisitTrip(
+            navigator.context,
+            visit: visit,
+            name: name,
+            patient: patient,
+            mapsUrl: mapsUrl,
+            theme: theme,
+          ),
+        );
+      },
     );
-    if (!mounted) return;
-    setState(() {
-      _looked = true;
-      _home = at;
-    });
-    if (at == null) return;
-    _update();
+    _onDrive();
   }
 
-  Future<void> _watchHere() async {
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        if (mounted) setState(() => _here = _Here.off);
-        return;
+  void _onDrive() {
+    if (!mounted) return;
+    setState(() {
+      if (_routes != _drive.routes) {
+        _routes = _drive.routes;
+        if (!_follow) _framed = false;
       }
-      var p = await Geolocator.checkPermission();
-      if (p == LocationPermission.denied) {
-        p = await Geolocator.requestPermission();
-      }
-      if (!mounted) return;
-      if (p != LocationPermission.always &&
-          p != LocationPermission.whileInUse) {
-        setState(() => _here = _Here.refused);
-        return;
-      }
-      setState(() => _here = _Here.finding);
-      await _moves?.cancel();
-      if (!mounted) return;
-      _moves =
-          Geolocator.getPositionStream(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              distanceFilter: 10,
-            ),
-          ).listen(
-            _onMove,
-            onError: (_) {
-              if (mounted && _me == null) setState(() => _here = _Here.off);
-            },
-          );
-    } catch (_) {
-      if (mounted) setState(() => _here = _Here.off);
-    }
+    });
+    _aim();
   }
 
   Future<void> _turnOnLocation() async {
-    final refused = _here == _Here.refused;
+    final refused = _here == Here.refused;
     await (refused
         ? Geolocator.openAppSettings()
         : Geolocator.openLocationSettings());
@@ -640,57 +615,9 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
     back = AppLifecycleListener(
       onResume: () {
         back.dispose();
-        if (mounted) unawaited(_watchHere());
+        if (mounted) unawaited(_drive.watch());
       },
     );
-  }
-
-  void _onMove(Position p) {
-    if (!mounted) return;
-    setState(() {
-      _me = LatLng(p.latitude, p.longitude);
-      _here = _Here.found;
-      // A phone lying still has no heading worth turning the map for.
-      if (p.speed > 1.5) _heading = p.heading;
-    });
-    _update();
-  }
-
-  /// Asks for the drive when it is needed, and keeps the camera right.
-  void _update() {
-    final me = _me, home = _home;
-    if (me == null || home == null) return;
-    final since = _askedAt == null
-        ? null
-        : DateTime.now().difference(_askedAt!);
-    final due =
-        since == null ||
-        since > _askGap &&
-            (_route == null ||
-                since > _askAgain ||
-                _route!.from(me).offRoad > _offRoad);
-    if (due && !_asking && _driving) unawaited(_ask(me, home));
-    _aim();
-  }
-
-  bool get _driving {
-    final s = _stage(ref.read(todaysQueueProvider).value);
-    return s == VisitStage.booked || s == VisitStage.onTheWay;
-  }
-
-  Future<void> _ask(LatLng me, LatLng home) async {
-    _asking = true;
-    _askedAt = DateTime.now();
-    final r = await RouteService.drive(me, home);
-    _asking = false;
-    if (!mounted) return;
-    setState(() {
-      // A failed refresh keeps the road already drawn.
-      _route = r ?? _route;
-      _noRoute = _route == null;
-      if (r != null && !_follow) _framed = false;
-    });
-    _aim();
   }
 
   void _aim() {
@@ -701,7 +628,7 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
       unawaited(
         map.animateCamera(
           CameraUpdate.newCameraPosition(
-            CameraPosition(target: me, zoom: 17, tilt: 45, bearing: _heading),
+            CameraPosition(target: me, zoom: 17, tilt: 45, bearing: _drive.heading),
           ),
         ),
       );
@@ -709,7 +636,7 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
     }
     if (_framed) return;
     _framed = true;
-    final points = [home, ?me, ...?_route?.points];
+    final points = [home, ?me, ...?_drive.route?.points];
     if (points.length == 1) {
       unawaited(map.animateCamera(CameraUpdate.newLatLngZoom(home, 15)));
       return;
@@ -731,12 +658,7 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
 
   /// Google Maps itself, for spoken turn-by-turn directions.
   Future<void> _directions() async {
-    final home = _home;
-    final url = home != null
-        ? 'https://www.google.com/maps/dir/?api=1'
-              '&destination=${home.latitude},${home.longitude}'
-              '&travelmode=driving'
-        : widget.mapsUrl;
+    final url = _drive.directionsUrl;
     final opened =
         url != null &&
         await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -760,12 +682,6 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
     _aim();
   }
 
-  static String _far(int meters) => meters < 950
-      ? '${(meters / 50).ceil() * 50} m'
-      : '${(meters / 1000).toStringAsFixed(1)} km';
-
-  static int _minutes(Duration d) => math.max(1, (d.inSeconds / 60).round());
-
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -781,11 +697,7 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
     final stage = _stage(today);
     final driving = stage == VisitStage.booked || stage == VisitStage.onTheWay;
     final me = _me;
-    final left = !driving
-        ? null
-        : me == null
-        ? _route
-        : _route?.from(me).left;
+    final left = driving ? _drive.left : null;
     final top = MediaQuery.paddingOf(context).top;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _measurePanel();
@@ -795,8 +707,7 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
       _mapWanted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        unawaited(_findHome());
-        unawaited(_watchHere());
+        _start();
       });
     }
     final screen = MediaQuery.sizeOf(context);
@@ -842,7 +753,7 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
                               jointType: JointType.round,
                             ),
                         },
-                        myLocationEnabled: _here == _Here.found,
+                        myLocationEnabled: _here == Here.found,
                         myLocationButtonEnabled: false,
                         trafficEnabled: driving,
                         zoomControlsEnabled: false,
@@ -975,18 +886,18 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
         ? (null, _travelled(token))
         : left != null
         ? (
-            DashFormat.minutes(_minutes(left.duration)),
-            '${_far(left.meters)} · there by '
+            DashFormat.minutes(wholeMinutes(left.duration)),
+            '${farText(left.meters)} · there by '
                 '${DashFormat.time(DateTime.now().add(left.duration))}',
           )
         : switch (_here) {
-            _Here.off ||
-            _Here.refused => ('Location is off', 'Turn it on to see the way.'),
-            _ when _looked && _home == null => (
+            Here.off ||
+            Here.refused => ('Location is off', 'Turn it on to see the way.'),
+            _ when _drive.looked && _home == null => (
               'Not on the map',
               'This visit has no place Google can find.',
             ),
-            _ when _noRoute => (
+            _ when _drive.noRoute => (
               'No route to show',
               'Google Maps can still take you there.',
             ),
@@ -1037,7 +948,7 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
         if (driving) ...[
           Row(
             children: [
-              if (_here == _Here.off || _here == _Here.refused)
+              if (_here == Here.off || _here == Here.refused)
                 Expanded(
                   child: MobileInkButton(
                     label: 'Turn on location',
@@ -1090,6 +1001,6 @@ class _HomeVisitTripScreenState extends ConsumerState<HomeVisitTripScreen> {
 
   static String? _travelled(QueueEntry? token) {
     final d = visitTimes(token).travel;
-    return d == null ? null : 'Travel ${DashFormat.minutes(_minutes(d))}';
+    return d == null ? null : 'Travel ${DashFormat.minutes(wholeMinutes(d))}';
   }
 }

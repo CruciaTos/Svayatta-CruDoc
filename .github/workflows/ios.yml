@@ -115,7 +115,9 @@ jobs:
 
   simulator:
     name: Launch on iOS Simulator
-    runs-on: macos-latest
+    # Intel, not macos-latest: the ML Kit text-recognition pods have no arm64
+    # simulator build, so linking fails on Apple-chip runners.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: CruDoc
@@ -161,6 +163,11 @@ jobs:
 
       - run: flutter pub get
 
+      # Build only the Intel slice, so the app and the ML Kit pods match.
+      # CI-only: nothing changes in the committed Xcode project.
+      - name: Limit the simulator build to x86_64
+        run: echo 'EXCLUDED_ARCHS[sdk=iphonesimulator*] = i386 arm64' >> ios/Flutter/Debug.xcconfig
+
       # Simulator builds need no signing at all.
       - name: Build for simulator
         run: flutter build ios --simulator --debug
@@ -179,7 +186,7 @@ jobs:
           UDID='${{ steps.sim.outputs.udid }}'
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch --console-pty "$UDID" com.crudoc.app 2>&1 | tee launch.log &
-          sleep 45
+          sleep 90
 
       - name: Screenshot what it looks like
         run: |

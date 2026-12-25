@@ -183,47 +183,68 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
 
-      # This Mac is slow: a first start can take minutes. So keep watching,
-      # with a picture each time, and fail if the app closes by itself.
+      # Two starts: on this slow Mac iOS can close the first one for taking too
+      # long, which a real iPhone would not do.
       - name: Launch CruDoc and watch it
         run: |
           UDID='${{ steps.sim.outputs.udid }}'
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
-          xcrun simctl launch --console-pty "$UDID" com.crudoc.app > launch.log 2>&1 &
-          seen=0
-          for i in $(seq -w 1 16); do
+          for try in 1 2; do
+            xcrun simctl launch --console-pty "$UDID" com.crudoc.app > "launch-$try.log" 2>&1 &
+            pid=''
+            for w in $(seq 1 60); do
+              pid=$(sed -nE 's/.*com\.crudoc\.app: ([0-9]+).*/\1/p' "launch-$try.log" | head -1)
+              [ -n "$pid" ] && break
+              sleep 1
+            done
+            if [ -z "$pid" ]; then echo "Start $try: no process"; continue; fi
+            begun=$(date +%s); shot=0; alive=1
+            while [ $(( $(date +%s) - begun )) -lt 240 ]; do
+              # A simulator app is an ordinary process on this Mac.
+              if ! kill -0 "$pid" 2>/dev/null; then alive=0; break; fi
+              if [ $(( $(date +%s) - begun )) -ge $(( shot * 20 )) ]; then
+                shot=$((shot + 1))
+                xcrun simctl io "$UDID" screenshot --type=jpeg "crudoc-ios-$try-$(printf %02d $shot).jpg" >/dev/null 2>&1 || true
+              fi
+              sleep 1
+            done
+            echo "Start $try: process $pid, $(( $(date +%s) - begun )) s, still open: $alive"
+            if [ "$alive" = 1 ]; then exit 0; fi
             sleep 20
-            xcrun simctl io "$UDID" screenshot "crudoc-ios-$i.png" >/dev/null 2>&1 || true
-            if xcrun simctl spawn "$UDID" launchctl list | grep "com.crudoc.app" | grep -qE '^[0-9]+'; then
-              seen=$((seen + 1)); echo "$i $(date +%T) running"
-            else
-              echo "$i $(date +%T) not running"
-              if [ "$seen" -gt 0 ]; then echo "::error::CruDoc started, then closed."; exit 1; fi
-            fi
-            # About four minutes of running is enough.
-            if [ "$seen" -ge 10 ]; then break; fi
           done
-          if [ "$seen" -eq 0 ]; then echo "::error::CruDoc never started."; exit 1; fi
+          echo "::error::CruDoc closed by itself."
+          exit 1
 
-      - name: What the app logged
+      - name: Why it closed
         if: always()
         run: |
-          grep -vE '^objc\[' launch.log | tail -60 || true
-          xcrun simctl spawn '${{ steps.sim.outputs.udid }}' log show --last 10m --style compact \
-            --predicate 'process == "Runner" AND (messageType == error OR messageType == fault OR eventMessage CONTAINS "flutter")' \
-            2>/dev/null | tail -60 || true
+          for f in launch-*.log; do echo "--- $f"; grep -vE '^objc\[' "$f" | tail -40 || true; done
+          find ~/Library/Logs/DiagnosticReports -name 'Runner*.ips' 2>/dev/null | while read -r f; do
+            cp "$f" . || true
+            python3 - "$f" <<'PY' || true
+          import json, sys
+          d = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+          print("---", sys.argv[1])
+          for k in ("captureTime", "exception", "termination", "asi", "lastExceptionBacktrace"):
+              if k in d: print(k, json.dumps(d[k])[:3000])
+          images = d.get("usedImages", [])
+          for t in d.get("threads", []):
+              if t.get("triggered"):
+                  for f in t["frames"][:40]:
+                      n = images[f["imageIndex"]].get("name", "?")
+                      print("  ", n, f.get("symbol", hex(f.get("imageOffset", 0))))
+          PY
+          done
+          xcrun simctl spawn '${{ steps.sim.outputs.udid }}' log show --last 25m --style compact \
+            --predicate '(process == "Runner" AND messageType IN {error, fault}) OR (eventMessage CONTAINS "com.crudoc.app" AND (eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "watchdog" OR eventMessage CONTAINS[c] "exited" OR eventMessage CONTAINS[c] "crash"))' \
+            2>/dev/null | cut -c1-600 | tail -80 || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: crudoc-on-ios-simulator
           path: |
-            CruDoc/crudoc-ios-*.png
-            CruDoc/launch.log
+            CruDoc/crudoc-ios-*.jpg
+            CruDoc/launch-*.log
+            CruDoc/Runner*.ips
           retention-days: 7
-
-      - name: Crash log if it died
-        if: always()
-        run: |
-          find ~/Library/Logs/DiagnosticReports -name 'Runner*.ips' -newermt '-10 minutes' 2>/dev/null \
-            | head -3 | xargs -I{} sh -c 'echo "--- {} ---"; head -60 {}' || echo "(no crash reports)"

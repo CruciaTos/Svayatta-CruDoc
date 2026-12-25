@@ -30,12 +30,102 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// closes until it comes back.
 final bodyStudioOpen = ValueNotifier(false);
 
-/// Opens the full-screen 3D body, on [visitId]'s session or today's.
+/// How long the card takes to grow into the full screen.
+const bodyGrowTime = Duration(milliseconds: 500);
+
+/// The same curve as studio.js, so the body and its frame move as one.
+const _growCurve = Cubic(0.32, 0.72, 0, 1);
+
+/// What the card in the patient's page lends to the full screen: its live
+/// body, and where to put it back.
+class BodyCardHandover {
+  const BodyCardHandover({
+    required this.body,
+    required this.viewKey,
+    required this.boxKey,
+    required this.saved,
+    required this.time,
+    required this.padTop,
+    required this.padBottom,
+    required this.whole,
+    required this.beside,
+    required this.controls,
+  });
+
+  final BodyController body;
+  final GlobalKey viewKey;
+
+  /// The part of the card the body fills.
+  final GlobalKey boxKey;
+
+  /// Done when the card's last change is stored.
+  final Future<void> saved;
+  final Duration time;
+  final double padTop;
+  final double padBottom;
+
+  /// The page has the full screen's size in the card too.
+  final bool whole;
+
+  /// The rest of the card is beside the body, not under it.
+  final bool beside;
+
+  /// The card's name and buttons, which fade as it grows.
+  final WidgetBuilder controls;
+}
+
+/// The bar over the 3D body on a PC or tablet.
+const double _barHeight = 52;
+
+bool _phoneStage(Size size) => size.width <= 820 || size.height <= 500;
+
+/// Where the 3D body sits in the full screen, in the navigator's own space.
+Rect? bodyStageRect(BuildContext context) {
+  final box =
+      Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+  if (box == null || !box.hasSize) return null;
+  return _stageRect(
+    box.size,
+    MediaQuery.sizeOf(context),
+    MediaQuery.paddingOf(context),
+  );
+}
+
+Rect _stageRect(Size space, Size window, EdgeInsets pad) => _phoneStage(window)
+    ? Offset.zero & space
+    : Rect.fromLTRB(
+        pad.left,
+        pad.top + _barHeight,
+        space.width - pad.right,
+        space.height - pad.bottom,
+      );
+
+/// Opens the full-screen 3D body, on [visitId]'s session or today's. With
+/// [card], that card grows into it and goes back into itself.
 Future<void> openBodyStudio(
   BuildContext context,
   Patient patient, {
   String? visitId,
+  BodyCardHandover? card,
 }) async {
+  if (card != null) {
+    final theme = Theme.of(context);
+    bodyStudioOpen.value = true;
+    await Navigator.of(context).push(
+      _BodyGrowRoute(
+        card: card,
+        page: Theme(
+          data: theme,
+          child: BodyStudioScreen(
+            patient: patient,
+            visitId: visitId,
+            card: card,
+          ),
+        ),
+      ),
+    );
+    return;
+  }
   bodyStudioOpen.value = true;
   try {
     await Navigator.of(context).push(
@@ -51,26 +141,128 @@ Future<void> openBodyStudio(
   }
 }
 
+/// The patient's page stays behind until the card has grown over it.
+///
+/// Not a [PageRoute]: those are hidden for their first frame, to look for
+/// heroes, and the body would be gone from the screen for that frame.
+class _BodyGrowRoute extends ModalRoute<void> {
+  _BodyGrowRoute({required this.card, required this.page});
+
+  final BodyCardHandover card;
+  final Widget page;
+
+  bool _gone = false;
+
+  @override
+  bool get opaque => true;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Duration get transitionDuration => card.time;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => page;
+
+  @override
+  void install() {
+    super.install();
+    // In the same frame as this page goes, the card has its body back.
+    controller!.addStatusListener((s) {
+      if (s == AnimationStatus.dismissed) bodyStudioOpen.value = false;
+    });
+  }
+
+  @override
+  TickerFuture didPush() {
+    final pushed = super.didPush();
+    if (card.time > Duration.zero) {
+      // Still, until the 3D page has the whole screen and moves too.
+      controller!.stop();
+      unawaited(
+        card.body.grown.then((_) {
+          if (isActive && controller?.status == AnimationStatus.forward) {
+            controller!.forward();
+          }
+        }),
+      );
+    }
+    return pushed;
+  }
+
+  @override
+  bool didPop(void result) {
+    final popped = super.didPop(result);
+    final at = controller!;
+    if (popped && card.time > Duration.zero && at.value > 0) {
+      // Still, until the 3D page goes back too.
+      at.stop();
+      unawaited(
+        card.body.shrinking.then((_) {
+          if (!_gone) at.reverse();
+        }),
+      );
+    }
+    return popped;
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+    // Taken away without going back, as when the app signs out.
+    if (bodyStudioOpen.value) {
+      scheduleMicrotask(() => bodyStudioOpen.value = false);
+    }
+  }
+}
+
 /// The full-screen 3D body. The physio charts what is wrong, and gives the
 /// exercises and treatments of one session. Every change saves at once.
 class BodyStudioScreen extends ConsumerStatefulWidget {
-  const BodyStudioScreen({super.key, required this.patient, this.visitId});
+  const BodyStudioScreen({
+    super.key,
+    required this.patient,
+    this.visitId,
+    this.card,
+  });
 
   final Patient patient;
   final String? visitId;
+  final BodyCardHandover? card;
 
   @override
   ConsumerState<BodyStudioScreen> createState() => _BodyStudioScreenState();
 }
 
 class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
-  final _body = BodyController();
+  late final BodyController _body = widget.card?.body ?? BodyController();
   late final BodySessionBook _book;
   late final SupplyStore _supplies = ref.read(supplyStoreProvider);
   late String? _key = widget.visitId;
   late HealthCheck _health;
   bool _loaded = false;
   (bool, EdgeInsets)? _frame;
+
+  /// 0 in the card, 1 in the full screen.
+  Animation<double> _grow = kAlwaysCompleteAnimation;
+  Animation<double>? _route;
+  Rect? _from, _shown;
+  bool _left = false;
 
   @override
   void initState() {
@@ -96,9 +288,64 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context)?.animation;
+    if (widget.card == null || route == null || route == _route) return;
+    _route?.removeStatusListener(_onRoute);
+    _route = route..addStatusListener(_onRoute);
+    _grow = CurvedAnimation(
+      parent: route,
+      curve: _growCurve,
+      reverseCurve: _growCurve.flipped,
+    );
+  }
+
+  /// Going back: the body turns to the chart and shrinks with the frame.
+  void _onRoute(AnimationStatus s) {
+    final card = widget.card!;
+    if (_left ||
+        s != AnimationStatus.reverse && s != AnimationStatus.dismissed) {
+      return;
+    }
+    _left = true;
+    _body.onPage = null;
+    if (_loaded && _session.key != _book.today.key) {
+      _body.call('findings', [
+        for (final f in _book.findings(_book.today)) f.toJson(),
+      ]);
+    }
+    final box = card.boxKey.currentContext?.findRenderObject() as RenderBox?;
+    final stage = bodyStageRect(context);
+    if (box == null || !box.hasSize || stage == null) return;
+    final mini = {
+      't': card.padTop,
+      'b': card.padBottom,
+      if (card.whole) ...{
+        'w': box.size.width / stage.width,
+        'h': box.size.height / stage.height,
+      },
+    };
+    _body.shrink({
+      ...mini,
+      'w': box.size.width / stage.width,
+      'h': box.size.height / stage.height,
+      'ms': card.time.inMilliseconds,
+      'whole': card.whole,
+    });
+    _body.keep('mini', mini);
+  }
+
+  @override
   void dispose() {
     unawaited(_changes.cancel());
-    _body.dispose();
+    _route?.removeStatusListener(_onRoute);
+    if (_grow case final CurvedAnimation g) g.dispose();
+    if (widget.card == null) {
+      _body.dispose();
+    } else if (_body.onPage == _onPage) {
+      _body.onPage = null;
+    }
     super.dispose();
   }
 
@@ -113,6 +360,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       });
 
   Future<void> _load() async {
+    await widget.card?.saved;
     await _book.load();
     if (!mounted) return;
     _health = await readHealthCheck(ref, widget.patient);
@@ -353,7 +601,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
     }
     // The page's own phone layout starts at the same sizes (studio.css).
     final size = MediaQuery.sizeOf(context);
-    final phone = size.width <= 820 || size.height <= 500;
+    final phone = _phoneStage(size);
     final pad = MediaQuery.paddingOf(context);
     if (_frame != (phone, pad)) {
       _frame = (phone, pad);
@@ -366,9 +614,14 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       });
     }
 
-    final view = _loaded
+    final card = widget.card;
+    final view = card != null
+        ? BodyView(key: card.viewKey, controller: _body, studio: true)
+        : _loaded
         ? BodyView(controller: _body, studio: true)
         : ColoredBox(color: c.inset);
+
+    if (card != null) return _growing(context, card, phone, pad, view);
 
     if (phone) {
       return Scaffold(
@@ -406,48 +659,177 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                CruSpace.s8,
-                CruSpace.s4,
-                CruSpace.s16,
-                CruSpace.s4,
-              ),
-              child: Row(
-                children: [
-                  _back(context),
-                  const SizedBox(width: CruSpace.s8),
-                  Expanded(
-                    child: Text(
-                      '3D body · ${widget.patient.fullName}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: CruType.headline.tint(c.label),
-                    ),
-                  ),
-                  if (_loaded && _canEdit && !_session.isEmpty) ...[
-                    CruCapsuleButton(
-                      label: 'Send',
-                      semanticLabel: 'Send this session to the patient',
-                      icon: CruIcons.send,
-                      onPressed: _send,
-                    ),
-                    const SizedBox(width: CruSpace.s8),
-                  ],
-                  if (_loaded)
-                    _SessionMenu(
-                      sessions: _book.sessions,
-                      selected: _session,
-                      onSelected: _choose,
-                    ),
-                ],
-              ),
-            ),
+            _bar(context),
             Expanded(child: view),
           ],
         ),
       ),
     );
+  }
+
+  Widget _bar(BuildContext context) {
+    final c = context.cru;
+    return SizedBox(
+      height: _barHeight,
+      child: Padding(
+        padding: const EdgeInsets.only(left: CruSpace.s8, right: CruSpace.s16),
+        child: Row(
+          children: [
+            _back(context),
+            const SizedBox(width: CruSpace.s8),
+            Expanded(
+              child: Text(
+                '3D body · ${widget.patient.fullName}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CruType.headline.tint(c.label),
+              ),
+            ),
+            if (_loaded && _canEdit && !_session.isEmpty) ...[
+              CruCapsuleButton(
+                label: 'Send',
+                semanticLabel: 'Send this session to the patient',
+                icon: CruIcons.send,
+                onPressed: _send,
+              ),
+              const SizedBox(width: CruSpace.s8),
+            ],
+            if (_loaded)
+              _SessionMenu(
+                sessions: _book.sessions,
+                selected: _session,
+                onSelected: _choose,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The card's frame grows from where it is in the patient's page to the
+  /// whole stage, and the page in it moves from the card's corner to the
+  /// stage's. studio.js grows the body inside it.
+  Widget _growing(
+    BuildContext context,
+    BodyCardHandover card,
+    bool phone,
+    EdgeInsets pad,
+    Widget view,
+  ) {
+    final c = context.cru;
+    return Material(
+      type: MaterialType.transparency,
+      child: LayoutBuilder(
+        builder: (context, space) => AnimatedBuilder(
+          animation: _grow,
+          builder: (context, _) {
+            final stage = _stageRect(
+              space.biggest,
+              MediaQuery.sizeOf(context),
+              pad,
+            );
+            final k = _grow.value;
+            if (k < 1) _findCard(card);
+            final from = _from ?? stage, shown = _shown ?? stage;
+            final corner = Offset.lerp(from.topLeft, stage.topLeft, k)!;
+            final box = corner & Size.lerp(from.size, stage.size, k)!;
+            final clip = Rect.lerp(shown, stage, k)!;
+            // The rest of the screen comes in over the last part.
+            final rest = ((k - 0.5) / 0.5).clamp(0.0, 1.0);
+            final own = (1 - k / 0.3).clamp(0.0, 1.0);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (!phone) ...[
+                  Opacity(
+                    opacity: rest,
+                    child: ColoredBox(color: c.canvas),
+                  ),
+                  Positioned(
+                    left: pad.left,
+                    right: pad.right,
+                    top: pad.top,
+                    child: Opacity(opacity: rest, child: _bar(context)),
+                  ),
+                ],
+                Positioned.fromRect(
+                  rect: clip,
+                  child: ClipPath(
+                    clipper: ShapeBorderClipper(
+                      shape: _frameShape(k, card.beside),
+                    ),
+                    clipBehavior: k < 1 ? Clip.antiAlias : Clip.none,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fromRect(
+                          rect: (corner - clip.topLeft) & stage.size,
+                          child: IgnorePointer(ignoring: k < 1, child: view),
+                        ),
+                        if (own > 0)
+                          Positioned.fromRect(
+                            rect: box.shift(-clip.topLeft),
+                            child: IgnorePointer(
+                              child: ExcludeSemantics(
+                                child: Opacity(
+                                  opacity: own,
+                                  child: card.controls(context),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Rounded where the card is. The corners that meet the rest of the card are
+  /// only rounded while they are away from it.
+  static ShapeBorder _frameShape(double k, bool beside) {
+    final card = Radius.circular(CruRadius.card * (1 - k));
+    final inner = Radius.circular(CruRadius.card * 4 * k * (1 - k));
+    return RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.only(
+        topLeft: card,
+        topRight: beside ? inner : card,
+        bottomLeft: beside ? card : inner,
+        bottomRight: inner,
+      ),
+    );
+  }
+
+  /// Where the card is now, and how much of it the page behind shows.
+  void _findCard(BodyCardHandover card) {
+    final at = card.boxKey.currentContext;
+    final box = at?.findRenderObject() as RenderBox?;
+    final space =
+        Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+    if (at == null ||
+        box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        space == null) {
+      return;
+    }
+    Rect rect(RenderBox b) => MatrixUtils.transformRect(
+      b.getTransformTo(space),
+      Offset.zero & b.size,
+    );
+    final from = rect(box);
+    final page =
+        Scrollable.maybeOf(at)?.context.findRenderObject() as RenderBox?;
+    final seen = page != null && page.hasSize
+        ? from.intersect(rect(page))
+        : from;
+    _from = from;
+    _shown = seen.isEmpty ? from : seen;
   }
 
   /// Visits can arrive after the records, and today's may be booked while

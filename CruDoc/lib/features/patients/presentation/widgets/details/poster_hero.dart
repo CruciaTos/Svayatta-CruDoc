@@ -3,15 +3,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/missing_details_dot.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
-import 'package:doctor_management_app/features/patients/domain/quick_patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/details/identity_header.dart';
-import 'package:doctor_management_app/features/patients/presentation/widgets/details/patient_address_line.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The patient's photo (when available) or grey monogram. With [allergic] it
@@ -71,20 +66,47 @@ class PatientAvatar extends StatelessWidget {
   }
 }
 
-/// The photo melting away behind the name. The soft copy is made once, small,
-/// and stretched, so nothing is blurred while the page moves; how dark it
-/// gets depends on how bright this photo is there.
-class _PosterMelt extends StatefulWidget {
+/// The photo softening little by little behind the name: sharp above it, a
+/// touch soft where the words start, softer at the very bottom, and still
+/// the same picture all the way down. Drawn once for the poster's size, so
+/// nothing is blurred while the page moves; how dark it gets depends on how
+/// bright this photo is there.
+class _PosterMelt extends StatelessWidget {
   const _PosterMelt({required this.photo});
 
   final ImageProvider photo;
 
   @override
-  State<_PosterMelt> createState() => _PosterMeltState();
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) =>
+        _PosterMeltLayer(photo: photo, size: box.biggest),
+  );
 }
 
-class _PosterMeltState extends State<_PosterMelt> {
-  static const _width = 64;
+class _PosterMeltLayer extends StatefulWidget {
+  const _PosterMeltLayer({required this.photo, required this.size});
+
+  final ImageProvider photo;
+  final Size size;
+
+  @override
+  State<_PosterMeltLayer> createState() => _PosterMeltLayerState();
+}
+
+class _PosterMeltLayerState extends State<_PosterMeltLayer> {
+  /// Enough for a poster that is blurred anyway.
+  static const _width = 480;
+
+  /// How soft, and over which stretch it comes in, measured up from the
+  /// poster's bottom so a short screen is as readable.
+  static const _steps = [
+    (blur: 2.0, from: 290.0, to: 210.0),
+    (blur: 4.5, from: 220.0, to: 120.0),
+    (blur: 8.0, from: 130.0, to: 30.0),
+  ];
+
+  /// Where the words are, up from the bottom.
+  static const _wordsTop = 200.0;
 
   ImageStream? _stream;
   late final _listener = ImageStreamListener(
@@ -93,10 +115,13 @@ class _PosterMeltState extends State<_PosterMelt> {
   );
   ui.Image? _soft;
 
+  /// The latest drawing asked for: an older one that ends later is dropped.
+  int _turn = 0;
+
   /// How dark behind the words, 0 to 1. Until the photo is measured, enough
   /// for a white one.
   double _dark = _darkest;
-  static const _lightest = 0.42;
+  static const _lightest = 0.40;
   static const _darkest = 0.66;
 
   @override
@@ -106,41 +131,94 @@ class _PosterMeltState extends State<_PosterMelt> {
   }
 
   @override
-  void didUpdateWidget(_PosterMelt old) {
+  void didUpdateWidget(_PosterMeltLayer old) {
     super.didUpdateWidget(old);
-    if (old.photo != widget.photo) _resolve();
+    if (old.photo != widget.photo || old.size != widget.size) {
+      _resolve(again: old.size != widget.size);
+    }
   }
 
-  void _resolve() {
+  void _resolve({bool again = false}) {
     final next = ResizeImage(
       widget.photo,
       width: _width,
     ).resolve(createLocalImageConfiguration(context));
-    if (next.key == _stream?.key) return;
+    if (!again && next.key == _stream?.key) return;
     _stream?.removeListener(_listener);
     _stream = next..addListener(_listener);
   }
 
-  Future<void> _soften(ImageInfo info) async {
-    final from = info.image;
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder).drawImage(
-      from,
-      Offset.zero,
-      Paint()
-        ..imageFilter = ui.ImageFilter.blur(
-          sigmaX: 3,
-          sigmaY: 3,
-          tileMode: TileMode.clamp,
-        ),
+  /// Eased, so there is no line where it starts.
+  static (List<Color>, List<double>) _ease(
+    double from,
+    double to,
+    double most,
+  ) {
+    const n = 8;
+    return (
+      [
+        for (var i = 0; i <= n; i++)
+          Colors.black.withValues(
+            alpha: most * Curves.easeInOutSine.transform(i / n),
+          ),
+      ],
+      [for (var i = 0; i <= n; i++) from + (to - from) * i / n],
     );
+  }
+
+  /// [above] the bottom as a place between the top (0) and the bottom (1).
+  double _at(double above) =>
+      (1 - above / widget.size.height).clamp(0.02, 0.98).toDouble();
+
+  Future<void> _soften(ImageInfo info) async {
+    final turn = ++_turn;
+    final from = info.image;
+    final w = widget.size.width.ceil(), h = widget.size.height.ceil();
+    if (w <= 0 || h <= 0) return info.dispose();
+    final all = Offset.zero & Size(w.toDouble(), h.toDouble());
+    // The same crop as the sharp photo under it.
+    final photo = Size(from.width.toDouble(), from.height.toDouble());
+    final source = _PosterPhoto.framing.inscribe(
+      applyBoxFit(BoxFit.cover, photo, all.size).source,
+      Offset.zero & photo,
+    );
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder, all);
+    for (final step in _steps) {
+      final (colors, stops) = _ease(_at(step.from), _at(step.to), 1);
+      canvas
+        ..saveLayer(all, Paint())
+        ..drawImageRect(
+          from,
+          source,
+          all,
+          Paint()
+            ..filterQuality = FilterQuality.medium
+            ..imageFilter = ui.ImageFilter.blur(
+              sigmaX: step.blur,
+              sigmaY: step.blur,
+              tileMode: TileMode.clamp,
+            ),
+        )
+        ..drawRect(
+          all,
+          Paint()
+            ..blendMode = BlendMode.dstIn
+            ..shader = ui.Gradient.linear(
+              all.topCenter,
+              all.bottomCenter,
+              colors,
+              stops,
+            ),
+        )
+        ..restore();
+    }
     final picture = recorder.endRecording();
-    final w = from.width, h = from.height;
-    info.dispose();
     final soft = await picture.toImage(w, h);
     picture.dispose();
+    info.dispose();
     final bytes = await soft.toByteData();
-    if (!mounted) {
+    if (!mounted || turn != _turn) {
       soft.dispose();
       return;
     }
@@ -148,14 +226,14 @@ class _PosterMeltState extends State<_PosterMelt> {
     var dark = _darkest;
     if (bytes != null) {
       final light = <double>[
-        for (var y = h ~/ 2; y < h; y += 2)
-          for (var x = 0; x < w * 0.7; x += 2)
+        for (var y = math.max(0, h - _wordsTop.toInt()); y < h; y += 4)
+          for (var x = 0; x < w * 0.75; x += 4)
             0.299 * bytes.getUint8((y * w + x) * 4) +
                 0.587 * bytes.getUint8((y * w + x) * 4 + 1) +
                 0.114 * bytes.getUint8((y * w + x) * 4 + 2),
       ]..sort();
       if (light.isNotEmpty) {
-        final bright = light[(light.length * 0.85).floor()] / 255;
+        final bright = light[(light.length * 0.95).floor()] / 255;
         dark = ui.lerpDouble(_lightest, _darkest, bright)!;
       }
     }
@@ -175,54 +253,36 @@ class _PosterMeltState extends State<_PosterMelt> {
 
   @override
   Widget build(BuildContext context) {
-    // Eased, so there is no line where it starts.
-    const n = 8;
-    LinearGradient fade(double from, double to, double most) => LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        for (var i = 0; i <= n; i++)
-          Colors.black.withValues(
-            alpha: most * Curves.easeInOutSine.transform(i / n),
-          ),
-      ],
-      stops: [for (var i = 0; i <= n; i++) from + (to - from) * i / n],
-    );
-    return LayoutBuilder(
-      builder: (context, box) {
-        // Measured from the words up, so a short screen is as readable.
-        double at(double above) =>
-            (1 - above / box.maxHeight).clamp(0.05, 0.95).toDouble();
-        final soft = _soft;
-        return IgnorePointer(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (soft != null)
-                ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: fade(at(270), at(170), 1).createShader,
-                  child: RawImage(
-                    image: soft,
-                    fit: BoxFit.cover,
-                    alignment: _PosterPhoto.framing,
-                    filterQuality: FilterQuality.high,
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_soft case final soft?)
+            RawImage(
+              image: soft,
+              fit: BoxFit.fill,
+              filterQuality: FilterQuality.medium,
+            ),
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: _dark),
+            duration: CruMotion.of(context),
+            curve: CruMotion.curve,
+            builder: (context, dark, _) {
+              final (colors, stops) = _ease(_at(300), _at(150), dark);
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: colors,
+                    stops: stops,
                   ),
                 ),
-              TweenAnimationBuilder<double>(
-                tween: Tween(end: _dark),
-                duration: CruMotion.of(context),
-                curve: CruMotion.curve,
-                builder: (context, dark, _) => DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: fade(at(330), at(180), dark),
-                  ),
-                ),
-              ),
-            ],
+              );
+            },
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
@@ -328,13 +388,13 @@ class _PosterPhotoState extends State<_PosterPhoto> {
 /// top of the screen (the pinned bar's glass sits over it), down to the
 /// middle. The next card overlaps its bottom by [overlap]. With a [photo]
 /// the image has a soft bottom dark gradient and white text; without one
-/// it is a blank neutral fill with dark ink.
+/// it is a blank neutral fill with dark ink. Under the name only age, sex,
+/// phone and email, as the owner asked: allergies have their row in the note
+/// card, ABHA is in the ••• menu, the rest is under Edit details.
 class PatientPosterHero extends StatelessWidget {
   const PatientPosterHero({
     super.key,
     required this.summary,
-    required this.allergies,
-    required this.onEditPending,
     this.photo,
     this.glance,
     this.onEditName,
@@ -357,12 +417,6 @@ class PatientPosterHero extends StatelessWidget {
 
   final PatientSummary summary;
 
-  /// Null when nothing is recorded (no pill).
-  final KnownAllergies? allergies;
-
-  /// Opens the edit sheet from the "Details pending" capsule.
-  final VoidCallback onEditPending;
-
   /// Optional patient portrait image.
   final ImageProvider? photo;
 
@@ -380,11 +434,9 @@ class PatientPosterHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cru;
     final p = summary.patient;
-    final a = allergies;
     final hasPhoto = photo != null;
     final sexWord = PatientFormat.sexWord(p.gender);
     final hasPhone = p.phone.trim().isNotEmpty;
-    final pending = patientDetailsPending(p);
 
     final nameColor = hasPhoto ? Colors.white : c.label;
     final metaColor = hasPhoto
@@ -420,8 +472,6 @@ class PatientPosterHero extends StatelessWidget {
         metaItem(PatientFormat.phone(p.phone), onEditPhone, 'phone'),
       ],
     ];
-
-    final abhaPill = patientAbhaPill(context, p, poster: (onPhoto: hasPhoto));
 
     // The photo takes the top half; the note card has the rest.
     final posterH = heightFor(MediaQuery.sizeOf(context).height);
@@ -491,7 +541,6 @@ class PatientPosterHero extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            MissingDetailsDot(patient: p),
                           ],
                         ),
                       ),
@@ -502,59 +551,6 @@ class PatientPosterHero extends StatelessWidget {
                       ),
                       if (email.isNotEmpty)
                         metaItem(email, onEditEmail, 'email'),
-                      if (p.address.trim().isNotEmpty)
-                        PatientAddressLine(
-                          address: p.address,
-                          style: metaStyle,
-                          linkColor: hasPhoto ? Colors.white : null,
-                        ),
-                      // The pill below carries the number.
-                      if (p.abhaNumber.trim().isNotEmpty &&
-                          p.abhaAddress.trim().isNotEmpty)
-                        metaItem(
-                          p.abhaAddress.trim(),
-                          onEditName,
-                          'ABHA address',
-                        ),
-                      if (p.aadhaarLast4.isNotEmpty)
-                        metaItem(
-                          'Aadhaar ····${p.aadhaarLast4}',
-                          onEditName,
-                          'Aadhaar digits',
-                        ),
-                      if (pending || a != null || abhaPill != null) ...[
-                        const SizedBox(height: CruSpace.s12),
-                        Wrap(
-                          spacing: CruSpace.s8,
-                          runSpacing: CruSpace.s8,
-                          children: [
-                            if (pending)
-                              DetailsPendingPill(onTap: onEditPending),
-                            ?abhaPill,
-                            if (a != null)
-                              a.none
-                                  ? PosterPill(
-                                      text: 'No known allergies',
-                                      icon: CruIcons.check,
-                                      onPhoto: hasPhoto,
-                                    )
-                                  // Solid under its tint, so it reads on
-                                  // any photo.
-                                  : DecoratedBox(
-                                      decoration: ShapeDecoration(
-                                        color: c.surface,
-                                        shape: const StadiumBorder(),
-                                      ),
-                                      child: CruInfoPill(
-                                        text: 'Allergic to ${a.text}',
-                                        icon: CruIcons.warning,
-                                        tone: CruInfoPillTone.allergy,
-                                        tall: true,
-                                      ),
-                                    ),
-                          ],
-                        ),
-                      ],
                     ],
                   ),
                 ),

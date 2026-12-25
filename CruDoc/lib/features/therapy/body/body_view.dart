@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,7 +19,15 @@ class BodyController extends ChangeNotifier {
   /// What the body should be showing, by kind of call and in the order last
   /// asked for. Sent when the viewer is ready, and again if it is rebuilt.
   final Map<String, String> _state = {};
-  static const _passing = {'play', 'seek', 'clear', 'select', 'close', 'depth'};
+  static const _passing = {
+    'play',
+    'seek',
+    'clear',
+    'select',
+    'close',
+    'depth',
+    'shrink',
+  };
   bool _disposed = false;
 
   bool ready = false;
@@ -41,6 +50,38 @@ class BodyController extends ChangeNotifier {
   /// `exercises` or `treatments` with the whole new list, `back`,
   /// `sessions`, `send`, or `supplies` with the treatment it is about.
   void Function(String type, List<Map<String, dynamic>> list)? onPage;
+
+  /// Back in the patient's page: which side of the body faces out, and how it
+  /// is drawn.
+  void Function({required bool back, required bool seeThrough})? onFaced;
+
+  Completer<void>? _grown, _faced;
+
+  static Future<void> _within(Completer<void>? c, int ms) =>
+      c?.future.timeout(Duration(milliseconds: ms), onTimeout: () {}) ??
+      Future.value();
+
+  /// Done once the page fills the screen it was given and starts to grow.
+  Future<void> get grown => _within(_grown, 900);
+
+  /// Done once the page starts to go back into the card.
+  Future<void> get shrinking => _within(_faced, 700);
+
+  /// Asks the page to go back into the card, as [arg] says.
+  void shrink(Map<String, Object?> arg) {
+    _faced = Completer<void>();
+    call('shrink', arg);
+  }
+
+  /// Asked just before the page in a card gets the whole screen. When this
+  /// returns the picture holds still, ready to be moved.
+  Future<void> grow(Duration time) async {
+    _state.remove('mini');
+    _grown = Completer<void>();
+    await _web
+        ?.evaluateJavascript(source: 'body.grow({"ms":${time.inMilliseconds}})')
+        .timeout(const Duration(milliseconds: 400), onTimeout: () => null);
+  }
 
   /// Runs `body.[fn]([arg])` in the viewer, now or once it is ready.
   void call(String fn, [Object? arg = const _None()]) {
@@ -101,6 +142,14 @@ class BodyController extends ChangeNotifier {
       case 'treat':
         treatment = BodyTreatment.fromJson(m);
         notifyListeners();
+      case 'grown':
+        if (_grown?.isCompleted == false) _grown!.complete();
+      case 'faced':
+        if (_faced?.isCompleted == false) _faced!.complete();
+        onFaced?.call(
+          back: m['back'] == true,
+          seeThrough: m['look'] == 'focus',
+        );
       case 'findings' ||
           'exercises' ||
           'treatments' ||
@@ -217,6 +266,9 @@ class _BodyViewState extends State<BodyView> {
         'accent': hex(c.accent),
         'accentText': hex(c.accentText),
         'tint': hex(c.accentTint),
+        // And in the patient's page, the card's own colours.
+        'cardTop': hex(c.accentTint),
+        'cardBottom': hex(c.surface),
       },
     });
   }

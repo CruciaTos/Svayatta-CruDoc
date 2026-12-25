@@ -271,6 +271,7 @@ const Map<String, String> _walkInQueueColumns = {
   'priority': "priority TEXT NOT NULL DEFAULT 'normal'",
   'reason': 'reason TEXT',
   'checkedInAt': 'checkedInAt INTEGER NOT NULL DEFAULT 0',
+  'travelStartedAt': 'travelStartedAt INTEGER',
   'arrivedAt': 'arrivedAt INTEGER',
   'calledAt': 'calledAt INTEGER',
   'consultationStartedAt': 'consultationStartedAt INTEGER',

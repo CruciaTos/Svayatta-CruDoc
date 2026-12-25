@@ -305,11 +305,12 @@ enum MobileTone {
   blue(TileTone.story),
   sky(TileTone.range),
   indigo(TileTone.opinion),
-  teal(TileTone.range),
+  teal(TileTone.chat),
   green(TileTone.treat),
   amber(TileTone.safety),
   violet(TileTone.ai),
-  slate(TileTone.tests);
+  slate(TileTone.tests),
+  pink(TileTone.health);
 
   const MobileTone(this.tile);
 
@@ -350,6 +351,10 @@ enum MobileTone {
           ? (const Color(0x2EB98CEA), const Color(0xFFCDB0F2))
           : (const Color(0xFFF2EAFB), const Color(0xFF7E3FC2)),
     MobileTone.slate => (c.inset, c.label2),
+    MobileTone.pink =>
+      eve
+          ? (const Color(0x33F2307F), const Color(0xFFFF9CC4))
+          : (const Color(0xFFFDE7F0), const Color(0xFFB4205F)),
   };
 }
 
@@ -422,7 +427,8 @@ void mobileSay(BuildContext context, String message) {
 
 /// Runs one queue change and says [done] with Undo, or why it failed. The
 /// row that asked may be gone by then, so nothing is read from it after.
-Future<void> mobileQueueAction(
+/// True when it went through.
+Future<bool> mobileQueueAction(
   BuildContext context,
   QueueRepository repo,
   Future<void> Function() action,
@@ -438,6 +444,7 @@ Future<void> mobileQueueAction(
       visitIds: visitIds,
     );
     AppNotices.undo(done, undo?.apply, messenger: messenger);
+    return true;
   } catch (e, st) {
     debugPrint('queue action failed: $e\n$st');
     messenger
@@ -452,6 +459,7 @@ Future<void> mobileQueueAction(
           behavior: SnackBarBehavior.floating,
         ),
       );
+    return false;
   }
 }
 
@@ -636,11 +644,16 @@ class MobilePrimaryButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.icon,
+    this.fill = MobileBlue.neon,
+    this.ink = Colors.white,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final CruIconData? icon;
+
+  /// Other shades, for a page that is not white.
+  final Color fill, ink;
 
   @override
   Widget build(BuildContext context) {
@@ -658,10 +671,10 @@ class MobilePrimaryButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
         decoration: ShapeDecoration(
           shape: const StadiumBorder(),
-          color: MobileBlue.neon,
+          color: fill,
           shadows: [
             BoxShadow(
-              color: MobileBlue.neon.withValues(alpha: 0.22),
+              color: fill.withValues(alpha: 0.22),
               blurRadius: 14,
               offset: const Offset(0, 5),
             ),
@@ -671,7 +684,7 @@ class MobilePrimaryButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              CruIcon(icon!, size: 15, strokeWidth: 2.2, color: Colors.white),
+              CruIcon(icon!, size: 15, strokeWidth: 2.2, color: ink),
               const SizedBox(width: CruSpace.s8),
             ],
             Flexible(
@@ -679,7 +692,7 @@ class MobilePrimaryButton extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: MobileType.button.tint(Colors.white),
+                style: MobileType.button.tint(ink),
               ),
             ),
           ],
@@ -1594,7 +1607,12 @@ Future<void> showMobileActionSheet(
                             ),
                             child: Row(
                               children: [
-                                MobileIconTile(icon: a.icon, tone: a.tone),
+                                MobileIconTile(
+                                  icon: a.icon,
+                                  tone: a.destructive
+                                      ? MobileTone.pink
+                                      : a.tone,
+                                ),
                                 const SizedBox(width: CruSpace.s14),
                                 Expanded(
                                   child: Column(

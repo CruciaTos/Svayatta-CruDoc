@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -69,10 +71,14 @@ class HealthCheckForm extends ConsumerStatefulWidget {
     super.key,
     required this.patient,
     required this.check,
+    this.groups = HealthGroup.values,
   });
 
   final Patient patient;
   final HealthCheck check;
+
+  /// The parts to go through; the rest were asked before.
+  final List<HealthGroup> groups;
 
   @override
   ConsumerState<HealthCheckForm> createState() => _HealthCheckFormState();
@@ -93,6 +99,41 @@ class _HealthCheckFormState extends ConsumerState<HealthCheckForm> {
   );
   late bool _none = widget.check.record?.data['noAllergies'] == true;
   bool _saving = false;
+
+  /// What was saved last: a second save changes these, never adds another.
+  late DentalRecord? _record = widget.check.record;
+  late DentalRecord? _flagRecord = widget.check.screening.record;
+  late Map<String, FlagAnswer> _savedFlags = widget.check.screening.answers;
+  late String _saved = _now;
+
+  /// The answers as they stand, to tell whether anything was changed. The
+  /// red flags are saved apart from the rest, so they are added.
+  String get _now => jsonEncode([
+    _data(DateTime(2000)),
+    for (final h in widget.check.items)
+      if (h.flag != null) _answers[h.id]!.name,
+  ]);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _saved;
+    PhysioTalkScope.maybeOf(context)?.keep = _keep;
+  }
+
+  /// Halfway: what was answered is kept, but the check was not gone through,
+  /// so the day it was last confirmed stays.
+  Future<void> _keep() async {
+    if (_now != _saved) {
+      await _write(widget.check.confirmedAt ?? DateTime.now());
+    }
+  }
+
+  /// Something was asked, or written down.
+  bool get _any =>
+      _answers.values.any((a) => a != FlagAnswer.notAsked) ||
+      _none ||
+      [_medicines, _surgeries, _allergies].any((t) => t.text.trim().isNotEmpty);
 
   @override
   void dispose() {
@@ -135,43 +176,64 @@ class _HealthCheckFormState extends ConsumerState<HealthCheckForm> {
     }
   });
 
-  Future<void> _save() async {
-    setState(() => _saving = true);
+  Map<String, dynamic> _data(DateTime confirmedAt) => HealthCheck.toData(
+    answers: _answers,
+    places: _places,
+    medicines: _medicines.text.trim(),
+    surgeries: _surgeries.text.trim(),
+    allergies: _allergies.text.trim(),
+    noAllergies: _none,
+    confirmedAt: confirmedAt,
+  );
+
+  Future<void> _write(DateTime confirmedAt) async {
     final check = widget.check, id = widget.patient.id;
+    final save = recordSaver(ref);
+    // These three belong to the red flags.
+    final flags = {
+      ..._savedFlags,
+      for (final h in check.items) ?h.flag: _answers[h.id]!,
+    };
+    final health = _data(confirmedAt), now = _now;
+    final r = _record =
+        _record?.copyWith(data: health) ??
+        DentalRecord.create(id, RecKind.physioHealth, health);
+    if (flags.entries.any(
+      (f) => f.value != (_savedFlags[f.key] ?? FlagAnswer.notAsked),
+    )) {
+      final data = PhysioScreening.toData(
+        answers: flags,
+        note: check.screening.note,
+      );
+      final f = _flagRecord =
+          _flagRecord?.copyWith(data: data) ??
+          DentalRecord.create(id, RecKind.physioScreening, data);
+      await save(f);
+      _savedFlags = flags;
+    }
+    await save(r);
+    _saved = now;
+  }
+
+  Future<void> _later() async {
+    setState(() => _saving = true);
     try {
-      // These three belong to the red flags.
-      final flags = {...check.screening.answers};
-      for (final h in check.items) {
-        if (h.flag != null) flags[h.flag!] = _answers[h.id]!;
-      }
-      if (check.items.any(
-        (h) => h.flag != null && check.answer(h.id) != _answers[h.id],
-      )) {
-        final data = PhysioScreening.toData(
-          answers: flags,
-          note: check.screening.note,
-        );
-        await saveDentalRecord(
-          ref,
-          check.screening.record?.copyWith(data: data) ??
-              DentalRecord.create(id, RecKind.physioScreening, data),
-        );
-      }
-      final data = HealthCheck.toData(
-        answers: _answers,
-        places: _places,
-        medicines: _medicines.text.trim(),
-        surgeries: _surgeries.text.trim(),
-        allergies: _allergies.text.trim(),
-        noAllergies: _none,
-        confirmedAt: DateTime.now(),
-      );
-      await saveDentalRecord(
-        ref,
-        check.record?.copyWith(data: data) ??
-            DentalRecord.create(id, RecKind.physioHealth, data),
-      );
-      if (mounted) Navigator.of(context).pop(true);
+      await _keep();
+      if (mounted) physioFormDone(context, true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      recToast(context, 'Could not save. Try again.');
+    }
+  }
+
+  Future<void> _save() async {
+    // In a talk every page can be passed; nothing is written for that.
+    if (!_any && _record == null) return physioFormDone(context, false);
+    setState(() => _saving = true);
+    try {
+      await _write(DateTime.now());
+      if (mounted) physioFormDone(context, true);
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -182,6 +244,7 @@ class _HealthCheckFormState extends ConsumerState<HealthCheckForm> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    final talk = PhysioTalkScope.maybeOf(context) != null;
 
     PhysioStep page(HealthGroup g) {
       final any = _in(g).any((h) => _answers[h.id] == FlagAnswer.present);
@@ -196,7 +259,8 @@ class _HealthCheckFormState extends ConsumerState<HealthCheckForm> {
         onNext: () => _settle(g),
         // Also takes back a "none of these" tapped by mistake.
         skip: settled ? 'Not asked after all' : 'Skip for now',
-        onSkip: () => _unsettle(g),
+        // In a talk one tap puts off the whole check, not page by page.
+        onSkip: talk && !settled ? null : () => _unsettle(g),
         children: physioRows([
           for (final h in _in(g))
             Column(
@@ -245,8 +309,10 @@ class _HealthCheckFormState extends ConsumerState<HealthCheckForm> {
       saving: _saving,
       saveEarly: widget.check.started,
       onSave: _save,
+      onLater: _later,
       steps: [
-        for (final g in HealthGroup.values) page(g),
+        for (final g in HealthGroup.values)
+          if (widget.groups.contains(g)) page(g),
         PhysioStep(
           title: 'Last few things',
           children: [

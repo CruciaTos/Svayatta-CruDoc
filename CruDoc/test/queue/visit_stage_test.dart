@@ -42,6 +42,36 @@ void main() {
     }
   }
 
+  test('a home visit keeps when the doctor left, arrived and treated', () async {
+    final v = await h.seedVisit('v', lateToday());
+    Future<QueueEntry> token() async =>
+        (await h.queueLocal.getEntryByLinkedVisitId('v'))!;
+    await h.queue.moveVisitToStage(v, VisitStage.onTheWay);
+    final left = (await token()).travelStartedAt;
+    expect(left, isNotNull);
+    expect((await token()).arrivedAt, isNull);
+    expect(visitTimes(await token()).travel, isNull);
+    await h.queue.moveVisitToStage(v, VisitStage.waiting);
+    expect((await token()).travelStartedAt, left);
+    expect(visitTimes(await token()).travel, isNotNull);
+    await h.queue.moveVisitToStage(v, VisitStage.inConsultation);
+    await h.queue.moveVisitToStage(v, VisitStage.done);
+    expect(visitTimes(await token()).treatment, isNotNull);
+    expect(visitTimes(await token()).travel, isNotNull);
+    await h.queue.moveVisitToStage(v, VisitStage.booked);
+    expect((await token()).travelStartedAt, isNull);
+  });
+
+  test('only home visits today can be on the way', () {
+    final now = DateTime(2026, 12, 25, 9);
+    expect(visitStagesFor(now, now), isNot(contains(VisitStage.onTheWay)));
+    expect(
+      visitStagesFor(now, now, home: true),
+      contains(VisitStage.onTheWay),
+    );
+    expect(visitStagesFor(null, now), isNot(contains(VisitStage.onTheWay)));
+  });
+
   test('a visit with no token yet gets one when it needs it', () async {
     final v = await h.seedVisit('v', lateToday());
     await h.queue.moveVisitToStage(v, VisitStage.waiting);

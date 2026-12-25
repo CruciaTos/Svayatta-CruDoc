@@ -7,6 +7,9 @@ import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 /// or back (`QueueRepository.moveToStage` / `moveVisitToStage`).
 enum VisitStage {
   booked('Booked'),
+
+  /// Home visits only: the doctor has set off.
+  onTheWay('On the way'),
   waiting('Waiting'),
   inConsultation('With you'),
   done('Done'),
@@ -17,9 +20,15 @@ enum VisitStage {
 
   final String label;
 
+  /// The stage's name for a visit at the patient's [home]: there it is the
+  /// doctor who arrives, and nobody waits.
+  String labelFor({required bool home}) =>
+      home && this == waiting ? 'Arrived' : label;
+
   /// What the visit itself is while at this stage.
   VisitStatus get visitStatus => switch (this) {
     VisitStage.booked ||
+    VisitStage.onTheWay ||
     VisitStage.waiting ||
     VisitStage.inConsultation => VisitStatus.scheduled,
     VisitStage.done => VisitStatus.completed,
@@ -43,6 +52,8 @@ VisitStage visitStageOf(Visit? visit, QueueEntry? token) {
     QueueStatus.waiting =>
       live != null && hasArrived(live)
           ? VisitStage.waiting
+          : live?.travelStartedAt != null
+          ? VisitStage.onTheWay
           : VisitStage.booked,
     // Out of the line: a booking not here yet, or someone marked missed.
     QueueStatus.skipped =>
@@ -60,11 +71,12 @@ List<VisitStage> visitStagesFor(
   DateTime? day,
   DateTime now, {
   bool queueOn = true,
+  bool home = false,
 }) {
   if (day == null) {
     return [
       for (final s in VisitStage.values)
-        if (s != VisitStage.booked) s,
+        if (s != VisitStage.booked && s != VisitStage.onTheWay) s,
     ];
   }
   final key = queueDateKeyFor(day);
@@ -73,6 +85,7 @@ List<VisitStage> visitStagesFor(
   return [
     VisitStage.booked,
     if (queueOn && key == today) ...[
+      if (home) VisitStage.onTheWay,
       VisitStage.waiting,
       VisitStage.inConsultation,
     ],
@@ -80,4 +93,17 @@ List<VisitStage> visitStagesFor(
     if (!ahead) VisitStage.missed,
     VisitStage.cancelled,
   ];
+}
+
+/// How long a home visit took to reach and the treatment itself, from its
+/// [token]'s times. Null until both ends of each are known.
+({Duration? travel, Duration? treatment}) visitTimes(QueueEntry? token) {
+  Duration? between(DateTime? from, DateTime? to) =>
+      from == null || to == null || to.isBefore(from)
+      ? null
+      : to.difference(from);
+  return (
+    travel: between(token?.travelStartedAt, token?.arrivedAt),
+    treatment: between(token?.consultationStartedAt, token?.completedAt),
+  );
 }

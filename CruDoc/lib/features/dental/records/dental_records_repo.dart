@@ -84,6 +84,12 @@ abstract final class RecKind {
   /// exercise: `{exerciseId, custom?, ...}` (patientId = '').
   static const physioExercise = 'physioExercise';
 
+  /// What is planned for a session `{session, from, treatment, exercises,
+  /// check}` (patientId = patient, any specialty). `from` is the session it
+  /// was written at the end of. `session` is the one it was used in, a visit
+  /// or a token id; empty while it still waits for the next one.
+  static const sessionPlan = 'sessionPlan';
+
   /// Physiotherapy home exercise program (patientId = patient).
   static const physioHep = 'physioHep';
 
@@ -510,6 +516,15 @@ Future<void> saveDentalRecord(WidgetRef ref, DentalRecord r) async {
     patientRecordsProvider((patientId: r.patientId, kind: r.kind)),
   );
   ref.invalidate(clinicRecordsProvider(r.kind));
+}
+
+/// Saves records for a screen that may be gone before the write is through:
+/// everything it needs is read now, and the lists that show them follow the
+/// store by themselves.
+Future<void> Function(DentalRecord r) recordSaver(WidgetRef ref) {
+  final repo = ref.read(dentalRecordsRepoProvider);
+  final doctorId = ref.read(dentalDoctorIdProvider);
+  return (r) => repo.save(doctorId, r);
 }
 
 /// Deletes [r]. With [done] ("Goal deleted") it says so, with Undo;

@@ -36,6 +36,7 @@ import 'package:doctor_management_app/core/services/firestore_sync_service.dart'
 import 'package:doctor_management_app/core/services/initial_firestore_migration_service.dart';
 import 'package:doctor_management_app/core/services/local_database_service.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
+import 'package:doctor_management_app/core/services/map_sdk.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
 import 'package:doctor_management_app/core/pdf/services/generated_document_sync.dart';
 import 'package:doctor_management_app/core/services/storage_sync_queue.dart';
@@ -100,6 +101,7 @@ Future<void> main() async {
 /// Everything that must be ready before the app can be built: Firebase, the
 /// data layer's wiring, and the feature sync registrations.
 Future<void> _boot() async {
+  await MapSdk.load();
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,

@@ -18,7 +18,16 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         paymentSms?.dispose()
+        // Nothing is left to keep the trip card right.
+        TripService.listener = null
+        TripService.stop(applicationContext)
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    /** The trip card was tapped: back to the trip. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(TripService.EXTRA_OPEN, false)) TripService.tell("open")
     }
 
     override fun onResume() {
@@ -106,6 +115,32 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // The live card of a drive to a home visit
+        // (lib/core/services/trip_notice.dart, TripService.kt).
+        val trip = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "crudoc/trip")
+        TripService.listener = { trip.invokeMethod(it, null) }
+        trip.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "show" -> {
+                    TripService.show(
+                        applicationContext,
+                        TripService.Card(
+                            title = call.argument<String>("title") ?: "",
+                            text = call.argument<String>("text") ?: "",
+                            chip = call.argument<String>("chip"),
+                            progress = call.argument<Int>("progress"),
+                            directions = call.argument<String>("directions"),
+                        ),
+                    )
+                    result.success(null)
+                }
+                "hide" -> {
+                    TripService.stop(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         // Payment reminder with the UPI QR picture
         // (lib/features/patients/presentation/patient_actions.dart).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "crudoc/whatsapp_share")

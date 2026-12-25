@@ -119,6 +119,11 @@ test("places: the Maps key is the gateway's; the field mask passes through", asy
   assert.equal(calls[1].url, "https://maps.googleapis.com/maps/api/geocode/json?latlng=19.1197%2C72.8468&key=maps-key");
   assert.equal(calls[1].init.body, undefined);
 
+  await app.inject(relay(MEMBER, "routes.compute", {method: "POST", body: "{}", headers: {"x-goog-fieldmask": "routes.duration"}}));
+  assert.equal(calls[2].url, "https://routes.googleapis.com/directions/v2:computeRoutes");
+  assert.equal(hdr(calls[2], "X-Goog-Api-Key"), "maps-key");
+  assert.equal(hdr(calls[2], "x-goog-fieldmask"), "routes.duration");
+
   const res = await app.inject(relay(MEMBER, "places.details", {method: "GET", params: {placeId: "../../x"}}));
   assert.equal(res.statusCode, 400);
 });

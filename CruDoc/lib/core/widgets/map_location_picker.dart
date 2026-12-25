@@ -7,6 +7,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'package:doctor_management_app/core/services/device_location_service.dart';
 import 'package:doctor_management_app/core/services/google_places_service.dart';
+import 'package:doctor_management_app/core/services/map_sdk.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 typedef MapPoint = ({double latitude, double longitude});
@@ -15,11 +16,8 @@ typedef MapPoint = ({double latitude, double longitude});
 typedef MapPick = ({String address, double latitude, double longitude});
 
 /// Whether this platform can show the interactive map (not Windows, macOS
-/// or Linux).
-bool get supportsMapPicker =>
-    kIsWeb ||
-    defaultTargetPlatform == TargetPlatform.android ||
-    defaultTargetPlatform == TargetPlatform.iOS;
+/// or Linux, nor an iPhone built without a Maps key).
+bool get supportsMapPicker => MapSdk.available;
 
 /// The centre pin's size, and how far it sits above the map's middle (its
 /// tip marks the spot).

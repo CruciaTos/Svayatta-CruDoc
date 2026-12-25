@@ -875,6 +875,7 @@ class VisitRepository {
             return;
           }
           data['status'] = QueueStatus.waiting.value;
+          if (wasOff) data['travelStartedAt'] = null;
           data['calledAt'] = null;
           data['consultationStartedAt'] = null;
           data['completedAt'] = null;
@@ -915,6 +916,7 @@ class VisitRepository {
         await _queueLocal.updateEntry(entry.id, {
           'status': QueueStatus.waiting.value,
           'checkedInAt': newStart,
+          'travelStartedAt': null,
           'arrivedAt': null,
           'calledAt': null,
           'updatedAt': DateTime.now(),

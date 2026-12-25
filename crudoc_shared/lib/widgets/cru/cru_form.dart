@@ -575,9 +575,13 @@ class CruFieldFrame extends StatelessWidget {
     this.trailing,
     this.help,
     this.error,
+    this.labelStyle,
   });
 
   final String label;
+
+  /// Where the label is a question of its own; quiet and grey otherwise.
+  final TextStyle? labelStyle;
   final Widget child;
   final bool optional;
   final Widget? trailing;
@@ -599,7 +603,7 @@ class CruFieldFrame extends StatelessWidget {
                   Flexible(
                     child: Text(
                       label,
-                      style: CruType.subhead.w500.tint(c.label2),
+                      style: labelStyle ?? CruType.subhead.w500.tint(c.label2),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -694,7 +698,11 @@ class CruTextField extends StatefulWidget {
     this.aiRevealKey,
     this.aiPending = false,
     this.aiStagger = Duration.zero,
+    this.labelStyle,
   });
+
+  /// See [CruFieldFrame.labelStyle].
+  final TextStyle? labelStyle;
 
   /// Key to trigger the PS2-style blur reveal when AI fills this field.
   final Object? aiRevealKey;
@@ -897,6 +905,7 @@ class _CruTextFieldState extends State<CruTextField> {
 
         return CruFieldFrame(
           label: widget.label,
+          labelStyle: widget.labelStyle,
           optional: widget.optional,
           trailing: widget.trailing,
           help: widget.help,

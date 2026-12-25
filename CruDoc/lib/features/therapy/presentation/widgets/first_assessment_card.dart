@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -103,10 +105,19 @@ Future<void> showFirstAssessment(
 );
 
 class FirstAssessmentForm extends ConsumerStatefulWidget {
-  const FirstAssessmentForm({super.key, required this.patient, this.existing});
+  const FirstAssessmentForm({
+    super.key,
+    required this.patient,
+    this.existing,
+    this.goal,
+  });
 
   final Patient patient;
   final FirstAssessment? existing;
+
+  /// A goal already written down today, before the story itself: it is
+  /// changed here, not added again.
+  final PhysioGoal? goal;
 
   @override
   ConsumerState<FirstAssessmentForm> createState() =>
@@ -116,13 +127,36 @@ class FirstAssessmentForm extends ConsumerStatefulWidget {
 class _FirstAssessmentFormState extends ConsumerState<FirstAssessmentForm> {
   late final _problem = TextEditingController(text: widget.existing?.problem);
   late final _limits = TextEditingController(text: widget.existing?.limits);
-  final _goal = TextEditingController();
+  late final _goal = TextEditingController(text: widget.goal?.text);
   late List<BodyPlace> _places = widget.existing?.places ?? [];
   late final _answers = {
     for (final q in IntakeQuestion.values)
       q: widget.existing?.answers(q) ?? <String>{},
   };
   bool _saving = false;
+
+  /// What was saved last: a second save changes it, never adds another.
+  late DentalRecord? _record = widget.existing?.record;
+  late DentalRecord? _goalRecord = widget.goal?.record;
+  late String _goalSaved = widget.goal?.text ?? '';
+  late String _saved = _now;
+
+  Map<String, dynamic> get _data => FirstAssessment.toData(
+    problem: _problem.text.trim(),
+    places: _places,
+    answers: _answers,
+    limits: _limits.text.trim(),
+  );
+
+  /// The answers as they stand, to tell whether anything was changed.
+  String get _now => jsonEncode(_data);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _saved;
+    PhysioTalkScope.maybeOf(context)?.keep = _write;
+  }
 
   @override
   void dispose() {
@@ -148,37 +182,38 @@ class _FirstAssessmentFormState extends ConsumerState<FirstAssessmentForm> {
       _limits.text.trim().isEmpty &&
       _answers.values.every((a) => a.isEmpty);
 
+  /// Saves what is new since the last time: the story, and the goal on its
+  /// own, which can be all there is.
+  Future<void> _write() async {
+    final id = widget.patient.id, save = recordSaver(ref);
+    final data = _data, now = _now, goal = _goal.text.trim();
+    if (now != _saved) {
+      final r = _record =
+          _record?.copyWith(data: data) ??
+          DentalRecord.create(id, RecKind.physioIntake, data);
+      await save(r);
+      _saved = now;
+    }
+    if (goal.isNotEmpty && goal != _goalSaved) {
+      final data = PhysioGoal.toData(
+        text: goal,
+        target: null,
+        status: GoalStatus.open,
+        note: '',
+      );
+      final g = _goalRecord =
+          _goalRecord?.copyWith(data: data) ??
+          DentalRecord.create(id, RecKind.physioGoal, data);
+      await save(g);
+      _goalSaved = goal;
+    }
+  }
+
   Future<void> _save() async {
     setState(() => _saving = true);
-    final id = widget.patient.id;
     try {
-      final data = FirstAssessment.toData(
-        problem: _problem.text.trim(),
-        places: _places,
-        answers: _answers,
-        limits: _limits.text.trim(),
-      );
-      await saveDentalRecord(
-        ref,
-        widget.existing?.record.copyWith(data: data) ??
-            DentalRecord.create(id, RecKind.physioIntake, data),
-      );
-      if (_goal.text.trim().isNotEmpty) {
-        await saveDentalRecord(
-          ref,
-          DentalRecord.create(
-            id,
-            RecKind.physioGoal,
-            PhysioGoal.toData(
-              text: _goal.text.trim(),
-              target: null,
-              status: GoalStatus.open,
-              note: '',
-            ),
-          ),
-        );
-      }
-      if (mounted) Navigator.of(context).pop();
+      await _write();
+      if (mounted) physioFormDone(context);
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -207,6 +242,7 @@ class _FirstAssessmentFormState extends ConsumerState<FirstAssessmentForm> {
           children: [
             CruTextField(
               label: 'In their words',
+              labelStyle: CruType.headline.tint(context.cru.label),
               controller: _problem,
               hint: 'Right knee pain on the stairs',
               textCapitalization: TextCapitalization.sentences,

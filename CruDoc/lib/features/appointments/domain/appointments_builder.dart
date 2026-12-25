@@ -207,7 +207,13 @@ abstract final class ApptsBuilder {
       late:
           status == ApptStatus.booked &&
           q != null &&
+          q.travelStartedAt == null &&
           v.scheduledStart.isBefore(now),
+      onTheWay:
+          status == ApptStatus.booked &&
+          q != null &&
+          !q.isDeleted &&
+          q.travelStartedAt != null,
       callRank: status == ApptStatus.waiting ? callRank : null,
     );
   }

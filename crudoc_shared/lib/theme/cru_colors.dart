@@ -73,7 +73,15 @@ class CruColors extends ThemeExtension<CruColors> {
     required this.primaryButtonText,
     required this.allergyChipFill,
     required this.allergyChipText,
-  });
+    Color? chosenFill,
+    Color? chosenText,
+  }) : chosenFill = chosenFill ?? label,
+       chosenText = chosenText ?? surface;
+
+  /// A chosen chip, tick or answer: the text colour turned over, unless the
+  /// page has a shade of its own for it.
+  final Color chosenFill;
+  final Color chosenText;
 
   final CruAppearance appearance;
 
@@ -269,12 +277,47 @@ class CruColors extends ThemeExtension<CruColors> {
     );
   }
 
+  /// A whole page in shades of one colour, as a music player takes the colour
+  /// of its cover. [deep] is the darkest shade, [soft] the quiet text and the
+  /// tint of the fields, [chosen] what is picked. Nothing on it is white but
+  /// the words.
+  static CruColors shades({
+    required Color deep,
+    required Color soft,
+    required Color chosen,
+    required Color button,
+    required Color buttonText,
+  }) => evening.copyWith(
+    surface: deep,
+    label: CruBrand.white,
+    label2: soft,
+    label3: soft.withValues(alpha: 0.94),
+    inset: soft.withValues(alpha: 0.12),
+    hoverFill: soft.withValues(alpha: 0.22),
+    track: soft.withValues(alpha: 0.24),
+    separator: soft.withValues(alpha: 0.18),
+    accent: chosen,
+    accentText: chosen,
+    chosenFill: chosen,
+    chosenText: deep,
+    primaryButtonFill: button,
+    primaryButtonText: buttonText,
+    allergyChipFill: deep,
+    allergyChipText: const Color(0xFFFF9A92),
+  );
+
   /// The colours for [appearance].
   static CruColors of(CruAppearance appearance) =>
       appearance == CruAppearance.evening ? evening : day;
 
   @override
   CruColors copyWith({
+    Color? surface,
+    Color? accent,
+    Color? chosenFill,
+    Color? chosenText,
+    Color? allergyChipFill,
+    Color? allergyChipText,
     Color? label,
     Color? label2,
     Color? label3,
@@ -298,7 +341,7 @@ class CruColors extends ThemeExtension<CruColors> {
     return CruColors(
       appearance: appearance,
       canvas: canvas,
-      surface: surface,
+      surface: surface ?? this.surface,
       inset: inset ?? this.inset,
       track: track ?? this.track,
       label: label ?? this.label,
@@ -308,7 +351,7 @@ class CruColors extends ThemeExtension<CruColors> {
       hairline: hairline ?? this.hairline,
       cardBorder: cardBorder ?? this.cardBorder,
       ink: ink,
-      accent: accent,
+      accent: accent ?? this.accent,
       onAccent: onAccent,
       accentText: accentText ?? this.accentText,
       accentTint: accentTint,
@@ -336,8 +379,15 @@ class CruColors extends ThemeExtension<CruColors> {
       inkBorder: inkBorder,
       primaryButtonFill: primaryButtonFill ?? this.primaryButtonFill,
       primaryButtonText: primaryButtonText ?? this.primaryButtonText,
-      allergyChipFill: allergyChipFill,
-      allergyChipText: allergyChipText,
+      allergyChipFill: allergyChipFill ?? this.allergyChipFill,
+      allergyChipText: allergyChipText ?? this.allergyChipText,
+      // Left alone, they follow the new text and surface colours.
+      chosenFill:
+          chosenFill ??
+          (this.chosenFill == this.label ? null : this.chosenFill),
+      chosenText:
+          chosenText ??
+          (this.chosenText == this.surface ? null : this.chosenText),
     );
   }
 
@@ -395,6 +445,8 @@ class CruColors extends ThemeExtension<CruColors> {
       primaryButtonText: c(primaryButtonText, other.primaryButtonText),
       allergyChipFill: c(allergyChipFill, other.allergyChipFill),
       allergyChipText: c(allergyChipText, other.allergyChipText),
+      chosenFill: c(chosenFill, other.chosenFill),
+      chosenText: c(chosenText, other.chosenText),
     );
   }
 }

@@ -137,6 +137,10 @@ GatewayRoute? gatewayRouteFor(Uri u) {
       if (m != null) {
         return GatewayRoute.relay('places.details', {'placeId': m.group(1)!});
       }
+    case 'routes.googleapis.com':
+      if (path == '/directions/v2:computeRoutes') {
+        return const GatewayRoute.relay('routes.compute');
+      }
     case 'maps.googleapis.com':
       if (path == '/maps/api/geocode/json') {
         final q = Map<String, Object>.of(u.queryParameters)..remove('key');

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
@@ -13,6 +12,9 @@ import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
+import 'package:doctor_management_app/features/appointments/presentation/home_visit/home_visit_trip.dart';
+import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_map_backdrop.dart';
+import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_place.dart';
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
 import 'package:doctor_management_app/features/inventory/presentation/desktop_add_edit_medicine_dialog.dart';
@@ -20,6 +22,7 @@ import 'package:doctor_management_app/features/revenue/presentation/desktop_crea
 import 'package:doctor_management_app/features/revenue/presentation/session_collect_screen.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
 import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
+import 'package:doctor_management_app/features/consult/presentation/consult_screen.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
@@ -27,8 +30,10 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_models
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/activity/activity_feed.dart'
     show activityUnreadProvider;
+import 'package:doctor_management_app/features/mobile/grow_card.dart';
 import 'package:doctor_management_app/features/mobile/home_desk_scene.dart';
 import 'package:doctor_management_app/features/mobile/mobile_entrance.dart';
+import 'package:doctor_management_app/features/mobile/mobile_ink.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_notifications.dart';
@@ -39,6 +44,7 @@ import 'package:doctor_management_app/features/patients/presentation/patient_act
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/queue/domain/visit_stage.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/morph_tag.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
@@ -146,6 +152,12 @@ void _navigateDesktopTab(WidgetRef ref, int desktopTab) =>
 /// progress, else the first one called), not a second rule of this screen.
 ScheduleItem? _serving(DashboardData data) => data.serving;
 
+/// The home visit the doctor is driving to.
+ScheduleItem? _onTheWay(DashboardData data) =>
+    (data.schedule ?? const <ScheduleItem>[])
+        .where((s) => s.travelStartedAt != null && s.homeVisit != null)
+        .firstOrNull;
+
 /// The next booked arrival when no one is waiting: the dashboard's
 /// How long after their time a patient not checked in is still the one
 /// expected next. After that they are only in the Schedule, marked Late.
@@ -155,6 +167,8 @@ const _kLateShown = Duration(minutes: 30);
 /// time without the patient, else `nextBooking` (the earliest still to
 /// come). A checked-in visit is in the queue instead, so no one shows twice.
 ScheduleItem? _nextBooked(DashboardData data) {
+  final going = _onTheWay(data);
+  if (going != null) return going;
   final late = (data.schedule ?? const <ScheduleItem>[])
       .where((s) => s.late && data.now.difference(s.time) <= _kLateShown)
       .lastOrNull;
@@ -171,14 +185,6 @@ ScheduleItem? _nextBooked(DashboardData data) {
       .firstOrNull;
 }
 
-/// The home-visit card colours.
-abstract final class _VisitInk {
-  // WhatsApp's deep teal-greens, dark to light like the blue card.
-  static const gradient = [Color(0xFF075E54), Color(0xFF128C7E)];
-  static const border = Color(0xFF5CC9A7);
-  static const accent = Color(0xFFCFF3E6);
-}
-
 /// The hero: the next patient on the ink card with one big Start, or a
 /// quiet card when no one is waiting.
 class _NowCard extends ConsumerWidget {
@@ -186,7 +192,7 @@ class _NowCard extends ConsumerWidget {
 
   final DashboardData data;
 
-  Future<void> _finishAndStart(
+  Future<bool> _finishAndStart(
     BuildContext context,
     WidgetRef ref,
     ScheduleItem serving,
@@ -195,7 +201,7 @@ class _NowCard extends ConsumerWidget {
     final repo = ref.read(queueRepositoryProvider);
     final concurrent = ref.read(isPhysiotherapyProvider);
     final done = serving.queueEntryId;
-    await mobileQueueAction(
+    return mobileQueueAction(
       context,
       repo,
       () async {
@@ -212,6 +218,61 @@ class _NowCard extends ConsumerWidget {
       entryIds: [?done, ?next?.entryId],
     );
   }
+
+  /// Starts with [up]: the card grows into the consultation. [serving] is
+  /// finished first. Without a patient's record, or for someone who may not
+  /// write one, the token is only called in.
+  void _start(
+    BuildContext context,
+    WidgetRef ref,
+    UpNextData up,
+    ScheduleItem? serving,
+  ) {
+    void go(int tab) => _navigateDesktopTab(ref, tab);
+    Future<bool> start() => serving != null
+        ? _finishAndStart(context, ref, serving, up)
+        : DashboardActions.startConsultation(context, ref, up, navigate: go);
+    if (!canOpenConsult(ref, up.patient)) {
+      start();
+      return;
+    }
+    if (serving == null &&
+        !DashboardActions.mayStart(context, ref, up, navigate: go)) {
+      return;
+    }
+    openConsult(
+      context,
+      entryId: up.entryId,
+      name: up.name,
+      patient: up.patient!,
+      reason: up.reason,
+      token: up.tokenNumber,
+      homeVisit: up.homeVisit,
+      start: start,
+    );
+  }
+
+  /// Everyone in a consultation now that can be gone back to: a
+  /// physiotherapist can have several.
+  List<ScheduleItem> _withYou(WidgetRef ref) => [
+    for (final s in data.schedule ?? const <ScheduleItem>[])
+      if (s.status == ScheduleStatus.inConsultation &&
+          s.queueEntryId != null &&
+          canOpenConsult(ref, s.patient))
+        s,
+  ];
+
+  void _back(BuildContext context, ScheduleItem s) => openConsult(
+    context,
+    entryId: s.queueEntryId!,
+    name: s.name,
+    patient: s.patient!,
+    reason: s.reason,
+    token: s.tokenNumber,
+    homeVisit: s.homeVisit,
+    // The card the button is on can be someone else's home visit.
+    card: data.upNext?.homeVisit?.id,
+  );
 
   void _more(BuildContext context, WidgetRef ref, UpNextData u) {
     final p = u.patient;
@@ -295,10 +356,19 @@ class _NowCard extends ConsumerWidget {
     }
     final up = data.upNext;
     final serving = _serving(data);
+    final withYou = _withYou(ref);
 
     final booked = up == null ? _nextBooked(data) : null;
     if (up == null && booked != null && serving == null) {
-      return _BookedCard(item: booked, now: data.now);
+      final card = _BookedCard(
+        key: ValueKey(booked.id),
+        item: booked,
+        now: data.now,
+      );
+      // A home visit's card is already one that grows.
+      return booked.homeVisit != null
+          ? card
+          : GrowCard(id: kUpNextCard, face: (_) => card);
     }
     if (up == null) {
       final line = serving != null
@@ -306,7 +376,7 @@ class _NowCard extends ConsumerWidget {
                 ? 'Next: ${booked.name} at ${DashFormat.time(booked.time)}'
                 : 'With ${serving.name} now'
           : 'Nothing else booked today';
-      return MobileCard(
+      final card = MobileCard(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -343,6 +413,16 @@ class _NowCard extends ConsumerWidget {
             ),
             if (serving != null) ...[
               const SizedBox(height: CruSpace.s14),
+              for (final s in withYou) ...[
+                CruButton(
+                  kind: CruButtonKind.inset,
+                  large: true,
+                  expand: true,
+                  label: 'Back to ${s.firstName}',
+                  onPressed: () => _back(context, s),
+                ),
+                const SizedBox(height: CruSpace.s8),
+              ],
               MobilePrimaryButton(
                 label: 'Finish ${serving.firstName}',
                 icon: CruIcons.check,
@@ -352,18 +432,23 @@ class _NowCard extends ConsumerWidget {
           ],
         ),
       );
+      return GrowCard(id: kUpNextCard, face: (_) => card);
     }
 
     // The ink card with white text.
     final onInk = c.onInk();
     // A home visit: the green card with the address.
     final home = up.isHomeVisit;
-    final soft = home ? _VisitInk.accent : onInk.label2;
-    return _Glow(
-      child: CruInkCard(
-        colors: home ? _VisitInk.gradient : null,
-        borderColor: home ? _VisitInk.border : null,
-        padding: const EdgeInsets.fromLTRB(20, 14, 10, 18),
+    final tag = up.homeVisit?.id ?? up.entryId;
+    final physio = ref.watch(isPhysiotherapyProvider);
+    final soft = home ? VisitInk.accent : onInk.label2;
+    final address = up.homeVisit == null
+        ? null
+        : visitAddressText(up.homeVisit!);
+    Widget face(BuildContext context, Widget? map) => _Glow(
+      child: _VisitCard(
+        home: home,
+        map: map,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -385,7 +470,7 @@ class _NowCard extends ConsumerWidget {
                 ),
                 const Spacer(),
                 if (up.tokenNumber != null)
-                  _InkPill('Token ${up.tokenNumber}', color: onInk.label),
+                  MobileInkPill('Token ${up.tokenNumber}', color: onInk.label),
                 CruIconButton(
                   icon: CruIcons.more,
                   size: 38,
@@ -401,10 +486,9 @@ class _NowCard extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    up.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  MorphTag.text(
+                    id: 'name:$tag',
+                    text: up.name,
                     style: MobileType.title.tint(onInk.label),
                   ),
                   const SizedBox(height: CruSpace.s4),
@@ -414,7 +498,7 @@ class _NowCard extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: MobileType.subhead.tint(soft),
                   ),
-                  if (home && up.homeAddress != null) ...[
+                  if (address != null) ...[
                     const SizedBox(height: CruSpace.s8),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -426,7 +510,7 @@ class _NowCard extends ConsumerWidget {
                         const SizedBox(width: CruSpace.s8),
                         Expanded(
                           child: Text(
-                            up.homeAddress!,
+                            address,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: MobileType.subhead.tint(onInk.label),
@@ -436,37 +520,41 @@ class _NowCard extends ConsumerWidget {
                     ),
                   ],
                   const SizedBox(height: CruSpace.s12),
-                  _InkPill(
-                    'Waiting ${DashFormat.minutes(up.waitMinutes)}',
+                  MobileInkPill(
+                    home
+                        ? 'Arrived ${DashFormat.minutes(up.waitMinutes)} ago'
+                        : 'Waiting ${DashFormat.minutes(up.waitMinutes)}',
                     color: onInk.amberText,
                     icon: CruIcons.clock,
                   ),
                   const SizedBox(height: CruSpace.s16),
-                  _InkButton(
-                    label: serving != null
-                        ? 'Finish & start ${_first(up.name)}'
-                        : home
-                        ? 'Start session'
-                        : 'Start consultation',
-                    icon: CruIcons.play,
-                    onPressed: () {
-                      if (serving != null) {
-                        _finishAndStart(context, ref, serving, up);
-                      } else {
-                        DashboardActions.startConsultation(
-                          context,
-                          ref,
-                          up,
-                          navigate: (t) => _navigateDesktopTab(ref, t),
-                        );
-                      }
-                    },
+                  MorphTag(
+                    id: 'button:$tag',
+                    child: MobileInkButton(
+                      label: serving != null
+                          ? 'Finish & start ${_first(up.name)}'
+                          : home
+                          ? 'Start session'
+                          : 'Start consultation',
+                      icon: CruIcons.play,
+                      onPressed: () => _start(context, ref, up, serving),
+                    ),
                   ),
+                  for (final s in withYou) ...[
+                    const SizedBox(height: CruSpace.s8),
+                    MorphTag(
+                      id: 'button:${s.homeVisit?.id ?? s.queueEntryId}',
+                      child: MobileInkButton(
+                        label: 'Back to ${s.firstName}',
+                        icon: CruIcons.user,
+                        quiet: true,
+                        onPressed: () => _back(context, s),
+                      ),
+                    ),
+                  ],
                   // Someone was called but never started, so Start can't
                   // work: the way out is right here.
-                  if (serving == null &&
-                      up.servingName != null &&
-                      !ref.watch(isPhysiotherapyProvider)) ...[
+                  if (serving == null && up.servingName != null && !physio) ...[
                     const SizedBox(height: CruSpace.s8),
                     Text(
                       'With ${up.servingName} now',
@@ -518,6 +606,19 @@ class _NowCard extends ConsumerWidget {
         ),
       ),
     );
+    // Others are waiting at the clinic while the doctor drives to a home.
+    final card = up.homeVisit == null
+        ? GrowCard(id: kUpNextCard, face: (context) => face(context, null))
+        : HomeVisitCard(visit: up.homeVisit!, face: face);
+    final going = _onTheWay(data);
+    if (going == null || going.visitId == up.homeVisit?.id) return card;
+    return Column(
+      spacing: CruSpace.s12,
+      children: [
+        _BookedCard(key: ValueKey(going.id), item: going, now: data.now),
+        card,
+      ],
+    );
   }
 
   static String _first(String name) => name.trim().split(RegExp(r'\s+')).first;
@@ -525,11 +626,19 @@ class _NowCard extends ConsumerWidget {
 
 /// The next booked arrival on the ink card (green for a home visit), with
 /// Check in, once no one is waiting.
-class _BookedCard extends ConsumerWidget {
-  const _BookedCard({required this.item, required this.now});
+class _BookedCard extends ConsumerStatefulWidget {
+  const _BookedCard({super.key, required this.item, required this.now});
 
   final ScheduleItem item;
   final DateTime now;
+
+  @override
+  ConsumerState<_BookedCard> createState() => _BookedCardState();
+}
+
+class _BookedCardState extends ConsumerState<_BookedCard> {
+  ScheduleItem get item => widget.item;
+  DateTime get now => widget.now;
 
   Future<void> _checkIn(BuildContext context, WidgetRef ref) async {
     final day = DateTime(now.year, now.month, now.day);
@@ -559,22 +668,15 @@ class _BookedCard extends ConsumerWidget {
     );
   }
 
-  /// Start visit: open Google Maps at the home address, then check in.
-  Future<void> _startVisit(BuildContext context, WidgetRef ref) async {
-    final url = item.mapsUrl;
-    if (url == null) {
-      mobileSay(context, 'No address saved for ${item.firstName}.');
-    } else {
-      final opened = await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      );
-      if (!opened && context.mounted) {
-        mobileSay(context, 'Could not open maps.');
-      }
-    }
-    if (context.mounted) await _checkIn(context, ref);
-  }
+  /// Start visit: the card grows into the way there, and the doctor is on
+  /// the way. Tapped again on the way, it opens the map again.
+  void _startVisit() => openHomeVisitTrip(
+    context,
+    visit: item.homeVisit!,
+    name: item.name,
+    patient: item.patient,
+    mapsUrl: item.mapsUrl,
+  );
 
   void _more(BuildContext context, Patient p) => showMobileActionSheet(
     context,
@@ -599,30 +701,45 @@ class _BookedCard extends ConsumerWidget {
   );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final visit = item.homeVisit;
+    return visit == null
+        ? _face(context, null)
+        : HomeVisitCard(visit: visit, face: _face);
+  }
+
+  Widget _face(BuildContext context, Widget? map) {
     final onInk = context.cru.onInk();
-    final home = item.kindLabel == 'Home visit';
-    final soft = home ? _VisitInk.accent : onInk.label2;
+    final home = item.homeVisit != null;
+    final going = item.travelStartedAt != null;
+    final soft = home ? VisitInk.accent : onInk.label2;
     final late = item.time.isBefore(now);
     final p = item.patient;
     final details = [?item.ageSex, ?item.reason].join(' · ');
     return _Glow(
-      child: CruInkCard(
-        colors: home ? _VisitInk.gradient : null,
-        borderColor: home ? _VisitInk.border : null,
-        padding: const EdgeInsets.fromLTRB(20, 14, 10, 18),
+      child: _VisitCard(
+        home: home,
+        map: map,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 if (home) ...[
-                  CruIcon(CruIcons.home, size: 15, color: soft),
+                  MorphTag(
+                    id: 'icon',
+                    child: CruIcon(CruIcons.home, size: 15, color: soft),
+                  ),
                   const SizedBox(width: CruSpace.s6),
                 ],
                 Expanded(
-                  child: Text(
-                    home ? 'Up next · Home visit' : 'Up next · Appointment',
+                  child: MorphTag.text(
+                    id: 'stage',
+                    text: going
+                        ? 'On the way · Home visit'
+                        : home
+                        ? 'Up next · Home visit'
+                        : 'Up next · Appointment',
                     style: MobileType.subhead.tint(soft),
                   ),
                 ),
@@ -642,10 +759,9 @@ class _BookedCard extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  MorphTag.text(
+                    id: 'name:${item.homeVisit?.id}',
+                    text: item.name,
                     style: MobileType.title.tint(onInk.label),
                   ),
                   if (details.isNotEmpty) ...[
@@ -658,22 +774,30 @@ class _BookedCard extends ConsumerWidget {
                     ),
                   ],
                   const SizedBox(height: CruSpace.s12),
-                  _InkPill(
-                    late
+                  MobileInkPill(
+                    going
+                        ? 'Left at ${DashFormat.time(item.travelStartedAt!)}'
+                        : late
                         ? 'Running late · was due ${DashFormat.time(item.time)}'
                         : 'At ${DashFormat.time(item.time)}',
-                    color: late ? onInk.amberText : onInk.label,
+                    color: late && !going ? onInk.amberText : onInk.label,
                     icon: CruIcons.clock,
                   ),
                   // Every booking gets a token by itself, so having one says
                   // nothing about being here: only checking in does.
                   const SizedBox(height: CruSpace.s16),
-                  _InkButton(
-                    label: home ? 'Start visit' : 'Check in ${item.firstName}',
-                    icon: home ? CruIcons.play : CruIcons.userCheck,
-                    onPressed: () => home
-                        ? _startVisit(context, ref)
-                        : _checkIn(context, ref),
+                  MorphTag(
+                    id: 'button:${item.homeVisit?.id}',
+                    child: MobileInkButton(
+                      label: going
+                          ? 'Open the map'
+                          : home
+                          ? 'Start visit'
+                          : 'Check in ${item.firstName}',
+                      icon: home ? CruIcons.play : CruIcons.userCheck,
+                      onPressed: () =>
+                          home ? _startVisit() : _checkIn(context, ref),
+                    ),
                   ),
                 ],
               ),
@@ -681,6 +805,59 @@ class _BookedCard extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The Up next card's ink. A home visit's is green, with the [map] of where
+/// it is behind the text and fading into the green above the button.
+class _VisitCard extends StatelessWidget {
+  const _VisitCard({required this.home, required this.child, this.map});
+
+  final bool home;
+  final Widget? map;
+  final Widget child;
+
+  /// What stays plain green under the map: the button and its margins.
+  static const _foot = 78.0;
+
+  @override
+  Widget build(BuildContext context) {
+    const pad = EdgeInsets.fromLTRB(20, 14, 10, 18);
+    final map = this.map;
+    return CruInkCard(
+      colors: home ? VisitInk.gradient : null,
+      borderColor: home ? VisitInk.border : null,
+      padding: map == null ? pad : EdgeInsets.zero,
+      child: map == null
+          ? child
+          : Stack(
+              children: [
+                Positioned.fill(
+                  bottom: _foot,
+                  child: ClipPath(
+                    clipper: ShapeBorderClipper(
+                      shape: cruShape(CruRadius.card),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        map,
+                        MapScrim(
+                          start: VisitInk.gradient.first,
+                          end: Color.lerp(
+                            VisitInk.gradient.first,
+                            VisitInk.gradient.last,
+                            0.5,
+                          )!,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(padding: pad, child: child),
+              ],
+            ),
     );
   }
 }
@@ -726,37 +903,6 @@ class _Bone extends StatelessWidget {
   );
 }
 
-/// A small see-through pill on the ink card.
-class _InkPill extends StatelessWidget {
-  const _InkPill(this.text, {required this.color, this.icon});
-
-  final String text;
-  final Color color;
-  final CruIconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: CruSpace.s10),
-      decoration: ShapeDecoration(
-        color: Colors.white.withValues(alpha: 0.13),
-        shape: const StadiumBorder(),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            CruIcon(icon!, size: 14, strokeWidth: 2.2, color: color),
-            const SizedBox(width: CruSpace.s6),
-          ],
-          Text(text, style: MobileType.caption.w600.tabular.tint(color)),
-        ],
-      ),
-    );
-  }
-}
-
 /// A small see-through action under the ink card's button.
 class _InkMini extends StatelessWidget {
   const _InkMini({required this.label, required this.onTap});
@@ -784,63 +930,6 @@ class _InkMini extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: MobileType.caption.w600.tint(Colors.white),
-        ),
-      ),
-    );
-  }
-}
-
-/// The ink card's action: see-through with a white border, not a white
-/// block.
-class _InkButton extends StatelessWidget {
-  const _InkButton({
-    required this.label,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String label;
-  final CruIconData icon;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return CruPressable(
-      onTap: () {
-        MobileHaptics.commit();
-        onPressed();
-      },
-      semanticLabel: label,
-      builder: (context, _) => Container(
-        height: 52,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
-        decoration: ShapeDecoration(
-          color: Colors.white.withValues(alpha: 0.16),
-          shape: StadiumBorder(
-            side: BorderSide(
-              color: Colors.white.withValues(alpha: 0.85),
-              width: 1.4,
-            ),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CruIcon(icon, size: 16, strokeWidth: 2.4, color: Colors.white),
-            const SizedBox(width: CruSpace.s8),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: MobileType.callout.copyWith(
-                  fontSize: 16,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

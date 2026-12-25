@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -124,27 +126,58 @@ Future<void> showScreeningSheet(
   final existing = screeningOf(recs);
   await showPhysioForm<void>(
     context,
-    _ScreeningSheet(patient: patient, existing: existing),
+    ScreeningForm(patient: patient, existing: existing),
     tone: PhysioTone.safety,
   );
 }
 
-class _ScreeningSheet extends ConsumerStatefulWidget {
-  const _ScreeningSheet({required this.patient, required this.existing});
+/// The red flags, then the yellow ones, each answered No or Yes.
+class ScreeningForm extends ConsumerStatefulWidget {
+  const ScreeningForm({
+    super.key,
+    required this.patient,
+    required this.existing,
+    this.only,
+  });
 
   final Patient patient;
   final PhysioScreening existing;
 
+  /// The flags to ask about; the rest were answered before. Null is all.
+  final Set<String>? only;
+
   @override
-  ConsumerState<_ScreeningSheet> createState() => _ScreeningSheetState();
+  ConsumerState<ScreeningForm> createState() => _ScreeningFormState();
 }
 
-class _ScreeningSheetState extends ConsumerState<_ScreeningSheet> {
+class _ScreeningFormState extends ConsumerState<ScreeningForm> {
   late final Map<String, FlagAnswer> _answers = {...widget.existing.answers};
   late final TextEditingController _note = TextEditingController(
     text: widget.existing.note,
   );
   bool _saving = false;
+
+  /// What was saved last: a second save changes it, never adds another.
+  late DentalRecord? _record = widget.existing.record;
+  late String _saved = _now;
+
+  /// The answers as they stand, to tell whether anything was changed.
+  String get _now => jsonEncode(
+    PhysioScreening.toData(answers: _answers, note: _note.text.trim()),
+  );
+
+  bool get _any =>
+      _answers.values.any((a) => a != FlagAnswer.notAsked) ||
+      _note.text.trim().isNotEmpty;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _saved;
+    PhysioTalkScope.maybeOf(context)?.keep = () async {
+      if (_now != _saved) await _write();
+    };
+  }
 
   @override
   void dispose() {
@@ -152,38 +185,70 @@ class _ScreeningSheetState extends ConsumerState<_ScreeningSheet> {
     super.dispose();
   }
 
-  Future<void> _save() async {
-    setState(() => _saving = true);
+  Future<void> _write() async {
+    final now = _now;
     final data = PhysioScreening.toData(
       answers: _answers,
       note: _note.text.trim(),
     );
-    final old = widget.existing.record;
-    await saveDentalRecord(
-      ref,
-      old != null
-          ? old.copyWith(data: data)
-          : DentalRecord.create(
-              widget.patient.id,
-              RecKind.physioScreening,
-              data,
-            ),
-    );
-    if (mounted) Navigator.of(context).pop();
+    final r = _record =
+        _record?.copyWith(data: data) ??
+        DentalRecord.create(widget.patient.id, RecKind.physioScreening, data);
+    await recordSaver(ref)(r);
+    _saved = now;
   }
+
+  Future<void> _save() async {
+    final talk = PhysioTalkScope.maybeOf(context) != null;
+    // In a talk every page can be passed; nothing is written for that.
+    if (talk && !_any && _record == null) return physioFormDone(context);
+    setState(() => _saving = true);
+    try {
+      await _write();
+      if (mounted) physioFormDone(context);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      recToast(context, 'Could not save. Try again.');
+    }
+  }
+
+  bool _asked(PhysioFlag f) =>
+      (_answers[f.id] ?? FlagAnswer.notAsked) != FlagAnswer.notAsked;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    final talk = PhysioTalkScope.maybeOf(context) != null;
+    List<PhysioFlag> ask(FlagKind kind) => [
+      for (final f in physioFlagsOf(kind))
+        if (widget.only?.contains(f.id) ?? true) f,
+    ];
 
     PhysioStep page(FlagKind kind, String title, String line) {
-      final flags = physioFlagsOf(kind).toList();
-      final left = [
-        for (final f in flags)
-          if (_answers[f.id] == null || _answers[f.id] == FlagAnswer.notAsked)
-            f,
-      ].length;
+      final flags = ask(kind);
+      final left = flags.where((f) => !_asked(f)).length;
       return PhysioStep(
+        next: !talk || left == 0
+            ? 'Next'
+            : left == flags.length
+            ? 'None of these'
+            : 'No to the rest',
+        // Only in a talk; the sheet's button says Next and answers nothing.
+        onNext: !talk
+            ? null
+            : () => setState(() {
+                for (final f in flags) {
+                  if (!_asked(f)) _answers[f.id] = FlagAnswer.absent;
+                }
+              }),
+        // The last page can be put off too; the form offers it before that.
+        skip: 'Ask the rest later',
+        onSkip:
+            talk && left > 0 && ask(FlagKind.yellow).isEmpty ||
+                talk && left > 0 && kind == FlagKind.yellow
+            ? () {}
+            : null,
         title: title,
         // Left blank is "not asked", never "no": say how many still are.
         line: left == 0 || left == flags.length ? line : '$left not asked yet',
@@ -228,12 +293,14 @@ class _ScreeningSheetState extends ConsumerState<_ScreeningSheet> {
       canSave: _answers.isNotEmpty || widget.existing.started,
       onSave: _save,
       steps: [
-        page(FlagKind.red, 'Is it safe to treat?', 'A yes means refer first'),
-        page(
-          FlagKind.yellow,
-          'What could slow recovery?',
-          'A yes changes how you treat',
-        ),
+        if (ask(FlagKind.red).isNotEmpty)
+          page(FlagKind.red, 'Is it safe to treat?', 'A yes means refer first'),
+        if (ask(FlagKind.yellow).isNotEmpty)
+          page(
+            FlagKind.yellow,
+            'What could slow recovery?',
+            'A yes changes how you treat',
+          ),
       ],
     );
   }

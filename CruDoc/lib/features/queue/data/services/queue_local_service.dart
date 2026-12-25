@@ -60,6 +60,7 @@ class QueueLocalService {
         priority TEXT NOT NULL DEFAULT 'normal',
         reason TEXT,
         checkedInAt INTEGER NOT NULL,
+        travelStartedAt INTEGER,
         arrivedAt INTEGER,
         calledAt INTEGER,
         consultationStartedAt INTEGER,
@@ -492,6 +493,7 @@ class QueueLocalService {
       'priority': entry.priority.value,
       'reason': entry.reason,
       'checkedInAt': _dateTimeToMillis(entry.checkedInAt),
+      'travelStartedAt': _nullableDateTimeToMillis(entry.travelStartedAt),
       'arrivedAt': _nullableDateTimeToMillis(entry.arrivedAt),
       'calledAt': _nullableDateTimeToMillis(entry.calledAt),
       'consultationStartedAt': _nullableDateTimeToMillis(
@@ -524,6 +526,9 @@ class QueueLocalService {
       priority: QueuePriority.fromValue(row['priority'] as String?),
       reason: row['reason'] as String?,
       checkedInAt: _millisToDateTime(row['checkedInAt'] as int?),
+      travelStartedAt: _nullableMillisToDateTime(
+        row['travelStartedAt'] as int?,
+      ),
       arrivedAt: _nullableMillisToDateTime(row['arrivedAt'] as int?),
       calledAt: _nullableMillisToDateTime(row['calledAt'] as int?),
       consultationStartedAt: _nullableMillisToDateTime(

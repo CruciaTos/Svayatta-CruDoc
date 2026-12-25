@@ -5,22 +5,26 @@ import 'package:crudoc_shared/widgets/cru/cru_card.dart';
 import 'package:crudoc_shared/widgets/cru/cru_icons.dart';
 
 /// The colours that tell parts of a page apart: on icon tiles, and as the
-/// soft light at the top of a page.
+/// soft light at the top of a page. Both ends of each stay fully saturated: a
+/// greyer, darker end looks muddy.
 enum TileTone {
-  story(Color(0xFF4FA3F7), Color(0xFF2F7FE0)),
-  health(Color(0xFFEE86AE), Color(0xFFD14F84)),
-  safety(Color(0xFFF5AE58), Color(0xFFE08429)),
-  range(Color(0xFF45C1E0), Color(0xFF1E93B8)),
-  nerves(Color(0xFFEFC050), Color(0xFFCF9216)),
-  tests(Color(0xFF9DB1CC), Color(0xFF647C9E)),
-  opinion(Color(0xFF7590FA), Color(0xFF4059D6)),
-  treat(Color(0xFF45CBA6), Color(0xFF1F9C7B)),
+  story(Color(0xFF45A1FF), Color(0xFF0A6CFF)),
+  health(Color(0xFFFF7DB0), Color(0xFFF2307F)),
+  safety(Color(0xFFFFB13D), Color(0xFFFF7A00)),
+  range(Color(0xFF3CCBFF), Color(0xFF0A9BEF)),
+  nerves(Color(0xFFFFD03B), Color(0xFFF5A300)),
+  tests(Color(0xFF8E9DB8), Color(0xFF5C6D8E)),
+  opinion(Color(0xFF8583FF), Color(0xFF5046F0)),
+  treat(Color(0xFF45DB74), Color(0xFF12AE4B)),
+
+  /// Messages.
+  chat(Color(0xFF2FDCC6), Color(0xFF00A99B)),
 
   /// Allergies and deleting for good only.
-  allergy(Color(0xFFF27E82), Color(0xFFD23B42)),
+  allergy(Color(0xFFFF7A70), Color(0xFFF0323C)),
 
   /// AI only.
-  ai(Color(0xFFB794F0), Color(0xFF8250CB));
+  ai(Color(0xFFBF85FF), Color(0xFF8A3FF5));
 
   const TileTone(this.light, this.deep);
   final Color light;

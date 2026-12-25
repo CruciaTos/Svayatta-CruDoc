@@ -122,6 +122,10 @@ class QueueEntry {
   /// See `hasArrived` in call_order.dart.
   final DateTime? arrivedAt;
 
+  /// A home visit: when the doctor set off for it. Null for clinic visits
+  /// and before they leave.
+  final DateTime? travelStartedAt;
+
   /// When the wait began: the arrival. For a booked patient who is not here
   /// yet, their appointment time.
   final DateTime checkedInAt;
@@ -174,6 +178,7 @@ class QueueEntry {
     this.reason,
     required this.checkedInAt,
     this.arrivedAt,
+    this.travelStartedAt,
     this.calledAt,
     this.consultationStartedAt,
     this.completedAt,
@@ -223,6 +228,7 @@ class QueueEntry {
       reason: map['reason'] as String?,
       checkedInAt: _timestampToDate(map['checkedInAt']),
       arrivedAt: _nullableTimestampToDate(map['arrivedAt']),
+      travelStartedAt: _nullableTimestampToDate(map['travelStartedAt']),
       calledAt: _nullableTimestampToDate(map['calledAt']),
       consultationStartedAt: _nullableTimestampToDate(
         map['consultationStartedAt'],
@@ -253,6 +259,9 @@ class QueueEntry {
       'reason': reason,
       'checkedInAt': Timestamp.fromDate(checkedInAt),
       'arrivedAt': arrivedAt == null ? null : Timestamp.fromDate(arrivedAt!),
+      'travelStartedAt': travelStartedAt == null
+          ? null
+          : Timestamp.fromDate(travelStartedAt!),
       'calledAt': calledAt == null ? null : Timestamp.fromDate(calledAt!),
       'consultationStartedAt': consultationStartedAt == null
           ? null
@@ -281,6 +290,7 @@ class QueueEntry {
     String? reason,
     DateTime? checkedInAt,
     DateTime? arrivedAt,
+    DateTime? travelStartedAt,
     DateTime? calledAt,
     DateTime? consultationStartedAt,
     DateTime? completedAt,
@@ -304,6 +314,7 @@ class QueueEntry {
       reason: reason ?? this.reason,
       checkedInAt: checkedInAt ?? this.checkedInAt,
       arrivedAt: arrivedAt ?? this.arrivedAt,
+      travelStartedAt: travelStartedAt ?? this.travelStartedAt,
       calledAt: calledAt ?? this.calledAt,
       consultationStartedAt:
           consultationStartedAt ?? this.consultationStartedAt,

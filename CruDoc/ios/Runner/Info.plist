@@ -75,7 +75,7 @@
 		<string>remote-notification</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>CruDoc uses your location to list home-visit addresses nearest to you first.</string>
+	<string>CruDoc uses your location to list home-visit addresses nearest to you first and to show the way to a home visit.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>CruDoc checks your contacts' phone numbers to show colleagues already on CruDoc, so you can invite them to your clinic. Your contacts aren't stored.</string>
 	<key>NSCalendarsUsageDescription</key>

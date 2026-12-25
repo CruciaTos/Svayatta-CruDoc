@@ -12,6 +12,7 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/tell_patient.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
+import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -47,6 +48,7 @@ Future<bool> changeVisitStage(
   final tellAction = tell
       ? tellCancelledAction(ref, visit: visit, patient: patient)
       : null;
+  final home = visit?.visitType == VisitType.home;
   void say(String text) => messenger
     ?..hideCurrentSnackBar()
     ..showIsland(
@@ -94,8 +96,8 @@ Future<bool> changeVisitStage(
     stage == VisitStage.cancelled && visit != null && name.isNotEmpty
         ? "Cancelled $name's appointment"
         : name.isEmpty
-        ? 'Moved to ${stage.label}'
-        : '$name: ${stage.label}',
+        ? 'Moved to ${stage.labelFor(home: home)}'
+        : '$name: ${stage.labelFor(home: home)}',
     undo == null
         ? null
         : () async {
@@ -152,16 +154,18 @@ class _VisitStageControlState extends ConsumerState<VisitStageControl> {
     ref.watch(isPhysiotherapyProvider);
     final token = _tokenOf(ref.watch(todaysQueueProvider).value, widget.visit);
     final current = _moving ?? visitStageOf(widget.visit, token);
+    final home = widget.visit.visitType == VisitType.home;
     final canChange = ref.watch(clinicCanProvider(ClinicPermission.schedule));
     final stages = [
       for (final s in visitStagesFor(
         widget.visit.scheduledStart,
         now,
         queueOn: ref.watch(isQueueFeatureEnabledProvider),
+        home: home,
       ))
         if (s == current || !widget.without.contains(s)) s,
     ];
-    return Wrap(
+    final chips = Wrap(
       spacing: CruSpace.s8,
       runSpacing: CruSpace.s8,
       children: [
@@ -172,7 +176,7 @@ class _VisitStageControlState extends ConsumerState<VisitStageControl> {
               onTap: !canChange || _moving != null || s == current
                   ? null
                   : () => _move(s),
-              semanticLabel: 'Visit stage: ${s.label}',
+              semanticLabel: 'Visit stage: ${s.labelFor(home: home)}',
               builder: (context, hovered) => AnimatedContainer(
                 duration: CruMotion.of(context, CruMotion.fast),
                 curve: CruMotion.curve,
@@ -191,7 +195,7 @@ class _VisitStageControlState extends ConsumerState<VisitStageControl> {
                 child: Center(
                   widthFactor: 1,
                   child: Text(
-                    s.label,
+                    s.labelFor(home: home),
                     style: (s == current ? CruType.chip.w600 : CruType.chip)
                         .tint(s == current ? _fill(s, c).$2 : c.label2),
                   ),
@@ -201,11 +205,32 @@ class _VisitStageControlState extends ConsumerState<VisitStageControl> {
           ),
       ],
     );
+    final times = visitTimes(
+      _tokenOf(ref.watch(allQueueProvider).value, widget.visit),
+    );
+    String minutes(Duration d) =>
+        DashFormat.minutes(d.inMinutes < 1 ? 1 : d.inMinutes);
+    final took = [
+      if (times.travel case final d?) 'Travel ${minutes(d)}',
+      if (home)
+        if (times.treatment case final d?) 'Treatment ${minutes(d)}',
+    ];
+    if (took.isEmpty) return chips;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        chips,
+        const SizedBox(height: CruSpace.s8),
+        Text(took.join(' · '), style: CruType.caption.tabular.tint(c.label2)),
+      ],
+    );
   }
 
   /// Amber waits, blue is now, green is done; the rest stay neutral.
   static (Color, Color) _fill(VisitStage s, CruColors c) => switch (s) {
     VisitStage.waiting => (c.amberTint, c.amberText),
+    VisitStage.onTheWay ||
     VisitStage.inConsultation => (c.accentTint, c.accentText),
     VisitStage.done => (c.greenTint, c.greenText),
     VisitStage.booked ||

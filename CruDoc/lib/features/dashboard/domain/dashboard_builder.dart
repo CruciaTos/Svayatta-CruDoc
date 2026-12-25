@@ -198,6 +198,7 @@ _ScheduleResult _buildSchedule({
             : null,
         late:
             status == ScheduleStatus.booked &&
+            e.travelStartedAt == null &&
             visit != null &&
             visit.scheduledStart.isBefore(now),
         tokenNumber: e.tokenNumber > 0 ? e.tokenNumber : null,
@@ -205,6 +206,10 @@ _ScheduleResult _buildSchedule({
         queueEntryId: e.id,
         visitId: visit?.id ?? e.linkedVisitId,
         mapsUrl: _mapsUrl(visit),
+        homeVisit: visit?.visitType == VisitType.home ? visit : null,
+        travelStartedAt: status == ScheduleStatus.booked
+            ? e.travelStartedAt
+            : null,
       ),
     );
   }
@@ -232,6 +237,7 @@ _ScheduleResult _buildSchedule({
         patient: patient,
         visitId: v.id,
         mapsUrl: _mapsUrl(v),
+        homeVisit: v.visitType == VisitType.home ? v : null,
       ),
     );
   }
@@ -304,6 +310,7 @@ _ScheduleResult _buildSchedule({
       homeAddress: visit?.visitType == VisitType.home
           ? _clean(visit!.address)
           : null,
+      homeVisit: visit?.visitType == VisitType.home ? visit : null,
       bookedFor: visit?.scheduledStart,
     );
   }
@@ -517,6 +524,8 @@ void _groupSchedule(List<ScheduleItem> items, Map<String, String> groupOf) {
         queueEntryId: i.queueEntryId,
         visitId: i.visitId,
         mapsUrl: i.mapsUrl,
+        homeVisit: i.homeVisit,
+        travelStartedAt: i.travelStartedAt,
       ),
     );
   }

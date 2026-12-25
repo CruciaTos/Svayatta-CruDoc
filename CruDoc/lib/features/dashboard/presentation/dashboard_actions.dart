@@ -237,33 +237,20 @@ abstract final class DashboardActions {
   /// (`callAndStart`): a failure leaves the token waiting, never stuck as
   /// called. Someone already being served blocks it unless sessions run in
   /// parallel (physiotherapy), the same rule the Queue screen uses.
-  static Future<void> startConsultation(
+  static Future<bool> startConsultation(
     BuildContext context,
     WidgetRef ref,
     UpNextData upNext, {
     required ValueChanged<int> navigate,
   }) async {
+    if (!mayStart(context, ref, upNext, navigate: navigate)) return false;
     final messenger = ScaffoldMessenger.maybeOf(context);
     void say(String m) => messenger?.showIsland(
       SnackBar(content: Text(m), behavior: SnackBarBehavior.floating),
     );
-
     final allowConcurrent = ref.read(isPhysiotherapyProvider);
-    if (upNext.servingName != null && !allowConcurrent) {
-      say('Finish the consultation with ${upNext.servingName} first.');
-      navigate(DesktopTab.queue);
-      return;
-    }
-    if (!upNext.isNextInCallOrder) {
-      say(
-        'Another token is ahead in the queue order. Call ${upNext.name} '
-        'from the Queue screen.',
-      );
-      navigate(DesktopTab.queue);
-      return;
-    }
     // A second tap while the first is still writing does nothing.
-    if (!_inFlight.add('start:${upNext.entryId}')) return;
+    if (!_inFlight.add('start:${upNext.entryId}')) return false;
     final repo = ref.read(queueRepositoryProvider);
     try {
       final (_, undo) = await repo.undoable(
@@ -278,6 +265,7 @@ abstract final class DashboardActions {
         undo?.apply,
         messenger: messenger,
       );
+      return true;
     } on QueueException catch (e) {
       say(e.message);
     } catch (e, st) {
@@ -286,6 +274,31 @@ abstract final class DashboardActions {
     } finally {
       _inFlight.remove('start:${upNext.entryId}');
     }
+    return false;
+  }
+
+  /// Whether [upNext] can be called in now; says why when not.
+  static bool mayStart(
+    BuildContext context,
+    WidgetRef ref,
+    UpNextData upNext, {
+    required ValueChanged<int> navigate,
+  }) {
+    final String why;
+    if (upNext.servingName != null && !ref.read(isPhysiotherapyProvider)) {
+      why = 'Finish the consultation with ${upNext.servingName} first.';
+    } else if (!upNext.isNextInCallOrder) {
+      why =
+          'Another token is ahead in the queue order. Call ${upNext.name} '
+          'from the Queue screen.';
+    } else {
+      return true;
+    }
+    ScaffoldMessenger.maybeOf(context)?.showIsland(
+      SnackBar(content: Text(why), behavior: SnackBarBehavior.floating),
+    );
+    navigate(DesktopTab.queue);
+    return false;
   }
 
   /// Actions on their way, so a double tap cannot fire one twice.
@@ -364,10 +377,7 @@ abstract final class DashboardActions {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final repo = ref.read(queueRepositoryProvider);
     try {
-      final (_, undo) = await repo.undoable(
-        () => action(repo),
-        entryIds: [id],
-      );
+      final (_, undo) = await repo.undoable(() => action(repo), entryIds: [id]);
       AppNotices.undo(done, undo?.apply, messenger: messenger);
     } catch (e, st) {
       debugPrint('queue action failed: $e\n$st');

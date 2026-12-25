@@ -757,7 +757,9 @@ class QueueRepository {
         queueDateKeyFor(current.scheduledStart) ==
         queueDateKeyFor(DateTime.now());
     final needsToken =
-        stage == VisitStage.waiting || stage == VisitStage.inConsultation;
+        stage == VisitStage.onTheWay ||
+        stage == VisitStage.waiting ||
+        stage == VisitStage.inConsultation;
     if (needsToken && !today) {
       throw const QueueValidationException(
         "This visit isn't today. Reschedule it to today first.",
@@ -788,6 +790,16 @@ class QueueRepository {
         VisitStage.booked => {
           'status': QueueStatus.waiting.value,
           'checkedInAt': slot,
+          'travelStartedAt': null,
+          'arrivedAt': null,
+          'calledAt': null,
+          'consultationStartedAt': null,
+          'completedAt': null,
+        },
+        VisitStage.onTheWay => {
+          'status': QueueStatus.waiting.value,
+          'checkedInAt': slot,
+          'travelStartedAt': e.travelStartedAt ?? now,
           'arrivedAt': null,
           'calledAt': null,
           'consultationStartedAt': null,

@@ -325,12 +325,14 @@ class _Head extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(width: CruSpace.s12),
-        PhysioRoundButton(
-          icon: CruIcons.close,
-          label: 'Close',
-          onTap: () => Navigator.of(context).pop(),
-        ),
+        if (PhysioTalkScope.maybeOf(context) == null) ...[
+          const SizedBox(width: CruSpace.s12),
+          PhysioRoundButton(
+            icon: CruIcons.close,
+            label: 'Close',
+            onTap: () => Navigator.of(context).pop(),
+          ),
+        ],
       ],
     );
   }
@@ -383,35 +385,24 @@ class PhysioRoundButton extends StatelessWidget {
 }
 
 /// Content that scrolls, fading out above the buttons instead of being cut.
-class _Faded extends StatelessWidget {
-  const _Faded({required this.child});
+class PhysioFaded extends StatelessWidget {
+  const PhysioFaded({super.key, required this.child});
 
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.cru;
-    return Stack(
-      children: [
-        child,
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: CruSpace.s24,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [c.surface.withValues(alpha: 0), c.surface],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+    final solid = context.cru.label;
+    // The list itself fades, so it works on a plain sheet and on a wash.
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (r) => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [solid, solid, solid.withValues(alpha: 0)],
+        stops: [0, (1 - CruSpace.s24 / r.height).clamp(0, 1), 1],
+      ).createShader(r),
+      child: child,
     );
   }
 }
@@ -481,7 +472,7 @@ class PhysioFormSheet extends StatelessWidget {
             const SizedBox(height: CruSpace.s16),
           ],
           Flexible(
-            child: _Faded(
+            child: PhysioFaded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.only(bottom: CruSpace.s24),
                 child: Column(
@@ -496,6 +487,51 @@ class PhysioFormSheet extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Asks a form as part of a longer talk that fills the screen, instead of in
+/// a sheet of its own: no title bar or close button, and saving goes on to
+/// what is asked next.
+class PhysioTalk {
+  PhysioTalk({
+    required this.onDone,
+    required this.onBack,
+    required this.onPage,
+    required this.button,
+  });
+
+  /// The form is through, and what was answered is saved.
+  final VoidCallback onDone;
+
+  /// Back from its first page; null when nothing comes before it.
+  final VoidCallback? onBack;
+
+  /// How far through the form is, 0 to 1.
+  final ValueChanged<double> onPage;
+
+  /// Draws the main button.
+  final Widget Function(String label, VoidCallback? onPressed) button;
+
+  /// Set by the form on screen: saves what is answered so far.
+  Future<void> Function()? keep;
+}
+
+class PhysioTalkScope extends InheritedWidget {
+  const PhysioTalkScope({super.key, required this.talk, required super.child});
+
+  final PhysioTalk talk;
+
+  static PhysioTalk? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PhysioTalkScope>()?.talk;
+
+  @override
+  bool updateShouldNotify(PhysioTalkScope old) => talk != old.talk;
+}
+
+/// Leaves a saved form: on to the next question in a talk, else closed.
+void physioFormDone(BuildContext context, [Object? result]) {
+  final talk = PhysioTalkScope.maybeOf(context);
+  talk == null ? Navigator.of(context).pop(result) : talk.onDone();
 }
 
 /// One page of a form asked step by step.
@@ -531,12 +567,16 @@ class PhysioSteps extends StatefulWidget {
     required this.steps,
     required this.onSave,
     required this.saving,
+    this.onLater,
     this.canSave = true,
     this.saveEarly = false,
   });
 
   final List<PhysioStep> steps;
   final VoidCallback onSave;
+
+  /// "Ask the rest later" in a talk, when that is not the same as saving.
+  final VoidCallback? onLater;
   final bool saving;
   final bool canSave;
 
@@ -558,6 +598,101 @@ class _PhysioStepsState extends State<PhysioSteps> {
       _forward = to > _at;
       _at = to;
     });
+    PhysioTalkScope.maybeOf(context)?.onPage(to / widget.steps.length);
+  }
+
+  /// The pages, one sliding over to the next.
+  Widget _pages(PhysioStep step) => AnimatedSwitcher(
+    duration: CruMotion.of(context),
+    switchInCurve: CruMotion.curve,
+    switchOutCurve: CruMotion.curve,
+    layoutBuilder: (now, before) =>
+        Stack(fit: StackFit.expand, children: [...before, ?now]),
+    transitionBuilder: (child, t) {
+      final coming = child.key == ValueKey(_at);
+      final side = coming == _forward ? 0.12 : -0.12;
+      return FadeTransition(
+        opacity: t,
+        child: SlideTransition(
+          position: Tween(begin: Offset(side, 0), end: Offset.zero).animate(t),
+          child: child,
+        ),
+      );
+    },
+    child: Column(
+      key: ValueKey(_at),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Head(title: step.title, line: step.line),
+        const SizedBox(height: CruSpace.s20),
+        Expanded(
+          child: PhysioFaded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: CruSpace.s24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: step.children,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _talk(PhysioTalk talk, PhysioStep step, bool last) {
+    void next() {
+      step.onNext?.call();
+      last ? widget.onSave() : _go(_at + 1);
+    }
+
+    final back = _at > 0 ? () => _go(_at - 1) : talk.onBack;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: _pages(step)),
+        const SizedBox(height: CruSpace.s8),
+        Row(
+          children: [
+            if (back != null) ...[
+              PhysioRoundButton(
+                icon: CruIcons.chevronLeft,
+                label: 'Back',
+                size: 52,
+                onTap: back,
+              ),
+              const SizedBox(width: CruSpace.s12),
+            ],
+            Expanded(
+              child: talk.button(
+                widget.saving ? 'Saving…' : step.next,
+                widget.saving ? null : next,
+              ),
+            ),
+          ],
+        ),
+        if (MediaQuery.viewInsetsOf(context).bottom == 0)
+          SizedBox(
+            height: CruSize.actionButton,
+            child: Center(
+              child: step.onSkip != null
+                  ? CruLink(
+                      label: step.skip,
+                      onPressed: () {
+                        step.onSkip!();
+                        last ? widget.onSave() : _go(_at + 1);
+                      },
+                    )
+                  : last
+                  ? null
+                  : CruLink(
+                      label: 'Ask the rest later',
+                      onPressed: widget.onLater ?? widget.onSave,
+                    ),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -565,6 +700,9 @@ class _PhysioStepsState extends State<PhysioSteps> {
     final c = context.cru;
     final step = widget.steps[_at];
     final last = _at == widget.steps.length - 1;
+    if (PhysioTalkScope.maybeOf(context) case final talk?) {
+      return _talk(talk, step, last);
+    }
     final media = MediaQuery.of(context);
     final canSave = widget.canSave && !widget.saving;
     final keys = media.viewInsets.bottom;
@@ -620,50 +758,7 @@ class _PhysioStepsState extends State<PhysioSteps> {
                   ],
                 ),
               ),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: CruMotion.of(context),
-                  switchInCurve: CruMotion.curve,
-                  switchOutCurve: CruMotion.curve,
-                  layoutBuilder: (now, before) =>
-                      Stack(fit: StackFit.expand, children: [...before, ?now]),
-                  transitionBuilder: (child, t) {
-                    final coming = child.key == ValueKey(_at);
-                    final side = coming == _forward ? 0.12 : -0.12;
-                    return FadeTransition(
-                      opacity: t,
-                      child: SlideTransition(
-                        position: Tween(
-                          begin: Offset(side, 0),
-                          end: Offset.zero,
-                        ).animate(t),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: Column(
-                    key: ValueKey(_at),
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _Head(title: step.title, line: step.line),
-                      const SizedBox(height: CruSpace.s20),
-                      Expanded(
-                        child: _Faded(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.only(
-                              bottom: CruSpace.s24,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: step.children,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              Expanded(child: _pages(step)),
               const SizedBox(height: CruSpace.s8),
               Row(
                 children: [
@@ -753,7 +848,7 @@ class PhysioChip extends StatelessWidget {
           ),
           decoration: ShapeDecoration(
             color: selected
-                ? c.label
+                ? c.chosenFill
                 : hovered
                 ? cruHoverShade(fill, c)
                 : fill,
@@ -762,7 +857,7 @@ class PhysioChip extends StatelessWidget {
           // As tall as its words, so large text is never cut.
           child: Text(
             label,
-            style: CruType.row.w500.tint(selected ? c.surface : c.label),
+            style: CruType.row.w500.tint(selected ? c.chosenText : c.label),
           ),
         ),
       ),
@@ -802,12 +897,7 @@ class PhysioCheckRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      label,
-                      style: (selected ? CruType.body.w600 : CruType.body).tint(
-                        c.label,
-                      ),
-                    ),
+                    Text(label, style: CruType.row.tint(c.label)),
                     if (line != null)
                       Text(line!, style: CruType.caption.tint(c.label2)),
                   ],
@@ -822,9 +912,11 @@ class PhysioCheckRow extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: selected ? c.label : c.surface,
+                  color: selected
+                      ? c.chosenFill
+                      : c.chosenFill.withValues(alpha: 0),
                   border: Border.all(
-                    color: selected ? c.label : c.label3,
+                    color: selected ? c.chosenFill : c.label3,
                     width: 1.5,
                   ),
                 ),
@@ -833,7 +925,7 @@ class PhysioCheckRow extends StatelessWidget {
                         CruIcons.check,
                         size: 14,
                         strokeWidth: 2.6,
-                        color: c.surface,
+                        color: c.chosenText,
                       )
                     : null,
               ),
@@ -885,13 +977,13 @@ class PhysioYesNoRow extends StatelessWidget {
               color: !on
                   ? c.inset
                   : v
-                  ? yes ?? c.label
-                  : c.label,
+                  ? yes ?? c.chosenFill
+                  : c.chosenFill,
               shape: const StadiumBorder(),
             ),
             child: Text(
               v ? 'Yes' : 'No',
-              style: CruType.text.w600.tint(on ? c.surface : c.label2),
+              style: CruType.text.w600.tint(on ? c.chosenText : c.label2),
             ),
           ),
         ),
@@ -906,7 +998,7 @@ class PhysioYesNoRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: CruType.row.w500.tint(c.label)),
+                Text(label, style: CruType.row.tint(c.label)),
                 if (line.isNotEmpty) ...[
                   const SizedBox(height: CruSpace.s2),
                   Text(line, style: CruType.caption.tint(c.label2)),
@@ -934,6 +1026,7 @@ class PhysioLinkRow extends StatelessWidget {
     this.value,
     this.lineColor,
     this.valueColor,
+    this.action,
   });
 
   final String label;
@@ -942,6 +1035,9 @@ class PhysioLinkRow extends StatelessWidget {
   final Color? lineColor;
   final Color? valueColor;
   final VoidCallback onTap;
+
+  /// The quick answer, in place of the arrow.
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -958,7 +1054,7 @@ class PhysioLinkRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label, style: CruType.body.tint(c.label)),
+                  Text(label, style: CruType.row.tint(c.label)),
                   if (line != null)
                     Text(
                       line!,
@@ -977,7 +1073,7 @@ class PhysioLinkRow extends StatelessWidget {
               ),
             ],
             const SizedBox(width: CruSpace.s8),
-            CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
+            action ?? CruIcon(CruIcons.chevronRight, size: 16, color: c.label3),
           ],
         ),
       ),

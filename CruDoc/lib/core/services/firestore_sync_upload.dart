@@ -564,6 +564,9 @@ extension _FirestoreSyncUpload on FirestoreSyncService {
           'priority': row['priority'] as String? ?? 'normal',
           'reason': row['reason'] as String?,
           'checkedInAt': _timestampFromMillis(row['checkedInAt']),
+          'travelStartedAt': row['travelStartedAt'] == null
+              ? null
+              : _timestampFromMillis(row['travelStartedAt']),
           'arrivedAt': row['arrivedAt'] == null
               ? null
               : _timestampFromMillis(row['arrivedAt']),

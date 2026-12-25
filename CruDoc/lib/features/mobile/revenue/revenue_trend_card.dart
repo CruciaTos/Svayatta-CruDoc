@@ -535,10 +535,9 @@ class _TrendPainter extends CustomPainter {
     final s = xLabels[i];
     if (s == null) return;
     final label = _text(s, strong ? colors.label : colors.label2);
-    final left = (x - label.width / 2).clamp(
-      0.0,
-      math.max(0.0, width - label.width),
-    );
+    final left = (x - label.width / 2)
+        .clamp(0.0, math.max(0.0, width - label.width))
+        .toDouble();
     label.paint(canvas, Offset(left, _bottom + CruSpace.s8));
     label.dispose();
   }

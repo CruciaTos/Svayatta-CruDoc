@@ -21,7 +21,7 @@
  */
 const assert = require('assert');
 const {
-  APPOINTMENT_REMINDER, TEMPLATES, TEMPLATE_KEYS, templateFor,
+  APPOINTMENT_REMINDER, PAYMENT_RECEIPT, TEMPLATES, TEMPLATE_KEYS, templateFor,
   toPositionalParams, buildMessageComponents, buildCreationPayload,
   sanitiseParam,
 } = require('../lib/whatsapp/templates');
@@ -250,6 +250,71 @@ test('a sentence that merely mentions stopping is left for a human', () => {
 
 test('a short polite stop still counts', () => {
   assert.strictEqual(classifyReply('please stop'), 'stop');
+});
+
+test('the receipt carries the PDF in a document header', () => {
+  const components = buildMessageComponents(
+    PAYMENT_RECEIPT,
+    {
+      patientFirstName: 'Rahul',
+      amount: '\u20B9500',
+      clinicName: 'Smile Dental',
+      fileName: 'crudoc-invoice-7.pdf',
+    },
+    'MEDIA-123',
+  );
+
+  const header = components.find((c) => c.type === 'header');
+  assert.ok(header, 'a document header should be present');
+  assert.strictEqual(header.parameters[0].type, 'document');
+  assert.strictEqual(header.parameters[0].document.id, 'MEDIA-123');
+  assert.strictEqual(
+    header.parameters[0].document.filename,
+    'crudoc-invoice-7.pdf',
+    'the patient should see the receipt name, not a generated one',
+  );
+
+  // The body still follows, and fileName is not one of its parameters.
+  const body = components.find((c) => c.type === 'body');
+  assert.strictEqual(body.parameters.length, PAYMENT_RECEIPT.paramOrder.length);
+});
+
+test('a document template refuses to send without a media id', () => {
+  assert.throws(
+    () => buildMessageComponents(PAYMENT_RECEIPT, {
+      patientFirstName: 'Rahul',
+      amount: '\u20B9500',
+      clinicName: 'Smile Dental',
+    }),
+    /media id/,
+    'sending the template with no file would show the patient an empty header',
+  );
+});
+
+test('the receipt is submitted to Meta with a DOCUMENT header', () => {
+  const payload = buildCreationPayload(PAYMENT_RECEIPT);
+  const header = payload.components.find((c) => c.type === 'HEADER');
+  assert.ok(header, 'Meta needs the header declared at creation');
+  assert.strictEqual(header.format, 'DOCUMENT');
+  assert.strictEqual(payload.category, 'UTILITY');
+});
+
+test('templates without a header are unchanged', () => {
+  const payload = buildCreationPayload(APPOINTMENT_REMINDER);
+  assert.ok(
+    !payload.components.some((c) => c.type === 'HEADER'),
+    'the reminder should not have grown a header',
+  );
+  const components = buildMessageComponents(APPOINTMENT_REMINDER, {
+    patientFirstName: 'Rahul',
+    clinicName: 'Smile Dental',
+    doctorName: 'Dr. Mehta',
+    date: 'Tue, 6 Oct',
+    time: '11:00 AM',
+    clinicPhone: '9812345678',
+  });
+  assert.strictEqual(components.length, 1, 'body only');
+  assert.strictEqual(components[0].type, 'body');
 });
 
 console.log(`${passed} passed`);

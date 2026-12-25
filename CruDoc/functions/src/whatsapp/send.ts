@@ -84,6 +84,101 @@ function registeredNameFor(spec: TemplateSpec, config: WhatsAppConfig): string {
 }
 
 /**
+ * Uploads a file to Meta and returns its media id.
+ *
+ * The id is what a document header is filled with, so the file travels
+ * inside WhatsApp and never has to sit at a URL a stranger could fetch. Meta
+ * keeps an uploaded id for about 30 days, which is far longer than the
+ * seconds between this call and the send that follows it.
+ *
+ * Note: /media has no gateway connector, so when GATEWAY_URL is set this
+ * falls through to a direct call and the token is used here rather than at
+ * the gateway. Add a `whatsapp.media` route before relying on the gateway
+ * for credential isolation.
+ *
+ * @throws MetaSendError when Meta refuses or stays unreachable.
+ */
+export async function uploadMedia(params: {
+  bytes: Buffer;
+  filename: string;
+  mimeType?: string;
+  config?: WhatsAppConfig;
+}): Promise<string> {
+  const config = params.config ?? getConfig();
+
+  if (config.mode === "dry_run") {
+    throw new MetaSendError(
+      "dry_run mode: nothing was uploaded",
+      0,
+      true,
+      "WHATSAPP_MODE=dry_run",
+    );
+  }
+
+  const url =
+    `https://graph.facebook.com/${config.graphVersion}` +
+    `/${config.phoneNumberId}/media`;
+  const mimeType = params.mimeType || "application/pdf";
+
+  let lastError: MetaSendError | null = null;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      // Rebuilt each attempt: a FormData carrying a Blob cannot be replayed.
+      const form = new FormData();
+      form.append("messaging_product", "whatsapp");
+      form.append("type", mimeType);
+      form.append(
+        "file",
+        new Blob([new Uint8Array(params.bytes)], {type: mimeType}),
+        params.filename,
+      );
+
+      const response = await vendorFetch(url, {
+        method: "POST",
+        headers: {Authorization: `Bearer ${config.token}`},
+        body: form,
+      });
+
+      const data = (await response.json()) as
+        {id?: string} & Pick<MetaResponse, "error">;
+
+      if (response.ok && data.id) return data.id;
+
+      const code = data.error?.code ?? response.status;
+      const permanent = isPermanent(code, response.status);
+      lastError = new MetaSendError(
+        data.error?.message ||
+          `HTTP ${response.status} uploading to the WhatsApp API`,
+        code,
+        permanent,
+        data.error?.error_data?.details,
+      );
+      if (permanent) throw lastError;
+    } catch (err) {
+      if (err instanceof MetaSendError) {
+        if (err.permanent) throw err;
+        lastError = err;
+      } else {
+        lastError = new MetaSendError(
+          (err as Error)?.message || "Could not reach the WhatsApp API",
+          0,
+          false,
+        );
+      }
+    }
+
+    if (attempt < MAX_ATTEMPTS) {
+      const delay = Math.pow(2, attempt) * 500 + Math.random() * 200;
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+
+  throw lastError ??
+    new MetaSendError("The WhatsApp API could not be reached", 0, false);
+}
+
+/**
  * Sends one template message.
  *
  * @throws MetaSendError when Meta refuses or stays unreachable.
@@ -94,12 +189,18 @@ export async function sendTemplateMessage(params: {
   params: Record<string, string>;
   config?: WhatsAppConfig;
   idempotencyKey?: string;
+  /** Meta media id, for a template whose header carries a file. */
+  mediaId?: string;
 }): Promise<SendResult> {
   const config = params.config ?? getConfig();
 
   // Throws before any network call when a parameter is missing, so a
   // half-filled reminder is never sent.
-  const components = buildMessageComponents(params.spec, params.params);
+  const components = buildMessageComponents(
+    params.spec,
+    params.params,
+    params.mediaId,
+  );
 
   if (config.mode === "dry_run") {
     throw new MetaSendError(

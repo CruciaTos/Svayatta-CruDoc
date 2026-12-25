@@ -87,6 +87,7 @@ abstract final class CruIcons {
   static const logout = CruIconData.glyph(PhosphorIconsRegular.signOut);
   static const sidebar = CruIconData.glyph(PhosphorIconsRegular.sidebarSimple);
   static const whatsapp = CruIconData.glyph(PhosphorIconsRegular.whatsappLogo);
+  static const share = CruIconData.glyph(PhosphorIconsRegular.shareNetwork);
   static const close = CruIconData.glyph(PhosphorIconsRegular.x);
   static const arrowUpRight = CruIconData.glyph(PhosphorIconsRegular.arrowUpRight);
   static const importExport = CruIconData.glyph(PhosphorIconsRegular.arrowsDownUp);

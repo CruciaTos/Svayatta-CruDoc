@@ -515,7 +515,7 @@ class _PatientPickerState extends ConsumerState<_PatientPicker> {
                   ),
                   Text(
                     [
-                      '${p.age} y',
+                      if (p.age != null) '${p.age} y',
                       if (p.gender.isNotEmpty) p.gender,
                       if (p.phone.isNotEmpty) p.phone,
                     ].join(' · '),

@@ -74,7 +74,7 @@ class _CertificateDialogState extends State<CertificateDialog> {
     final diag = _diagnosisCtrl.text.trim();
     final rem = _remarksCtrl.text.trim();
 
-    final ageStr = p.age > 0 ? '${p.age} years' : '';
+    final ageStr = (p.age ?? 0) > 0 ? '${p.age} years' : '';
     final diagStr = diag.isNotEmpty ? ' for $diag' : '';
     final remStr = rem.isNotEmpty ? ' $rem' : '';
 
@@ -118,8 +118,8 @@ class _CertificateDialogState extends State<CertificateDialog> {
           phone: p.phone.isNotEmpty ? p.phone : null,
           email: p.email.isNotEmpty ? p.email : null,
           ageGender: p.gender.isNotEmpty
-              ? '${p.age} Y / ${p.gender}'
-              : '${p.age} Y',
+              ? [if (p.age != null) '${p.age} Y', p.gender].join(' / ')
+              : (p.age == null ? '' : '${p.age} Y'),
         ),
       );
 

@@ -30,7 +30,10 @@ PdfInvoiceDocumentData invoicePdfData(
   String? ageGender;
   if (patient != null) {
     final g = patient.gender.trim();
-    ageGender = g.isNotEmpty ? '${patient.age} Y / $g' : '${patient.age} Y';
+    ageGender = [
+      if (patient.age != null) '${patient.age} Y',
+      if (g.isNotEmpty) g,
+    ].join(' / ');
   }
 
   final patientSnapshot = PdfPatientSnapshot(

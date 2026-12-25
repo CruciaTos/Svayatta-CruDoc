@@ -1,4 +1,8 @@
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
+
+export 'package:doctor_management_app/features/patients/domain/patient_completeness.dart'
+    show patientDetailsPending;
 
 /// A patient made from just a name (and maybe a phone), to hold a booking or
 /// a token now and fill in the rest later.
@@ -11,16 +15,13 @@ Patient quickPatient(String name, {String phone = ''}) {
     lastName: parts.length > 1 ? parts.sublist(1).join(' ') : '',
     phone: phone.trim(),
     gender: '',
-    dateOfBirth: DateTime(now.year - 30, 1, 1),
+    // Not known: the registration day is the placeholder.
+    dateOfBirth: now,
     diagnosis: const [],
-    notes: 'Added quickly. Details to be completed.',
+    notes: '$quickAddNote. Details to be completed.',
     packageBalance: 0,
     isArchived: false,
     createdAt: now,
     updatedAt: now,
   );
 }
-
-/// Phone missing: the record still needs filling in.
-bool patientDetailsPending(Patient p) => p.phone.trim().isEmpty;
-

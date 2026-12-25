@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/shell/components/sync_status_line.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_icon.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
@@ -408,6 +409,8 @@ class _MobileNotificationsScreenState
 
   void _openAttention(AttentionItem a) {
     switch (a.kind) {
+      case AttentionKind.failedUploads:
+        showSyncIssuesDialog(context);
       case AttentionKind.lowStock:
       case AttentionKind.expiring:
         openMobileDestination(
@@ -430,6 +433,7 @@ class _MobileNotificationsScreenState
   }
 
   static CruIconData _attentionIcon(AttentionKind k) => switch (k) {
+    AttentionKind.failedUploads => CruIcons.warning,
     AttentionKind.lowStock => CruIcons.box,
     AttentionKind.expiring => CruIcons.warning,
     AttentionKind.unpaid => CruIcons.rupee,

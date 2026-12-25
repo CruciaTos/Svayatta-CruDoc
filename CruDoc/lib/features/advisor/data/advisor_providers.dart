@@ -45,6 +45,7 @@ import 'package:doctor_management_app/features/revenue/data/models/invoice_model
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
+import 'package:doctor_management_app/features/revenue/domain/collect_due.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_unbilled.dart';
 import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/scribe/data/services/consultation_note_local_service.dart';
@@ -325,16 +326,17 @@ bool advisorSterilizationLoggedToday(
 );
 
 /// Maps unpaid pending payments to [AdvisorFact] (`value` = rounded rupees).
-List<AdvisorFact> advisorOverduePendingPayments(List<PendingPayment> pending) => [
-  for (final p in pending)
-    if (!p.isPaid && p.amount > 0 && p.patientId != null)
-      AdvisorFact(
-        patientId: p.patientId!,
-        label: p.description,
-        date: p.date,
-        value: p.amount.round(),
-      ),
-];
+List<AdvisorFact> advisorOverduePendingPayments(List<PendingPayment> pending) =>
+    [
+      for (final p in pending)
+        if (!p.isPaid && p.amount > 0 && p.patientId != null)
+          AdvisorFact(
+            patientId: p.patientId!,
+            label: p.description,
+            date: p.date,
+            value: p.amount.round(),
+          ),
+    ];
 
 /// Maps unpaid, non-cancelled invoices to [AdvisorFact] (`value` = balance).
 List<AdvisorFact> advisorUnpaidInvoices(List<InvoiceModel> invoices) => [
@@ -594,11 +596,12 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
         for (final e in entries)
           if (!e.isDeleted && e.visitId != null) e.visitId!,
       };
+      final packages = sessionPackages(
+        records(RecKind.physioPackage) ?? const <DentalRecord>[],
+      );
       unbilled = [
         for (final v in visits)
-          if (!v.isDeleted &&
-              !v.isPaid &&
-              v.status == VisitStatus.completed &&
+          if (collectableWith(v, packages) &&
               !paidFor.contains(v.id) &&
               (days[v.patientId]?.contains(
                     DateTime(
@@ -718,7 +721,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
           archived: p.isArchived,
           phone: p.phone,
           hasMedicalHistory: withHistory?.contains(p.id) ?? true,
-          age: advisorAge(p.dateOfBirth, now),
+          age: advisorAge(p.knownDateOfBirth, now),
           assignedDoctorUids: p.assignedDoctorUids,
         ),
     },
@@ -755,7 +758,8 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
     scanCreditsBalance: scanCreditsBalance,
     documentsMissingRegNo: documentsMissingRegNo,
     documentsMissingLetterhead: documentsMissingLetterhead,
-    dismissStreaks: ref.watch(adviceConfidenceFeedbackProvider).value ?? const {},
+    dismissStreaks:
+        ref.watch(adviceConfidenceFeedbackProvider).value ?? const {},
     unconfirmedPayments: [
       for (final p
           in _optional(() => ref.watch(unconfirmedPaymentsProvider).value) ??

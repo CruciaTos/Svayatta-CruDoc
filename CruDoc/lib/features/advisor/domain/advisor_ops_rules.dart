@@ -40,16 +40,16 @@ extension _AdvisorOpsRules on _Advisor {
       AdviceKind.unbilled,
       AdviceUrgency.soon,
       facts: [for (final v in found) v.id],
-      title: 'Add missing charges',
+      title: found.length == 1 ? 'Collect payment' : 'Collect payments',
       reason:
           '${_count(found.length, 'finished visit')} '
-          '${found.length == 1 ? 'has' : 'have'} no charge recorded.',
+          '${found.length == 1 ? 'has' : 'have'} no payment recorded.',
       rows: [
         for (final v in found)
           AdviceRow(
             title: _name(v.patientId),
             subtitle: _whenFormat.format(v.scheduledStart),
-            action: AdviceDo.openPatient,
+            action: AdviceDo.collect,
             patientId: v.patientId,
             visitId: v.id,
           ),
@@ -199,9 +199,7 @@ extension _AdvisorOpsRules on _Advisor {
     _add(
       AdviceKind.duesOver30,
       AdviceUrgency.soon,
-      facts: [
-        for (final e in entries) '${e.key}:${e.value.amount}',
-      ],
+      facts: [for (final e in entries) '${e.key}:${e.value.amount}'],
       title: 'Pending payments past 30 days',
       reason:
           '${_count(entries.length, 'patient')} owe ${_rupees.format(total)} '
@@ -237,7 +235,8 @@ extension _AdvisorOpsRules on _Advisor {
       AdviceKind.invoicesUnpaid,
       AdviceUrgency.soon,
       facts: [
-        for (final f in found) '${f.patientId}@${queueDateKeyFor(f.date!)}:${f.value}',
+        for (final f in found)
+          '${f.patientId}@${queueDateKeyFor(f.date!)}:${f.value}',
       ],
       title: 'Invoices unpaid 30+ days',
       reason:
@@ -402,8 +401,7 @@ extension _AdvisorOpsRules on _Advisor {
     ].length;
     final todayQueueCount = queue
         .where(
-          (q) =>
-              q.queueDate == todayKey && q.status != QueueStatus.cancelled,
+          (q) => q.queueDate == todayKey && q.status != QueueStatus.cancelled,
         )
         .length;
     final total = math.max(todayVisitCount, todayQueueCount);
@@ -414,7 +412,8 @@ extension _AdvisorOpsRules on _Advisor {
       AdviceUrgency.now,
       facts: [todayKey],
       title: 'Sterilisation not logged',
-      reason: '${_count(total, 'visit')} today and no autoclave cycle logged yet.',
+      reason:
+          '${_count(total, 'visit')} today and no autoclave cycle logged yet.',
       rows: [
         AdviceRow(
           title: 'Log sterilisation cycle',
@@ -497,7 +496,9 @@ extension _AdvisorOpsRules on _Advisor {
       rows: [
         AdviceRow(
           title: 'Open Plan & billing',
-          subtitle: days == 0 ? 'Expires today' : '$days day${days == 1 ? '' : 's'} left',
+          subtitle: days == 0
+              ? 'Expires today'
+              : '$days day${days == 1 ? '' : 's'} left',
           action: AdviceDo.openTab,
           target: AdviceTarget.subscription,
         ),
@@ -515,7 +516,8 @@ extension _AdvisorOpsRules on _Advisor {
       AdviceUrgency.soon,
       facts: ['$balance'],
       title: 'Scan credits low',
-      reason: '$balance scan credit${balance == 1 ? '' : 's'} left (below $lowMark).',
+      reason:
+          '$balance scan credit${balance == 1 ? '' : 's'} left (below $lowMark).',
       rows: [
         AdviceRow(
           title: 'Buy scan credits',
@@ -538,7 +540,8 @@ extension _AdvisorOpsRules on _Advisor {
       AdviceUrgency.later,
       facts: missing,
       title: 'Document details incomplete',
-      reason: '${_capital(missing.join(' and '))} missing from clinic documents.',
+      reason:
+          '${_capital(missing.join(' and '))} missing from clinic documents.',
       rows: [
         if (s.documentsMissingLetterhead)
           const AdviceRow(

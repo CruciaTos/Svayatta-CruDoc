@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -122,8 +123,12 @@ class Patient {
         abhaNumber.replaceAll(RegExp(r'\D'), '').contains(digits);
   }
 
-  /// Current age in years, computed from [dateOfBirth].
-  int get age {
+  /// The date of birth, or null when not known (see [dobIsPlaceholder]).
+  DateTime? get knownDateOfBirth => dobIsPlaceholder(this) ? null : dateOfBirth;
+
+  /// Current age in years; null when the date of birth is not known.
+  int? get age {
+    if (dobIsPlaceholder(this)) return null;
     final today = DateTime.now();
     var years = today.year - dateOfBirth.year;
     final hasHadBirthdayThisYear =

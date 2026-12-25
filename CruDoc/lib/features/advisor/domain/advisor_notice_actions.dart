@@ -84,6 +84,9 @@ List<NoticeAction> noticeActionsFor(Advice advice, AdviceMay may) {
       AdviceDo.openQueue => ('Open queue', true),
       AdviceDo.openHours => ('Set hours', true),
       AdviceDo.openTab => ('Open', true),
+      AdviceDo.collect => ('Collect', true),
+      // Only offered inside the sheet, where it has its Undo.
+      AdviceDo.noCharge => (null, false),
       AdviceDo.setLength => (
         may.settings ? 'Use ${row.minutes ?? ''} min' : null,
         false,

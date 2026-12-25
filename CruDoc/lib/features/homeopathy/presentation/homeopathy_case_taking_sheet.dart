@@ -310,7 +310,7 @@ class _HomeopathyCaseTakingSheetState
     final patient = widget.patient;
     final patientLine = [
       patient.fullName,
-      if (patient.age > 0) '${patient.age} y',
+      if ((patient.age ?? 0) > 0) '${patient.age} y',
       if (patient.gender.trim().isNotEmpty) patient.gender,
     ].join(' · ');
 

@@ -26,6 +26,8 @@ import 'package:doctor_management_app/features/dental/dental_features.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
 import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_gate.dart';
+import 'package:doctor_management_app/core/services/auth_service.dart';
 import 'package:doctor_management_app/core/services/home_widget_channel.dart';
 import 'package:doctor_management_app/core/services/account_server_check.dart';
 import 'package:doctor_management_app/core/services/app_check_setup.dart';
@@ -65,7 +67,8 @@ import 'package:doctor_management_app/features/files/lan/lan_startup.dart';
 import 'package:doctor_management_app/features/files/data/incoming_open_in.dart';
 import 'package:doctor_management_app/features/files/lan/offline_offer_queue.dart';
 import 'package:doctor_management_app/features/files/data/wifi_offers.dart';
-import 'package:doctor_management_app/features/files/presentation/incoming_card.dart' show markOfferHandled;
+import 'package:doctor_management_app/features/files/presentation/incoming_card.dart'
+    show markOfferHandled;
 
 const bool _useFirebaseEmulators = bool.fromEnvironment(
   'USE_FIREBASE_EMULATORS',
@@ -280,11 +283,7 @@ void _wireDoctorScopedStartup() {
       final migration = InitialFirestoreMigrationService.instance;
       if (await migration.hasWorkToDo()) {
         unawaited(
-          _migrateThenSync(
-            migration,
-            clinicId: access.clinicId,
-            uid: user.uid,
-          ),
+          _migrateThenSync(migration, clinicId: access.clinicId, uid: user.uid),
         );
       } else {
         // Not while the opening splash is still fading away: starting sync
@@ -507,7 +506,9 @@ void _followClinic({
       // A sign-in saved on this device is confirmed with the server, so a
       // deleted or suspended account doesn't keep working until its token
       // expires.
-      unawaited(AccountServerCheck.check(onSignedOut: _showForcedLogoutSnackBar));
+      unawaited(
+        AccountServerCheck.check(onSignedOut: _showForcedLogoutSnackBar),
+      );
 
       DeviceSessionService.instance.startSessionMonitoring(
         user.uid,
@@ -576,6 +577,15 @@ Future<void> _copyMemberProfile(User user) async {
   }
 }
 
+Future<void> _signOutFromLock() async {
+  try {
+    await AuthService().signOut();
+  } catch (e) {
+    debugPrint('Sign out from the lock screen failed: $e');
+  }
+  appRouter.go('/auth');
+}
+
 ThemeData _withPageMotion(ThemeData t) =>
     t.copyWith(pageTransitionsTheme: CruPageMotion.theme);
 
@@ -623,11 +633,16 @@ class MoodyDashboardApp extends ConsumerWidget {
               textScaler: TextScaler.linear(systemScale * textSize.scale),
               disableAnimations: lowEnd || mediaQuery.disableAnimations,
             ),
-            // Tablets and PCs get the PC layout; narrower than 1024 it is
-            // scaled down, routes, dialogs and sheets included.
-            child: usesDesktopLayout(context)
-                ? ScaleToMinWidth(child: app)
-                : app,
+            // App lock sits over everything, the tour, voice and cursor
+            // included.
+            child: AppLockGate(
+              onSignOut: _signOutFromLock,
+              // Tablets and PCs get the PC layout; narrower than 1024 it is
+              // scaled down, routes, dialogs and sheets included.
+              child: usesDesktopLayout(context)
+                  ? ScaleToMinWidth(child: app)
+                  : app,
+            ),
           ),
         );
       },

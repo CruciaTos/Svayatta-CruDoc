@@ -249,17 +249,13 @@ abstract final class PatientsBuilder {
 
 /// Display strings for the Patients screens.
 abstract final class PatientFormat {
-  /// "30 · M". Null when the sex isn't recorded.
-  static String ageSex(Patient p) {
-    final s = sexLetter(p.gender);
-    return s == null ? '${p.age}' : '${p.age} · $s';
-  }
+  /// "30 · M", leaving out what isn't known.
+  static String ageSex(Patient p) =>
+      [if (p.age != null) '${p.age}', ?sexLetter(p.gender)].join(' · ');
 
-  /// "30 y · Male".
-  static String ageSexLong(Patient p) {
-    final s = sexWord(p.gender);
-    return s == null ? '${p.age} y' : '${p.age} y · $s';
-  }
+  /// "30 y · Male", leaving out what isn't known.
+  static String ageSexLong(Patient p) =>
+      [if (p.age != null) '${p.age} y', ?sexWord(p.gender)].join(' · ');
 
   static String? sexWord(String gender) {
     final g = gender.trim().toLowerCase();

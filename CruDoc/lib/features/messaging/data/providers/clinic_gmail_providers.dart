@@ -127,6 +127,7 @@ final reminderLogProvider = StreamProvider.autoDispose<List<ReminderLogEntry>>((
                 'moved' => 'New time',
                 'cancelled' => 'Cancelled',
                 'on_the_way' => 'On the way',
+                'payment_due' => 'Payment reminder',
                 _ => ReminderKind.reminder.label,
               },
               status: d.data()['status'] as String? ?? 'pending',

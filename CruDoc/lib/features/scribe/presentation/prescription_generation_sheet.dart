@@ -1,34 +1,115 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/pdf/data/doc_numbering.dart';
 import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
 import 'package:doctor_management_app/core/pdf/presentation/medical_pdf_preview_screen.dart';
 import 'package:doctor_management_app/core/pdf/render/doc_context_builder.dart';
+import 'package:doctor_management_app/core/pdf/services/generated_document_sync.dart';
+import 'package:doctor_management_app/core/pdf/services/medical_pdf_service.dart';
+import 'package:doctor_management_app/core/pdf/services/whatsapp_document_share.dart';
+import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/scribe/data/saved_medicines.dart';
 import 'package:doctor_management_app/features/scribe/domain/session_note_sections.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/keyboard_inset.dart';
 
-/// Drug row model for clinical prescription.
+/// One drug row. It owns its text controllers, so filling or reordering rows
+/// can never put text on the wrong drug.
 class PrescriptionDrugRow {
   PrescriptionDrugRow({
-    required this.drugName,
-    required this.dosage,
-    required this.frequency,
-    required this.duration,
-    required this.instructions,
-  });
+    String drugName = '',
+    String dosage = '',
+    String frequency = '',
+    String duration = '',
+    String instructions = '',
+  }) : name = TextEditingController(text: drugName),
+       dose = TextEditingController(text: dosage),
+       freq = TextEditingController(text: frequency),
+       days = TextEditingController(text: duration),
+       timing = TextEditingController(text: instructions);
 
-  String drugName;
-  String dosage;
-  String frequency;
-  String duration;
-  String instructions;
+  final TextEditingController name, dose, freq, days, timing;
+  final nameFocus = FocusNode();
+  final freqFocus = FocusNode();
+  final daysFocus = FocusNode();
+  final timingFocus = FocusNode();
+
+  List<TextEditingController> get controllers => [
+    name,
+    dose,
+    freq,
+    days,
+    timing,
+  ];
+  List<FocusNode> get focusNodes => [
+    nameFocus,
+    freqFocus,
+    daysFocus,
+    timingFocus,
+  ];
+
+  String get drugName => name.text;
+  String get dosage => dose.text;
+  String get frequency => freq.text;
+  String get duration => days.text;
+  String get instructions => timing.text;
+
+  bool get isBlank => controllers.every((c) => c.text.trim().isEmpty);
+
+  void fill(SavedMedicine m) {
+    name.text = m.name;
+    dose.text = m.dosage;
+    freq.text = m.frequency;
+    days.text = m.duration;
+    timing.text = m.instructions;
+  }
+
+  void dispose() {
+    for (final c in controllers) {
+      c.dispose();
+    }
+    for (final f in focusNodes) {
+      f.dispose();
+    }
+  }
+}
+
+/// What the sheet asks of the rest of the app; replaced in tests.
+class PrescriptionServices {
+  const PrescriptionServices();
+
+  /// Who the prescription is from, and whether they sign it themselves.
+  ({String? issuer, String? signer}) doctor(Visit? visit) {
+    final attending = visit?.attendingDoctorUid.trim() ?? '';
+    final issuer = attending.isNotEmpty ? attending : defaultIssuingDoctorUid();
+    return (issuer: issuer, signer: docSignerFor(issuer));
+  }
+
+  Future<String> nextNumber(DateTime date) =>
+      DocNumbering.next(DocKind.prescription, date);
+
+  Future<Uint8List> render(PdfMedicalDocumentData data) async =>
+      (await const MedicalPdfService().render(data)).bytes;
+
+  /// Files the PDF under the patient, as printing from the preview does.
+  Future<void> store(PdfMedicalDocumentData data, Uint8List bytes) =>
+      GeneratedDocumentSync.enqueue(data: data, bytes: bytes);
+
+  Future<String?> sendWhatsApp(
+    PdfMedicalDocumentData data,
+    Uint8List bytes,
+    String summary,
+  ) => shareDocumentOnWhatsApp(data, bytes, summary);
 }
 
 /// Rich, clinical Prescription (Rx) Generation Interface with Letterhead Branding.
@@ -39,7 +120,12 @@ class PrescriptionGenerationSheet extends StatefulWidget {
     this.initialVisit,
     this.initialPatient,
     this.prefill,
+    this.medicines = const SavedMedicinesRepository(),
+    this.services = const PrescriptionServices(),
   });
+
+  final SavedMedicinesRepository medicines;
+  final PrescriptionServices services;
 
   final DoctorLetterheadConfig letterheadConfig;
   final Visit? initialVisit;
@@ -72,15 +158,56 @@ class _PrescriptionGenerationSheetState
 
   // Starts with one blank row: nothing is prescribed until the doctor
   // writes it.
-  final List<PrescriptionDrugRow> _drugs = [_blankDrug()];
+  final List<PrescriptionDrugRow> _drugs = [];
 
-  static PrescriptionDrugRow _blankDrug() => PrescriptionDrugRow(
-    drugName: '',
-    dosage: '',
-    frequency: '',
-    duration: '',
-    instructions: '',
-  );
+  List<SavedMedicine> _saved = const [];
+  StreamSubscription<List<SavedMedicine>>? _savedSub;
+
+  /// Medicines already counted as used on this prescription.
+  final _counted = <String>{};
+
+  /// The document number, taken once so both buttons file one document.
+  Future<String>? _number;
+  bool _busy = false;
+
+  /// What the sheet held when opened or last saved.
+  String _baseline = '';
+  double _dragged = 0;
+
+  PrescriptionDrugRow _addRow(PrescriptionDrugRow row) {
+    for (final c in row.controllers) {
+      c.addListener(_changed);
+    }
+    for (final f in row.focusNodes) {
+      f.addListener(_changed);
+    }
+    _drugs.add(row);
+    return row;
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  List<TextEditingController> get _headerFields => [
+    _patientNameCtrl,
+    _patientAgeGenderCtrl,
+    _vitalsCtrl,
+    _complaintsCtrl,
+    _diagnosisCtrl,
+    _labTestsCtrl,
+    _adviceCtrl,
+    _followUpCtrl,
+  ];
+
+  String get _snapshot => [
+    for (final c in _headerFields) c.text,
+    for (final d in _drugs)
+      if (!d.isBlank)
+        for (final c in d.controllers) c.text,
+  ].join('\u0000');
+
+  bool get _dirty => _snapshot != _baseline;
 
   /// The rows with a drug written in; blank rows are left off the Rx.
   List<PrescriptionDrugRow> get _writtenDrugs => [
@@ -93,7 +220,10 @@ class _PrescriptionGenerationSheetState
     if (p == null) return '';
     final g = p.gender.trim();
     final sex = g.isEmpty ? '' : g[0].toUpperCase();
-    return ['${p.age} Y', if (sex.isNotEmpty) sex].join(' / ');
+    return [
+      if (p.age != null) '${p.age} Y',
+      if (sex.isNotEmpty) sex,
+    ].join(' / ');
   }
 
   @override
@@ -144,34 +274,89 @@ class _PrescriptionGenerationSheetState
     _followUpCtrl = TextEditingController(
       text: note?.followUp.join(', ') ?? '',
     );
-    if (note != null && note.medicines.isNotEmpty) {
-      _drugs
-        ..clear()
-        ..addAll([
-          for (final m in note.medicines)
-            PrescriptionDrugRow(
-              drugName: m.name,
-              dosage: m.dosage,
-              frequency: m.frequency,
-              duration: m.duration,
-              instructions: m.instructions,
-            ),
-        ]);
+    for (final m in note?.medicines ?? const []) {
+      _addRow(
+        PrescriptionDrugRow(
+          drugName: m.name,
+          dosage: m.dosage,
+          frequency: m.frequency,
+          duration: m.duration,
+          instructions: m.instructions,
+        ),
+      );
     }
+    if (_drugs.isEmpty) _addRow(PrescriptionDrugRow());
+    for (final c in _headerFields) {
+      c.addListener(_changed);
+    }
+    _baseline = _snapshot;
+    _savedSub = widget.medicines.watch().listen(
+      (list) => setState(() => _saved = list),
+      onError: (Object e) => debugPrint('[SavedMedicines] $e'),
+    );
   }
 
   @override
   void dispose() {
-    _patientNameCtrl.dispose();
-    _patientAgeGenderCtrl.dispose();
+    _savedSub?.cancel();
+    for (final d in _drugs) {
+      d.dispose();
+    }
     _patientPhoneCtrl.dispose();
-    _vitalsCtrl.dispose();
-    _complaintsCtrl.dispose();
-    _diagnosisCtrl.dispose();
-    _labTestsCtrl.dispose();
-    _adviceCtrl.dispose();
-    _followUpCtrl.dispose();
+    for (final c in _headerFields) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  /// Back, the scrim, the close button and a drag down all come here when
+  /// something written would be lost.
+  Future<void> _askDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final c = ctx.cru;
+        return Dialog(
+          backgroundColor: c.surface,
+          surfaceTintColor: c.surface.withValues(alpha: 0),
+          shape: cruShape(
+            CruRadius.card,
+            side: BorderSide(color: c.cardBorder),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: CruSize.dialog),
+            child: Padding(
+              padding: const EdgeInsets.all(CruSpace.s24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Discard changes?', style: CruType.title2.tint(c.label)),
+                  const SizedBox(height: CruSpace.s24),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: CruSpace.s10,
+                    runSpacing: CruSpace.s8,
+                    children: [
+                      CruButton(
+                        label: 'Keep editing',
+                        kind: CruButtonKind.secondary,
+                        onPressed: () => Navigator.of(ctx).pop(false),
+                      ),
+                      CruButton(
+                        label: 'Discard',
+                        onPressed: () => Navigator.of(ctx).pop(true),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (discard == true && mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -179,7 +364,7 @@ class _PrescriptionGenerationSheetState
     final cfg = widget.letterheadConfig;
     final c = context.cru;
 
-    return Container(
+    final sheet = Container(
       height: MediaQuery.sizeOf(context).height * 0.94,
       decoration: BoxDecoration(
         color: c.canvas,
@@ -245,7 +430,7 @@ class _PrescriptionGenerationSheetState
                       semanticLabel: 'Close',
                       size: CruSize.control,
                       iconSize: 18,
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () => Navigator.maybePop(context),
                     ),
                   ],
                 ),
@@ -399,8 +584,26 @@ class _PrescriptionGenerationSheetState
                   ),
                   gap: CruSpace.s12,
                   children: [
-                    for (final entry in _drugs.asMap().entries)
-                      _buildDrugCard(c, entry.key, entry.value),
+                    if (_saved.isNotEmpty) _savedStrip(c),
+                    ReorderableListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      buildDefaultDragHandles: false,
+                      padding: EdgeInsets.zero,
+                      itemCount: _drugs.length,
+                      proxyDecorator: (child, _, _) => Material(
+                        type: MaterialType.transparency,
+                        child: child,
+                      ),
+                      onReorderItem: _reorder,
+                      itemBuilder: (context, i) => Padding(
+                        key: ObjectKey(_drugs[i]),
+                        padding: EdgeInsets.only(
+                          top: i == 0 ? 0 : CruSpace.s12,
+                        ),
+                        child: _buildDrugCard(c, i, _drugs[i]),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: CruSpace.s16),
@@ -445,7 +648,11 @@ class _PrescriptionGenerationSheetState
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Icon(PhosphorIconsRegular.pencilLine, color: c.label2, size: 24),
+                          Icon(
+                            PhosphorIconsRegular.pencilLine,
+                            color: c.label2,
+                            size: 24,
+                          ),
                           const SizedBox(height: CruSpace.s4),
                           Text(
                             cfg.doctorName,
@@ -486,7 +693,7 @@ class _PrescriptionGenerationSheetState
                     kind: CruButtonKind.secondary,
                     large: true,
                     expand: true,
-                    onPressed: _shareRxWhatsApp,
+                    onPressed: _busy ? null : _shareRxWhatsApp,
                   ),
                 ),
                 const SizedBox(width: CruSpace.s12),
@@ -496,7 +703,7 @@ class _PrescriptionGenerationSheetState
                     icon: CruIcons.fileText,
                     large: true,
                     expand: true,
-                    onPressed: _generateAndSavePrescription,
+                    onPressed: _busy ? null : _generateAndSavePrescription,
                   ),
                 ),
               ],
@@ -505,12 +712,161 @@ class _PrescriptionGenerationSheetState
         ],
       ),
     );
+
+    // The sheet's own drag would close it without asking, so this takes the
+    // drag first and goes through the same check as back and the scrim.
+    return PopScope(
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _askDiscard();
+      },
+      child: KeyboardInset(
+        child: GestureDetector(
+          onVerticalDragStart: (_) => _dragged = 0,
+          onVerticalDragUpdate: (d) => _dragged += d.delta.dy,
+          onVerticalDragEnd: (d) {
+            if (_dragged > 80 || (d.primaryVelocity ?? 0) > 500) {
+              Navigator.maybePop(context);
+            }
+          },
+          child: sheet,
+        ),
+      ),
+    );
   }
 
   void _addNewDrug() {
+    setState(() => _addRow(PrescriptionDrugRow()));
+  }
+
+  void _reorder(int from, int to) {
     setState(() {
-      _drugs.add(_blankDrug());
+      final row = _drugs.removeAt(from);
+      _drugs.insert(to, row);
     });
+  }
+
+  void _removeRow(PrescriptionDrugRow row) {
+    setState(() => _drugs.remove(row));
+    // After the frame: its fields are still on screen until then.
+    WidgetsBinding.instance.addPostFrameCallback((_) => row.dispose());
+  }
+
+  /// One tap on a saved medicine: the first blank row, else a new one.
+  void _addSaved(SavedMedicine m) {
+    setState(() {
+      final row =
+          _drugs.where((d) => d.isBlank).firstOrNull ??
+          _addRow(PrescriptionDrugRow());
+      row.fill(m);
+    });
+  }
+
+  Future<void> _confirmRemoveSaved(SavedMedicine m) async {
+    final remove = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove ${m.name} from your medicines?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (remove == true) widget.medicines.remove(m.key);
+  }
+
+  Widget _savedChip(SavedMedicine m, VoidCallback onPressed) => GestureDetector(
+    onLongPress: () => _confirmRemoveSaved(m),
+    child: CruCapsuleButton(
+      label: m.name,
+      semanticLabel: 'Add ${m.name}. Hold to remove.',
+      onPressed: onPressed,
+    ),
+  );
+
+  Widget _savedStrip(CruColors c) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('Your medicines', style: CruType.caption.tint(c.label3)),
+      const SizedBox(height: CruSpace.s4),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final m in _saved.take(12))
+              Padding(
+                padding: const EdgeInsets.only(right: CruSpace.s8),
+                child: _savedChip(m, () => _addSaved(m)),
+              ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  /// What can be tapped under a row for the field being typed in. Part of the
+  /// field's tap region, so tapping one keeps the field focused.
+  Widget? _suggestions(PrescriptionDrugRow drug) {
+    List<Widget> choices(TextEditingController into, List<String> values) => [
+      for (final v in values)
+        CruCapsuleButton(
+          label: v,
+          kind: CruCapsuleKind.surface,
+          onPressed: () => into.text = v,
+        ),
+    ];
+    var chips = const <Widget>[];
+    if (drug.nameFocus.hasFocus) {
+      final typed = SavedMedicine.keyOf(drug.drugName);
+      if (typed.isNotEmpty) {
+        chips = [
+          for (final m
+              in _saved
+                  .where((m) => m.key != typed && m.key.contains(typed))
+                  .take(4))
+            _savedChip(m, () => drug.fill(m)),
+        ];
+      }
+    } else if (drug.freqFocus.hasFocus) {
+      chips = choices(drug.freq, const [
+        '1-0-1',
+        '1-1-1',
+        '1-0-0',
+        '0-0-1',
+        'SOS',
+      ]);
+    } else if (drug.daysFocus.hasFocus) {
+      chips = choices(drug.days, const [
+        '3 days',
+        '5 days',
+        '7 days',
+        '10 days',
+      ]);
+    } else if (drug.timingFocus.hasFocus) {
+      chips = choices(drug.timing, const [
+        'Before food',
+        'After food',
+        'At bedtime',
+      ]);
+    }
+    if (chips.isEmpty) return null;
+    return TextFieldTapRegion(
+      child: Padding(
+        padding: const EdgeInsets.only(top: CruSpace.s8, right: CruSpace.s8),
+        child: Wrap(
+          spacing: CruSpace.s8,
+          runSpacing: CruSpace.s8,
+          children: chips,
+        ),
+      ),
+    );
   }
 
   /// A surface card (radius 24) with an optional title row.
@@ -562,9 +918,8 @@ class _PrescriptionGenerationSheetState
       contentPadding: const EdgeInsets.symmetric(vertical: CruSpace.s4),
     );
     return Container(
-      key: ObjectKey(drug),
       padding: const EdgeInsets.fromLTRB(
-        CruSpace.s12,
+        CruSpace.s4,
         CruSpace.s8,
         CruSpace.s4,
         CruSpace.s8,
@@ -578,23 +933,39 @@ class _PrescriptionGenerationSheetState
         children: [
           Row(
             children: [
+              if (_drugs.length > 1)
+                ReorderableDragStartListener(
+                  index: idx,
+                  child: Semantics(
+                    label: 'Drag to reorder',
+                    child: Padding(
+                      padding: const EdgeInsets.all(CruSpace.s8),
+                      child: Icon(
+                        PhosphorIconsRegular.dotsSixVertical,
+                        color: c.label3,
+                        size: 18,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: CruSpace.s8),
               Expanded(
                 flex: 3,
                 child: TextFormField(
-                  initialValue: drug.drugName,
+                  controller: drug.name,
+                  focusNode: drug.nameFocus,
                   style: input.w600,
                   decoration: cell('Drug name (Tab / Cap / Syp)'),
-                  onChanged: (v) => setState(() => drug.drugName = v),
                 ),
               ),
               const SizedBox(width: CruSpace.s8),
               Expanded(
                 flex: 1,
                 child: TextFormField(
-                  initialValue: drug.dosage,
+                  controller: drug.dose,
                   style: input.tabular,
                   decoration: cell('Dosage'),
-                  onChanged: (v) => setState(() => drug.dosage = v),
                 ),
               ),
               if (_drugs.length > 1)
@@ -605,7 +976,7 @@ class _PrescriptionGenerationSheetState
                     color: c.label3,
                     size: 18,
                   ),
-                  onPressed: () => setState(() => _drugs.removeAt(idx)),
+                  onPressed: () => _removeRow(drug),
                 )
               else
                 const SizedBox(width: CruSpace.s8),
@@ -613,6 +984,7 @@ class _PrescriptionGenerationSheetState
           ),
           Padding(
             padding: const EdgeInsets.only(
+              left: CruSpace.s8,
               top: CruSpace.s6,
               bottom: CruSpace.s6,
               right: CruSpace.s8,
@@ -620,54 +992,62 @@ class _PrescriptionGenerationSheetState
             child: Divider(height: 1, thickness: 1, color: c.separator),
           ),
           Padding(
-            padding: const EdgeInsets.only(right: CruSpace.s8),
+            padding: const EdgeInsets.symmetric(horizontal: CruSpace.s8),
             child: Row(
               children: [
                 Expanded(
                   child: TextFormField(
-                    initialValue: drug.frequency,
+                    controller: drug.freq,
+                    focusNode: drug.freqFocus,
                     style: input.tabular,
                     decoration: cell('Frequency (e.g. 1-0-1)'),
-                    onChanged: (v) => setState(() => drug.frequency = v),
                   ),
                 ),
                 const SizedBox(width: CruSpace.s8),
                 Expanded(
                   child: TextFormField(
-                    initialValue: drug.duration,
+                    controller: drug.days,
+                    focusNode: drug.daysFocus,
                     style: input.tabular,
                     decoration: cell('Duration (e.g. 5 Days)'),
-                    onChanged: (v) => setState(() => drug.duration = v),
                   ),
                 ),
                 const SizedBox(width: CruSpace.s8),
                 Expanded(
                   child: TextFormField(
-                    initialValue: drug.instructions,
+                    controller: drug.timing,
+                    focusNode: drug.timingFocus,
                     style: input,
                     decoration: cell('Timing (After Food)'),
-                    onChanged: (v) => setState(() => drug.instructions = v),
                   ),
                 ),
               ],
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: CruSpace.s8),
+            child: _suggestions(drug) ?? const SizedBox.shrink(),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _generateAndSavePrescription() async {
-    final issuingDoctorUid =
-        widget.initialVisit?.attendingDoctorUid.trim().isNotEmpty == true
-        ? widget.initialVisit!.attendingDoctorUid.trim()
-        : defaultIssuingDoctorUid();
-    final docNum = _rxNumber.isNotEmpty && !_rxNumber.startsWith('RX-')
-        ? _rxNumber
-        : await DocNumbering.next(DocKind.prescription, _rxDate);
+  /// The prescription as written now, under this sheet's one number.
+  Future<PdfPrescriptionDocumentData> _document() async {
+    final by = widget.services.doctor(widget.initialVisit);
+    final String docNum;
+    try {
+      docNum = await (_number ??= widget.services.nextNumber(_rxDate));
+    } catch (_) {
+      _number = null; // ask again next time
+      rethrow;
+    }
+    if (mounted) setState(() => _rxNumber = docNum);
 
-    final data = PdfPrescriptionDocumentData(
+    return PdfPrescriptionDocumentData(
       patient: PdfPatientSnapshot(
+        patientId: widget.initialPatient?.id,
         fullName: _patientNameCtrl.text.trim().isNotEmpty
             ? _patientNameCtrl.text.trim()
             : 'Patient',
@@ -697,53 +1077,82 @@ class _PrescriptionGenerationSheetState
       advice: _adviceCtrl.text.trim(),
       followUp: _followUpCtrl.text.trim(),
       letterheadConfig: widget.letterheadConfig,
-      issuingDoctorUid: issuingDoctorUid,
-      signedByUid: docSignerFor(issuingDoctorUid),
+      issuingDoctorUid: by.issuer,
+      signedByUid: by.signer,
     );
+  }
 
+  /// Every written medicine is kept for next time, with its latest details.
+  void _rememberMedicines() {
+    for (final d in _writtenDrugs) {
+      final medicine = SavedMedicine(
+        name: d.drugName,
+        dosage: d.dosage,
+        frequency: d.frequency,
+        duration: d.duration,
+        instructions: d.instructions,
+      );
+      widget.medicines.remember(medicine, countUse: _counted.add(medicine.key));
+    }
+  }
+
+  void _say(ScaffoldMessengerState messenger, String text) =>
+      messenger.showIsland(SnackBar(content: Text(text)));
+
+  Future<void> _generateAndSavePrescription() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final PdfPrescriptionDocumentData data;
+    try {
+      data = await _document();
+    } catch (e) {
+      debugPrint('[Prescription] could not save: $e');
+      _say(messenger, "Couldn't save the prescription. Try again.");
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
     if (!mounted) return;
+    _rememberMedicines();
     Navigator.pop(context);
     await MedicalPdfPreviewScreen.open(context, documentData: data);
   }
 
   Future<void> _shareRxWhatsApp() async {
-    final phone = _patientPhoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-    final patientName = _patientNameCtrl.text.isNotEmpty
-        ? _patientNameCtrl.text
-        : 'Patient';
-
-    final drugListText = _writtenDrugs
-        .map(
-          (d) =>
-              '• *${d.drugName}* (${d.dosage}) — ${d.frequency} x ${d.duration} (${d.instructions})',
-        )
-        .join('\n');
-
-    final text =
-        '''
-🏥 *${widget.letterheadConfig.clinicName}*
-💊 *Prescription (Rx)*
-Doctor: *${widget.letterheadConfig.doctorName}* (${widget.letterheadConfig.qualifications})
-Reg No: ${widget.letterheadConfig.registrationNumber}
-
-Patient: *$patientName*
-Date: *${DateFormat('dd MMM yyyy').format(_rxDate)}*
-Diagnosis: ${_diagnosisCtrl.text}
-
-*Prescribed Medications:*
-$drugListText
-
-*Advice:* ${_adviceCtrl.text}
-*Follow-up:* ${_followUpCtrl.text}
-
-Contact: ${widget.letterheadConfig.clinicPhone}
-''';
-
-    final uri = Uri.parse(
-      'https://wa.me/$phone?text=${Uri.encodeComponent(text)}',
-    );
+    if (_busy) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final cfg = widget.letterheadConfig;
     try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {}
+      final data = await _document();
+      final written = _snapshot;
+      final bytes = await widget.services.render(data);
+      await widget.services.store(data, bytes);
+      _rememberMedicines();
+      _baseline = written;
+      if (WhatsAppTemplateService.normalizePhone(data.patient.phone) == null) {
+        _say(
+          messenger,
+          'Saved. Add a mobile number for this patient to send on WhatsApp.',
+        );
+        return;
+      }
+      final said = await widget.services.sendWhatsApp(
+        data,
+        bytes,
+        documentWhatsAppSummary(
+          data,
+          clinic: cfg.clinicName,
+          docName: cfg.doctorName,
+          clinicPhone: cfg.clinicPhone,
+        ),
+      );
+      if (said != null) _say(messenger, said);
+    } catch (e) {
+      debugPrint('[Prescription] could not save: $e');
+      _say(messenger, "Couldn't save the prescription. Try again.");
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 }

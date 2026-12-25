@@ -16,6 +16,7 @@ import 'package:doctor_management_app/features/voice/domain/medical_conditions.d
 import 'package:doctor_management_app/features/voice/domain/voice_field_mentions.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 
+import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/data/repo/digilocker_repository.dart';
@@ -99,15 +100,16 @@ class _DesktopAddEditPatientDialogState
   late final TextEditingController _age;
   late final TextEditingController _notes;
   late final PatientIdInput _ids = PatientIdInput(widget.patient);
-  late final PatientAddressInput _address = PatientAddressInput(
-    widget.patient,
-  );
+  late final PatientAddressInput _address = PatientAddressInput(widget.patient);
 
   String? _sex;
   DateTime? _dateOfBirth;
 
   /// True when [_dateOfBirth] was worked out from a typed age.
   bool _dobFromAge = false;
+
+  /// The picked or stored date, kept while an age is typed over it.
+  DateTime? _exactDob;
 
   int _revealName = 0;
   int _revealDob = 0;
@@ -154,7 +156,7 @@ class _DesktopAddEditPatientDialogState
     _phone = TextEditingController(text: p?.phone ?? '');
     _email = TextEditingController(text: p?.email ?? '');
     _notes = TextEditingController(text: p?.notes ?? '');
-    _dateOfBirth = p?.dateOfBirth;
+    _dateOfBirth = p?.knownDateOfBirth;
     final age = _ageOn(_dateOfBirth);
     _age = TextEditingController(text: age == null ? '' : '$age');
     final g = p?.gender.trim().toLowerCase() ?? '';
@@ -252,9 +254,7 @@ class _DesktopAddEditPatientDialogState
     final phone = digitsOnly(_phone.text);
     final dob = profile.dateOfBirth;
     final fill = await pickDigiLockerFields(context, {
-      if (!_lockName &&
-          profile.name.isNotEmpty &&
-          name != plain(profile.name))
+      if (!_lockName && profile.name.isNotEmpty && name != plain(profile.name))
         DigiLockerField.name: name.isNotEmpty,
       // An exact date that matches the typed age replaces it without asking.
       if (!_lockDob && dob != null && dob != _dateOfBirth)
@@ -322,34 +322,28 @@ class _DesktopAddEditPatientDialogState
         if (_name.text.isEmpty) _pendingName = true;
       }
 
-      if (f.dateOfBirth == null &&
-          VoiceFieldMentions.dob(raw)) {
+      if (f.dateOfBirth == null && VoiceFieldMentions.dob(raw)) {
         if (_dateOfBirth == null) {
           _pendingDob = true;
           _pendingAge = true;
         }
-      } else if (f.age == null &&
-          VoiceFieldMentions.age(raw)) {
+      } else if (f.age == null && VoiceFieldMentions.age(raw)) {
         if (_age.text.isEmpty) _pendingAge = true;
       }
 
-      if (f.phone == null &&
-          VoiceFieldMentions.phone(raw)) {
+      if (f.phone == null && VoiceFieldMentions.phone(raw)) {
         if (_phone.text.isEmpty) _pendingPhone = true;
       }
 
-      if (f.email == null &&
-          VoiceFieldMentions.email(raw)) {
+      if (f.email == null && VoiceFieldMentions.email(raw)) {
         if (_email.text.isEmpty) _pendingEmail = true;
       }
 
-      if (f.conditions.isEmpty &&
-          VoiceFieldMentions.conditions(raw)) {
+      if (f.conditions.isEmpty && VoiceFieldMentions.conditions(raw)) {
         _pendingConditions = true;
       }
 
-      if (f.notes == null &&
-          VoiceFieldMentions.patientNotes(raw)) {
+      if (f.notes == null && VoiceFieldMentions.patientNotes(raw)) {
         _pendingNotes = true;
       }
 
@@ -396,9 +390,7 @@ class _DesktopAddEditPatientDialogState
           _sex != f.gender) {
         _sex = f.gender;
       }
-      if (!_lockDob &&
-          f.dateOfBirth != null &&
-          _dateOfBirth != f.dateOfBirth) {
+      if (!_lockDob && f.dateOfBirth != null && _dateOfBirth != f.dateOfBirth) {
         _dateOfBirth = f.dateOfBirth;
         _dobFromAge = false;
         _pendingDob = false;
@@ -503,12 +495,11 @@ class _DesktopAddEditPatientDialogState
     final now = DateTime.now();
     setState(() {
       _dirty = true;
-      if (years == null) {
-        if (_dobFromAge) _dateOfBirth = null;
-      } else {
-        _dateOfBirth = DateTime(now.year - years, now.month, now.day);
-        _dobFromAge = true;
-      }
+      if (!_dobFromAge) _exactDob = _dateOfBirth;
+      final exact = _exactDob;
+      // Cleared, or the same age typed again: the exact date stands.
+      _dobFromAge = years != null && (exact == null || _ageOn(exact) != years);
+      _dateOfBirth = _dobFromAge ? dobForAge(years!, now) : exact;
     });
   }
 
@@ -560,9 +551,9 @@ class _DesktopAddEditPatientDialogState
   Future<void> _linkAbha(String id, AbhaResult abha) async {
     final problem = await linkAbhaToPatient(_repository, id, abha);
     if (problem != null && mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Patient saved. $problem')),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('Patient saved. $problem')));
     }
   }
 
@@ -581,8 +572,8 @@ class _DesktopAddEditPatientDialogState
     final nameParts = _name.text.trim().split(RegExp(r'\s+'));
     final firstName = nameParts.first;
     final lastName = nameParts.length > 1 ? nameParts.sublist(1).join(' ') : '';
-    final dob =
-        _dateOfBirth ?? (_isEditing ? widget.patient!.dateOfBirth : now);
+    // The registration day stands for "not known".
+    final dob = _dateOfBirth ?? widget.patient?.createdAt ?? now;
     final phone = _phone.text.trim();
     final ids = _ids.changes();
     final addressChanges = _address.changes();
@@ -615,7 +606,7 @@ class _DesktopAddEditPatientDialogState
               builder: (dContext) => PatientDialog(
                 title: '${dup.fullName} already has this number',
                 body: Text(
-                  '${dup.phone} · ${dup.age}',
+                  [dup.phone, if (dup.age != null) '${dup.age}'].join(' · '),
                   style: CruType.text.tabular.tint(dContext.cru.label2),
                 ),
                 cancelLabel: 'Add anyway',
@@ -697,9 +688,7 @@ class _DesktopAddEditPatientDialogState
       title: _isEditing ? 'Edit patient' : 'New patient',
       subtitle: _isEditing ? widget.patient!.fullName : null,
       leading: name.isEmpty
-          ? const CruIconTile(
-              icon: CruIcons.userPlus,
-            )
+          ? const CruIconTile(icon: CruIcons.userPlus)
           : CruMonogram(name: name, size: CruSize.iconTile),
       submitLabel: _isEditing ? 'Save changes' : 'Add patient',
       onSubmit: _save,

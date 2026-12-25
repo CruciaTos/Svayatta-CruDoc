@@ -106,7 +106,7 @@ List<RecordCluster> chartRecords(
       const <String, List<DentalRecord>>{};
   List<DentalRecord> of(String kind) => byKind[kind] ?? const [];
   String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
-  final child = p.age < 16;
+  final child = (p.age ?? 99) < 16;
 
   final perio = of(RecKind.perio);
   final srp = srpTileLine(of(RecKind.srp));

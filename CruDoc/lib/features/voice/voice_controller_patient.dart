@@ -295,11 +295,18 @@ extension _VoiceControllerPatient on VoiceController {
       final p = only(choices.where((c) => c.age == age));
       if (p != null) return p;
     }
-    if (RegExp(r' (older|elder|oldest|senior) ').hasMatch(s)) {
-      return choices.reduce((a, b) => a.age >= b.age ? a : b);
-    }
-    if (RegExp(r' (younger|youngest|junior) ').hasMatch(s)) {
-      return choices.reduce((a, b) => a.age <= b.age ? a : b);
+    // Only patients whose age is known can be compared.
+    final aged = [
+      for (final c in choices)
+        if (c.age != null) c,
+    ];
+    if (aged.length == choices.length) {
+      if (RegExp(r' (older|elder|oldest|senior) ').hasMatch(s)) {
+        return aged.reduce((a, b) => a.age! >= b.age! ? a : b);
+      }
+      if (RegExp(r' (younger|youngest|junior) ').hasMatch(s)) {
+        return aged.reduce((a, b) => a.age! <= b.age! ? a : b);
+      }
     }
     final gender = cmd.gender;
     if (gender != null) {
@@ -338,7 +345,7 @@ extension _VoiceControllerPatient on VoiceController {
         .firstOrNull;
     return [
       [
-        '${p.age}',
+        if (p.age != null) '${p.age}',
         if (p.gender.isNotEmpty) p.gender[0].toUpperCase(),
       ].join(' '),
       if (phone.length >= 4) '···${phone.substring(phone.length - 4)}',
@@ -394,7 +401,8 @@ extension _VoiceControllerPatient on VoiceController {
         // These change records: act on the final words only.
         if (!isFinal) {
           _acted = false;
-          understood.value = '${VoiceController._label(intent)} · ${p.fullName}';
+          understood.value =
+              '${VoiceController._label(intent)} · ${p.fullName}';
           return false;
         }
         switch (intent) {

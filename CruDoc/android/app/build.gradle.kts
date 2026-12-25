@@ -79,6 +79,8 @@ flutter {
 }
 
 dependencies {
+    // The launch themes' AppCompat parents (see res/values/styles.xml).
+    implementation("androidx.appcompat:appcompat:1.7.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Hindi and Marathi for the on-device page reader (about 4 MB per ABI).
     // The version must match the one google_mlkit_text_recognition compiles

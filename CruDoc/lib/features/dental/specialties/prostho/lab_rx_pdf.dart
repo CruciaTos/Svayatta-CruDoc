@@ -57,9 +57,10 @@ class LabRxPdfService {
         fullName: patient.fullName,
         phone: patient.phone.isNotEmpty ? patient.phone : null,
         email: patient.email.isNotEmpty ? patient.email : null,
-        ageGender: patient.gender.isNotEmpty
-            ? '${patient.age} Y / ${patient.gender}'
-            : '${patient.age} Y',
+        ageGender: [
+          if (patient.age != null) '${patient.age} Y',
+          if (patient.gender.isNotEmpty) patient.gender,
+        ].join(' / '),
       ),
       documentNumber: docNum,
       documentDate: labCase.recordedAt,

@@ -149,11 +149,13 @@ Future<void> _addAbha(BuildContext context, Patient p) async {
   final nameDiffers =
       abhaName.isNotEmpty &&
       abhaName.toLowerCase() != p.fullName.trim().toLowerCase();
+  final cruDob = p.knownDateOfBirth;
   final dobDiffers =
       abhaDob != null &&
-      (abhaDob.year != p.dateOfBirth.year ||
-          abhaDob.month != p.dateOfBirth.month ||
-          abhaDob.day != p.dateOfBirth.day);
+      cruDob != null &&
+      (abhaDob.year != cruDob.year ||
+          abhaDob.month != cruDob.month ||
+          abhaDob.day != cruDob.day);
 
   var overwriteDemographics = false;
   if (nameDiffers || dobDiffers) {
@@ -194,7 +196,7 @@ Future<void> _addAbha(BuildContext context, Patient p) async {
                   const SizedBox(height: CruSpace.s4),
                   Text(p.fullName.trim(), style: CruType.text),
                   Text(
-                    fmt.format(p.dateOfBirth),
+                    cruDob == null ? 'Not known' : fmt.format(cruDob),
                     style: CruType.caption.tint(dCtx.cru.label2),
                   ),
                 ],
@@ -229,6 +231,8 @@ Future<void> _addAbha(BuildContext context, Patient p) async {
       'abhaAddress': res.profile.abhaAddress,
       'abhaVerifiedAt': DateTime.now(),
     };
+    // A date the record lacks is filled in without asking.
+    if (cruDob == null && abhaDob != null) updates['dateOfBirth'] = abhaDob;
     if (overwriteDemographics) {
       if (nameDiffers) {
         final parts = abhaName.split(RegExp(r'\s+'));

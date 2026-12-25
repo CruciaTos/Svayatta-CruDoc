@@ -766,6 +766,13 @@ class VisitRepository {
 
   static final Map<String, Future<void>> _statusChains = {};
 
+  static final _finished = StreamController<Visit>.broadcast();
+
+  /// Every visit finished on this device and left unpaid, however it was
+  /// finished (a screen, voice or Curo). The one place what follows a finish
+  /// hangs from: CollectDueWatcher asks for the money and sets the reminders.
+  static Stream<Visit> get finishedUnpaid => _finished.stream;
+
   Future<void> _applyStatus(String visitId, VisitStatus status) async {
     final before = await _localService.getVisit(visitId);
 
@@ -775,7 +782,12 @@ class VisitRepository {
     if (status != VisitStatus.completed) return;
     if (before == null) return;
     if (before.isPaid) return;
-    // Manual by default: the clinic records what it was actually paid.
+    // Manual by default: the clinic records what it was actually paid. With
+    // automatic money a clinic visit is booked below; a home one stays due.
+    if (before.status != VisitStatus.completed &&
+        (!autoMoneyTracking || before.visitType == VisitType.home)) {
+      _finished.add(before);
+    }
     if (!autoMoneyTracking) return;
 
     if (before.visitType == VisitType.clinic) {

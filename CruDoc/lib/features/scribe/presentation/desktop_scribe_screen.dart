@@ -665,7 +665,11 @@ class _PatientSummary extends StatelessWidget {
     final p = patient;
     final name = p?.fullName ?? 'Unknown patient';
     final details = [
-      if (p != null) '${p.gender}, ${p.age} yrs',
+      if (p != null)
+        [
+          if (p.gender.isNotEmpty) p.gender,
+          if (p.age != null) '${p.age} yrs',
+        ].join(', '),
       DateFormat('h:mm a').format(visit.scheduledStart),
       visit.visitType == VisitType.home ? 'Home visit' : 'Clinic',
     ].join(' · ');

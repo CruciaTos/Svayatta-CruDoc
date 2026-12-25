@@ -318,7 +318,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
         ),
       if (entries.isNotEmpty)
         _Chip(
-          text: p.age < 16 && dmft.primaryTotal > 0
+          text: (p.age ?? 99) < 16 && dmft.primaryTotal > 0
               ? 'dmft ${dmft.primaryTotal} · DMFT ${dmft.total}'
               : 'DMFT ${dmft.total}',
         ),
@@ -515,7 +515,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
       data.teeth.where((t) => t.state == ToothState.needsCare),
     );
     final kids =
-        p.age < 16 ||
+        (p.age ?? 99) < 16 ||
         findRecord(records, 'ortho')?.status != null ||
         findRecord(records, 'eruption')?.status != null;
     final tabs = width >= _studio
@@ -555,7 +555,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
 
     // ---- The panels.
     // The plan lives on the Plan tab; only what needs care sits here.
-    final dmftLabel = p.age < 16 && dmft.primaryTotal > 0
+    final dmftLabel = (p.age ?? 99) < 16 && dmft.primaryTotal > 0
         ? 'dmft ${dmft.primaryTotal} · DMFT ${dmft.total}'
         : 'DMFT ${dmft.total}';
     final needsCareCard = _ToothListCard(

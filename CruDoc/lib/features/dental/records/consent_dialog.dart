@@ -303,7 +303,7 @@ class _ConsentDialogState extends ConsumerState<_ConsentDialog> {
     super.initState();
     _type =
         widget.initialType ??
-        (widget.patient.age < 18
+        ((widget.patient.age ?? 99) < 18
             ? ConsentType.parental
             : ConsentType.treatment);
     if (_type == ConsentType.parental) {
@@ -475,7 +475,9 @@ class _ConsentDialogState extends ConsumerState<_ConsentDialog> {
                   _ConsentValue(label: 'Name', value: patient.fullName),
                   _ConsentValue(
                     label: 'Date of birth',
-                    value: DentalFormat.date(patient.dateOfBirth),
+                    value: patient.knownDateOfBirth == null
+                        ? 'Not known'
+                        : DentalFormat.date(patient.dateOfBirth),
                   ),
                 ],
               ),

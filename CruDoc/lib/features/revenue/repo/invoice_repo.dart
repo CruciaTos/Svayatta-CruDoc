@@ -34,6 +34,10 @@ class InvoiceRepository {
     return (uid != null && uid.isNotEmpty) ? uid : 'anonymous';
   }
 
+  /// The bills kept on this device, for when the server can't be reached.
+  Future<List<InvoiceModel>> localInvoices() =>
+      _localService.getInvoicesForDoctor(_currentDoctorId);
+
   /// Sanitizes text inputs against script/injection attacks.
   String sanitizeInput(String input) {
     return input

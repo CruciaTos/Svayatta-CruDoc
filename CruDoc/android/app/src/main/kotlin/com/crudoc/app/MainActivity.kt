@@ -9,16 +9,19 @@ import java.io.File
 import android.telecom.TelecomManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// A FragmentActivity, as App lock's fingerprint prompt needs one.
+class MainActivity : FlutterFragmentActivity() {
+    private var appLock: MethodChannel? = null
     private var paymentSms: PaymentSms? = null
     private var widgetTaps: ((String) -> Unit)? = null
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         paymentSms?.dispose()
+        appLock = null
         // Nothing is left to keep the trip card right.
         TripService.listener = null
         TripService.stop(applicationContext)
@@ -44,6 +47,9 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         PaymentSms.inFront = false
         super.onPause()
+        // App lock draws its cover while the screen can still be drawn
+        // (lib/features/app_lock/app_lock_gate.dart).
+        appLock?.invokeMethod("paused", null)
     }
 
     override fun onRequestPermissionsResult(
@@ -59,6 +65,20 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Settings → Receive money → Confirm from bank SMS.
         paymentSms = PaymentSms(this, flutterEngine.dartExecutor.binaryMessenger)
+        // App lock: no picture of the screen in the app switcher (Android
+        // 13+). Screenshots stay allowed.
+        appLock = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "crudoc/app_lock")
+        appLock?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hideRecents" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        setRecentsScreenshotEnabled(call.arguments != true)
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         // Home-screen widgets (CruWidgets.kt).
         widgetTaps = CruWidgets.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         // The screen's rounded-corner radius in pixels, so the phone island

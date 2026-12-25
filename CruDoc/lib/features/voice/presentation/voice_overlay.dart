@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/app_lock/app_lock_controller.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
@@ -91,6 +92,8 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
     _sub = _engine.transcripts.listen((t) {
       if (t.dictation) return;
       if (t.isFinal) VoiceHold.ended();
+      // Heard while locked (hands-free left on): not a command.
+      if (AppLockController.active?.locked ?? false) return;
       _voice.onTranscript(t);
       if (mounted) {
         setState(() {
@@ -167,6 +170,8 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
   /// Hold Space (or F2): push-to-talk. Tap it: hands-free on or off. In a
   /// text field a tap still types a space; holding it switches to voice.
   bool _onKey(KeyEvent e) {
+    // Nothing may be spoken or confirmed behind the app lock.
+    if (AppLockController.active?.locked ?? false) return false;
     // The tour takes Enter, Space and the arrows while it is up.
     if (TutorialController.isShowing) return false;
     final ask = _voice.asking.value;

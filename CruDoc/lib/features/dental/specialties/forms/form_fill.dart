@@ -172,7 +172,7 @@ class _FormFillDialogState extends ConsumerState<FormFillDialog> {
     return CruFormDialog(
       title: t.name,
       subtitle:
-          '${p.fullName} (${p.age}y) · ${widget.initialResponse != null ? 'Recorded ${DentalFormat.date(widget.initialResponse!.answeredAt)}' : 'New entry'}',
+          '${p.fullName}${p.age == null ? '' : ' (${p.age}y)'} · ${widget.initialResponse != null ? 'Recorded ${DentalFormat.date(widget.initialResponse!.answeredAt)}' : 'New entry'}',
       width: 660,
       busy: _busy,
       submitLabel: _editing ? 'Submit response' : 'Edit response',

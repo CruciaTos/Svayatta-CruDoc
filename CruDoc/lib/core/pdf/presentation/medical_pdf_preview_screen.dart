@@ -11,11 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -26,9 +22,9 @@ import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
 import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
 import 'package:doctor_management_app/core/pdf/render/doc_context.dart';
 import 'package:doctor_management_app/core/pdf/render/doc_context_builder.dart';
-import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
 import 'package:doctor_management_app/core/pdf/services/generated_document_sync.dart';
 import 'package:doctor_management_app/core/pdf/services/medical_pdf_service.dart';
+import 'package:doctor_management_app/core/pdf/services/whatsapp_document_share.dart';
 import 'package:doctor_management_app/core/pdf/presentation/editor/template_editor_screen.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_presets.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
@@ -36,7 +32,6 @@ import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/presentation/desktop_create_invoice_dialog.dart';
 import 'package:doctor_management_app/features/revenue/repo/invoice_repo.dart';
-import 'package:doctor_management_app/features/scribe/domain/session_note_sections.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 class MedicalPdfPreviewScreen extends ConsumerStatefulWidget {
@@ -243,121 +238,22 @@ class _MedicalPdfPreviewScreenState
   }
 
   Future<void> _whatsApp(RenderedDoc rendered) async {
-    final phone =
-        widget.documentData.patient.phone?.replaceAll(RegExp(r'\D'), '') ?? '';
-    final digits = phone.length > 10
-        ? phone.substring(phone.length - 10)
-        : phone;
-    final summary = _buildWhatsAppSummary(rendered);
-
-    if (!kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS)) {
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [
-            XFile.fromData(
-              rendered.bytes,
-              mimeType: 'application/pdf',
-              name: widget.documentData.fileName,
-            ),
-          ],
-          text: summary,
-        ),
-      );
-    } else {
-      if (kIsWeb) {
-        // No folders on the web: the browser downloads the PDF instead.
-        await Printing.sharePdf(
-          bytes: rendered.bytes,
-          filename: widget.documentData.fileName,
-        );
-      } else {
-        final dir =
-            await getDownloadsDirectory() ?? await getTemporaryDirectory();
-        final localFile = io.File(
-          '${dir.path}/${widget.documentData.fileName}',
-        );
-        await localFile.writeAsBytes(rendered.bytes);
-      }
-
-      final waUri = Uri.parse(
-        'https://wa.me/91$digits?text=${Uri.encodeComponent(summary)}',
-      );
-      await launchUrl(waUri, mode: LaunchMode.externalApplication);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showIsland(
-          const SnackBar(
-            content: Text('PDF saved to Downloads — attach it in WhatsApp'),
-          ),
-        );
-      }
+    final ctx = _lastContext;
+    final messenger = ScaffoldMessenger.of(context);
+    final said = await shareDocumentOnWhatsApp(
+      widget.documentData,
+      rendered.bytes,
+      documentWhatsAppSummary(
+        widget.documentData,
+        clinic: ctx?.clinic.name ?? '',
+        docName: ctx?.doctor?.name ?? '',
+        clinicPhone: ctx?.clinic.phone ?? '',
+      ),
+    );
+    if (said != null && mounted) {
+      messenger.showIsland(SnackBar(content: Text(said)));
     }
     await _recordAction(rendered);
-  }
-
-  String _buildWhatsAppSummary(RenderedDoc rendered) {
-    final ctx = _lastContext;
-    final clinic = ctx?.clinic.name ?? '';
-    final title = widget.documentData.type.title;
-    final num = widget.documentData.documentNumber;
-    final date = formatDocDate(widget.documentData.documentDate);
-    final docName = ctx?.doctor?.name ?? '';
-    final pName = widget.documentData.patient.fullName;
-
-    final b = StringBuffer();
-    if (clinic.isNotEmpty) b.writeln('*$clinic*');
-    b.writeln('*$title*');
-    b.writeln();
-    b.writeln('Patient: $pName');
-    if (num.isNotEmpty) b.writeln('No: $num');
-    b.writeln('Date: $date');
-    if (docName.isNotEmpty) b.writeln('Doctor: $docName');
-
-    final data = widget.documentData;
-    if (data is PdfPrescriptionDocumentData) {
-      final lines = <String>[
-        for (final m in data.medications)
-          if (m.drugName.trim().isNotEmpty)
-            '• ${[
-              for (final part in [m.drugName, m.dosage, m.frequency, m.duration, m.instructions])
-                if (part.trim().isNotEmpty) part.trim(),
-            ].join(', ')}',
-      ];
-      if (lines.isNotEmpty) {
-        b.writeln();
-        b.writeln('*Medicines*');
-        lines.forEach(b.writeln);
-      }
-      final advice = data.advice.trim();
-      if (advice.isNotEmpty) {
-        b.writeln();
-        b.writeln('*Advice*');
-        b.writeln(advice);
-      }
-      final followUp = data.followUp.trim();
-      if (followUp.isNotEmpty) {
-        final when = FollowUpDate.parse(followUp, data.documentDate);
-        b.writeln();
-        b.writeln(
-          'Next visit: ${when == null ? followUp : DateFormat('EEE d MMM').format(when)}',
-        );
-      }
-    }
-    if (data is PdfInvoiceDocumentData) {
-      b.writeln();
-      b.writeln('Total: ${formatPaise(toPaise(data.totals.grandTotal))}');
-      b.writeln('Paid: ${formatPaise(toPaise(data.totals.paidAmount))}');
-      if (data.totals.balanceDue > 0) {
-        b.writeln(
-          'Balance due: ${formatPaise(toPaise(data.totals.balanceDue))}',
-        );
-      }
-    }
-
-    if (ctx?.clinic.phone.isNotEmpty == true) {
-      b.writeln();
-      b.writeln('Contact: ${ctx!.clinic.phone}');
-    }
-    return b.toString().trim();
   }
 
   /// Closes the preview and opens the Documents page on the tab that holds

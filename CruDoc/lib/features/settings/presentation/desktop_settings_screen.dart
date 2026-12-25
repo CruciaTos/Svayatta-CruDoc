@@ -1,3 +1,5 @@
+import 'package:doctor_management_app/features/app_lock/app_lock_controller.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_row.dart';
 import 'package:doctor_management_app/core/config/money_tracking.dart';
 import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
@@ -789,6 +791,17 @@ class _AccountsDevicesSection extends StatelessWidget {
       children: [
         const _AccountsSection(),
         const SizedBox(height: CruSpace.cardGap),
+        // Phones have it in the Settings list (mobile_more.dart).
+        if (AppLockController.active != null && !cruIsPhone(context)) ...[
+          const SettingsGroup(
+            children: [
+              AppLockRow(
+                icon: CruIconData.glyph(PhosphorIconsRegular.lockSimple),
+              ),
+            ],
+          ),
+          const SizedBox(height: CruSpace.cardGap),
+        ],
         _DevicesSection(user: user),
       ],
     );

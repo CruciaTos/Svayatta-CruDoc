@@ -85,13 +85,17 @@ class _SyncIssuesDialog extends ConsumerWidget {
     final c = context.cru;
     final items = ref.watch(failedUploadsProvider);
 
+    final phone = cruIsPhone(context);
     return Dialog(
+      insetPadding: phone
+          ? const EdgeInsets.all(CruSpace.s16)
+          : const EdgeInsets.symmetric(horizontal: 40, vertical: CruSpace.s24),
       backgroundColor: c.surface,
       shape: cruShape(CruRadius.card),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520, maxHeight: 560),
         child: Padding(
-          padding: const EdgeInsets.all(CruSpace.s24),
+          padding: EdgeInsets.all(phone ? CruSpace.s16 : CruSpace.s24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -115,8 +119,9 @@ class _SyncIssuesDialog extends ConsumerWidget {
               ),
               const SizedBox(height: CruSpace.s4),
               Text(
-                'These files are saved on this computer but could not be '
-                'copied to the cloud.',
+                'These files are saved on this '
+                '${phone ? 'phone' : 'computer'} but could not be copied to '
+                'the cloud.',
                 style: CruType.subhead.tint(c.label2),
               ),
               const SizedBox(height: CruSpace.s16),
@@ -176,50 +181,65 @@ class _IssueRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${uploadKindLabel(item.kind)} · '
+          '${DateFormat('d MMM, h:mm a').format(item.createdAt)}',
+          style: CruType.subhead.w600.tabular.tint(c.label),
+        ),
+        const SizedBox(height: CruSpace.s2),
+        Text(
+          item.lastError ?? 'Could not be uploaded.',
+          style: CruType.caption.tint(c.label2),
+        ),
+      ],
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CruCapsuleButton(
+          label: 'Retry',
+          onPressed: () async {
+            await StorageSyncQueue.instance.retry(item.id);
+            ref.invalidate(failedUploadsProvider);
+          },
+        ),
+        const SizedBox(width: CruSpace.s6),
+        CruCapsuleButton(
+          label: 'Discard',
+          onPressed: () async {
+            await StorageSyncQueue.instance.cancel(item.id);
+            ref.invalidate(failedUploadsProvider);
+          },
+        ),
+      ],
+    );
     return Container(
       padding: const EdgeInsets.all(CruSpace.s12),
       decoration: ShapeDecoration(
         color: c.inset,
         shape: cruShape(CruRadius.control),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
+      // On a phone the buttons go under the words.
+      child: cruIsPhone(context)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                words,
+                const SizedBox(height: CruSpace.s8),
+                Align(alignment: Alignment.centerRight, child: actions),
+              ],
+            )
+          : Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${uploadKindLabel(item.kind)} · '
-                  '${DateFormat('d MMM, h:mm a').format(item.createdAt)}',
-                  style: CruType.subhead.w600.tabular.tint(c.label),
-                ),
-                const SizedBox(height: CruSpace.s2),
-                Text(
-                  item.lastError ?? 'Could not be uploaded.',
-                  style: CruType.caption.tint(c.label2),
-                ),
+                Expanded(child: words),
+                const SizedBox(width: CruSpace.s12),
+                actions,
               ],
             ),
-          ),
-          const SizedBox(width: CruSpace.s12),
-          CruCapsuleButton(
-            label: 'Retry',
-            onPressed: () async {
-              await StorageSyncQueue.instance.retry(item.id);
-              ref.invalidate(failedUploadsProvider);
-            },
-          ),
-          const SizedBox(width: CruSpace.s6),
-          CruCapsuleButton(
-            label: 'Discard',
-            onPressed: () async {
-              await StorageSyncQueue.instance.cancel(item.id);
-              ref.invalidate(failedUploadsProvider);
-            },
-          ),
-        ],
-      ),
     );
   }
 }

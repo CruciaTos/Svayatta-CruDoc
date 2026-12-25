@@ -45,7 +45,9 @@ List<String> toothChartCounts(ToothChartData data) => [
 bool defaultMilkTeeth(ToothChartData data, Patient p) {
   if (data.hasPrimary && !data.hasPermanent) return true;
   if (data.hasPermanent) return false;
-  final age = DateTime.now().difference(p.dateOfBirth).inDays / 365.25;
+  final born = p.knownDateOfBirth;
+  if (born == null) return false;
+  final age = DateTime.now().difference(born).inDays / 365.25;
   return age > 0 && age < 6;
 }
 
@@ -351,7 +353,7 @@ class _ToothChartCardState extends ConsumerState<ToothChartCard> {
         ? null
         : 'Perio exam ${DentalFormat.date(data.perioExam!.recordedAt)}';
 
-    final showMilkToggle = !phone || (p.age < 16 || data.hasPrimary);
+    final showMilkToggle = !phone || ((p.age ?? 0) < 16 || data.hasPrimary);
 
     // Phones: thinner sides so the teeth get the width.
     final teeth = CruSegmentedControl<bool>(

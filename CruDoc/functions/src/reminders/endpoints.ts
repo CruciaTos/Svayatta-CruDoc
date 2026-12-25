@@ -14,6 +14,7 @@ import {
 } from "./gmail";
 import {GMAIL_PRIVATE_DOC, GMAIL_STATUS_DOC} from "./deliver";
 import {sendDueRecalls} from "./recalls";
+import {notePaymentDue, sweepPaymentsDue} from "./payment_due";
 import {sendReceiptForInvoice} from "./receipts";
 import {openToken, sealToken} from "./vault";
 import {noticeOnTheWay, noticeVisitChange} from "./visit_updates";
@@ -281,5 +282,45 @@ export const sendVisitUpdateOnTheWay = onDocumentWritten(
     } catch (err) {
       console.error(`[visit_updates] ${entryId}: ${(err as Error)?.message}`);
     }
+  },
+);
+
+/**
+ * A finished visit with no payment is noted here, and reminded 30 minutes
+ * later by the sweep below. See payment_due.ts.
+ */
+const onVisitFinished = (collection: "appointments" | "visitations") =>
+  onDocumentWritten(
+    {
+      document: `${collection}/{visitId}`,
+      region: REGION,
+      retry: false,
+      secrets: visitSecrets,
+    },
+    async (event) => {
+      const {visitId} = event.params as {visitId: string};
+      try {
+        await notePaymentDue(
+          visitId, collection,
+          event.data?.before.data(), event.data?.after.data(),
+        );
+      } catch (err) {
+        console.error(`[payment_due] ${visitId}: ${(err as Error)?.message}`);
+      }
+    },
+  );
+
+export const notePaymentDueOnAppointment = onVisitFinished("appointments");
+export const notePaymentDueOnHomeVisit = onVisitFinished("visitations");
+
+export const sweepPaymentDueReminders = onSchedule(
+  {
+    schedule: "every 5 minutes",
+    region: REGION,
+    timeoutSeconds: 300,
+    secrets: visitSecrets,
+  },
+  async () => {
+    await sweepPaymentsDue();
   },
 );

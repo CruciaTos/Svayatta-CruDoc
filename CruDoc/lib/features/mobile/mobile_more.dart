@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:doctor_management_app/core/providers/storage_sync_providers.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_controller.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_row.dart';
+import 'package:doctor_management_app/features/shell/components/sync_status_line.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_service.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
@@ -687,6 +691,9 @@ class _MobileSettingsList extends ConsumerWidget {
     );
     final specialty = ref.watch(activeDoctorSpecialtyProvider).value?.label;
 
+    final waiting = ref.watch(pendingUploadCountProvider).value ?? 0;
+    final failed = ref.watch(failedUploadCountProvider).value ?? 0;
+
     Widget? section(SettingsSection s) => !showSettingsSection(ref, s)
         ? null
         : SettingsRow(
@@ -777,7 +784,18 @@ class _MobileSettingsList extends ConsumerWidget {
         group('This phone', [
           const _AppearanceRow(),
           const _LowEndRow(),
+          if (AppLockController.active != null) const AppLockRow(),
           section(SettingsSection.storage),
+          if (waiting > 0 || failed > 0)
+            SettingsRow(
+              title: 'Uploads',
+              value: [
+                if (waiting > 0) '$waiting waiting',
+                if (failed > 0) '$failed failed',
+              ].join(' · '),
+              chevron: failed > 0,
+              onTap: failed > 0 ? () => showSyncIssuesDialog(context) : null,
+            ),
         ]),
         const _PlantGroup(),
         group('Help', [

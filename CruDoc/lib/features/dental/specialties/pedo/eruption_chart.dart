@@ -147,7 +147,12 @@ Map<String, (EruptionStatus, DateTime?)> eruptionTeethOf(DentalRecord? r) {
 ({String text, bool warn}) eruptionCardLine(DentalRecord? r, Patient p) {
   final teeth = eruptionTeethOf(r);
   if (teeth.isEmpty) return (text: 'Not charted yet', warn: false);
-  final f = eruptionFlags(teeth, ageInMonths(p.dateOfBirth, DateTime.now()));
+  // Without a date of birth nothing can be called late.
+  final born = p.knownDateOfBirth;
+  final f = eruptionFlags(
+    teeth,
+    born == null ? 0 : ageInMonths(born, DateTime.now()),
+  );
   if (f.late.isNotEmpty || f.retained.isNotEmpty) {
     return (
       text: [
@@ -330,7 +335,8 @@ class _EruptionDialogState extends ConsumerState<_EruptionDialog> {
     final c = context.cru;
     final numbering =
         ref.watch(toothNumberingProvider).value ?? ToothNumbering.fdi;
-    final months = ageInMonths(widget.patient.dateOfBirth, DateTime.now());
+    final born = widget.patient.knownDateOfBirth;
+    final months = born == null ? 0 : ageInMonths(born, DateTime.now());
     final flags = eruptionFlags(_teeth, months);
 
     Widget chips(String label, List<String> teeth) => Padding(

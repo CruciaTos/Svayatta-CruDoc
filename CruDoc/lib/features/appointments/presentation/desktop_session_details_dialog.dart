@@ -392,7 +392,11 @@ class _DesktopSessionDetailsDialogState
         Text(
           patient == null
               ? '—'
-              : '${patient.gender} · born ${DateFormat('d MMM yyyy').format(patient.dateOfBirth)}',
+              : [
+                  if (patient.gender.isNotEmpty) patient.gender,
+                  if (patient.knownDateOfBirth case final born?)
+                    'born ${DateFormat('d MMM yyyy').format(born)}',
+                ].join(' · '),
           style: CruType.subhead.tabular.tint(c.label2),
         ),
         const SizedBox(height: CruSpace.s12),

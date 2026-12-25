@@ -420,7 +420,12 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
                   Expanded(
                     child: Text(
                       _patient != null
-                          ? '${_patient!.fullName} (${_patient!.age}y, ${_patient!.gender.toUpperCase()})'
+                          ? [
+                              _patient!.fullName,
+                              if (_patient!.age != null) '${_patient!.age}y',
+                              if (_patient!.gender.isNotEmpty)
+                                _patient!.gender.toUpperCase(),
+                            ].join(', ')
                           : 'No patient selected',
                       style: CruType.body.tint(
                         _patient != null ? c.label : c.label3,

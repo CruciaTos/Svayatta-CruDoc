@@ -73,7 +73,10 @@ class DeviceSessionService {
             .doc(uid)
             .collection('active_sessions')
             .doc(token)
-            .delete();
+            .delete()
+            // Offline this only completes on reconnect; signing out must not
+            // wait for that.
+            .timeout(const Duration(seconds: 4));
       } catch (e) {
         debugPrint('DeviceSessionService: Error ending current session: $e');
       }

@@ -482,16 +482,14 @@ class PatientPosterHero extends StatelessWidget {
     }
 
     final metaParts = <Widget>[
-      metaItem('${p.age}', onEditAge, 'age'),
-      if (sexWord != null) ...[
-        Text(' · ', style: metaStyle),
-        metaItem(sexWord, onEditSex, 'sex'),
-      ],
-      if (hasPhone) ...[
-        Text(' · ', style: metaStyle),
+      if (p.age != null) metaItem('${p.age}', onEditAge, 'age'),
+      if (sexWord != null) metaItem(sexWord, onEditSex, 'sex'),
+      if (hasPhone)
         metaItem(PatientFormat.phone(p.phone), onEditPhone, 'phone'),
-      ],
     ];
+    for (var i = metaParts.length - 1; i > 0; i--) {
+      metaParts.insert(i, Text(' · ', style: metaStyle));
+    }
 
     // The photo takes the top half; the note card has the rest.
     final posterH = heightFor(MediaQuery.sizeOf(context).height);

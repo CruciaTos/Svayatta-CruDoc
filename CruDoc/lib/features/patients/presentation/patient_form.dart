@@ -10,11 +10,13 @@ import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/repo/digilocker_repository.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
+import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'package:doctor_management_app/features/patients/presentation/desktop_add_edit_patient_dialog.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/digilocker_fill.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_address_field.dart';
@@ -44,7 +46,9 @@ class PatientFormResult {
   final String phone;
   final String email;
   final String gender;
-  final DateTime dateOfBirth;
+
+  /// Null when neither a date nor an age was given.
+  final DateTime? dateOfBirth;
   final List<String> diagnosis;
   final double packageBalance;
 
@@ -156,21 +160,25 @@ class PatientFormState extends State<PatientForm>
   late final TextEditingController _emailController;
   late List<TextEditingController> _diagnosisControllers;
   late final PatientIdInput _ids = PatientIdInput(widget.patient);
-  late final PatientAddressInput _address = PatientAddressInput(
-    widget.patient,
-  );
+  late final PatientAddressInput _address = PatientAddressInput(widget.patient);
 
-  late String _gender;
+  /// Null until chosen: never assumed.
+  String? _gender;
+  bool _submitted = false;
   DateTime? _dateOfBirth;
+
+  /// True when [_dateOfBirth] was worked out from a typed age.
+  bool _dobFromAge = false;
+
+  /// The picked, stored or looked-up date, kept while an age is typed over it.
+  DateTime? _exactDob;
+  final _ageController = TextEditingController();
 
   /// A verified ABHA and the fields it filled, which stay as it gave them.
   AbhaResult? _abha;
   bool _lockName = false;
   bool _lockGender = false;
   bool _lockDob = false;
-
-  /// False while [_gender] is only the preselected default.
-  late bool _genderChosen = widget.initialGender != null;
 
   // Bumped when voice fills a field: the value comes in out of a blur,
   // like on the PC form.
@@ -208,8 +216,43 @@ class PatientFormState extends State<PatientForm>
               .map((diagnosis) => TextEditingController(text: diagnosis))
               .toList();
 
-    _gender = widget.initialGender ?? _genderOptions.first;
-    _dateOfBirth = widget.initialDateOfBirth;
+    final gender = widget.initialGender?.trim() ?? '';
+    if (gender.isNotEmpty && gender.toLowerCase() != 'unknown') {
+      _gender = _genderOptions.firstWhere(
+        (g) => g.toLowerCase() == gender.toLowerCase(),
+        orElse: () => gender,
+      );
+    }
+    _setDob(widget.initialDateOfBirth);
+  }
+
+  /// Sets a picked or looked-up date and shows its age.
+  void _setDob(DateTime? dob) {
+    _dateOfBirth = dob;
+    _dobFromAge = false;
+    _ageController.text = dob == null ? '' : '${_ageOn(dob)}';
+  }
+
+  static int _ageOn(DateTime dob) {
+    final now = DateTime.now();
+    var years = now.year - dob.year;
+    if (now.month < dob.month ||
+        (now.month == dob.month && now.day < dob.day)) {
+      years--;
+    }
+    return years < 0 ? 0 : years;
+  }
+
+  void _onAgeChanged(String value) {
+    final years = int.tryParse(value.trim());
+    setState(() {
+      if (!_dobFromAge) _exactDob = _dateOfBirth;
+      final exact = _exactDob;
+      // Cleared, or the same age typed again: the exact date stands.
+      _dobFromAge =
+          years != null && (exact == null || _ageOn(exact) != years);
+      _dateOfBirth = _dobFromAge ? dobForAge(years!, DateTime.now()) : exact;
+    });
   }
 
   @override
@@ -217,6 +260,7 @@ class PatientFormState extends State<PatientForm>
     _nameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
+    _ageController.dispose();
     _ids.dispose();
     _address.dispose();
     for (final controller in _diagnosisControllers) {
@@ -250,7 +294,8 @@ class PatientFormState extends State<PatientForm>
         phone: fill.phone.isEmpty ? null : fill.phone,
         email: fill.email.isEmpty ? null : fill.email,
         gender: fill.gender,
-        dateOfBirth: fill.dateOfBirthOr(DateTime.now()),
+        dateOfBirth: fill.dateOfBirth,
+        age: fill.ageYears,
         conditions: fill.conditions,
       ),
     );
@@ -325,17 +370,21 @@ class PatientFormState extends State<PatientForm>
       if (!_lockGender &&
           f.gender != null &&
           _genderOptions.contains(f.gender)) {
-        _gender = f.gender!;
-        _genderChosen = true;
+        _gender = f.gender;
       }
-      final now = DateTime.now();
-      final heardDob =
-          f.dateOfBirth ??
-          (f.age == null
-              ? null
-              : DateTime(now.year - f.age!, now.month, now.day));
+      final heardDob = f.dateOfBirth;
+      final heardAge = f.age;
       if (!_lockDob && heardDob != null && heardDob != _dateOfBirth) {
-        _dateOfBirth = heardDob;
+        _setDob(heardDob);
+        _pendingDob = false;
+        _revealDob++;
+      } else if (!_lockDob &&
+          heardDob == null &&
+          heardAge != null &&
+          _ageController.text != '$heardAge') {
+        _ageController.text = '$heardAge';
+        _dateOfBirth = dobForAge(heardAge, DateTime.now());
+        _dobFromAge = true;
         _pendingDob = false;
         _revealDob++;
       }
@@ -376,9 +425,11 @@ class PatientFormState extends State<PatientForm>
       if (!_lockName && profile.name.isNotEmpty && name != plain(profile.name))
         DigiLockerField.name: name.isNotEmpty,
       if (!_lockDob && dob != null && dob != _dateOfBirth)
-        DigiLockerField.dateOfBirth: _dateOfBirth != null,
+        DigiLockerField.dateOfBirth:
+            _dateOfBirth != null &&
+            !(_dobFromAge && _ageOn(dob) == _ageOn(_dateOfBirth!)),
       if (!_lockGender && profile.gender != null && profile.gender != _gender)
-        DigiLockerField.gender: _genderChosen,
+        DigiLockerField.gender: _gender != null,
       if (profile.phone.isNotEmpty && !phone.endsWith(profile.phone))
         DigiLockerField.phone: phone.isNotEmpty,
     });
@@ -387,11 +438,8 @@ class PatientFormState extends State<PatientForm>
       if (fill.contains(DigiLockerField.name)) {
         _nameController.text = profile.name;
       }
-      if (fill.contains(DigiLockerField.dateOfBirth)) _dateOfBirth = dob;
-      if (fill.contains(DigiLockerField.gender)) {
-        _gender = profile.gender!;
-        _genderChosen = true;
-      }
+      if (fill.contains(DigiLockerField.dateOfBirth)) _setDob(dob);
+      if (fill.contains(DigiLockerField.gender)) _gender = profile.gender;
       if (fill.contains(DigiLockerField.phone)) {
         _phoneController.text = profile.phone;
       }
@@ -424,12 +472,9 @@ class PatientFormState extends State<PatientForm>
       if (_lockName) _nameController.text = profile.name;
       final gender = abdmGender(profile.gender);
       _lockGender = gender != null;
-      if (gender != null) {
-        _gender = gender;
-        _genderChosen = true;
-      }
+      if (gender != null) _gender = gender;
       _lockDob = profile.dateOfBirth != null;
-      if (_lockDob) _dateOfBirth = profile.dateOfBirth;
+      if (_lockDob) _setDob(profile.dateOfBirth);
       final mobile = res.unmaskedMobile ?? profile.mobile;
       if (!mobile.contains('*') && isValidMobile(mobile)) {
         _phoneController.text = digitsOnly(mobile);
@@ -444,6 +489,7 @@ class PatientFormState extends State<PatientForm>
   List<String> voiceMissing() => [
     if (_nameController.text.trim().isEmpty) 'name',
     if (_phoneController.text.trim().length < 7) 'mobile',
+    if (_gender == null) 'sex',
   ];
 
   @override
@@ -452,8 +498,10 @@ class PatientFormState extends State<PatientForm>
   /// Validates the form and, if valid, invokes [PatientForm.onSubmit]
   /// with the collected data. Returns true if validation passed.
   bool submit() {
+    setState(() => _submitted = true);
     final isValid = widget.formKey.currentState?.validate() ?? false;
-    if (!isValid) return false;
+    final gender = _gender;
+    if (!isValid || gender == null) return false;
 
     final nameParts = _nameController.text.trim().split(RegExp(r'\s+'));
     final firstName = nameParts.first;
@@ -471,9 +519,8 @@ class PatientFormState extends State<PatientForm>
         lastName: lastName,
         phone: _phoneController.text.trim(),
         email: _emailController.text.trim(),
-        gender: _gender,
-        dateOfBirth:
-            _dateOfBirth ?? widget.initialDateOfBirth ?? DateTime.now(),
+        gender: gender,
+        dateOfBirth: _dateOfBirth,
         diagnosis: widget.showDiagnosis
             ? diagnoses
             : List.of(widget.initialDiagnoses ?? const <String>[]),
@@ -495,7 +542,7 @@ class PatientFormState extends State<PatientForm>
       lastDate: now,
     );
     if (picked != null) {
-      setState(() => _dateOfBirth = picked);
+      setState(() => _setDob(picked));
     }
   }
 
@@ -556,29 +603,59 @@ class PatientFormState extends State<PatientForm>
             },
           ),
           const SizedBox(height: 16),
-          const _SectionLabel(text: 'Gender'),
-          const SizedBox(height: 8),
-          _GenderSelector(
-            options: _genderOptions,
-            selected: _gender,
-            onChanged: (value) {
-              if (_lockGender) return;
-              setState(() {
-                _gender = value;
-                _genderChosen = true;
-              });
-            },
+          CruFieldFrame(
+            label: 'Gender',
+            error: _submitted && _gender == null ? 'Choose one.' : null,
+            child: _GenderSelector(
+              options: _genderOptions,
+              selected: _gender,
+              onChanged: (value) {
+                if (_lockGender) return;
+                setState(() => _gender = value);
+              },
+            ),
           ),
           const SizedBox(height: 16),
-          const _SectionLabel(text: 'Date of Birth (optional)'),
-          const SizedBox(height: 8),
-          _DateOfBirthField(
-            date: _dateOfBirth,
-            onTap: () {
-              if (!_lockDob) _pickDateOfBirth();
-            },
-            revealKey: _revealDob,
-            pending: _pendingDob,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 5,
+                child: CruFieldFrame(
+                  label: 'Date of birth (optional)',
+                  child: _DateOfBirthField(
+                    date: _dobFromAge ? null : _dateOfBirth,
+                    placeholder: _dobFromAge ? 'Using age' : 'Pick a date',
+                    onTap: () {
+                      if (!_lockDob) _pickDateOfBirth();
+                    },
+                    revealKey: _revealDob,
+                    pending: _pendingDob,
+                  ),
+                ),
+              ),
+              const SizedBox(width: CruSpace.s8),
+              Expanded(
+                flex: 2,
+                child: CruTextField(
+                  label: 'Age',
+                  controller: _ageController,
+                  enabled: !_lockDob,
+                  hint: 'Years',
+                  tabular: true,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ],
+                  validator: (v) {
+                    final n = int.tryParse(v?.trim() ?? '');
+                    return n != null && n > 120 ? 'Up to 120' : null;
+                  },
+                  onChanged: _onAgeChanged,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: CruSpace.s16),
           CruMoreFields(
@@ -768,7 +845,7 @@ class _AddDiagnosisButton extends StatelessWidget {
 /// Full-width segmented choice: inset track, raised selected segment.
 class _GenderSelector extends StatelessWidget {
   final List<String> options;
-  final String selected;
+  final String? selected;
   final ValueChanged<String> onChanged;
 
   const _GenderSelector({
@@ -826,12 +903,14 @@ class _GenderSelector extends StatelessWidget {
 // ---------- DATE OF BIRTH FIELD ----------
 class _DateOfBirthField extends StatelessWidget {
   final DateTime? date;
+  final String placeholder;
   final VoidCallback onTap;
   final Object? revealKey;
   final bool pending;
 
   const _DateOfBirthField({
     required this.date,
+    required this.placeholder,
     required this.onTap,
     this.revealKey,
     this.pending = false,
@@ -841,7 +920,7 @@ class _DateOfBirthField extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cru;
     final label = date == null
-        ? 'Select date of birth'
+        ? placeholder
         : '${date!.day.toString().padLeft(2, '0')}/'
               '${date!.month.toString().padLeft(2, '0')}/'
               '${date!.year}';
@@ -983,7 +1062,7 @@ class _AddPatientSheetState extends State<AddPatientSheet> {
       phone: result.phone,
       email: result.email,
       gender: result.gender,
-      dateOfBirth: result.dateOfBirth,
+      dateOfBirth: result.dateOfBirth ?? now,
       diagnosis: result.diagnosis,
       notes: '',
       // A verified ABHA is saved by the link below, not as typed text.
@@ -1200,7 +1279,8 @@ class _EditPatientSheetState extends State<EditPatientSheet> {
         'phone': result.phone,
         'email': result.email,
         'gender': result.gender,
-        'dateOfBirth': result.dateOfBirth,
+        // The registration day stands for "not known".
+        'dateOfBirth': result.dateOfBirth ?? widget.patient.createdAt,
         'diagnosis': result.diagnosis,
         'packageBalance': result.packageBalance,
         ...result.ids,
@@ -1273,7 +1353,7 @@ class _EditPatientSheetState extends State<EditPatientSheet> {
                           initialPhone: widget.patient.phone,
                           initialEmail: widget.patient.email,
                           initialGender: widget.patient.gender,
-                          initialDateOfBirth: widget.patient.dateOfBirth,
+                          initialDateOfBirth: widget.patient.knownDateOfBirth,
                           initialDiagnoses: widget.patient.diagnosis,
                           showDiagnosis:
                               ClinicSession.instance.holdsClinicalFields,

@@ -32,8 +32,10 @@ import 'package:doctor_management_app/features/dental/records/recalls.dart';
 import 'package:doctor_management_app/features/inventory/data/services/inventory_local_service.dart';
 import 'package:doctor_management_app/features/patients/data/services/patient_local_service.dart';
 import 'package:doctor_management_app/features/queue/data/services/queue_local_service.dart';
+import 'package:doctor_management_app/features/revenue/data/collect_later.dart';
 import 'package:doctor_management_app/features/revenue/data/services/invoice_local_service.dart';
 import 'package:doctor_management_app/features/revenue/data/services/revenue_local_service.dart';
+import 'package:doctor_management_app/features/revenue/domain/collect_due.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_unbilled.dart';
 import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/therapy/domain/package_drop_off.dart';
@@ -94,7 +96,8 @@ class AdvisorNotificationScheduler {
       if (sig == _lastSignature) return;
 
       final prevIds = {
-        for (final raw in prefs.getStringList(_morningScheduledIdsKey) ?? const [])
+        for (final raw
+            in prefs.getStringList(_morningScheduledIdsKey) ?? const [])
           ?int.tryParse(raw),
       };
       final nextIds = {for (final n in planned) n.id};
@@ -114,10 +117,9 @@ class AdvisorNotificationScheduler {
           requestPermissions: requestPermissions,
         );
       }
-      await prefs.setStringList(
-        _morningScheduledIdsKey,
-        [for (final id in nextIds) '$id'],
-      );
+      await prefs.setStringList(_morningScheduledIdsKey, [
+        for (final id in nextIds) '$id',
+      ]);
       _lastSignature = sig;
     } catch (e) {
       debugPrint('[AdvisorNotifications] morning sync failed: $e');
@@ -130,7 +132,8 @@ class AdvisorNotificationScheduler {
     try {
       final prefs = await SharedPreferences.getInstance();
       final prevIds = [
-        for (final raw in prefs.getStringList(_morningScheduledIdsKey) ?? const [])
+        for (final raw
+            in prefs.getStringList(_morningScheduledIdsKey) ?? const [])
           ?int.tryParse(raw),
       ];
       for (final id in prevIds) {
@@ -175,6 +178,7 @@ Future<void> registerAdvisorBackgroundWork() async {
 /// Cancels background checks and scheduled advisor alerts on sign-out.
 Future<void> cancelAdvisorBackgroundWork() async {
   await AdvisorNotificationScheduler.cancelAll();
+  await CollectNotices.cancelAll();
   if (kIsWeb || !Platform.isAndroid) return;
   try {
     await Workmanager().cancelByUniqueName(kAdvisorPeriodicTask);
@@ -285,10 +289,11 @@ Future<void> runAdvisorBackgroundCheck({DateTime? nowOverride}) async {
   );
 
   final todayKey = _dayKey(now);
-  await prefs.setStringList(
-    _phoneNotifiedKey,
-    [todayKey, ...notifiedToday, chosen.id],
-  );
+  await prefs.setStringList(_phoneNotifiedKey, [
+    todayKey,
+    ...notifiedToday,
+    chosen.id,
+  ]);
   await prefs.setInt(_phoneLastNotifiedMsKey, now.millisecondsSinceEpoch);
 }
 
@@ -309,10 +314,10 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
     final cachedHours = await WorkingHoursRepository.instance.cachedOnce();
     final hours = cachedHours != null && cachedHours.confirmed
         ? cachedHours
-        : WorkingHours.infer(visits, now).copyWith(
-            lengths: cachedHours?.lengths,
-            away: cachedHours?.away,
-          );
+        : WorkingHours.infer(
+            visits,
+            now,
+          ).copyWith(lengths: cachedHours?.lengths, away: cachedHours?.away);
 
     var doctorNames = const <String, String>{};
     var isDental = false;
@@ -552,11 +557,15 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
           for (final e in entries)
             if (!e.isDeleted && e.visitId != null) e.visitId!,
         };
+        final packages = sessionPackages(
+          await DentalRecordsRepository.instance.all(
+            owner,
+            RecKind.physioPackage,
+          ),
+        );
         unbilled = [
           for (final v in visits)
-            if (!v.isDeleted &&
-                !v.isPaid &&
-                v.status == VisitStatus.completed &&
+            if (collectableWith(v, packages) &&
                 !paidFor.contains(v.id) &&
                 (days[v.patientId]?.contains(
                       DateTime(
@@ -610,7 +619,7 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
             archived: p.isArchived,
             phone: p.phone,
             hasMedicalHistory: withHistory?.contains(p.id) ?? true,
-            age: advisorAge(p.dateOfBirth, now),
+            age: advisorAge(p.knownDateOfBirth, now),
             assignedDoctorUids: p.assignedDoctorUids,
           ),
       },

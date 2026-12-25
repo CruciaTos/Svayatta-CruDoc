@@ -146,6 +146,27 @@ test('patient summary: ids and facts, never names; diagnoses only for clinical r
   await rejects(call(DR2, 'patientSummary', {patientUid: 'p_other_clinic'}), 'not-found');
 });
 
+test('patient summary: a placeholder date of birth gives no age', async () => {
+  seed();
+  const age = async (dob, createdAt, notes) => {
+    db.seed('patients/p_dob', {
+      doctorId: C,
+      ...(dob ? {dateOfBirth: at(dob, '00:00')} : {}),
+      createdAt: at(createdAt, '12:00'),
+      ...(notes ? {notes: encryptField(notes, DEK)} : {}),
+    });
+    return (await call(DR2, 'patientSummary', {patientUid: 'p_dob'})).age;
+  };
+  const imported = 'Date of birth not in the imported file\nImported from a.csv on 05/03/2024';
+  assert.strictEqual(await age(null, '2024-03-05'), null);
+  assert.strictEqual(await age('2024-03-05', '2024-03-05'), null);
+  assert.strictEqual(await age('1994-01-01', '2024-03-05', 'Added quickly'), null);
+  assert.strictEqual(await age('1994-01-01', '2024-03-05', 'Added from a radiology referral'), null);
+  assert.strictEqual(await age('2024-03-05', '2025-01-01', imported), null);
+  assert.strictEqual(typeof await age('1994-01-01', '2024-03-05'), 'number');
+  assert.strictEqual(typeof await age('1980-06-15', '2024-03-05', imported), 'number');
+});
+
 test('a scoped doctor cannot reach another doctor\'s patient', async () => {
   seed({scope: 'assigned'});
   await rejects(call(SCOPED, 'patientSummary', {patientUid: 'p_ramesh'}), 'not-found');

@@ -50,7 +50,7 @@ abstract final class ApptFormat {
   static String identityLine(ApptItem item, DateTime now) {
     final p = item.patient;
     final parts = <String>[
-      if (p != null) '${ageAt(p.dateOfBirth, now)} y',
+      if (p?.knownDateOfBirth case final born?) '${ageAt(born, now)} y',
       if (p != null && p.gender.trim().isNotEmpty) _sentence(p.gender.trim()),
       item.isNewPatient ? 'New' : 'Returning',
       if (item.tokenNumber != null) 'Token ${item.tokenNumber}',

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/shell/components/sync_status_line.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
@@ -266,6 +267,9 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
                 title: a.title,
                 subtitle: a.detail,
                 onTap: switch (a.kind) {
+                  AttentionKind.failedUploads => () => showSyncIssuesDialog(
+                    context,
+                  ),
                   AttentionKind.lowStock ||
                   AttentionKind.expiring => () => _go(DesktopTab.inventory),
                   AttentionKind.overdueStudies => () => _go(
@@ -474,6 +478,7 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
   }
 
   static CruIconData _attentionIcon(AttentionKind k) => switch (k) {
+    AttentionKind.failedUploads => CruIcons.warning,
     AttentionKind.lowStock => CruIcons.box,
     AttentionKind.expiring => CruIcons.warning,
     AttentionKind.unpaid => CruIcons.rupee,

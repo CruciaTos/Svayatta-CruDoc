@@ -65,9 +65,13 @@ class _MedicalReportGenerationSheetState
     _reportDate = DateTime.now();
     _patientNameCtrl = TextEditingController(text: patient?.fullName ?? '');
     _patientAgeGenderCtrl = TextEditingController(
+      // Only what is known: a guessed age or sex would print on the report.
       text: patient == null
-          ? '35 Y / M'
-          : '${patient.age} Y / ${patient.gender.trim().isEmpty ? 'N/A' : patient.gender.trim()}',
+          ? ''
+          : [
+              if (patient.age != null) '${patient.age} Y',
+              if (patient.gender.trim().isNotEmpty) patient.gender.trim(),
+            ].join(' / '),
     );
     _patientPhoneCtrl = TextEditingController(text: patient?.phone ?? '');
     _autoNumber = 'RPT-$reportSeq';

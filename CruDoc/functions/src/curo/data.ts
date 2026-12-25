@@ -141,13 +141,29 @@ function dayBounds(date: string): {start: Date; end: Date} {
 
 // ------------------------------------------------------------ shapes
 
-function ageOf(dob: unknown, now: Date): number | null {
-  const d = dob instanceof TS ? dob.toDate() : null;
-  if (!d || d.getFullYear() < 1900) return null;
-  let age = now.getFullYear() - d.getFullYear();
-  const beforeBirthday = now.getMonth() < d.getMonth() ||
-    (now.getMonth() === d.getMonth() && now.getDate() < d.getDate());
-  if (beforeBirthday) age--;
+/**
+ * Age in years, or null when the date of birth is not known. Same rule as
+ * dobIsPlaceholder in the app's patient_completeness.dart, on clinic-local
+ * dates: a date that only stands in for an unknown one gives no age.
+ */
+function ageOf(dob: unknown, createdAt: unknown, notes: string, now: Date): number | null {
+  if (!(dob instanceof TS)) return null;
+  const born = localDateOf(dob.toDate());
+  const registered = localDateOf(createdAt instanceof TS ? createdAt.toDate() : now);
+  if (born < "1900" || born >= registered) return null;
+  // Older quick-add and radiology imports: 1 January, thirty years before registration.
+  if (born === `${Number(registered.slice(0, 4)) - 30}-01-01` &&
+    (notes.includes("Added quickly") || notes.includes("Added from a radiology referral"))) {
+    return null;
+  }
+  // Imported rows without one: the import day, as their note says.
+  if (notes.includes("Date of birth not in the imported file")) {
+    const m = /Imported from .* on (\d{2})\/(\d{2})\/(\d{4})/.exec(notes);
+    if (m && born === `${m[3]}-${m[2]}-${m[1]}`) return null;
+  }
+  const today = localDateOf(now);
+  const age = Number(today.slice(0, 4)) - Number(born.slice(0, 4)) -
+    (today.slice(5) < born.slice(5) ? 1 : 0);
   return age >= 0 && age < 130 ? age : null;
 }
 
@@ -274,7 +290,7 @@ const OPS: Record<string, Op> = {
       const nowMs = ctx.now.getTime();
       return {
         patient_uid: snap.id,
-        age: ageOf(p.dateOfBirth, ctx.now),
+        age: ageOf(p.dateOfBirth, p.createdAt, decryptField(p.notes, dek) || "", ctx.now),
         gender: decryptField(p.gender, dek) || null,
         registered_on: p.createdAt instanceof TS ? localDateOf(p.createdAt.toDate()) : null,
         assigned_doctor_uids: Array.isArray(p.assignedDoctorUids) ? p.assignedDoctorUids : [],

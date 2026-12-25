@@ -446,7 +446,8 @@ class _RadStudyFormDialogState extends ConsumerState<RadStudyFormDialog> {
                 lastName: parts.length > 1 ? parts.sublist(1).join(' ') : '',
                 phone: '',
                 gender: _sex,
-                dateOfBirth: _dob ?? DateTime(now.year - 30, 1, 1),
+                // Unknown: the registration day is the placeholder.
+                dateOfBirth: _dob ?? now,
                 diagnosis: const [],
                 notes: 'Added from a radiology referral',
                 packageBalance: 0,
@@ -701,7 +702,9 @@ class _RadStudyFormDialogState extends ConsumerState<RadStudyFormDialog> {
                     children: [
                       for (final m in matches)
                         DentalChoiceChip(
-                          label: '${m.fullName} · ${m.age} y',
+                          label: m.age == null
+                              ? m.fullName
+                              : '${m.fullName} · ${m.age} y',
                           selected:
                               _link == _PatientLink.existing &&
                               _patient?.id == m.id,

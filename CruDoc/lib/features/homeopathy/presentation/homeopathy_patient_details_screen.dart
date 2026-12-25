@@ -525,7 +525,10 @@ class _PatientHeaderCard extends StatelessWidget {
                 Text(patient.fullName, style: CruType.headline.tint(c.label)),
                 const SizedBox(height: CruSpace.s2),
                 Text(
-                  '${patient.age} years · ${patient.gender}',
+                  [
+                    if (patient.age != null) '${patient.age} years',
+                    if (patient.gender.isNotEmpty) patient.gender,
+                  ].join(' · '),
                   style: CruType.caption.tabular.tint(c.label2),
                 ),
                 if (patient.diagnosis.isNotEmpty) ...[

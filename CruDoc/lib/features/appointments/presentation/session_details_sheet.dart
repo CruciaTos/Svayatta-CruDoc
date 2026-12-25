@@ -323,14 +323,22 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                   if (patient != null)
                     _InfoPill(
                       icon: PhosphorIconsRegular.user,
-                      label: '${patient.gender}, ${patient.age} yrs',
+                      label: [
+                        if (patient.gender.isNotEmpty) patient.gender,
+                        if (patient.age != null) '${patient.age} yrs',
+                      ].join(', '),
                     ),
                   _InfoPill(
                     icon: isPaid
                         ? PhosphorIconsRegular.checkCircle
                         : PhosphorIconsRegular.warningCircle,
                     iconColor: isPaid ? c.green : c.amber,
-                    label: isPaid ? 'Paid' : 'Payment Pending',
+                    label: !isPaid
+                        ? 'Payment Pending'
+                        : _visit.amountCharged == 0 &&
+                              (_visit.packageId ?? '').isEmpty
+                        ? 'No charge'
+                        : 'Paid',
                   ),
                 ],
               ),
@@ -379,7 +387,10 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                           : null,
                     ),
                     const _RowDivider(),
-                    _WhatsAppNotificationSection(visit: _visit, patient: patient),
+                    _WhatsAppNotificationSection(
+                      visit: _visit,
+                      patient: patient,
+                    ),
                   ],
                 ),
               ),
@@ -425,7 +436,8 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                         showDesktopCreateInvoiceDialog(
                           context,
                           initialPatient: _patient,
-                          attendingDoctorUid: _visit.attendingDoctorUid.isNotEmpty
+                          attendingDoctorUid:
+                              _visit.attendingDoctorUid.isNotEmpty
                               ? _visit.attendingDoctorUid
                               : null,
                         );

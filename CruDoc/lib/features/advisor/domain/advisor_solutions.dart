@@ -11,6 +11,7 @@ List<AdviceDo> solutionsFor(AdviceKind kind, AdviceRow row) {
   final second = switch (row.action) {
     AdviceDo.move => AdviceDo.openDay,
     AdviceDo.book => AdviceDo.askCuro,
+    AdviceDo.collect => AdviceDo.noCharge,
     AdviceDo.message => switch (kind) {
       AdviceKind.congestion || AdviceKind.runningLate => AdviceDo.openQueue,
       AdviceKind.noShowRisk ||
@@ -39,18 +40,20 @@ List<AdviceDo> solutionsFor(AdviceKind kind, AdviceRow row) {
       AdviceKind.referralSilent => AdviceDo.askCuro,
       _ => null,
     },
-    AdviceDo.openDay => kind == AdviceKind.unclosed
-        ? AdviceDo.markDone
-        : visit
-        ? AdviceDo.reschedule
-        : null,
-    AdviceDo.openTab => row.refId == null
-        ? null
-        : switch (kind) {
-            AdviceKind.skippedTokenForgotten => AdviceDo.requeue,
-            AdviceKind.staffTasksOverdue => AdviceDo.finishTask,
-            _ => null,
-          },
+    AdviceDo.openDay =>
+      kind == AdviceKind.unclosed
+          ? AdviceDo.markDone
+          : visit
+          ? AdviceDo.reschedule
+          : null,
+    AdviceDo.openTab =>
+      row.refId == null
+          ? null
+          : switch (kind) {
+              AdviceKind.skippedTokenForgotten => AdviceDo.requeue,
+              AdviceKind.staffTasksOverdue => AdviceDo.finishTask,
+              _ => null,
+            },
     _ => null,
   };
   // A walk-in who has waited too long is in the queue, not in the day's book.

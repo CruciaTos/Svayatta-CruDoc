@@ -352,8 +352,12 @@ class _PreopDialogState extends ConsumerState<PreopDialog> {
 
     return CruFormDialog(
       title: 'Pre-operative Assessment',
-      subtitle:
-          '${widget.patient.fullName} (${widget.patient.age}y, ${widget.patient.gender.toUpperCase()})',
+      subtitle: [
+        widget.patient.fullName,
+        if (widget.patient.age != null) '${widget.patient.age}y',
+        if (widget.patient.gender.isNotEmpty)
+          widget.patient.gender.toUpperCase(),
+      ].join(', '),
       width: 680,
       busy: _busy,
       submitLabel: 'Save assessment',

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:doctor_management_app/features/shell/components/upload_failure_notice.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_island_watcher.dart';
 import 'package:doctor_management_app/core/services/standing_notice.dart';
 import 'package:doctor_management_app/features/update/presentation/update_launcher.dart';
@@ -20,6 +21,7 @@ import 'package:doctor_management_app/features/onboarding/presentation/onboardin
     show SvayattaMark;
 import 'package:doctor_management_app/features/onboarding/presentation/onboarding_flow.dart';
 import 'package:doctor_management_app/features/revenue/presentation/bank_sms_watcher.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_due_watcher.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payments_watcher.dart';
 import 'package:doctor_management_app/features/shell/presentation/desktop_shell.dart';
 import 'package:doctor_management_app/features/support/presentation/support_ticket_watcher.dart';
@@ -88,7 +90,13 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                 // Bank SMS kept while the collect screen was closed.
                 child: BankSmsWatcher(
                   // New GitHub releases are offered on Windows and Android.
-                  child: UpdateLauncher(child: _content(context)),
+                  // A file that gives up uploading is said once.
+                  child: UploadFailureNotice(
+                    child: UpdateLauncher(
+                      // A finished visit still to be paid for is followed up.
+                      child: CollectDueWatcher(child: _content(context)),
+                    ),
+                  ),
                 ),
               ),
             ),

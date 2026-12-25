@@ -242,7 +242,7 @@ class HomeopathyChoiceChip extends StatelessWidget {
 class HomeopathyCategorySelector extends StatelessWidget {
   final HomeopathyCaseSheetCategory selectedCategory;
   final ValueChanged<HomeopathyCaseSheetCategory> onCategoryChanged;
-  final int patientAge;
+  final int? patientAge;
   final bool isFemale;
 
   const HomeopathyCategorySelector({
@@ -263,13 +263,15 @@ class HomeopathyCategorySelector extends StatelessWidget {
   /// A questionnaire worth suggesting for this patient, if it isn't the
   /// one already picked.
   HomeopathyCaseSheetCategory? get _suggestion {
-    if (patientAge > 0 &&
-        patientAge <= 16 &&
+    // An unknown age suggests nothing about children or adults.
+    final age = patientAge ?? 0;
+    if (age > 0 &&
+        age <= 16 &&
         selectedCategory != HomeopathyCaseSheetCategory.children) {
       return HomeopathyCaseSheetCategory.children;
     }
     if (isFemale &&
-        patientAge > 16 &&
+        age > 16 &&
         selectedCategory != HomeopathyCaseSheetCategory.femaleEndocrine) {
       return HomeopathyCaseSheetCategory.femaleEndocrine;
     }

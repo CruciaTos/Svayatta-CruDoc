@@ -66,7 +66,12 @@ class _AbhaLinkedDialogState extends State<_AbhaLinkedDialog> {
         future: _patientFuture,
         builder: (context, snap) {
           final existing = snap.data;
-          final cruDob = existing != null ? fmt.format(existing.dateOfBirth) : '—';
+          final born = existing?.knownDateOfBirth;
+          final cruDob = existing == null
+              ? '—'
+              : born == null
+              ? 'Not known'
+              : fmt.format(born);
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

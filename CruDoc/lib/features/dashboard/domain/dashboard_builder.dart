@@ -389,7 +389,7 @@ Iterable<AttentionItem> _buildAttention(
 String _details(Patient? p, DateTime now) {
   if (p == null) return 'Walk-in · not registered';
   final parts = <String>[
-    '${_age(p.dateOfBirth, now)} y',
+    if (p.knownDateOfBirth case final born?) '${_age(born, now)} y',
     if (_sexWord(p.gender) != null) _sexWord(p.gender)!,
   ];
   return parts.join(' · ');
@@ -411,7 +411,9 @@ String _firstName(Patient? p, String displayName) {
 String? _ageSex(Patient? p, DateTime now) {
   if (p == null) return null;
   final sex = _sexLetter(p.gender);
-  final age = _age(p.dateOfBirth, now);
+  final born = p.knownDateOfBirth;
+  if (born == null) return sex;
+  final age = _age(born, now);
   return sex == null ? '$age' : '$age $sex';
 }
 

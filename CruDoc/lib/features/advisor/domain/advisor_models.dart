@@ -225,12 +225,8 @@ class AdvisorSnapshot {
       hours: hours,
       visits: doctorVisits,
       queue: doctorQueue,
-      patients: {
-        for (final id in ownPatientIds) id: ?patients[id],
-      },
-      doctorNames: {
-        doctorUid: ?doctorNames[doctorUid],
-      },
+      patients: {for (final id in ownPatientIds) id: ?patients[id]},
+      doctorNames: {doctorUid: ?doctorNames[doctorUid]},
       followUps: ownFacts(followUps),
       recalls: ownFacts(recalls),
       stalledPackages: ownFacts(stalledPackages),
@@ -365,8 +361,14 @@ enum AdviceDo {
   /// Go to [AdviceRow.target].
   openTab,
 
+  /// Take the money for [AdviceRow.visitId].
+  collect,
+
   // Second solutions, offered next to the row's own action.
   openQueue,
+
+  /// Mark [AdviceRow.visitId] as nothing to pay.
+  noCharge,
   markDone,
   reschedule,
   editPatient,

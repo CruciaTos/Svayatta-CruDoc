@@ -2,6 +2,7 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/utils/maps_link.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
+import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_billing_provider.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
@@ -296,7 +297,7 @@ List<AiTool> patientTools() => [
       final age = (args['age'] as num?)?.toInt();
       if (dob == null && age != null) {
         final n = DateTime.now();
-        dob = DateTime(n.year - age, n.month, n.day);
+        dob = dobForAge(age, n);
       }
       if (dob == null) {
         return AiToolResult.error(
@@ -323,7 +324,7 @@ List<AiTool> patientTools() => [
             address: address,
             addressLat: pin?.latitude,
             addressLng: pin?.longitude,
-            gender: _gender(_str(args, 'gender')) ?? 'Other',
+            gender: _gender(_str(args, 'gender')) ?? '',
             dateOfBirth: dob,
             diagnosis: conds,
             packageBalance: 0,

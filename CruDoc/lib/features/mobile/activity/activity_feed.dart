@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/providers/storage_sync_providers.dart';
+import 'package:doctor_management_app/core/services/storage_sync_queue.dart';
+import 'package:doctor_management_app/features/shell/components/sync_status_line.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/local_storage_manager.dart';
@@ -113,7 +116,15 @@ class ActivityItem {
       }.contains(kind);
 }
 
-enum AttentionKind { lowStock, expiring, unpaid, invites, overdueStudies }
+enum AttentionKind {
+  /// Files that gave up uploading (waiting ones are not a warning).
+  failedUploads,
+  lowStock,
+  expiring,
+  unpaid,
+  invites,
+  overdueStudies,
+}
 
 /// Something that needs doing, pinned above the activity.
 class AttentionItem {
@@ -516,6 +527,22 @@ final activityFeedProvider = Provider<ActivityFeed>((ref) {
 
   // Needs attention.
   final attention = <AttentionItem>[];
+  final failedUploads =
+      ref.watch(failedUploadsProvider).value ?? const <PendingUpload>[];
+  if (failedUploads.isNotEmpty) {
+    attention.add(
+      AttentionItem(
+        kind: AttentionKind.failedUploads,
+        title:
+            '${DashFormat.plural(failedUploads.length, 'file')} failed to '
+            'upload',
+        detail: DashFormat.names(
+          {for (final f in failedUploads) uploadKindLabel(f.kind)}.toList(),
+          max: 3,
+        ),
+      ),
+    );
+  }
   final low =
       ref.watch(lowStockMedicinesProvider).value ?? const <MedicineModel>[];
   if (low.isNotEmpty) {
@@ -595,11 +622,12 @@ final activityFeedProvider = Provider<ActivityFeed>((ref) {
     );
   }
 
-  // Birthdays today. Patients saved with only an age get a made-up birthday
-  // on the day they were added, so skip those.
+  // Birthdays today. Unknown dates are skipped, as are ones made from a
+  // typed age (they fall on the day the patient was added).
   final birthdays = [
     for (final p in patients)
-      if (p.dateOfBirth.month == now.month &&
+      if (p.knownDateOfBirth != null &&
+          p.dateOfBirth.month == now.month &&
           p.dateOfBirth.day == now.day &&
           p.dateOfBirth.year < now.year &&
           !(p.createdAt.month == p.dateOfBirth.month &&
@@ -608,8 +636,9 @@ final activityFeedProvider = Provider<ActivityFeed>((ref) {
   ];
 
   final followUps = [
-    for (final r in ref.watch(followUpsNeedingClinicProvider).value ??
-        const <FollowUpNeedsClinic>[])
+    for (final r
+        in ref.watch(followUpsNeedingClinicProvider).value ??
+            const <FollowUpNeedsClinic>[])
       if (byId[r.patientId] != null)
         FollowUpAttention(request: r, patient: byId[r.patientId]!),
   ];

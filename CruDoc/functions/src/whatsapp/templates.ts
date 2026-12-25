@@ -311,7 +311,50 @@ export const PAYMENT_RECEIPT: TemplateSpec = {
   },
 };
 
+/**
+ * A visit finished 30 minutes ago with no payment recorded
+ * (reminders/payment_due.ts). Names no treatment. Sent only once Meta has
+ * approved it: set WHATSAPP_PAYMENT_TEMPLATES=approved.
+ */
+export const PAYMENT_DUE: TemplateSpec = {
+  key: "payment_due",
+  name: "payment_due_v1",
+  category: "UTILITY",
+  language: "en",
+  paramOrder: ["patientFirstName", "clinicName", "date"],
+  body:
+    "Hi {{1}}, thank you for visiting {{2}} on {{3}}. The payment for this " +
+    "visit is still pending. If you have already paid, please ignore this " +
+    "message. Reply STOP to stop these reminders.",
+  example: {
+    patientFirstName: "Rahul",
+    clinicName: "Smile Dental Clinic",
+    date: "Tue, 6 Oct",
+  },
+};
+
+/** The same, for when the amount due is on record. */
+export const PAYMENT_DUE_AMOUNT: TemplateSpec = {
+  key: "payment_due_amount",
+  name: "payment_due_amount_v1",
+  category: "UTILITY",
+  language: "en",
+  paramOrder: ["patientFirstName", "clinicName", "date", "amount"],
+  body:
+    "Hi {{1}}, thank you for visiting {{2}} on {{3}}. A payment of {{4}} for " +
+    "this visit is still pending. If you have already paid, please ignore " +
+    "this message. Reply STOP to stop these reminders.",
+  example: {
+    patientFirstName: "Rahul",
+    clinicName: "Smile Dental Clinic",
+    date: "Tue, 6 Oct",
+    amount: "\u20B9500",
+  },
+};
+
 export const TEMPLATES: Record<string, TemplateSpec> = {
+  [PAYMENT_DUE.key]: PAYMENT_DUE,
+  [PAYMENT_DUE_AMOUNT.key]: PAYMENT_DUE_AMOUNT,
   [APPOINTMENT_REMINDER.key]: APPOINTMENT_REMINDER,
   [RECALL_REMINDER.key]: RECALL_REMINDER,
   [FOLLOWUP_SLOT_REQUEST.key]: FOLLOWUP_SLOT_REQUEST,

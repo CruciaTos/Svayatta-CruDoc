@@ -87,6 +87,17 @@ class _SwitchesCard extends ConsumerWidget {
           on: ref.watch(receiptsEnabledProvider),
           onTap: () => setReceiptsEnabled(!ref.read(receiptsEnabledProvider)),
         ),
+        SettingsRow(
+          icon: CruIcons.rupee,
+          title: 'Payment reminders',
+          detail:
+              'WhatsApp, 30 minutes after a visit that is still unpaid. Never '
+              'between 9 pm and 8 am.',
+          on: ref.watch(paymentRemindersEnabledProvider),
+          onTap: () => setPaymentRemindersEnabled(
+            !ref.read(paymentRemindersEnabledProvider),
+          ),
+        ),
       ],
     );
   }

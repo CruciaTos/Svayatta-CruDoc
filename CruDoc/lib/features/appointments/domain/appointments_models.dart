@@ -66,6 +66,7 @@ class ApptItem {
     this.tokenNumber,
     this.waitMinutes,
     this.late = false,
+    this.onTheWay = false,
     this.callRank,
     this.members = const [],
   });
@@ -102,6 +103,8 @@ class ApptItem {
       tokenNumber: members.map((m) => m.tokenNumber).nonNulls.firstOrNull,
       waitMinutes: waits.isEmpty ? null : waits.reduce((a, b) => a > b ? a : b),
       late: status == ApptStatus.booked && members.any((m) => m.late),
+      onTheWay:
+          status == ApptStatus.booked && members.any((m) => m.onTheWay),
       callRank: [for (final m in members) ?m.callRank].fold<int?>(
         null,
         (best, r) => best == null || r < best ? r : best,
@@ -116,6 +119,9 @@ class ApptItem {
 
   /// Booked for a time today that has passed, and not checked in yet.
   final bool late;
+
+  /// A home visit the doctor has set off for and not reached yet.
+  final bool onTheWay;
 
   /// Where this patient's token stands in today's call order (0 = called
   /// next), or null when it cannot be called (not today, not arrived,

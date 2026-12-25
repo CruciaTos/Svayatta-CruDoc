@@ -305,11 +305,12 @@ enum MobileTone {
   blue(TileTone.story),
   sky(TileTone.range),
   indigo(TileTone.opinion),
-  teal(TileTone.range),
+  teal(TileTone.chat),
   green(TileTone.treat),
   amber(TileTone.safety),
   violet(TileTone.ai),
-  slate(TileTone.tests);
+  slate(TileTone.tests),
+  pink(TileTone.health);
 
   const MobileTone(this.tile);
 
@@ -350,6 +351,10 @@ enum MobileTone {
           ? (const Color(0x2EB98CEA), const Color(0xFFCDB0F2))
           : (const Color(0xFFF2EAFB), const Color(0xFF7E3FC2)),
     MobileTone.slate => (c.inset, c.label2),
+    MobileTone.pink =>
+      eve
+          ? (const Color(0x33F2307F), const Color(0xFFFF9CC4))
+          : (const Color(0xFFFDE7F0), const Color(0xFFB4205F)),
   };
 }
 
@@ -1594,7 +1599,12 @@ Future<void> showMobileActionSheet(
                             ),
                             child: Row(
                               children: [
-                                MobileIconTile(icon: a.icon, tone: a.tone),
+                                MobileIconTile(
+                                  icon: a.icon,
+                                  tone: a.destructive
+                                      ? MobileTone.pink
+                                      : a.tone,
+                                ),
                                 const SizedBox(width: CruSpace.s14),
                                 Expanded(
                                   child: Column(

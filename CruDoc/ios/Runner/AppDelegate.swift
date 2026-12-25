@@ -4,6 +4,10 @@ import GoogleMaps
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  /// Google Maps took its key. Drawing a map without one ends the app, so
+  /// the Dart side asks first (lib/core/services/map_sdk.dart).
+  private var mapsReady = false
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -11,8 +15,8 @@ import GoogleMaps
     // Google Maps SDK for iOS — required by google_maps_flutter.
     // The API key is read from Info.plist, supplied by ios/Flutter/Secrets.xcconfig.
     if let key = Bundle.main.object(forInfoDictionaryKey: "GMSApiKey") as? String,
-       !key.isEmpty, !key.hasPrefix("$(") {
-      GMSServices.provideAPIKey(key)
+       !key.isEmpty, !key.hasPrefix("$("), key != "PUT_YOUR_KEY_HERE" {
+      mapsReady = GMSServices.provideAPIKey(key)
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -24,7 +28,8 @@ import GoogleMaps
     FlutterMethodChannel(
       name: "crudoc/display",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
-    ).setMethodCallHandler { call, result in
+    ).setMethodCallHandler { [weak self] call, result in
+      if call.method == "mapsReady" { return result(self?.mapsReady ?? false) }
       guard call.method == "model" else { return result(FlutterMethodNotImplemented) }
       var info = utsname()
       uname(&info)

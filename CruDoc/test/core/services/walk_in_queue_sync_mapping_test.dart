@@ -53,6 +53,15 @@ void main() {
     expect(row['arrivedAt'], isNull);
   });
 
+  test('setting off for a home visit downloads, and clears', () {
+    final left = DateTime(2026, 12, 12, 9, 5).millisecondsSinceEpoch;
+    expect(
+      _download({...base, 'travelStartedAt': left})['travelStartedAt'],
+      left,
+    );
+    expect(_download(base)['travelStartedAt'], isNull);
+  });
+
   test('a document with no calledAt field at all also clears it', () {
     final withoutField = {...base, 'status': 'waiting'}..remove('calledAt');
     final row = _download(withoutField);

@@ -1116,7 +1116,7 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
 
     // Any other stage, forward or back, that the buttons above don't offer.
     if (!item.synthesized && _isSameDay(entry.checkedInAt, now)) {
-      final stage = expected
+      final stage = expected && entry.travelStartedAt == null
           ? VisitStage.booked
           : visitStageOf(item.linkedVisit, entry);
       final offered = {
@@ -1141,9 +1141,10 @@ class _DesktopQueueScreenState extends ConsumerState<DesktopQueueScreen> {
         for (final s in visitStagesFor(
           item.linkedVisit?.scheduledStart,
           now,
+          home: item.linkedVisit?.visitType == VisitType.home,
         ))
           if (!offered.contains(s))
-            _MenuAction('Move to ${s.label}', () => _moveTo(item, s)),
+            _MenuAction('Move to ${s.labelFor(home: item.linkedVisit?.visitType == VisitType.home)}', () => _moveTo(item, s)),
       ]);
     }
 

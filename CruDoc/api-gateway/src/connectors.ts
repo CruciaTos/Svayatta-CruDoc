@@ -434,6 +434,18 @@ export const CONNECTORS: Connector[] = [
     },
   },
 
+  // Google Routes: the drive to a home visit.
+  {
+    name: "routes.compute",
+    policy: policy("places", "routes", APP, {maxBytes: 20_000, rate: {user: 60, clinic: 300, global: 3_000}}),
+    methods: ["POST"],
+    forwardHeaders: ["x-goog-fieldmask"],
+    build: (_i, env) => ({
+      url: "https://routes.googleapis.com/directions/v2:computeRoutes",
+      headers: {"X-Goog-Api-Key": need(env.google.mapsKey, "Google Maps")},
+    }),
+  },
+
   // ABDM (ABHA, health information exchange). The gateway logs in to ABDM.
   {
     name: "abdm.gateway",

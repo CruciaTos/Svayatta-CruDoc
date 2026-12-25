@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 
 export 'package:crudoc_shared/appearance/evening_session.dart';
@@ -42,6 +43,8 @@ class ScheduleItem {
     this.queueEntryId,
     this.visitId,
     this.mapsUrl,
+    this.homeVisit,
+    this.travelStartedAt,
   });
 
   final String id;
@@ -74,6 +77,12 @@ class ScheduleItem {
   /// Google Maps link to a home visit's address; null for clinic visits or
   /// when no address was saved.
   final String? mapsUrl;
+
+  /// The visit itself, when it is at the patient's home.
+  final Visit? homeVisit;
+
+  /// When the doctor set off for a home visit they have not reached yet.
+  final DateTime? travelStartedAt;
 }
 
 class GlanceData {
@@ -127,6 +136,7 @@ class UpNextData {
     this.servingCalledOnly = false,
     this.isHomeVisit = false,
     this.homeAddress,
+    this.homeVisit,
     this.bookedFor,
   });
 
@@ -140,6 +150,7 @@ class UpNextData {
   /// The linked visit is a home visit (physiotherapy visitation).
   final bool isHomeVisit;
   final String? homeAddress;
+  final Visit? homeVisit;
 
   /// "23 y · Female · Returning · Last visit 14 Aug, seasonal allergy".
   final String details;

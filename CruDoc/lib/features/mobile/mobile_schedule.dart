@@ -15,6 +15,8 @@ import 'package:doctor_management_app/features/appointments/data/providers/visit
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
+import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_map_backdrop.dart';
+import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_place.dart';
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';

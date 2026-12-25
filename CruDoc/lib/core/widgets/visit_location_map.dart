@@ -4,29 +4,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/map_sdk.dart';
 import 'package:doctor_management_app/core/theme/cru_theme.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart'
     show staticMapUrlFor;
 import 'package:crudoc_shared/widgets/cru/phosphor_icons.dart';
-
-/// Whether the current platform supports the native `GoogleMap` widget.
-///
-/// `google_maps_flutter` works on Android, iOS, and Web. Desktop
-/// platforms (Windows, macOS, Linux) are not supported — we fall back
-/// to a clickable Static Maps image there.
-bool get _supportsEmbeddedMap {
-  if (kIsWeb) return true; // google_maps_flutter_web
-  switch (defaultTargetPlatform) {
-    case TargetPlatform.android:
-    case TargetPlatform.iOS:
-      return true;
-    case TargetPlatform.windows:
-    case TargetPlatform.macOS:
-    case TargetPlatform.linux:
-    case TargetPlatform.fuchsia:
-      return false;
-  }
-}
 
 /// A platform-aware map widget for displaying a visit's location.
 ///
@@ -68,7 +50,7 @@ class VisitLocationMap extends StatelessWidget {
     if (latitude == null || longitude == null) {
       return _placeholder(context);
     }
-    if (_supportsEmbeddedMap) return _embeddedMap(context);
+    if (MapSdk.available) return _embeddedMap(context);
     return _staticMapFallback(context);
   }
 

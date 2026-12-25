@@ -10,31 +10,38 @@ void _showStageSheet(
 }) {
   final now = ref.read(dashboardNowProvider);
   final current = visitStageOf(visit, entry);
+  final home = visit?.visitType == VisitType.home;
   showMobileActionSheet(
     context,
     title: name,
-    subtitle: 'Now: ${current.label}',
+    subtitle: 'Now: ${current.labelFor(home: home)}',
     actions: [
       for (final s in visitStagesFor(
         visit?.scheduledStart,
         now,
         queueOn: ref.read(isQueueFeatureEnabledProvider),
+        home: home,
       ))
         if (s != current)
           MobileSheetAction(
-            label: s.label,
+            label: s.labelFor(home: home),
             icon: switch (s) {
               VisitStage.booked => CruIcons.calendar,
-              VisitStage.waiting => CruIcons.clock,
+              VisitStage.onTheWay => const CruIconData.glyph(
+                PhosphorIconsRegular.car,
+              ),
+              VisitStage.waiting => home ? CruIcons.home : CruIcons.clock,
               VisitStage.inConsultation => CruIcons.userCheck,
               VisitStage.done => CruIcons.check,
               VisitStage.missed => CruIcons.warning,
               VisitStage.cancelled => CruIcons.close,
             },
             tone: switch (s) {
+              VisitStage.onTheWay => MobileTone.sky,
               VisitStage.waiting => MobileTone.amber,
               VisitStage.inConsultation => MobileTone.blue,
               VisitStage.done => MobileTone.green,
+              VisitStage.missed => MobileTone.indigo,
               _ => MobileTone.slate,
             },
             destructive: s == VisitStage.cancelled,
@@ -156,7 +163,7 @@ class _WalkInRow extends ConsumerWidget {
           MobileSheetAction(
             label: 'Change stage',
             icon: CruIcons.queue,
-            tone: MobileTone.amber,
+            tone: MobileTone.indigo,
             onTap: () {
               for (final e
                   in ref.read(todaysQueueProvider).value ??
@@ -227,6 +234,8 @@ enum _Status {
   waiting,
   booked,
   late,
+  onTheWay,
+  arrived,
   homeVisit,
   done,
   missed,
@@ -256,6 +265,12 @@ class _StatusMark extends StatelessWidget {
     }
     if (status == _Status.late) {
       return const MobilePill('Late', tone: MobileTone.slate);
+    }
+    if (status == _Status.onTheWay) {
+      return const MobilePill('On the way', tone: MobileTone.sky);
+    }
+    if (status == _Status.arrived) {
+      return const MobilePill('Arrived', tone: MobileTone.sky);
     }
     final (label, icon, tone) = switch (status) {
       _Status.withYou => ('With you', CruIcons.userCheck, MobileTone.blue),
@@ -312,7 +327,7 @@ class _ApptRow extends ConsumerWidget {
     switch (item.status) {
       case ApptStatus.booked:
         return MobileSwipeAction(
-          label: 'Check in',
+          label: item.isHomeVisit ? 'Arrived' : 'Check in',
           icon: CruIcons.userCheck,
           tone: MobileTone.amber,
           onCommit: () {
@@ -321,7 +336,9 @@ class _ApptRow extends ConsumerWidget {
               context,
               repo,
               () => repo.moveVisitToStage(item.visit, VisitStage.waiting),
-              '$first is checked in.',
+              item.isHomeVisit
+                  ? 'Arrived at $first.'
+                  : '$first is checked in.',
               visitIds: [item.id],
             );
           },
@@ -397,7 +414,7 @@ class _ApptRow extends ConsumerWidget {
         MobileSheetAction(
           label: 'Change stage',
           icon: CruIcons.queue,
-          tone: MobileTone.amber,
+          tone: MobileTone.indigo,
           onTap: () => _showStageSheet(
             context,
             ref,
@@ -449,12 +466,19 @@ class _ApptRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final (dot, status) = switch (item.status) {
       ApptStatus.inConsultation => (CruDotKind.now, _Status.withYou),
-      ApptStatus.waiting => (CruDotKind.waiting, _Status.waiting),
+      ApptStatus.waiting => (
+        CruDotKind.waiting,
+        item.isHomeVisit ? _Status.arrived : _Status.waiting,
+      ),
       ApptStatus.done => (CruDotKind.done, _Status.done),
       ApptStatus.missed => (CruDotKind.inactive, _Status.missed),
       ApptStatus.booked => (
         CruDotKind.booked,
-        item.late ? _Status.late : _Status.booked,
+        item.onTheWay
+            ? _Status.onTheWay
+            : item.late
+            ? _Status.late
+            : _Status.booked,
       ),
     };
     return _TimelineTile(
@@ -466,18 +490,21 @@ class _ApptRow extends ConsumerWidget {
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (item.status != ApptStatus.booked) ...[
+                if (item.status != ApptStatus.booked || item.onTheWay) ...[
                   const _StatusMark(_Status.homeVisit),
                   const SizedBox(width: CruSpace.s6),
                 ],
                 _StatusMark(
-                  item.status == ApptStatus.booked ? _Status.homeVisit : status,
+                  item.status == ApptStatus.booked && !item.onTheWay
+                      ? _Status.homeVisit
+                      : status,
                   waitMinutes: item.waitMinutes,
                 ),
               ],
             )
           : _StatusMark(status, waitMinutes: item.waitMinutes),
       struck: item.status == ApptStatus.missed,
+      map: item.isHomeVisit ? visitPlaceOf(item.visit) : null,
       more: _ApptMore(
         item: item,
         onOpen: () => ApptActions.openVisit(context, item),
@@ -488,7 +515,8 @@ class _ApptRow extends ConsumerWidget {
         if (item.tokenNumber != null) 'Token ${item.tokenNumber}',
         if (item.durationMinutes > 0) DashFormat.minutes(item.durationMinutes),
         if (item.isHomeVisit) 'Home visit',
-        ?item.detailLine,
+        ?item.reason,
+        if (item.isHomeVisit) ?visitAddressText(item.visit),
       ].join(' · ').nullIfEmpty,
       first: first,
       last: last,
@@ -514,13 +542,14 @@ class _ApptMore extends StatelessWidget {
     final c = context.cru;
     final p = item.patient;
     final phone = p?.phone.trim() ?? '';
-    final reason = item.reason ?? item.detailLine;
+    final address = item.isHomeVisit ? visitAddressText(item.visit) : null;
     final lines = <(CruIconData, String)>[
       (
         CruIcons.clock,
         '${DashFormat.time(item.start)} – ${DashFormat.time(item.end)}',
       ),
-      if (reason != null && reason.isNotEmpty) (CruIcons.fileText, reason),
+      if (item.reason case final reason?) (CruIcons.fileText, reason),
+      if (address != null) (CruIcons.home, address),
       if (phone.isNotEmpty) (CruIcons.phone, phone),
     ];
     return Padding(

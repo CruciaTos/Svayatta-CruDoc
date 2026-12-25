@@ -201,7 +201,11 @@ class _TimelineTile extends StatefulWidget {
     this.gapLabel,
     this.swipe,
     this.more,
+    this.map,
   });
+
+  /// Where a home visit is: the opened card shows the map behind its text.
+  final VisitPlace? map;
 
   /// Shown under the row when it is tapped open. Without it a tap runs
   /// [onTap] as before.
@@ -236,6 +240,9 @@ class _TimelineTile extends StatefulWidget {
 class _TimelineTileState extends State<_TimelineTile> {
   bool _open = false;
 
+  /// The opened card's buttons and margins, which the map stays clear of.
+  static const _mapFoot = 54.0;
+
   @override
   Widget build(BuildContext context) {
     final w = widget;
@@ -265,7 +272,16 @@ class _TimelineTileState extends State<_TimelineTile> {
         },
         splashFactory: NoSplash.splashFactory,
         highlightColor: c.hoverFill,
-        child: Column(
+        child: Stack(
+          children: [
+            // Behind the text, down to the buttons.
+            if (_open && w.map != null)
+              Positioned.fill(
+                bottom: _mapFoot,
+                child: _TileMap(place: w.map!, fill: now ? c.accentWash : c.surface),
+              ),
+            Column(
+          key: const ValueKey('body'),
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
@@ -354,6 +370,8 @@ class _TimelineTileState extends State<_TimelineTile> {
                     )
                   : const SizedBox(width: double.infinity),
             ),
+          ],
+        ),
           ],
         ),
       ),
@@ -516,6 +534,29 @@ class _NowMarker extends StatelessWidget {
           const SizedBox(width: CruSpace.s16),
         ],
       ),
+    );
+  }
+}
+
+/// The map behind an opened home visit. Nothing while its place is unknown.
+class _TileMap extends ConsumerWidget {
+  const _TileMap({required this.place, required this.fill});
+
+  final VisitPlace place;
+  final Color fill;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final point = ref.watch(visitPointProvider(place)).value;
+    if (point == null || !canDrawVisitMap) return const SizedBox.shrink();
+    // accentWash is see-through: the scrim needs a solid colour.
+    final solid = Color.alphaBlend(fill, context.cru.surface);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        VisitMapBackdrop(point: point),
+        MapScrim(start: solid, end: solid),
+      ],
     );
   }
 }

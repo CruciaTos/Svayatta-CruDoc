@@ -23,6 +23,8 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/visits_card.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
+import 'package:doctor_management_app/features/revenue/data/payment_receipt.dart';
 import 'package:doctor_management_app/features/revenue/data/payment_sms.dart';
 import 'package:doctor_management_app/features/revenue/data/record_collection.dart';
 import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
@@ -146,6 +148,10 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
 
   /// A match is on screen waiting for the doctor's yes.
   bool _confirming = false;
+
+  /// The id of the record this collection was written to. The receipt is
+  /// numbered from it, so the paper points back at the ledger.
+  String? _receiptRef;
 
   /// The UPI QR is up, so the bank's SMS can confirm it.
   bool _qrOpen = false;
@@ -554,10 +560,28 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
     });
     final visits = ref.read(visitRepositoryProvider);
     final revenue = ref.read(revenueRepositoryProvider);
+    // What the receipt will itemise: the typed amount, or a line per
+    // session. Taken from the same values being written, never re-derived.
+    final receiptLines = <PaymentReceiptLine>[
+      if (single)
+        PaymentReceiptLine(
+          description: typed.isEmpty ? 'Payment' : 'Payment \u00B7 $typed',
+          amount: singleAmount,
+        ),
+      for (final v in chosen)
+        PaymentReceiptLine(
+          description:
+              'Session \u00B7 '
+              '${DateFormat('d MMM yyyy').format(v.scheduledStart)}',
+          amount: amounts[v.id] ?? 0,
+        ),
+    ];
+    _receiptRef = null;
     try {
       await recordCollection(
         visits: visits,
         revenue: revenue,
+        onRecord: (id) => _receiptRef ??= id,
         patientId: patientId,
         patientName: patientName,
         single: single,
@@ -617,16 +641,61 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
           reference: bankRef.isEmpty ? null : bankRef,
         );
       } else {
+        final receiptRef = _receiptRef;
         await showCollectedTick(
           context,
           amount: DashFormat.rupees(_recorded),
           detail: detail,
+          // Nothing to number the receipt with means nothing to hand over,
+          // so the tick behaves as it always did.
+          onShare: receiptRef == null
+              ? null
+              : () => _shareReceipt(
+                  reference: receiptRef,
+                  patientId: patientId,
+                  patientName: patientName,
+                  amount: _recorded,
+                  mode: mode,
+                  lines: receiptLines,
+                  note: typed,
+                ),
         );
       }
     }
     if (!mounted || route == null) return;
     // This screen only, whatever may have opened above it.
     route.isCurrent ? navigator.pop() : navigator.removeRoute(route);
+  }
+
+  /// Builds and shares the receipt for money just taken. The patient and
+  /// clinic are read here, not before the tick, so the screen appears the
+  /// moment the money is recorded and the lookups only happen if asked for.
+  Future<void> _shareReceipt({
+    required String reference,
+    required String patientId,
+    required String patientName,
+    required double amount,
+    required PaymentMode mode,
+    required List<PaymentReceiptLine> lines,
+    required String note,
+  }) async {
+    final patient = await ref
+        .read(patientRepositoryProvider)
+        .getPatient(patientId);
+    final clinic = ref.read(clinicDocSettingsProvider).value?.name;
+    await sharePaymentReceipt(
+      PaymentReceipt(
+        reference: reference,
+        patientName: patientName,
+        amount: amount,
+        mode: mode,
+        collectedAt: DateTime.now(),
+        lines: lines,
+        patient: patient,
+        note: note.isEmpty ? null : note,
+      ),
+      clinic: clinic,
+    );
   }
 
   void _toggle(_Way way) {

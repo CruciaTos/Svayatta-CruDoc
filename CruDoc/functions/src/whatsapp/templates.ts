@@ -36,6 +36,14 @@ export interface TemplateSpec {
   body: string;
   /** Sample values Meta shows reviewers. */
   example: Record<string, string>;
+  /**
+   * A DOCUMENT header, for a template that carries a PDF.
+   *
+   * Meta wants the header declared when the template is created and filled
+   * with a media id at send time. The id comes from uploading the file to
+   * the /media endpoint, so the PDF never has to sit at a public URL.
+   */
+  documentHeader?: boolean;
 }
 
 /**
@@ -275,12 +283,41 @@ export const VISIT_ON_THE_WAY: TemplateSpec = {
   example: VISIT_EXAMPLE,
 };
 
+/**
+ * The receipt for a payment the patient has just made.
+ *
+ * Carries the money and nothing clinical: an amount and a clinic name say
+ * only that the patient paid, which is what a receipt is for, and nothing
+ * about their health shows on a locked screen. UTILITY, because it is about
+ * something the patient has already done.
+ *
+ * The PDF rides in a DOCUMENT header, so the receipt is the attachment
+ * rather than a link the patient has to trust and open.
+ */
+export const PAYMENT_RECEIPT: TemplateSpec = {
+  key: "payment_receipt",
+  name: "payment_receipt_v1",
+  category: "UTILITY",
+  language: "en",
+  documentHeader: true,
+  paramOrder: ["patientFirstName", "amount", "clinicName"],
+  body:
+    "Hi {{1}}, we have received {{2}}. Your receipt from {{3}} is attached. " +
+    "Reply STOP to stop these messages.",
+  example: {
+    patientFirstName: "Rahul",
+    amount: "\u20B9500",
+    clinicName: "Smile Dental Clinic",
+  },
+};
+
 export const TEMPLATES: Record<string, TemplateSpec> = {
   [APPOINTMENT_REMINDER.key]: APPOINTMENT_REMINDER,
   [RECALL_REMINDER.key]: RECALL_REMINDER,
   [FOLLOWUP_SLOT_REQUEST.key]: FOLLOWUP_SLOT_REQUEST,
   [CLINIC_CAMPAIGN.key]: CLINIC_CAMPAIGN,
   [SCAN_CREDITS_LOW.key]: SCAN_CREDITS_LOW,
+  [PAYMENT_RECEIPT.key]: PAYMENT_RECEIPT,
   [VISIT_BOOKED.key]: VISIT_BOOKED,
   [VISIT_MOVED.key]: VISIT_MOVED,
   [VISIT_CANCELLED.key]: VISIT_CANCELLED,
@@ -334,14 +371,33 @@ export function toPositionalParams(
 export function buildMessageComponents(
   spec: TemplateSpec,
   params: Record<string, string>,
+  mediaId?: string,
 ): Array<Record<string, unknown>> {
-  return [{
+  const components: Array<Record<string, unknown>> = [];
+
+  if (spec.documentHeader) {
+    if (!mediaId) {
+      throw new Error(
+        `Template ${spec.key} carries a document header but no media id`,
+      );
+    }
+    components.push({
+      type: "header",
+      parameters: [{
+        type: "document",
+        document: {id: mediaId, filename: params.fileName || "receipt.pdf"},
+      }],
+    });
+  }
+
+  components.push({
     type: "body",
     parameters: toPositionalParams(spec, params).map((text) => ({
       type: "text",
       text,
     })),
-  }];
+  });
+  return components;
 }
 
 /**
@@ -355,13 +411,25 @@ export function buildMessageComponents(
 export function buildCreationPayload(
   spec: TemplateSpec,
 ): Record<string, unknown> {
-  const components: Array<Record<string, unknown>> = [{
+  const components: Array<Record<string, unknown>> = [];
+
+  if (spec.documentHeader) {
+    // Meta wants a sample file at review time; the handle comes from the
+    // resumable upload API and is pasted in when the template is submitted.
+    components.push({
+      type: "HEADER",
+      format: "DOCUMENT",
+      example: {header_handle: ["<sample-pdf-handle>"]},
+    });
+  }
+
+  components.push({
     type: "BODY",
     text: spec.body,
     example: {
       body_text: [spec.paramOrder.map((n) => spec.example[n] || n)],
     },
-  }];
+  });
 
   if (spec.category === "MARKETING") {
     components.push({

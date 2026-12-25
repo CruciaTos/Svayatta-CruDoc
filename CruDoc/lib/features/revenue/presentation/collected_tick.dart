@@ -7,11 +7,16 @@ import 'package:flutter/services.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The full-screen "collected" moment: a green disc grows, its tick draws,
-/// the amount follows. Closes itself, or on a tap.
+/// the amount follows.
+///
+/// With no [onShare] it closes itself, or on a tap. Given one, it waits:
+/// the receipt is the point of the screen, so it stays until the user has
+/// shared it or said Done.
 Future<void> showCollectedTick(
   BuildContext context, {
   required String amount,
   required String detail,
+  Future<String?> Function()? onShare,
 }) {
   unawaited(HapticFeedback.mediumImpact());
   return showGeneralDialog<void>(
@@ -19,7 +24,8 @@ Future<void> showCollectedTick(
     useRootNavigator: true,
     barrierDismissible: false,
     transitionDuration: const Duration(milliseconds: 200),
-    pageBuilder: (context, _, _) => _Tick(amount: amount, detail: detail),
+    pageBuilder: (context, _, _) =>
+        _Tick(amount: amount, detail: detail, onShare: onShare),
     transitionBuilder: (context, animation, _, child) =>
         FadeTransition(opacity: animation, child: child),
   );
@@ -242,10 +248,14 @@ class _ConfirmedPainter extends CustomPainter {
 }
 
 class _Tick extends StatefulWidget {
-  const _Tick({required this.amount, required this.detail});
+  const _Tick({required this.amount, required this.detail, this.onShare});
 
   final String amount;
   final String detail;
+
+  /// Does the sending. Returns a line to show when it worked -- "Sent to
+  /// Rahul on WhatsApp" -- or null when there is nothing to say.
+  final Future<String?> Function()? onShare;
 
   @override
   State<_Tick> createState() => _TickState();
@@ -259,11 +269,95 @@ class _TickState extends State<_Tick> with SingleTickerProviderStateMixin {
     duration: const Duration(milliseconds: 900),
   )..forward();
   Timer? _close;
+  bool _sharing = false;
+  String? _shareError;
+  String? _shareNote;
 
   @override
   void initState() {
     super.initState();
-    _close = Timer(const Duration(milliseconds: 2200), _done);
+    // With a receipt to hand over, the screen waits for the user instead.
+    if (widget.onShare == null) {
+      _close = Timer(const Duration(milliseconds: 2200), _done);
+    }
+  }
+
+  /// Share invoice, then Done. Only when the caller gave us something to
+  /// share -- otherwise the screen is a flash of confirmation and closes
+  /// itself. Width is pinned so the buttons never meet unbounded
+  /// constraints inside the shrink-wrapped Column above them.
+  Widget _actions(CruColors c) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 360),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(
+        CruSpace.s24,
+        CruSpace.s32,
+        CruSpace.s24,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CruButton(
+            label: _sharing ? 'Sending\u2026' : 'Send invoice',
+            icon: CruIcons.share,
+            expand: true,
+            large: true,
+            onPressed: _sharing ? null : _share,
+          ),
+          if (_shareNote case final n?) ...[
+            const SizedBox(height: CruSpace.s8),
+            Text(
+              n,
+              textAlign: TextAlign.center,
+              style: CruType.subhead.tint(c.greenText),
+            ),
+          ],
+          if (_shareError case final e?) ...[
+            const SizedBox(height: CruSpace.s8),
+            Text(
+              e,
+              textAlign: TextAlign.center,
+              style: CruType.subhead.tint(c.redText),
+            ),
+          ],
+          const SizedBox(height: CruSpace.s8),
+          CruButton(
+            label: 'Done',
+            kind: CruButtonKind.inset,
+            expand: true,
+            large: true,
+            onPressed: _sharing ? null : _done,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _share() async {
+    final share = widget.onShare;
+    if (share == null || _sharing) return;
+    setState(() {
+      _sharing = true;
+      _shareError = null;
+      _shareNote = null;
+    });
+    try {
+      final note = await share();
+      if (mounted) {
+        setState(() {
+          _sharing = false;
+          _shareNote = note;
+        });
+      }
+    } catch (e) {
+      debugPrint('share receipt failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _sharing = false;
+        _shareError = "Couldn't prepare the receipt. Try again.";
+      });
+    }
   }
 
   void _done() {
@@ -295,7 +389,7 @@ class _TickState extends State<_Tick> with SingleTickerProviderStateMixin {
       color: c.surface,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _done,
+        onTap: widget.onShare == null ? _done : null,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -327,6 +421,7 @@ class _TickState extends State<_Tick> with SingleTickerProviderStateMixin {
                   ],
                 ),
               ),
+              if (widget.onShare != null) _actions(c),
             ],
           ),
         ),

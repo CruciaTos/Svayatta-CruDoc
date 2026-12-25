@@ -12,6 +12,10 @@ import 'package:doctor_management_app/features/revenue/repo/revenue_repo.dart';
 /// id to amount, in order). [onDone] hears of each step as it is written
 /// (visit id null for the single amount; amount null for a session paid
 /// elsewhere meanwhile), so a failed run can be retried for the rest.
+///
+/// [onRecord] hears the id of each record the money landed in, first one
+/// first, so a receipt can carry a number that points back at the ledger
+/// rather than one made up for the paper.
 Future<void> recordCollection({
   required VisitRepository visits,
   required RevenueRepository revenue,
@@ -23,10 +27,11 @@ Future<void> recordCollection({
   required PaymentMode mode,
   required String note,
   required void Function(String? visitId, double? amount) onDone,
+  void Function(String recordId)? onRecord,
 }) async {
   if (single) {
     final now = DateTime.now();
-    await revenue.createRevenueEntry(
+    final entryId = await revenue.createRevenueEntry(
       RevenueEntry(
         id: '',
         date: now,
@@ -40,6 +45,7 @@ Future<void> recordCollection({
         updatedAt: now,
       ),
     );
+    onRecord?.call(entryId);
     onDone(null, singleAmount);
   }
   for (final MapEntry(key: visitId, value: asked) in sessions.entries) {
@@ -72,6 +78,7 @@ Future<void> recordCollection({
         note: note,
       );
     }
+    onRecord?.call(visitId);
     onDone(visitId, amount);
   }
 }

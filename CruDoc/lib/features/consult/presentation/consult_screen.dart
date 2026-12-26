@@ -35,6 +35,7 @@ import 'package:doctor_management_app/features/queue/data/model/queue_entry_mode
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/therapy/data/first_assessment.dart';
 import 'package:doctor_management_app/features/therapy/data/health_check.dart';
+import 'package:doctor_management_app/features/therapy/data/refer_level.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/body_studio_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_screen.dart';
@@ -676,7 +677,13 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           ? omAllergyText(omHistoryOf(_records(RecKind.omHistory) ?? const []))
           : null,
     );
-    final red = k?.health.screening.hasRed ?? false;
+    final screening = k?.health.screening;
+    // How urgent it is shows once the rules are signed.
+    final advice = kReferRulesApproval == null
+        ? null
+        : screening?.advice(spinePain: k?.story?.spinal);
+    final red =
+        (screening?.hasRed ?? false) && advice?.level != ReferLevel.note;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
       child: Column(
@@ -715,7 +722,8 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
               spacing: CruSpace.s8,
               runSpacing: CruSpace.s8,
               children: [
-                if (red) const _Alert('Red flag: refer before treating'),
+                if (red)
+                  _Alert(advice?.title ?? 'Red flag: refer before treating'),
                 if (allergies != null && !allergies.none)
                   _Alert('Allergy: ${allergies.text}'),
               ],

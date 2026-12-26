@@ -1,5 +1,6 @@
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/therapy/data/physio_flags.dart';
+import 'package:doctor_management_app/features/therapy/data/refer_level.dart';
 
 /// A prepaid or planned session package (record kind `physioPackage`).
 class SessionPackage {
@@ -308,6 +309,20 @@ class PhysioScreening {
 
   /// Flags nobody has asked about yet.
   int get unanswered => kPhysioFlags.length - asked;
+
+  /// What the red flags add up to. Shown only once the rules are signed
+  /// ([kReferRulesApproval]).
+  ReferAdvice advice({bool? spinePain}) => referAdvice(
+    present: {
+      for (final e in answers.entries)
+        if (e.value == FlagAnswer.present) e.key,
+    },
+    asked: {
+      for (final e in answers.entries)
+        if (e.value != FlagAnswer.notAsked) e.key,
+    },
+    spinePain: spinePain,
+  );
 
   static Map<String, dynamic> toData({
     required Map<String, FlagAnswer> answers,

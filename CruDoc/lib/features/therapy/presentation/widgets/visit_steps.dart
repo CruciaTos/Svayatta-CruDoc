@@ -178,7 +178,7 @@ class VisitSteps extends ConsumerWidget {
         line: !screening.started
             ? 'Is it safe to treat?'
             : red + yellow == 0
-            ? 'No flags found'
+            ? 'Nothing noted'
             : [
                 if (red > 0) count(red, 'red flag'),
                 if (yellow > 0) count(yellow, 'yellow flag'),

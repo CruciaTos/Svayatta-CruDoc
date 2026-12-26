@@ -64,7 +64,7 @@ const HI = Infinity; // "the highest stored value"
 // alpha: [[x, a]...], rampStart }. x rises along each list. `rampStart` is the
 // value where the picture starts to be solid (click-to-place stops there).
 // `solid` (0..1) is the first-open "solidify" factor.
-// Most looks also carry `surfaces`: [{ iso, color, opacity }], outer first. The
+// Most looks also carry `surfaces`: [{ name, iso, color, opacity }], outer first. The
 // 3D view then draws one mesh per entry instead of casting rays (surface.js);
 // the ray-cast fields stay for the looks and tools that need the voxels.
 export function buildLook(meta, { preset, threshold = 0, opacity = 100 }, solid = 1) {
@@ -74,7 +74,7 @@ export function buildLook(meta, { preset, threshold = 0, opacity = 100 }, solid 
   const peak = Math.min(1, 0.85 * (opacity / 100) * solid);
   const op = Math.min(1, (opacity / 100) * solid); // a mesh's own opacity
   const t = threshold;
-  const mesh = (iso, color, share = 1) => ({ iso, color, opacity: op * share });
+  const mesh = (name, iso, color, share = 1) => ({ name, iso, color, opacity: op * share });
   const withSurfaces = (look, ...surfaces) => ({ ...look, surfaces });
 
   if (id === 'xray' || id === 'mip') {
@@ -100,7 +100,7 @@ export function buildLook(meta, { preset, threshold = 0, opacity = 100 }, solid 
   });
 
   if (kind === 'ct') {
-    if (id === 'skin') return withSurfaces(ramp(-400 + t, -150 + t, SKIN, SKIN, 0 + t), mesh(-275 + t, SKIN));
+    if (id === 'skin') return withSurfaces(ramp(-400 + t, -150 + t, SKIN, SKIN, 0 + t), mesh('Skin', -275 + t, SKIN));
     if (id === 'muscle') {
       return withSurfaces({
         blend: 'composite',
@@ -108,7 +108,7 @@ export function buildLook(meta, { preset, threshold = 0, opacity = 100 }, solid 
         color: [[LO, MUSCLE], [150 + t, MUSCLE], [320 + t, IVORY], [HI, IVORY]],
         alpha: [[LO, 0], [-40 + t, 0], [40 + t, 0.18 * solid], [150 + t, 0.18 * solid], [350 + t, peak], [HI, peak]],
         rampStart: -40 + t,
-      }, mesh(0 + t, MUSCLE, 0.3), mesh(250 + t, IVORY));
+      }, mesh('Muscle', 0 + t, MUSCLE, 0.3), mesh('Bone', 250 + t, IVORY));
     }
     if (id === 'lungs') {
       return {
@@ -119,17 +119,17 @@ export function buildLook(meta, { preset, threshold = 0, opacity = 100 }, solid 
         rampStart: -920 + t,
       };
     }
-    return withSurfaces(ramp(200 + t, 400 + t, IVORY_LOW, IVORY, 1200 + t), mesh(300 + t, IVORY)); // bone
+    return withSurfaces(ramp(200 + t, 400 + t, IVORY_LOW, IVORY, 1200 + t), mesh('Bone', 300 + t, IVORY)); // bone
   }
 
   if (kind === 'mr') {
     const span = L.teeth - L.soft;
-    return withSurfaces(ramp(L.soft + 0.1 * span + t, L.soft + 0.45 * span + t, GREY_LOW, GREY_HIGH, L.teeth + t), mesh(L.soft + 0.275 * span + t, GREY_HIGH));
+    return withSurfaces(ramp(L.soft + 0.1 * span + t, L.soft + 0.45 * span + t, GREY_LOW, GREY_HIGH, L.teeth + t), mesh('Tissue', L.soft + 0.275 * span + t, GREY_HIGH));
   }
 
   // dental
   const d = 0.08 * (L.teeth - L.soft);
-  if (id === 'teeth') return withSurfaces(ramp(L.teeth - 2 * d + t, L.teeth + t, ENAMEL, ENAMEL, L.teeth), mesh(L.teeth - d + t, ENAMEL));
+  if (id === 'teeth') return withSurfaces(ramp(L.teeth - 2 * d + t, L.teeth + t, ENAMEL, ENAMEL, L.teeth), mesh('Teeth', L.teeth - d + t, ENAMEL));
   if (id === 'roots') {
     // Bone turns to faint glass so the teeth, roots included, show through it.
     const boneStart = L.bone - d + t;
@@ -141,7 +141,7 @@ export function buildLook(meta, { preset, threshold = 0, opacity = 100 }, solid 
       color: [[LO, GLASS_BONE], [teethStart, GLASS_BONE], [L.teeth - d + t, ENAMEL], [HI, ENAMEL]],
       alpha: [[LO, 0], [boneStart, 0], [Math.min(boneStart + 2 * d, teethStart - 1), glass], [teethStart, glass], [L.teeth - 0.5 * d + t, peak], [HI, peak]],
       rampStart: teethStart,
-    }, mesh(L.bone + t, GLASS_BONE, 0.16), mesh(L.teeth - 1.5 * d + t, ENAMEL));
+    }, mesh('Bone', L.bone + t, GLASS_BONE, 0.16), mesh('Teeth', L.teeth - 1.5 * d + t, ENAMEL));
   }
   const start = L.bone - d + t;
   const full = L.bone + d + t;
@@ -152,7 +152,7 @@ export function buildLook(meta, { preset, threshold = 0, opacity = 100 }, solid 
       color: [[LO, SKIN], [start, SKIN], [L.teeth, IVORY], [HI, IVORY]],
       alpha: [[LO, 0], [L.air, 0], [L.soft, 0.12 * solid], [start, 0.12 * solid], [full, peak], [HI, peak]],
       rampStart: start,
-    }, mesh((L.air + L.soft) / 2, SKIN, 0.22), mesh(L.bone + t, IVORY));
+    }, mesh('Skin', (L.air + L.soft) / 2, SKIN, 0.22), mesh('Bone', L.bone + t, IVORY));
   }
-  return withSurfaces(ramp(start, full, IVORY_LOW, IVORY, L.teeth), mesh(L.bone + t, IVORY)); // bone
+  return withSurfaces(ramp(start, full, IVORY_LOW, IVORY, L.teeth), mesh('Bone', L.bone + t, IVORY)); // bone
 }

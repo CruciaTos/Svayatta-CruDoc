@@ -9,10 +9,12 @@ import { init3d, tuning, stillMs, debug3d } from './view3d.js';
 import { meshStats } from './surface.js';
 import { initOverlays } from './overlays.js';
 import { initPlanning } from './planning.js';
+import { initAirway, airwayResult } from './airwayui.js';
 import { initTeeth } from './teeth.js';
 import { initFindings, foundBoxes } from './findings.js';
+import { initParts, partsDebug } from './parts.js';
 import { initPano, panoState, panoSelect, panoLocate, panoSetSlab } from './pano.js';
-import { installSession, fail } from './session.js';
+import { installSession, sessionFiles, fail } from './session.js';
 
 console.log('CBCT viewer booted');
 
@@ -51,15 +53,17 @@ const engineStarted = initEngine(ui.hosts).then(() => {
   initOverlays(ui);
   initTeeth(ui);
   initPlanning(ui);
+  initAirway(ui);
   initFindings(ui);
   initPano(ui);
+  initParts({ ...sessionFiles, post });
 });
 engineStarted.catch(fail);
 installSession(ui, post, engineStarted);
 
 // Flutter opens the page with the scan in the query string (or calls CbctViewer.open itself).
 const params = new URLSearchParams(location.search);
-if (params.has('debug')) window.__cbct = { core, state, annotation, tuning, stillMs, debug3d, meshStats, foundBoxes, panoState, panoSelect, panoLocate, panoSetSlab, set };
+if (params.has('debug')) window.__cbct = { core, state, annotation, tuning, stillMs, debug3d, meshStats, partsDebug, foundBoxes, airwayResult, panoState, panoSelect, panoLocate, panoSetSlab, set };
 window.CbctViewer.open({
   base: params.get('base') || '/dev/phantom/',
   title: params.get('title') || 'CBCT',

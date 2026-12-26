@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_ai_server.dart';
 import 'package:doctor_management_app/features/radiology/ai/xray_send.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
@@ -353,6 +354,16 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   Future<void> _autoPlace() async {
     final image = _image.value;
     if (image == null || _aiBusy) return;
+    // Our own server without a ceph model: nothing is asked and nothing sent.
+    // Never Google instead: the patient agreed to our own computers only.
+    final ai = await ref.read(xrayAiStatusProvider.future);
+    if (!mounted) return;
+    if (ai != null && ai.ceph == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Ceph auto-place is not ready yet.')),
+      );
+      return;
+    }
     if (_points.isNotEmpty) {
       final ok = await confirmDental(
         context,
@@ -1044,6 +1055,8 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   // ───────────────────────────── Panels ─────────────────────────────
 
   Widget _landmarkPanel(CruColors c) {
+    final ai = ref.watch(xrayAiStatusProvider).value;
+    final cephNotReady = ai != null && ai.ceph == null;
     final placed = _points.length;
     final total = cephLandmarks.length;
     final cur = _current == null ? null : cephLandmark(_current!);
@@ -1092,10 +1105,32 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
         _currentCard(c, cur),
         const SizedBox(height: CruSpace.s12),
         RadAiActionButton(
-          label: _aiBusy ? 'Placing landmarks…' : 'AI place landmarks',
+          label: cephNotReady
+              ? "Auto-place isn't ready"
+              : _aiBusy
+              ? 'Placing landmarks…'
+              : 'AI place landmarks',
           expand: true,
-          onPressed: _image.value == null || _aiBusy ? null : _autoPlace,
+          onPressed: _image.value == null || _aiBusy || cephNotReady
+              ? null
+              : _autoPlace,
         ),
+        if (cephNotReady)
+          Padding(
+            padding: const EdgeInsets.only(top: CruSpace.s6),
+            child: Text(
+              'Our AI cannot place landmarks yet. Place them by hand.',
+              style: CruType.caption.tint(c.label2),
+            ),
+          )
+        else if (ai?.ceph?.unproven ?? false)
+          Padding(
+            padding: const EdgeInsets.only(top: CruSpace.s6),
+            child: Text(
+              'This is a test model. Check every point.',
+              style: CruType.caption.tint(c.label2),
+            ),
+          ),
         for (final g in CephGroup.values) ...[
           PlusPanelLabel(g.label),
           for (final l in cephLandmarks)

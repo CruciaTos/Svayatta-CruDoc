@@ -1,6 +1,8 @@
 import { clearance, safety } from './plan.js';
+import { checkText } from './checks.js';
+import { implantName } from './library.js';
 
-export function planSummary(plan, measures, found) {
+export function planSummary(plan, measures, found, reports) {
   const lines = ['Implant plan'];
 
   // Nerve canal line
@@ -28,7 +30,8 @@ export function planSummary(plan, measures, found) {
     const tiltAP = im.tiltAP != null ? Math.round(im.tiltAP) : 0;
     const tiltLR = im.tiltLR != null ? Math.round(im.tiltLR) : 0;
 
-    lines.push(`Implant ${num}: ${diam} x ${len} mm, ${jaw}, tilt A-P ${tiltAP}°, L-R ${tiltLR}°`);
+    const name = implantName(im);
+    lines.push(`Implant ${num}: ${name ? `${name}, ` : ''}${diam} x ${len} mm, ${jaw}, tilt A-P ${tiltAP}°, L-R ${tiltLR}°`);
 
     // Distance to nerve canal
     if (validNerves.length === 0) {
@@ -43,6 +46,9 @@ export function planSummary(plan, measures, found) {
         lines.push(`  Distance to the nerve canal ${dist.toFixed(1)} mm (${safetyWord})`);
       }
     }
+
+    // The other checks (the nerve line is above).
+    for (const it of reports?.[idx]?.items || []) if (it.key !== 'nerve') lines.push(`  ${checkText(it)}`);
 
     // Bone width / height measurements if available
     const m = measures ? measures[idx] : null;

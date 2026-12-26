@@ -6,11 +6,15 @@ abstract final class RadViewerIcons {
   static const select = CruIconData.glyph(PhosphorIconsRegular.cursor);
 
   /// Cursor offset: cursor arrow with an upward offset arrow.
-  static const cursorOffset = CruIconData.glyph(PhosphorIconsRegular.cursorClick);
+  static const cursorOffset = CruIconData.glyph(
+    PhosphorIconsRegular.cursorClick,
+  );
 
   static const pan = CruIconData.glyph(PhosphorIconsRegular.arrowsOutCardinal);
 
-  static const zoom = CruIconData.glyph(PhosphorIconsRegular.magnifyingGlassPlus);
+  static const zoom = CruIconData.glyph(
+    PhosphorIconsRegular.magnifyingGlassPlus,
+  );
 
   /// Brightness / contrast: a half-hatched circle.
   static const window = CruIconData.glyph(PhosphorIconsRegular.circleHalf);
@@ -35,6 +39,14 @@ abstract final class RadViewerIcons {
 
   static const tooth = CruIconData.glyph(PhosphorIconsRegular.tooth);
 
+  /// Mark a finding: a tag on the image.
+  static const finding = CruIconData.glyph(PhosphorIconsRegular.boundingBox);
+
+  /// Bone level: a line to measure down to.
+  static const boneLevel = CruIconData.glyph(
+    PhosphorIconsRegular.arrowsVertical,
+  );
+
   /// Calibrate: a ruler.
   static const calibrate = CruIconData.glyph(PhosphorIconsRegular.ruler);
 
@@ -51,7 +63,9 @@ abstract final class RadViewerIcons {
 
   static const invert = CruIconData.glyph(PhosphorIconsRegular.circleHalfTilt);
 
-  static const reset = CruIconData.glyph(PhosphorIconsRegular.arrowCounterClockwise);
+  static const reset = CruIconData.glyph(
+    PhosphorIconsRegular.arrowCounterClockwise,
+  );
 
   static const layout1x1 = CruIconData.glyph(PhosphorIconsRegular.square);
   static const layout1x2 = CruIconData.glyph(PhosphorIconsRegular.columns);
@@ -62,10 +76,14 @@ abstract final class RadViewerIcons {
   static const link = CruIconData.glyph(PhosphorIconsRegular.link);
 
   /// Compare with an earlier study: a split view.
-  static const compare = CruIconData.glyph(PhosphorIconsRegular.squareSplitHorizontal);
+  static const compare = CruIconData.glyph(
+    PhosphorIconsRegular.squareSplitHorizontal,
+  );
 
   /// Key image: a bookmark.
-  static const keyImage = CruIconData.glyph(PhosphorIconsRegular.bookmarkSimple);
+  static const keyImage = CruIconData.glyph(
+    PhosphorIconsRegular.bookmarkSimple,
+  );
 
   static const undo = CruIconData.glyph(PhosphorIconsRegular.arrowUUpLeft);
   static const redo = CruIconData.glyph(PhosphorIconsRegular.arrowUUpRight);

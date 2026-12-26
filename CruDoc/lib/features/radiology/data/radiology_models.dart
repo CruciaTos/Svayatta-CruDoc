@@ -319,7 +319,10 @@ enum RadAnnoKind {
   arrow,
   text,
   freehand,
-  toothLabel;
+  toothLabel,
+
+  /// Three points on one root: enamel edge (CEJ), bone, root tip.
+  boneLevel;
 
   bool get isMeasurement =>
       this == length ||
@@ -327,7 +330,8 @@ enum RadAnnoKind {
       this == polygon ||
       this == ellipse ||
       this == rect ||
-      this == polyline;
+      this == polyline ||
+      this == boneLevel;
 
   static RadAnnoKind fromName(Object? name) =>
       values.firstWhere((k) => k.name == name, orElse: () => arrow);
@@ -938,6 +942,10 @@ class RadAddendum {
   );
 }
 
+/// Another X-ray of the same visit whose findings are in a report. [label] is
+/// what its findings are tagged with in the text.
+typedef RadIncludedXray = ({String studyId, String label});
+
 /// The radiology report for one study.
 class RadReport {
   const RadReport({
@@ -961,6 +969,7 @@ class RadReport {
     this.signedBy = '',
     this.sharedAt,
     this.sharedVia = '',
+    this.included = const [],
     required this.createdAt,
     required this.updatedAt,
   });
@@ -997,6 +1006,9 @@ class RadReport {
 
   /// "WhatsApp", "Email", "Print".
   final String sharedVia;
+
+  /// Other X-rays of the visit that this report speaks for.
+  final List<RadIncludedXray> included;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -1020,6 +1032,7 @@ class RadReport {
     String? signedBy,
     DateTime? sharedAt,
     String? sharedVia,
+    List<RadIncludedXray>? included,
   }) => RadReport(
     id: id,
     studyId: studyId,
@@ -1041,6 +1054,7 @@ class RadReport {
     signedBy: signedBy ?? this.signedBy,
     sharedAt: sharedAt ?? this.sharedAt,
     sharedVia: sharedVia ?? this.sharedVia,
+    included: included ?? this.included,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -1105,6 +1119,10 @@ class RadReport {
     'signedBy': signedBy,
     'sharedAt': sharedAt?.millisecondsSinceEpoch,
     'sharedVia': sharedVia,
+    if (included.isNotEmpty)
+      'included': [
+        for (final x in included) {'studyId': x.studyId, 'label': x.label},
+      ],
     'createdAt': createdAt.millisecondsSinceEpoch,
     'updatedAt': updatedAt.millisecondsSinceEpoch,
   };
@@ -1132,6 +1150,10 @@ class RadReport {
     signedBy: _str(j['signedBy']),
     sharedAt: _date(j['sharedAt']),
     sharedVia: _str(j['sharedVia']),
+    included: _list(
+      j['included'],
+      (m) => (studyId: _str(m['studyId']), label: _str(m['label'])),
+    ),
     createdAt: _date(j['createdAt']) ?? DateTime.now(),
     updatedAt: _date(j['updatedAt']) ?? DateTime.now(),
   );

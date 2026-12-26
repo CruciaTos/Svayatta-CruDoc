@@ -39,15 +39,20 @@ class CbctServer {
     'meta.json',
     'full.i16',
     'mid.i16',
+    'lod1.i16',
     'preview.i16',
     'poster_axial.png',
     'poster_coronal.png',
     'poster_sagittal.png',
     'poster_3d.png',
     'state.json',
+    // The scan's separate parts, once the 3D scan AI writes them.
+    'parts.json',
   };
+  static final partName = RegExp(r'^part_[a-z0-9_]{1,40}\.stl$');
 
-  /// The only files the page may write (besides `snap_<n>.png`).
+  /// The only files the page may write (besides `snap_<n>.png` and
+  /// `mesh_<n>.stl`).
   static const _writeFiles = {
     'state.json',
     'poster_axial.png',
@@ -56,6 +61,8 @@ class CbctServer {
     'poster_3d.png',
   };
   static final _snapName = RegExp(r'^snap_\d{1,9}\.png$');
+  static final _meshName = RegExp(r'^mesh_\d{1,9}\.stl$');
+  static const _maxMesh = 400 * 1024 * 1024;
   static const _maxState = 256 * 1024;
   static const _maxPng = 12 * 1024 * 1024;
 
@@ -97,6 +104,14 @@ class CbctServer {
   /// Registers [pack] under a fresh token and returns the page to load.
   Future<CbctOpened> open(Directory pack) async {
     final port = await _ensureStarted();
+    // Half-written files from an app that was killed; some are large.
+    try {
+      await for (final f in pack.list()) {
+        if (f is File && f.path.endsWith('.tmp')) await f.delete();
+      }
+    } on FileSystemException {
+      // Left for the next time.
+    }
     final token = _freshToken();
     _packs[token] = pack;
     return CbctOpened(
@@ -171,7 +186,7 @@ class CbctServer {
     final parts = path.split('/');
     final dir = parts.length == 4 ? _packs[parts[2]] : null;
     final name = parts.length == 4 ? parts[3] : '';
-    if (dir == null || !_readFiles.contains(name)) {
+    if (dir == null || !(_readFiles.contains(name) || partName.hasMatch(name))) {
       res.statusCode = HttpStatus.notFound;
       return;
     }
@@ -203,6 +218,10 @@ class CbctServer {
     final parts = path.split('/');
     final dir = parts.length == 4 ? _packs[parts[2]] : null;
     final name = parts.length == 4 ? parts[3] : '';
+    if (dir != null && _meshName.hasMatch(name)) {
+      await _putMesh(File(p.join(dir.path, name)), req, res);
+      return;
+    }
     if (dir == null || !(_writeFiles.contains(name) || _snapName.hasMatch(name))) {
       res.statusCode = HttpStatus.notFound;
       return;
@@ -239,6 +258,43 @@ class CbctServer {
     final tmp = File(p.join(dir.path, '$name.tmp'));
     await tmp.writeAsBytes(bytes, flush: true);
     await tmp.rename(p.join(dir.path, name));
+    res.statusCode = HttpStatus.noContent;
+  }
+
+  /// A 3D model being saved: written as it arrives, kept only when it is a
+  /// whole binary STL.
+  Future<void> _putMesh(File file, HttpRequest req, HttpResponse res) async {
+    if (!await file.parent.exists()) {
+      res.statusCode = HttpStatus.notFound;
+      return;
+    }
+    final tmp = File('${file.path}.tmp');
+    final sink = tmp.openWrite();
+    final head = BytesBuilder();
+    var length = 0;
+    try {
+      await for (final chunk in req) {
+        length += chunk.length;
+        if (length > _maxMesh) break;
+        if (head.length < 84) head.add(chunk);
+        sink.add(chunk);
+      }
+    } finally {
+      await sink.close();
+    }
+    final bytes = head.takeBytes();
+    final whole =
+        bytes.length >= 84 &&
+        length ==
+            84 + 50 * ByteData.sublistView(bytes).getUint32(80, Endian.little);
+    if (length > _maxMesh || !whole) {
+      await tmp.delete();
+      res.statusCode = length > _maxMesh
+          ? HttpStatus.requestEntityTooLarge
+          : HttpStatus.badRequest;
+      return;
+    }
+    await tmp.rename(file.path);
     res.statusCode = HttpStatus.noContent;
   }
 

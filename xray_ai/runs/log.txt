@@ -1,0 +1,12 @@
+epoch 0 loss 5.367 117s
+epoch 1 loss 3.185 136s
+epoch 2 loss 2.721 755s hottest 81C rested 579s jump 2.8 val 0.503 missing:0.172 crown:0.833 rootCanal:0.44 caries:0.436 fractured:0.388 impacted:0.751
+epoch 3 loss 2.515 1038s hottest 81C rested 880s jump 2.8
+epoch 4 loss 2.296 522s hottest 81C rested 373s jump 3.4
+epoch 5 loss 2.227 387s hottest 80C rested 244s jump 2.5 val 0.586 missing:0.243 crown:0.875 rootCanal:0.468 caries:0.529 fractured:0.561 impacted:0.842
+epoch 6 loss 2.171 475s hottest 80C rested 350s jump 2.0
+epoch 7 loss 2.084 407s hottest 80C rested 263s jump 2.1
+epoch 8 loss 2.035 507s hottest 80C rested 357s jump 2.0 val 0.623 missing:0.273 crown:0.896 rootCanal:0.512 caries:0.541 fractured:0.611 impacted:0.903
+epoch 9 loss 2.073 346s hottest 78C rested 242s jump 2.0
+epoch 10 loss 2.001 343s hottest 76C rested 210s jump 2.1
+epoch 11 loss 1.961 369s hottest 79C rested 219s jump 2.1 val 0.634 missing:0.259 crown:0.901 rootCanal:0.568 caries:0.536 fractured:0.629 impacted:0.911

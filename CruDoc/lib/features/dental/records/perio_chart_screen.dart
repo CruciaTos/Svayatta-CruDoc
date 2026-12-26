@@ -21,6 +21,9 @@ import 'package:doctor_management_app/features/dental/records/perio_staging.dart
 import 'package:doctor_management_app/features/dental/records/srp_dialog.dart';
 import 'package:doctor_management_app/features/dental/records/perio_voice_parser.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
+import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 import 'package:doctor_management_app/features/voice/services/speech_engine.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -964,6 +967,10 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
   Widget build(BuildContext context) {
     final c = context.cru;
     _phone = !usesDesktopLayout(context);
+    _xrayBone = radBoneLevels([
+      for (final s in ref.watch(radStudiesProvider).value ?? <RadStudy>[])
+        if (s.patientId == widget.patient.id) s,
+    ]);
     final exams = ref.watch(patientRecordsProvider(_key)).value;
     if (_record == null &&
         exams != null &&
@@ -1269,12 +1276,49 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
   double get _cellW => _phone ? 26.0 : 22.0;
   double get _labelW => _phone ? 76.0 : 92.0;
 
+  /// Bone level by tooth as last measured on the patient's X-rays. Only shown:
+  /// it is not probing depth, recession or attachment loss, and is never part
+  /// of the exam.
+  Map<String, ({DateTime date, List<double> mm})> _xrayBone = const {};
+
   /// One row of one arch: its label, height and cells.
   _GridRow _row(String label, double height, List<Widget> cells) => _GridRow(
     label,
     height,
     Row(mainAxisSize: MainAxisSize.min, children: cells),
   );
+
+  Widget _xrayCell(BuildContext context, String t, double height) {
+    final c = context.cru;
+    final level = _teeth[t]!.missing ? null : _xrayBone[t];
+    return SizedBox(
+      width: _cellW * 3,
+      height: height,
+      child: level == null
+          ? null
+          : Tooltip(
+              message:
+                  'Bone level measured on an X-ray of '
+                  '${DentalFormat.date(level.date)}',
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      level.mm.map((v) => v.toStringAsFixed(1)).join(' · '),
+                      style: CruType.caption.w600.tabular.tint(c.label),
+                    ),
+                    Text(
+                      DentalFormat.date(level.date),
+                      style: CruType.micro.tabular.tint(c.label3),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
 
   List<_GridRow> _archRows(
     BuildContext context,
@@ -1338,6 +1382,15 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
           for (final t in teeth) ...[_plaqueCellGroup(context, t), gap],
         ]);
 
+    // Its own row, and only on an arch that has something to say.
+    final xrayH = _phone ? 36.0 : 30.0;
+    _GridRow xrayRow() => _row('X-ray bone\n(mm)', xrayH, [
+      for (final t in teeth) ...[_xrayCell(context, t, xrayH), gap],
+    ]);
+    final hasXray = teeth.any(
+      (t) => _xrayBone.containsKey(t) && !_teeth[t]!.missing,
+    );
+
     return _mode == _ChartMode.pockets
         ? [
             valueRow(false, _Field.pd),
@@ -1351,6 +1404,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
             valueRow(true, _Field.pd),
             valueRow(true, _Field.rec),
             calRow(true),
+            if (hasXray) ...[_GridRow.gap(CruSpace.s4), xrayRow()],
           ]
         : [toothRow(), _GridRow.gap(CruSpace.s6), plaqueRow()];
   }
@@ -1386,7 +1440,7 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
               child: Text(
                 r.label!,
                 style: CruType.caption.w600.tint(c.label2),
-                maxLines: 1,
+                maxLines: r.label!.contains('\n') ? 2 : 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),

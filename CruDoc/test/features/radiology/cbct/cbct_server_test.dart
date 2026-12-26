@@ -75,6 +75,23 @@ void main() {
     expect((await send('GET', '${base}full.i16')).status, 404);
   });
 
+  test('the middle 3D detail level is read too', () async {
+    File(p.join(pack.path, 'lod1.i16')).writeAsBytesSync([5, 6]);
+    expect((await send('GET', '${opened.base}lod1.i16')).body, [5, 6]);
+  });
+
+  test('half-written files from before are cleared on opening', () async {
+    for (final n in ['upload.5.tmp', 'mesh_1.stl.tmp']) {
+      File(p.join(pack.path, n)).writeAsBytesSync([1]);
+    }
+    await server.open(pack);
+    expect(
+      pack.listSync().where((f) => f.path.endsWith('.tmp')),
+      isEmpty,
+    );
+    expect(File(p.join(pack.path, 'full.i16')).existsSync(), isTrue);
+  });
+
   test('PUT accepts only state.json, posters and snapshots', () async {
     final base = opened.base;
     final state = await send('PUT', '${base}state.json', body: utf8.encode('{"version":1}'));
@@ -99,6 +116,23 @@ void main() {
     expect((await send('PUT', '$base%2e%2e/evil.png', body: png)).status, 404);
     expect((await send('PUT', '/v/wrong/state.json', body: utf8.encode('{}'))).status, 404);
     expect((await send('PUT', '/index.html', body: utf8.encode('x'))).status, 404);
+  });
+
+  test('a 3D model is kept only when it is a whole STL file', () async {
+    final base = opened.base;
+    final stl = Uint8List(84 + 50);
+    ByteData.sublistView(stl).setUint32(80, 1, Endian.little);
+    expect((await send('PUT', '${base}mesh_1.stl', body: stl)).status, 204);
+    expect(await File(p.join(pack.path, 'mesh_1.stl')).length(), stl.length);
+    final cut = stl.sublist(0, 100);
+    expect((await send('PUT', '${base}mesh_2.stl', body: cut)).status, 400);
+    expect(await File(p.join(pack.path, 'mesh_2.stl')).exists(), isFalse);
+    expect(await File(p.join(pack.path, 'mesh_2.stl.tmp')).exists(), isFalse);
+    // Parts are read, never written, by the page.
+    expect((await send('PUT', '${base}part_a.stl', body: stl)).status, 404);
+    await File(p.join(pack.path, 'part_a.stl')).writeAsBytes(stl);
+    expect((await send('GET', '${base}part_a.stl')).status, 200);
+    expect((await send('GET', '${base}mesh_1.stl')).status, 404);
   });
 
   test('PUT over the size limit is refused', () async {

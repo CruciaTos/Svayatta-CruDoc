@@ -4,9 +4,13 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
 import 'package:doctor_management_app/core/pdf/templates/pdf_template_theme.dart';
+import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
+import 'package:doctor_management_app/features/radiology/ai/finding_kinds.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/presentation/reports/report_kit.dart';
 
@@ -67,6 +71,11 @@ class RadReportPdfData {
     this.measurements = const [],
     this.keyImages = const [],
     this.ceph = const [],
+    this.closeUps = const {},
+    this.numbering = ToothNumbering.fdi,
+    this.included = const [],
+    this.moreCloseUps = const {},
+    this.blackWhite = false,
   });
 
   final RadStudy study;
@@ -80,7 +89,38 @@ class RadReportPdfData {
   /// The key images chosen for the report, as PNG bytes.
   final List<({String caption, Uint8List png})> keyImages;
   final List<RadCephTable> ceph;
+
+  /// A close-up of the X-ray for a tooth, by FDI number, as PNG bytes.
+  final Map<String, Uint8List> closeUps;
+
+  /// How the clinic numbers teeth; findings are kept by FDI number.
+  final ToothNumbering numbering;
+
+  /// The visit's other X-rays in this report, each as "IOPA: date, time".
+  final List<String> included;
+
+  /// Close-ups from those X-rays, by tooth, each with the X-ray's tag.
+  final Map<String, List<({String from, Uint8List png})>> moreCloseUps;
+
+  /// No colour: teeth are told apart by fill and outline.
+  final bool blackWhite;
 }
+
+/// The report's look, in greys when it is to be printed without colour.
+PdfTemplateTheme _theme(RadReportPdfData d) => d.blackWhite
+    ? const PdfTemplateTheme(
+        name: 'Clean Letterhead - Black and white',
+        accentColor: PdfColor.fromInt(0xFF000000),
+        secondaryAccentColor: PdfColor.fromInt(0xFF666666),
+        darkTextColor: PdfColor.fromInt(0xFF000000),
+        bodyTextColor: PdfColor.fromInt(0xFF222222),
+        mutedTextColor: PdfColor.fromInt(0xFF555555),
+        borderColor: PdfColor.fromInt(0xFFDDDDDD),
+        softBackgroundColor: PdfColor.fromInt(0xFFF5F5F5),
+      )
+    : const CleanLetterheadPdfTheme().forDocument(
+        PdfMedicalDocumentType.report,
+      );
 
 // Status colours on paper: amber for "not final yet", red for a critical
 // finding (patient safety), as on screen.
@@ -112,9 +152,7 @@ Future<pw.ThemeData> _fonts() async {
 /// The report as a letterhead-style A4 PDF, in the look of CruDoc's other
 /// medical documents (lib/core/pdf).
 Future<Uint8List> buildRadReportPdf(RadReportPdfData d) async {
-  final theme = const CleanLetterheadPdfTheme().forDocument(
-    PdfMedicalDocumentType.report,
-  );
+  final theme = _theme(d);
   final r = d.report;
   final doc = pw.Document(
     title: r.title.trim().isEmpty ? 'Radiology report' : r.title.trim(),
@@ -138,7 +176,11 @@ Future<Uint8List> buildRadReportPdf(RadReportPdfData d) async {
   return doc.save();
 }
 
-pw.Widget _letterhead(RadReportPdfData d, PdfTemplateTheme t) {
+pw.Widget _letterhead(
+  RadReportPdfData d,
+  PdfTemplateTheme t, {
+  String title = 'RADIOLOGY REPORT',
+}) {
   final l = d.letterhead;
   final contact = [
     l.address,
@@ -208,7 +250,7 @@ pw.Widget _letterhead(RadReportPdfData d, PdfTemplateTheme t) {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'RADIOLOGY REPORT',
+                  title,
                   style: pw.TextStyle(
                     color: t.accentColor,
                     fontSize: 8,
@@ -219,7 +261,8 @@ pw.Widget _letterhead(RadReportPdfData d, PdfTemplateTheme t) {
                 if (d.study.accession.isNotEmpty)
                   _meta(t, 'Accession', d.study.accession),
                 _meta(t, 'Date', RadFormat.date(r.signedAt ?? r.updatedAt)),
-                _meta(t, 'Status', r.status.label),
+                if (title == 'RADIOLOGY REPORT')
+                  _meta(t, 'Status', r.status.label),
               ],
             ),
           ),
@@ -314,16 +357,22 @@ pw.Widget _heading(PdfTemplateTheme t, String title) => pw.Padding(
 pw.Widget _para(PdfTemplateTheme t, String text) =>
     pw.Text(text.trim(), style: t.bodyStyle.copyWith(lineSpacing: 2.5));
 
-pw.Widget _banner(String text, PdfColor fg, PdfColor bg) => pw.Container(
+pw.Widget _banner(
+  String text,
+  PdfColor fg,
+  PdfColor bg, {
+  bool blackWhite = false,
+}) => pw.Container(
   margin: const pw.EdgeInsets.only(top: 8),
   padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
   decoration: pw.BoxDecoration(
-    color: bg,
+    color: blackWhite ? null : bg,
+    border: blackWhite ? pw.Border.all(color: _black, width: 1.2) : null,
     borderRadius: pw.BorderRadius.circular(6),
   ),
   child: pw.Text(
     text,
-    style: pw.TextStyle(color: fg, fontSize: 9, fontWeight: pw.FontWeight.bold),
+    style: pw.TextStyle(color: blackWhite ? _black : fg, fontSize: 9, fontWeight: pw.FontWeight.bold),
   ),
 );
 
@@ -366,7 +415,7 @@ pw.Widget _table(
                   rows[i][j],
                   style: amberRows.contains(i) && j == amberColumn
                       ? t.bodyStyle.copyWith(
-                          color: _amberText,
+                          color: t.accentColor == _black ? _black : _amberText,
                           fontWeight: pw.FontWeight.bold,
                         )
                       : t.bodyStyle,
@@ -376,6 +425,248 @@ pw.Widget _table(
         ),
     ],
   );
+}
+
+// Teeth on paper: amber needs care, green was treated, as on screen.
+const _greenText = PdfColor.fromInt(0xFF166534);
+const _greenFill = PdfColor.fromInt(0xFFDCFCE7);
+
+// Without colour, needs care is solid black and treated is outlined.
+const _white = PdfColor.fromInt(0xFFFFFFFF);
+
+({PdfColor fill, PdfColor text, pw.BoxBorder? border}) _toothInk(
+  PdfTemplateTheme t,
+  String? words,
+  bool blackWhite,
+) {
+  if (words == null || words.trim().isEmpty) {
+    return (
+      fill: t.softBackgroundColor,
+      text: t.mutedTextColor,
+      border: null,
+    );
+  }
+  final kinds = RadAiKind.inText(words);
+  final state = kinds.isEmpty ? ToothState.needsCare : radToothState(kinds);
+  return switch (state) {
+    ToothState.needsCare =>
+      blackWhite
+          ? (fill: _black, text: _white, border: null)
+          : (fill: _amberFill, text: _amberText, border: null),
+    ToothState.treated =>
+      blackWhite
+          ? (
+              fill: _white,
+              text: _black,
+              border: pw.Border.all(color: _black, width: 1.2),
+            )
+          : (fill: _greenFill, text: _greenText, border: null),
+    _ => (fill: t.borderColor, text: t.bodyTextColor, border: null),
+  };
+}
+
+/// Every tooth in two rows, those with a finding coloured.
+pw.Widget _toothStrip(
+  PdfTemplateTheme t,
+  Map<String, String> findings,
+  ToothNumbering numbering,
+  bool blackWhite,
+) {
+  final known = findings.keys.where(DentalChart.isValid);
+  final milk = known.isNotEmpty && known.every(DentalChart.isPrimary);
+  pw.Widget row(List<String> teeth) => pw.Row(
+    children: [
+      for (var i = 0; i < teeth.length; i++) ...[
+        if (i == teeth.length ~/ 2) pw.SizedBox(width: 8),
+        pw.Expanded(
+          child: pw.Container(
+            height: 18,
+            margin: const pw.EdgeInsets.all(1),
+            alignment: pw.Alignment.center,
+            decoration: pw.BoxDecoration(
+              color: _toothInk(t, findings[teeth[i]], blackWhite).fill,
+              border: _toothInk(t, findings[teeth[i]], blackWhite).border,
+              borderRadius: pw.BorderRadius.circular(3),
+            ),
+            child: pw.Text(
+              toothLabel(teeth[i], numbering),
+              style: pw.TextStyle(
+                fontSize: 7.5,
+                fontWeight: pw.FontWeight.bold,
+                color: _toothInk(t, findings[teeth[i]], blackWhite).text,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ],
+  );
+  return pw.Column(
+    children: [
+      row(milk ? DentalChart.childUpper : DentalChart.adultUpper),
+      pw.SizedBox(height: 2),
+      row(milk ? DentalChart.childLower : DentalChart.adultLower),
+      if (blackWhite) ...[
+        pw.SizedBox(height: 3),
+        pw.Text('Black: needs care. Outlined: treated.', style: t.mutedStyle),
+      ],
+    ],
+  );
+}
+
+/// One tooth: its number, what was found and a close-up when there is one.
+pw.Widget _toothRow(
+  PdfTemplateTheme t,
+  String tooth,
+  String text,
+  Uint8List? closeUp,
+  ToothNumbering numbering, {
+  String? name,
+  bool blackWhite = false,
+  List<({String from, Uint8List png})> more = const [],
+}) => pw.Container(
+  padding: const pw.EdgeInsets.symmetric(vertical: 6),
+  decoration: pw.BoxDecoration(
+    border: pw.Border(bottom: pw.BorderSide(color: t.borderColor, width: 0.6)),
+  ),
+  child: pw.Row(
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      pw.Container(
+        width: 28,
+        height: 18,
+        alignment: pw.Alignment.center,
+        decoration: pw.BoxDecoration(
+          color: _toothInk(t, text, blackWhite).fill,
+          border: _toothInk(t, text, blackWhite).border,
+          borderRadius: pw.BorderRadius.circular(3),
+        ),
+        child: pw.Text(
+          toothLabel(tooth, numbering),
+          style: pw.TextStyle(
+            fontSize: 9,
+            fontWeight: pw.FontWeight.bold,
+            color: _toothInk(t, text, blackWhite).text,
+          ),
+        ),
+      ),
+      pw.SizedBox(width: 10),
+      pw.Expanded(
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            if (name != null) pw.Text(name, style: t.mutedStyle),
+            pw.Text(text, style: t.bodyStyle.copyWith(lineSpacing: 2)),
+          ],
+        ),
+      ),
+      if (closeUp != null) ...[
+        pw.SizedBox(width: 10),
+        pw.ClipRRect(
+          horizontalRadius: 6,
+          verticalRadius: 6,
+          child: pw.Image(pw.MemoryImage(closeUp), width: 64, height: 64),
+        ),
+      ],
+      for (final m in more) ...[
+        pw.SizedBox(width: 6),
+        pw.Column(
+          children: [
+            pw.ClipRRect(
+              horizontalRadius: 6,
+              verticalRadius: 6,
+              child: pw.Image(pw.MemoryImage(m.png), width: 64, height: 64),
+            ),
+            pw.Text(m.from, style: t.mutedStyle),
+          ],
+        ),
+      ],
+    ],
+  ),
+);
+
+/// The findings as the patient reads them: plain words for each tooth, with
+/// the picture. Only teeth the app has plain words for are printed; the
+/// dentist's own sentences stay in the full report.
+Map<String, String> radPatientWords(RadReport r) => {
+  for (final e in r.toothFindings.entries)
+    if (RadAiKind.inText(e.value).isNotEmpty)
+      e.key: [
+        for (final k in RadAiKind.inText(e.value)) '${k.plain}.',
+        ...radDetailPlain(e.value),
+      ].join(' '),
+};
+
+/// A page for the patient, on the same letterhead.
+Future<Uint8List> buildRadPatientPdf(RadReportPdfData d) async {
+  final t = _theme(d);
+  final words = radPatientWords(d.report);
+  final teeth = words.keys.toList()
+    ..sort(
+      (a, b) => (int.tryParse(a) ?? 999).compareTo(int.tryParse(b) ?? 999),
+    );
+  final doc = pw.Document(
+    title: 'Your X-ray',
+    author: d.letterhead.doctorName,
+    creator: 'CruDoc',
+  );
+  final care = [
+    for (final n in teeth)
+      if (radToothState(RadAiKind.inText(d.report.toothFindings[n]!)) ==
+          ToothState.needsCare)
+        n,
+  ];
+  String name(String n) {
+    final s = DentalChart.name(n);
+    return '${s[0].toUpperCase()}${s.substring(1)}';
+  }
+
+  List<pw.Widget> part(String title, Iterable<String> list) => [
+    if (list.isNotEmpty) ...[
+      _heading(t, title),
+      for (final n in list)
+        _toothRow(
+          t,
+          n,
+          words[n]!,
+          // One picture each for the patient.
+          d.closeUps[n] ?? d.moreCloseUps[n]?.firstOrNull?.png,
+          d.numbering,
+          name: name(n),
+          blackWhite: d.blackWhite,
+        ),
+    ],
+  ];
+  doc.addPage(
+    pw.MultiPage(
+      pageTheme: pw.PageTheme(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(36, 32, 36, 34),
+        theme: await _fonts(),
+      ),
+      header: (ctx) => ctx.pageNumber == 1
+          ? _letterhead(d, t, title: 'YOUR X-RAY')
+          : pw.SizedBox(),
+      footer: (ctx) => pw.Text(
+        'Your dentist explains this page. Ask them before you decide '
+        'anything. Made with CruDoc.',
+        style: pw.TextStyle(color: t.mutedTextColor, fontSize: 7.5),
+      ),
+      build: (_) => [
+        pw.Text('Your X-ray', style: t.titleStyle),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          '${d.study.patientName}  ·  ${RadFormat.date(d.study.studyDate)}',
+          style: t.mutedStyle,
+        ),
+        pw.SizedBox(height: 12),
+        _toothStrip(t, d.report.toothFindings, d.numbering, d.blackWhite),
+        ...part('Needs care', care),
+        ...part('Other teeth', teeth.where((n) => !care.contains(n))),
+      ],
+    ),
+  );
+  return doc.save();
 }
 
 List<pw.Widget> _body(RadReportPdfData d, PdfTemplateTheme t) {
@@ -397,6 +688,7 @@ List<pw.Widget> _body(RadReportPdfData d, PdfTemplateTheme t) {
           'DRAFT: not signed, not for clinical decisions.',
           _amberText,
           _amberFill,
+          blackWhite: d.blackWhite,
         ),
       );
     case RadReportStatus.preliminary:
@@ -405,6 +697,7 @@ List<pw.Widget> _body(RadReportPdfData d, PdfTemplateTheme t) {
           'PRELIMINARY REPORT: to be confirmed by the final signed report.',
           _amberText,
           _amberFill,
+          blackWhite: d.blackWhite,
         ),
       );
     case RadReportStatus.finalised:
@@ -420,6 +713,7 @@ List<pw.Widget> _body(RadReportPdfData d, PdfTemplateTheme t) {
                   '${told.contacted.isEmpty ? '' : ' (${told.contacted})'}.',
         _redText,
         _redFill,
+        blackWhite: d.blackWhite,
       ),
     );
   }
@@ -437,6 +731,7 @@ List<pw.Widget> _body(RadReportPdfData d, PdfTemplateTheme t) {
       ].where((e) => e.isNotEmpty).join(' · '),
     ),
     ('Study date', RadFormat.date(s.studyDate)),
+    ('Also from', d.included.join('; ')),
     ('Referred by', d.referrer?.display ?? ''),
     ('Clinical question', s.clinicalQuestion.trim()),
   ].where((f) => f.$2.trim().isNotEmpty).toList();
@@ -455,7 +750,11 @@ List<pw.Widget> _body(RadReportPdfData d, PdfTemplateTheme t) {
         children: [
           for (final (label, value) in facts)
             pw.SizedBox(
-              width: label == 'Clinical question' || label == 'Study'
+              width: const {
+                'Clinical question',
+                'Study',
+                'Also from',
+              }.contains(label)
                   ? 490
                   : 150,
               child: pw.Column(
@@ -496,16 +795,20 @@ List<pw.Widget> _body(RadReportPdfData d, PdfTemplateTheme t) {
       );
     out
       ..add(_heading(t, 'Teeth'))
-      ..add(
-        _table(
-          t,
-          const ['Tooth (FDI)', 'Finding'],
-          [
-            for (final n in teeth) [n, r.toothFindings[n]!],
-          ],
-          widths: const {0: pw.FixedColumnWidth(70), 1: pw.FlexColumnWidth()},
-        ),
-      );
+      ..add(_toothStrip(t, r.toothFindings, d.numbering, d.blackWhite))
+      ..add(pw.SizedBox(height: 8))
+      ..addAll([
+        for (final n in teeth)
+          _toothRow(
+            t,
+            n,
+            r.toothFindings[n]!,
+            d.closeUps[n],
+            d.numbering,
+            blackWhite: d.blackWhite,
+            more: d.moreCloseUps[n] ?? const [],
+          ),
+      ]);
   }
 
   for (var i = 0; i < r.lesions.length; i++) {

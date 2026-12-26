@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:doctor_management_app/features/dashboard/data/providers/doctor_i
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/open_study.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/presentation/reports/dictation.dart';
@@ -94,6 +96,9 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
   List<String> _keyIds = [];
   List<String> _measureIds = [];
   Set<String> _knownKeys = {};
+
+  /// Other X-rays of the visit whose findings are in this report.
+  List<RadIncludedXray> _included = [];
 
   Timer? _timer;
   Future<void>? _inFlight;
@@ -196,6 +201,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     _lesions = [...r.lesions];
     _keyIds = [...r.keyImageIds];
     _measureIds = [...r.measurementIds];
+    _included = [...r.included];
     _knownKeys = {for (final k in s.keyImages) k.id};
     // Key images marked since the report was last saved are for it.
     if (existing != null && !existing.isSigned) {
@@ -227,6 +233,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     lesions: [..._lesions],
     keyImageIds: [..._keyIds],
     measurementIds: [..._measureIds],
+    included: [..._included],
   );
 
   /// Marks unsaved edits and restarts the autosave timer. Doesn't rebuild
@@ -503,73 +510,202 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     if (_dictating == id) focus.requestFocus();
   }
 
-  bool _hasAcceptedAiFindings(RadStudy study) {
-    for (final read in study.aiReads) {
-      final list = (read['findings'] as List?) ?? const [];
-      for (final f in list) {
-        if (f is Map && f['status'] == 'accepted') return true;
-      }
+  /// Every study the reports are read from, for the X-rays of this visit.
+  List<RadStudy> get _studies =>
+      ref.read(radStudiesProvider).value ?? const <RadStudy>[];
+
+  /// The other X-rays in the report that are still here, with their tags.
+  List<({RadStudy study, String label})> get _others => [
+    for (final x in _included)
+      for (final s in _studies)
+        if (s.id == x.studyId) (study: s, label: x.label),
+  ];
+
+  /// The report's teeth with what the images say now, the findings with no
+  /// tooth, and the bone levels of the other X-rays.
+  ({Map<String, String> teeth, List<String> general, Set<String> bone}) _found(
+    RadStudy study,
+  ) {
+    final own = radReportText(study, into: _teeth);
+    var teeth = own.teeth;
+    final general = [...own.general];
+    final bone = <String>{};
+    for (final o in _others) {
+      final more = radIncludeXray(o.study, o.label, teeth);
+      teeth = more.teeth;
+      general.addAll(more.general);
+      bone.addAll(radBoneRows(o.study, o.label).map((r) => r.id));
     }
-    return false;
+    return (teeth: teeth, general: general, bone: bone);
   }
 
-  void _addAcceptedAiFindings(RadStudy study) {
-    final toothPattern = RegExp(
-      r'\b(1[1-8]|2[1-8]|3[1-8]|4[1-8]|5[1-5]|6[1-5]|7[1-5]|8[1-5])\b',
-    );
-    final updatedTeeth = Map<String, String>.from(_teeth);
-    final generalFindings = <String>[];
+  bool _written(String line) =>
+      _sections.any((s) => s.body.text.contains(line));
 
-    for (final read in study.aiReads) {
-      final list = (read['findings'] as List?) ?? const [];
-      for (final f in list) {
-        if (f is Map && f['status'] == 'accepted') {
-          final label = (f['label'] as String? ?? '').trim();
-          if (label.isEmpty) continue;
-          final match = toothPattern.firstMatch(label);
-          if (match != null) {
-            final tooth = match.group(1)!;
-            final existing = updatedTeeth[tooth];
-            final text = '$label (AI-assisted, confirmed)';
-            if (existing != null && existing.isNotEmpty) {
-              if (!existing.contains(label)) {
-                updatedTeeth[tooth] = '$existing; $text';
-              }
-            } else {
-              updatedTeeth[tooth] = text;
-            }
-          } else {
-            generalFindings.add('$label (AI-assisted, confirmed)');
-          }
-        }
-      }
+  /// Whether the images hold findings that are not in the report yet.
+  bool _hasNewFindings(RadStudy study) {
+    final found = _found(study);
+    return !mapEquals(found.teeth, _teeth) ||
+        !found.general.every(_written) ||
+        !_measureIds.toSet().containsAll(found.bone);
+  }
+
+  /// Adds [lines] to the Findings section, leaving out what is there already.
+  void _writeFindings(List<String> lines) {
+    // Pressed twice: what is already written stays as it is.
+    final fresh = [
+      for (final g in lines)
+        if (!_written(g)) g,
+    ];
+    if (fresh.isEmpty) return;
+    var section = _sections
+        .where((s) => s.title.text.trim().toLowerCase() == 'findings')
+        .firstOrNull;
+    if (section == null) {
+      section = _Section(const RadReportSection(title: 'Findings'));
+      _sections.add(section);
     }
+    section.body.text = [
+      section.body.text.trim(),
+      ...fresh,
+    ].where((e) => e.isNotEmpty).join('\n');
+  }
 
+  /// Brings what was marked, measured or accepted on the images into the
+  /// report.
+  void _addFindings(RadStudy study) {
+    final found = _found(study);
     setState(() {
-      _teeth = updatedTeeth;
-      if (generalFindings.isNotEmpty) {
-        _Section? findingsSec;
-        for (final s in _sections) {
-          if (s.title.text.trim().toLowerCase() == 'findings') {
-            findingsSec = s;
-            break;
-          }
-        }
-        if (findingsSec == null) {
-          findingsSec = _Section(RadReportSection(title: 'Findings', body: ''));
-          _sections.add(findingsSec);
-        }
-        final existingBody = findingsSec.body.text.trim();
-        final addition = generalFindings.join('\n');
-        findingsSec.body.text = existingBody.isEmpty
-            ? addition
-            : '$existingBody\n$addition';
-      }
+      _teeth = found.teeth;
+      _writeFindings(found.general);
+      _measureIds = {..._measureIds, ...found.bone}.toList();
       _markDirty();
     });
     if (mounted) {
-      radToast(context, 'Accepted AI findings added to report');
+      radToast(context, 'Findings added to the report');
     }
+  }
+
+  void _include(RadStudy study, RadStudy other, List<RadStudy> visit) {
+    final label = radXrayLabel(
+      other,
+      [study, ...visit],
+      taken: {for (final x in _included) x.label},
+    );
+    final more = radIncludeXray(other, label, _teeth);
+    setState(() {
+      _included = [..._included, (studyId: other.id, label: label)];
+      _teeth = more.teeth;
+      _writeFindings(more.general);
+      _measureIds = {
+        ..._measureIds,
+        ...radBoneRows(other, label).map((r) => r.id),
+      }.toList();
+      _markDirty();
+    });
+  }
+
+  Future<void> _exclude(RadIncludedXray x) async {
+    final ok = await confirmDental(
+      context,
+      title: 'Take out ${x.label}?',
+      body: 'Its findings and bone levels leave this report. The X-ray stays.',
+      action: 'Take out',
+    );
+    if (!ok || !mounted) return;
+    final theirs = {
+      for (final s in _studies)
+        if (s.id == x.studyId) ...radBoneRows(s, x.label).map((r) => r.id),
+    };
+    setState(() {
+      _included = _included.where((e) => e.studyId != x.studyId).toList();
+      _teeth = radWithoutXray(_teeth, x.label);
+      for (final s in _sections) {
+        if (s.body.text.contains(radFromTag(x.label))) {
+          s.body.text = radWithoutXrayLines(s.body.text, x.label);
+        }
+      }
+      _measureIds = _measureIds.where((id) => !theirs.contains(id)).toList();
+      _markDirty();
+    });
+  }
+
+  /// The visit's other X-rays: which are in the report, and which can be.
+  Widget? _xrayBlock(CruColors c, RadStudy study) {
+    final visit = radSameVisit(study, _studies);
+    final ids = {for (final x in _included) x.studyId};
+    int count(RadStudy s) =>
+        radToothMarks(s).where((m) => m.confirmed).length;
+    final offered = [
+      for (final s in visit)
+        if (!ids.contains(s.id) &&
+            (count(s) > 0 || radBoneRows(s, '').isNotEmpty))
+          s,
+    ];
+    if (_included.isEmpty && (_locked || offered.isEmpty)) return null;
+
+    String when(RadStudy s) =>
+        '${RadFormat.date(s.studyDate)}, ${RadFormat.time(s.studyDate)}';
+    Widget row(String title, String detail, String? action, VoidCallback onTap) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: CruType.callout.tabular.tint(c.label)),
+                    Text(
+                      detail,
+                      style: CruType.caption.tabular.tint(c.label2),
+                    ),
+                  ],
+                ),
+              ),
+              if (action != null) ...[
+                const SizedBox(width: CruSpace.s12),
+                CruCapsuleButton(label: action, onPressed: onTap),
+              ],
+            ],
+          ),
+        );
+    String found(RadStudy s) {
+      final n = count(s);
+      return n == 0 ? 'Bone levels' : '$n ${n == 1 ? 'finding' : 'findings'}';
+    }
+
+    return RadBlock(
+      title: const Text('X-rays in this report'),
+      caption: _included.isEmpty
+          ? null
+          : 'Findings not marked "from" another X-ray are from this '
+                '${study.modality.short}.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final x in _included)
+            row(
+              x.label,
+              [
+                    for (final s in _studies)
+                      if (s.id == x.studyId) when(s),
+                  ].firstOrNull ??
+                  'This X-ray is no longer here',
+              _locked ? null : 'Take out',
+              () => _exclude(x),
+            ),
+          if (!_locked)
+            for (final s in offered)
+              row(
+                s.modality.label,
+                '${when(s)} · ${found(s)}',
+                'Include',
+                () => _include(study, s, visit),
+              ),
+        ],
+      ),
+    );
   }
 
   void _togglePanel() {
@@ -592,6 +728,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     final settingsAsync = ref.watch(radSettingsProvider);
     final phrases = ref.watch(radPhrasesProvider).value ?? const <RadPhrase>[];
     final referrers = ref.watch(radReferrerByIdProvider);
+    ref.watch(radStudiesProvider);
 
     // A change made elsewhere (the viewer ticking "include in report")
     // updates the two lists it can touch.
@@ -1124,8 +1261,12 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     final r = _report!;
     final locked = _locked;
     final age = _age(study);
+    final xrays = _xrayBlock(c, study);
     final included = [
-      for (final m in rows)
+      for (final m in [
+        ...rows,
+        for (final o in _others) ...radBoneRows(o.study, o.label),
+      ])
         if (_measureIds.contains(m.id)) m,
     ];
     final ceph = radCephTables(study);
@@ -1164,15 +1305,16 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
             ),
           ),
         ),
+      ?xrays,
       if (!locked || _teeth.isNotEmpty)
         RadBlock(
           title: const Text('Teeth'),
           trailing: [
-            if (!locked && _hasAcceptedAiFindings(study))
+            if (!locked && _hasNewFindings(study))
               CruCapsuleButton(
-                label: 'Add accepted AI findings',
-                icon: CruIcons.sparkle,
-                onPressed: () => _addAcceptedAiFindings(study),
+                label: 'Add findings from the images',
+                icon: CruIcons.plus,
+                onPressed: () => _addFindings(study),
               ),
           ],
           child: RadToothFindings(

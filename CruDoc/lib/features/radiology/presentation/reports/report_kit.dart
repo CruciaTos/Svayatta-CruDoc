@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/viewer/measure.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -269,6 +270,24 @@ List<({String id, String label, String value})> radMeasurementRows(RadStudy s) {
   final rows = RadMeasure.reportRows(s);
   if (radCephTables(s).isEmpty) return rows;
   return rows.where((r) => !r.id.startsWith('ceph_')).toList();
+}
+
+/// The bone level measurements of another X-ray of the visit, each saying
+/// where it came from.
+List<({String id, String label, String value})> radBoneRows(
+  RadStudy s,
+  String xray,
+) {
+  final ids = {
+    for (final list in s.annotations.values)
+      for (final a in list)
+        if (a.kind == RadAnnoKind.boneLevel) a.id,
+  };
+  return [
+    for (final r in radMeasurementRows(s))
+      if (ids.contains(r.id))
+        (id: r.id, label: '${r.label}${radFromTag(xray)}', value: r.value),
+  ];
 }
 
 // ───────────────────────────── Widgets ─────────────────────────────

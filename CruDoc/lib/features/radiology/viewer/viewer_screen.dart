@@ -9,12 +9,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart'
     show FileSource, FilesRepository;
 import 'package:doctor_management_app/features/radiology/ai/rad_ai.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_device.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_viewer_screen.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
+import 'package:doctor_management_app/features/radiology/viewer/finding_dialog.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_repository.dart';
@@ -26,9 +33,12 @@ import 'package:doctor_management_app/features/radiology/viewer/annotation_merge
 import 'package:doctor_management_app/features/radiology/viewer/annotation_painter.dart';
 import 'package:doctor_management_app/features/radiology/viewer/image_look.dart';
 import 'package:doctor_management_app/features/radiology/viewer/image_render.dart';
+import 'package:doctor_management_app/features/radiology/viewer/mark_motion.dart';
 import 'package:doctor_management_app/features/radiology/viewer/measure.dart';
 import 'package:doctor_management_app/features/radiology/viewer/save_status.dart';
 import 'package:doctor_management_app/features/radiology/viewer/side_panel.dart';
+import 'package:doctor_management_app/features/radiology/viewer_plus/ai/teeth_panel.dart'
+    show radAreaProvider;
 import 'package:doctor_management_app/features/radiology/viewer/slice_layers_panel.dart';
 import 'package:doctor_management_app/features/radiology/viewer/thumbnail_strip.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_dialogs.dart';
@@ -112,6 +122,9 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
   Timer? _saveTimer;
   bool _dirty = false;
 
+  /// Changes a save could not write, made again by the next one.
+  final _unsaved = <_Change>[];
+
   /// The annotations and calibration as last loaded or saved: the base the
   /// working copy is merged from when the study changed elsewhere.
   Map<String, List<RadAnnotation>> _savedAnnos = {};
@@ -144,6 +157,23 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
   RadLayout _layout = RadLayout.one;
   final _panes = <RadPane>[];
   int _active = 0;
+
+  /// The finding picked in the side panel.
+  String? _selectedMark;
+
+  /// The image the AI is reading; its pane shows the reading line.
+  ({String studyId, String imageId})? _aiReading;
+
+  /// How the last read of an image ended, when there is nothing on the image
+  /// to show for it; the Teeth panel says it.
+  final _aiNotes =
+      <({String studyId, String imageId}), ({String text, bool failed})>{};
+
+  /// Whether this person may write clinical records; without it they look.
+  bool _mayEdit = true;
+
+  /// A hand mark whose dialog is open, so its box stays in view.
+  RadToothMark? _draftMark;
   RadTool _tool = RadTool.select;
   RadTool _toolBeforeCalibrate = RadTool.select;
   bool _link = false;
@@ -206,7 +236,7 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
     _saveTimer?.cancel();
     _syncTimer?.cancel();
     _prefetchTimer?.cancel();
-    if (_dirty || _lookEdits.isNotEmpty) unawaited(_saveStudy((s) => s));
+    if (_dirty || _lookEdits.isNotEmpty) unawaited(_saveStudy(_asIs));
     _flushPrefs();
     for (final p in _panes) {
       p.dispose();
@@ -253,11 +283,8 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
   void select(String? id) => setState(() => _selectedId = id);
 
   @override
-  Future<void> commitDraft(
-    RadPane pane,
-    RadAnnotation draft,
-    RadTool tool,
-  ) => _commitDraftImpl(pane, draft, tool);
+  Future<void> commitDraft(RadPane pane, RadAnnotation draft, RadTool tool) =>
+      _commitDraftImpl(pane, draft, tool);
 
   @override
   void beginEdit() {
@@ -330,7 +357,13 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
     if (index == pane.frame || index < 0 || index >= pane.frames) return;
     unawaited(
       pane
-          .show(pane.studyId, pane.imageId, _cache, frame: index, keepView: true)
+          .show(
+            pane.studyId,
+            pane.imageId,
+            _cache,
+            frame: index,
+            keepView: true,
+          )
           .then((_) => _schedulePrefetch(pane)),
     );
   }
@@ -370,7 +403,7 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
 
   @override
   void startCalibration() {
-    if (!_pane.hasImage || _pane.studyId != _study?.id) return;
+    if (!_pane.hasImage || _pane.studyId != _study?.id || !_mayEdit) return;
     _setTool(RadTool.calibrate);
     radToast(context, 'Draw a line along something of known length');
   }
@@ -388,6 +421,131 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
     setState(() {
       unawaited(_show(_pane, s.id, k.imageId));
     });
+  }
+
+  @override
+  Future<void> changeStudy(
+    RadStudy Function(RadStudy s) change, {
+    String? audit,
+    String detail = '',
+  }) async {
+    final before = _study;
+    await _saveStudy(change, audit: audit, detail: detail);
+    if (!mounted) return;
+    // A new finding, or one moved to another area, is never left hidden.
+    final area = ref.read(radAreaProvider);
+    final after = _study;
+    if (area != null &&
+        before != null &&
+        after != null &&
+        radHidesNew(before, after, area)) {
+      ref.read(radAreaProvider.notifier).state = null;
+    }
+    setState(() {});
+  }
+
+  @override
+  String? get selectedMark => _selectedMark;
+
+  @override
+  ({String studyId, String imageId})? get aiReading => _aiReading;
+
+  @override
+  void setAiReading(({String studyId, String imageId})? image) {
+    if (!mounted) return;
+    setState(() {
+      _aiReading = image;
+      if (image == null) return;
+      _aiNotes.remove(image);
+      // A phone's panel covers the picture: with motion on, it makes way for
+      // the reading line and the boxes as they arrive.
+      if (cruIsPhone(context) && CruMotion.of(context) != Duration.zero) {
+        _phonePanel = false;
+      }
+    });
+  }
+
+  @override
+  void aiReadEnded(
+    ({String studyId, String imageId}) image, {
+    required String message,
+    int suggestions = 0,
+    bool failed = false,
+  }) {
+    if (!mounted) return;
+    setState(() {
+      if (failed || suggestions == 0) {
+        _aiNotes[image] = (text: message, failed: failed);
+      } else {
+        _aiNotes.remove(image);
+      }
+    });
+    if (suggestions == 0 || !cruIsPhone(context) || _phonePanel) {
+      radToast(context, message);
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showIsland(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 8),
+          persist: false,
+          action: SnackBarAction(
+            label: 'See them',
+            onPressed: () => _seeFindings(image),
+          ),
+        ),
+      );
+  }
+
+  @override
+  ({String text, bool failed})? aiNote(String studyId, String imageId) =>
+      _aiNotes[(studyId: studyId, imageId: imageId)];
+
+  /// Opens the panel on the Teeth tab, on the image that was read.
+  void _seeFindings(({String studyId, String imageId}) image) {
+    if (!mounted) return;
+    setState(() {
+      if (_pane.studyId == image.studyId && !_paneShows(_pane, image.imageId)) {
+        unawaited(_show(_pane, image.studyId, image.imageId));
+      }
+      _reading = false;
+      _phonePanel = true;
+    });
+    _setTab(RadPanelTab.teeth);
+  }
+
+  @override
+  void openMark(RadToothMark m, {bool stay = false}) {
+    final elsewhere = m.imageId.isNotEmpty && _pane.imageId != m.imageId;
+    // Again lets go of it, but not when its image has to be brought back: that
+    // is what was asked for, and on a phone a row tap always shows the image.
+    final letGo =
+        _selectedMark == m.id && !elsewhere && (stay || !cruIsPhone(context));
+    final area = ref.read(radAreaProvider);
+    if (area != null && m.finding.kind.area != area) {
+      ref.read(radAreaProvider.notifier).state = null;
+    }
+    setState(() {
+      _selectedMark = letGo ? null : m.id;
+      if (letGo) return;
+      if (elsewhere) unawaited(_show(_pane, _pane.studyId, m.imageId));
+      // On a phone the panel covers the image.
+      if (!stay) _phonePanel = false;
+    });
+  }
+
+  @override
+  void startMarking() {
+    _setTool(RadTool.finding);
+    if (cruIsPhone(context)) {
+      setState(() {
+        _phonePanel = false;
+        _phoneGroup = _PhoneGroup.tooth;
+      });
+    }
   }
 
   @override
@@ -562,13 +720,16 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
       annotations: _annotationsFor(p),
       selectedId: i == _active ? _selectedId : null,
       mmPerPx: _mmPerPxFor(p),
-      canAnnotate: p.studyId == _study?.id,
+      canAnnotate: p.studyId == _study?.id && _mayEdit,
       active: i == _active,
       showActive: _panes.length > 1,
       loupe: _loupe,
       title: _paneTitle(p),
-      aiFindings: _aiFindingsFor(p),
-      showAiMarks: ref.watch(radShowAiMarksProvider),
+      marks: _marksFor(p),
+      selectedMark: _selectedMark,
+      showMarks: ref.watch(radShowMarksProvider),
+      reading: _aiReading == (studyId: p.studyId, imageId: p.imageId),
+      numbering: ref.watch(toothNumberingProvider).value ?? ToothNumbering.fdi,
     );
   }
 
@@ -731,7 +892,8 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
           paneStudy: paneStudy,
           pane: p,
           annotations: _annotationsFor(p),
-          readOnly: !own,
+          readOnly: !own || !_mayEdit,
+          viewOnly: !_mayEdit,
           selectedId: _selectedId,
           report: report,
           mmPerPx: _mmPerPxFor(p),
@@ -748,6 +910,8 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    // The server refuses their changes, so none are offered.
+    _mayEdit = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
     final async = ref.watch(radStudyProvider(widget.studyId));
     final fresh = async.value;
     if (fresh != null) _accept(fresh);
@@ -873,7 +1037,12 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          _grid(),
+                          // Behind a phone's panel nothing moves: it could
+                          // not be seen.
+                          TickerMode(
+                            enabled: !(phone && _phonePanel && !_reading),
+                            child: _grid(),
+                          ),
                           if (s.images.isEmpty)
                             ColoredBox(
                               color: RadInk.viewport,

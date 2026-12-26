@@ -97,6 +97,26 @@ void main() {
     expect(pack.meta['kind'], 'dental');
   });
 
+  test('AI parts stay over a rebuild of the same files, not of others', () async {
+    final study = synthetic();
+    final first = await ensureCbctPack(study: study, studyDir: dir);
+    final parts = File(p.join(first.dir.path, 'parts.json'))..writeAsStringSync('{}');
+    final meta = File(p.join(first.dir.path, 'meta.json'));
+
+    // Same files, rebuilt (full.i16 went missing).
+    File(p.join(first.dir.path, 'full.i16')).deleteSync();
+    await ensureCbctPack(study: study, studyDir: dir);
+    expect(parts.existsSync(), isTrue);
+
+    // A pack made from other files.
+    final fingerprint = RegExp(r'"fingerprint":"[^"]*"');
+    meta.writeAsStringSync(
+      meta.readAsStringSync().replaceFirst(fingerprint, '"fingerprint":"old"'),
+    );
+    await ensureCbctPack(study: study, studyDir: dir);
+    expect(parts.existsSync(), isFalse);
+  });
+
   test('writes a preview volume and four posters, axial with anterior on top', () async {
     final pack = await ensureCbctPack(study: synthetic(), studyDir: dir);
     expect(cbctPackVersion, 4);

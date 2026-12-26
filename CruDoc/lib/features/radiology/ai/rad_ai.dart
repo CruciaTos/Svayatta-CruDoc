@@ -15,25 +15,20 @@ import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/utils/json_isolate.dart';
+import 'package:doctor_management_app/features/radiology/ai/finding_kinds.dart';
 import 'package:doctor_management_app/features/radiology/ai/xray_prompt.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_ai_server.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_reply.dart';
+import 'package:doctor_management_app/features/radiology/data/radiology_models.dart'
+    show RadModality;
+
+export 'package:doctor_management_app/features/radiology/ai/finding_kinds.dart';
 
 // Regulatory note: AI findings shown to clinicians may fall under India's
 // CDSCO Software-as-a-Medical-Device rules. Keep them clearly labelled as
 // suggestions that need confirmation.
 
-/// The 4 clinical findings detected by the second read.
-enum RadAiKind { caries, boneLoss, periapical, impacted }
-
-extension RadAiKindExt on RadAiKind {
-  String get label => switch (this) {
-    RadAiKind.caries => 'Caries',
-    RadAiKind.boneLoss => 'Bone loss',
-    RadAiKind.periapical => 'Periapical lesion',
-    RadAiKind.impacted => 'Impacted tooth',
-  };
-}
-
-/// One finding suggested by the AI second reader.
+/// One finding on an X-ray: suggested by the AI, or marked by the dentist.
 class RadAiFinding {
   const RadAiFinding({
     required this.id,
@@ -45,6 +40,10 @@ class RadAiFinding {
     this.status = 'pending',
     this.surface = '',
     this.boneLossMm,
+    this.chartId = '',
+    this.decayDepth = '',
+    this.boneGrade = '',
+    this.boneShape = '',
   });
 
   final String id;
@@ -57,7 +56,15 @@ class RadAiFinding {
   final String surface; // M/O/D/B/L letters or ''
   final double? boneLossMm;
 
-  bool get isPending => status == 'pending';
+  /// The tooth chart entry made from it; empty when it is not in the chart.
+  final String chartId;
+
+  /// What the dentist picked by hand, as enum names (see finding_kinds.dart);
+  /// empty when not said. A name from a newer version is kept as it is.
+  final String decayDepth, boneGrade, boneShape;
+
+  /// Waiting for the dentist (an edit alone does not accept it).
+  bool get isPending => status == 'pending' || status == 'edited';
   bool get isAccepted => status == 'accepted';
   bool get isRejected => status == 'rejected';
   bool get isEdited => status == 'edited';
@@ -72,6 +79,10 @@ class RadAiFinding {
     String? status,
     String? surface,
     double? boneLossMm,
+    String? chartId,
+    String? decayDepth,
+    String? boneGrade,
+    String? boneShape,
   }) => RadAiFinding(
     id: id ?? this.id,
     kind: kind ?? this.kind,
@@ -82,6 +93,10 @@ class RadAiFinding {
     status: status ?? this.status,
     surface: surface ?? this.surface,
     boneLossMm: boneLossMm ?? this.boneLossMm,
+    chartId: chartId ?? this.chartId,
+    decayDepth: decayDepth ?? this.decayDepth,
+    boneGrade: boneGrade ?? this.boneGrade,
+    boneShape: boneShape ?? this.boneShape,
   );
 
   Map<String, dynamic> toJson() => {
@@ -94,18 +109,17 @@ class RadAiFinding {
     'status': status,
     'surface': surface,
     'boneLossMm': boneLossMm,
+    if (chartId.isNotEmpty) 'chartId': chartId,
+    if (decayDepth.isNotEmpty) 'decayDepth': decayDepth,
+    if (boneGrade.isNotEmpty) 'boneGrade': boneGrade,
+    if (boneShape.isNotEmpty) 'boneShape': boneShape,
   };
 
+  /// A value of the wrong type is left out, never the whole finding.
   factory RadAiFinding.fromJson(Map<String, dynamic> j) {
-    RadAiKind parseKind(String k) {
-      return RadAiKind.values.firstWhere(
-        (e) => e.name == k,
-        orElse: () => RadAiKind.caries,
-      );
-    }
-
+    double? number(Object? v) => v is num ? v.toDouble() : null;
     Rect? parseBox(dynamic b) {
-      if (b is List && b.length == 4) {
+      if (b is List && b.length == 4 && b.every((v) => v is num)) {
         final n0 = (b[0] as num).toDouble().clamp(0.0, 1.0);
         final n1 = (b[1] as num).toDouble().clamp(0.0, 1.0);
         final n2 = (b[2] as num).toDouble().clamp(0.0, 1.0);
@@ -121,21 +135,31 @@ class RadAiFinding {
 
     return RadAiFinding(
       id: j['id'] as String? ?? const Uuid().v4(),
-      kind: parseKind(j['kind'] as String? ?? ''),
-      label: j['label'] as String? ?? '',
-      confidence: (j['confidence'] as num?)?.toDouble().clamp(0.0, 1.0) ?? 0.0,
+      kind: RadAiKind.fromName(j['kind']),
+      label: '${j['label'] ?? ''}',
+      confidence: number(j['confidence'])?.clamp(0.0, 1.0) ?? 0.0,
       box: parseBox(j['box']),
-      tooth: j['tooth'] as String? ?? '',
+      tooth: '${j['tooth'] ?? ''}'.trim(),
       status: j['status'] as String? ?? 'pending',
-      surface: j['surface'] as String? ?? '',
-      boneLossMm: (j['boneLossMm'] as num?)?.toDouble(),
+      surface: '${j['surface'] ?? ''}',
+      boneLossMm: number(j['boneLossMm']),
+      chartId: '${j['chartId'] ?? ''}',
+      decayDepth: '${j['decayDepth'] ?? ''}',
+      boneGrade: '${j['boneGrade'] ?? ''}',
+      boneShape: '${j['boneShape'] ?? ''}',
     );
   }
 }
 
+/// Decay depth and bone grade are the dentist's to say, never a model's.
+const _noHandDetail = {'decayDepth': '', 'boneGrade': '', 'boneShape': ''};
+
 /// Abstract contract for radiology second reading.
 abstract class RadAiProvider {
   bool get connected;
+
+  /// Which model answered last, kept with every reading.
+  String get model;
   Future<List<RadAiFinding>> secondRead(
     Uint8List pngPixelsOnly, {
     required String modality,
@@ -146,6 +170,9 @@ abstract class RadAiProvider {
 class NoAiProvider implements RadAiProvider {
   @override
   bool get connected => false;
+
+  @override
+  String get model => '';
 
   @override
   Future<List<RadAiFinding>> secondRead(
@@ -191,14 +218,15 @@ class GeminiRadAiProvider implements RadAiProvider {
   bool get connected => ApiGateway.enabled || _apiKey.isNotEmpty;
 
   @override
+  String get model => GeminiJsonClient.fallbackModel;
+
+  @override
   Future<List<RadAiFinding>> secondRead(
     Uint8List pngPixelsOnly, {
     required String modality,
   }) async {
     if (!connected) throw StateError('No AI key connected');
     if (!await AiConsent.granted) throw const AiConsentRequired();
-
-    final model = GeminiJsonClient.fallbackModel; // gemini-3.5-flash
 
     final String text;
     final uri = Uri.parse(
@@ -256,7 +284,7 @@ class GeminiRadAiProvider implements RadAiProvider {
     final parts = rawCandidates is List
         ? (rawCandidates.firstOrNull as Map?)?['content']?['parts']
         : null;
-    if (parts is! List) return [];
+    if (parts is! List) throw const FormatException('The AI gave no answer.');
 
     text = parts
         .whereType<Map>()
@@ -265,33 +293,77 @@ class GeminiRadAiProvider implements RadAiProvider {
         .whereType<String>()
         .join();
 
-    final jsonStr = GeminiJsonClient.extractJson(text);
-    final decoded = await decodeJsonInBackground(jsonStr);
-    final list = decoded is List
-        ? decoded
-        : (decoded is Map && decoded['findings'] is List
-              ? decoded['findings'] as List
-              : <dynamic>[]);
-
-    final findings = <RadAiFinding>[];
-    for (final item in list) {
-      if (item is! Map) continue;
-      try {
-        final f = RadAiFinding.fromJson(Map<String, dynamic>.from(item));
-        findings.add(f);
-        if (findings.length >= 20) break;
-      } catch (_) {}
-    }
-    return findings;
+    return [
+      for (final f in findingsInReply(text).take(20))
+        RadAiFinding.fromJson({...f, ..._noHandDetail}),
+    ];
   }
 }
 
-/// Provider for the AI second reader.
+/// Our own X-ray AI ([XrayAiServer]).
+class OwnRadAiProvider implements RadAiProvider {
+  OwnRadAiProvider({XrayAiServer? server}) : _server = server ?? XrayAiServer();
+
+  final XrayAiServer _server;
+
+  @override
+  bool get connected => true;
+
+  @override
+  String model = '';
+
+  @override
+  Future<List<RadAiFinding>> secondRead(
+    Uint8List pngPixelsOnly, {
+    required String modality,
+  }) async {
+    if (!await AiConsent.granted) throw const AiConsentRequired();
+    // The server knows the short names ("OPG", not "Panoramic (OPG)").
+    final short =
+        RadModality.values
+            .where((m) => m.label == modality)
+            .firstOrNull
+            ?.short ??
+        modality;
+    // A picture it would turn away does not leave the device.
+    final status = await _server.status();
+    if (status.findingsOff) {
+      throw const XrayAiException(501, task: 'findings');
+    }
+    final reads = status.findings?.modalities ?? const [];
+    if (reads.isNotEmpty && !reads.contains(short)) {
+      throw const XrayAiException(422, task: 'findings', code: 'modality');
+    }
+    final (name, answer) = await _server.send('findings', pngPixelsOnly, {
+      'modality': short,
+    });
+    model = name;
+    return [
+      // "other" too: the server says so, with a label, when its model is not
+      // sure enough of what a thing is to name it.
+      for (final f in findingsInReply(
+        answer,
+        kinds: {for (final k in RadAiKind.values) k.name},
+      ))
+        // Every finding waits for the dentist, whatever the server says.
+        RadAiFinding.fromJson({
+          ...f,
+          ..._noHandDetail,
+          'status': 'pending',
+          'chartId': '',
+        }),
+    ];
+  }
+}
+
+/// Provider for the AI second reader: our own X-ray AI once its address is
+/// set (XRAY_AI_URL), else what the app had before.
 final radAiProviderProvider = Provider<RadAiProvider>((ref) {
+  if (XrayAiServer.enabled) return OwnRadAiProvider();
   final key = resolveGeminiApiKey();
   if (key.isEmpty && !ApiGateway.enabled) return NoAiProvider();
   return GeminiRadAiProvider(apiKey: key);
 });
 
-/// Whether AI overlay marks are shown on the viewer.
-final radShowAiMarksProvider = StateProvider<bool>((ref) => true);
+/// Whether the findings' boxes are drawn on the image.
+final radShowMarksProvider = StateProvider<bool>((ref) => true);

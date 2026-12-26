@@ -155,9 +155,13 @@ function applySavedUi(saved, meta) {
     implants: (sp && Array.isArray(sp.implants) && sp.implants) || [],
     selected: -1,
     follow: true,
+    roots: (sp && Array.isArray(sp.roots) && sp.roots) || [],
+    airway: (sp && sp.airway && typeof sp.airway === 'object' && sp.airway) || {},
   };
+  // Anything a newer version saved in the plan is kept and saved again.
+  patch.plan = { ...sp, ...patch.plan };
   patch.teeth = restoreTeeth(saved && saved.teeth, chartMissing);
-  if (patch.tool === 'nerve' || patch.tool === 'teeth') patch.tool = 'crosshair'; // tracing is never left on between visits
+  if (['nerve', 'root', 'airway', 'teeth'].includes(patch.tool)) patch.tool = 'crosshair'; // tracing is never left on between visits
   // A look this kind of scan does not have (an older save, or the default "bone" on an MR).
   patch.view3d = { ...(patch.view3d || {}), preset: validPreset(meta, (patch.view3d && patch.view3d.preset) || state.view3d.preset) };
   if (window.innerWidth < 1100 && !(saved && saved.panelOpen !== undefined)) patch.panelOpen = false;
@@ -228,7 +232,8 @@ async function swapToFull(voxels, geo, hadPreview, onlyFull, saved, first, split
 function snapshotState() {
   const { layout, focus, panelOpen, tool, overlays, contrast, slab, view3d, plan, teeth } = state;
   const v = core.volumeId ? captureView() : { cameras: null, centre: null };
-  return { version: 1, layout, focus, panelOpen, tool, overlays, contrast: { ...contrast }, slab: { ...slab }, view3d: { ...view3d }, plan: { nerves: plan.nerves, implants: plan.implants }, teeth: { marks: teeth.marks, missing: teeth.missing, sides: teeth.sides }, cameras: v.cameras, centre: v.centre, posters: savedPosters, savedAt: new Date().toISOString() };
+  const { side, selected, follow, ...saved } = plan;
+  return { version: 1, layout, focus, panelOpen, tool, overlays, contrast: { ...contrast }, slab: { ...slab }, view3d: { ...view3d }, plan: saved, teeth: { marks: teeth.marks, missing: teeth.missing, sides: teeth.sides }, cameras: v.cameras, centre: v.centre, posters: savedPosters, savedAt: new Date().toISOString() };
 }
 
 async function put(name, body) {
@@ -239,6 +244,17 @@ async function put(name, body) {
     return false;
   }
 }
+
+// Files beside the scan, for the 3D models panel.
+export const sessionFiles = {
+  load: fetchJson,
+  put,
+  async loadBytes(name) {
+    const res = await fetch(base + name);
+    if (!res.ok) throw new Error(`Could not read ${name}.`);
+    return res.arrayBuffer();
+  },
+};
 
 async function saveState() {
   if (!sessionOpen || !core.volumeId) return false;

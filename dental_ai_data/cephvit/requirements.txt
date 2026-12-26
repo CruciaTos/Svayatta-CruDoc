@@ -1,0 +1,14 @@
+albumentations
+cryptography
+gradio
+huggingface_hub
+numpy
+opencv-python
+pandas
+pillow
+pydantic
+timm
+torch
+torchvision
+torchaudio
+tqdm

@@ -36,6 +36,10 @@ extension _RadViewerActions on _RadViewerScreenState {
   }
 
   void _setTool(RadTool t) {
+    // Marking is for those who may write clinical records.
+    if (!_mayEdit && (t == RadTool.finding || t == RadTool.boneLevel)) {
+      t = RadTool.select;
+    }
     if (t == RadTool.calibrate && _tool != RadTool.calibrate) {
       _toolBeforeCalibrate = _tool;
     }
@@ -46,6 +50,8 @@ extension _RadViewerActions on _RadViewerScreenState {
       RadTool.ellipse,
       RadTool.rect,
       RadTool.polyline,
+      RadTool.finding,
+      RadTool.boneLevel,
       RadTool.calibrate,
     };
     if (measuringTools.contains(t)) {
@@ -271,6 +277,46 @@ extension _RadViewerActions on _RadViewerScreenState {
       );
       return;
     }
+    if (tool == RadTool.finding) {
+      final px = pane.px;
+      if (px == null || a.points.length < 2) return;
+      final box = Rect.fromPoints(
+        Offset(a.points[0].x / px.width, a.points[0].y / px.height),
+        Offset(a.points[1].x / px.width, a.points[1].y / px.height),
+      ).intersect(const Rect.fromLTWH(0, 0, 1, 1));
+      if (box.width <= 0 || box.height <= 0) return;
+      final drawn = RadAiFinding(
+        id: radId('mark_'),
+        kind: RadAiKind.caries,
+        label: '',
+        confidence: 1,
+        box: box,
+        tooth: _toothNear(imageId, a),
+        status: 'accepted',
+      );
+      _set(
+        () => _draftMark = RadToothMark(
+          imageId: imageId,
+          source: RadMarkSource.hand,
+          finding: drawn.copyWith(id: kDraftMarkId),
+        ),
+      );
+      try {
+        final found = await askRadFinding(context, drawn, isNew: true);
+        if (found == null || !mounted) return;
+        // Not left picked, which would fade every other box.
+        _undo.add(_Snapshot.mark((imageId: imageId, finding: found)));
+        _redo.clear();
+        await changeStudy(
+          (s) => radWithHandMark(s, imageId, found),
+          audit: 'Marked a finding',
+          detail: '${found.tooth} ${found.kind.label}'.trim(),
+        );
+      } finally {
+        if (mounted) _set(() => _draftMark = null);
+      }
+      return;
+    }
     if (a.kind == RadAnnoKind.text) {
       final t = await askRadText(
         context,
@@ -290,11 +336,39 @@ extension _RadViewerActions on _RadViewerScreenState {
           await pickRadTooth(context, initial: _lastTooth(imageId)?.text ?? '');
       if (t == null || !mounted) return;
       a = a.copyWith(text: t);
+    } else if (a.kind == RadAnnoKind.boneLevel) {
+      final t = await pickRadTooth(context, initial: _toothNear(imageId, a));
+      if (!mounted) return;
+      // Closed without a tooth: the measurement still stands.
+      a = a.copyWith(text: t ?? '');
+      // What was just measured is not left out of the list.
+      if (ref.read(radAreaProvider) != RadArea.perio) {
+        ref.read(radAreaProvider.notifier).state = null;
+      }
     }
     _mutate(() {
       _annos[imageId] = [...?_annos[imageId], a];
       _selectedId = a.id;
     });
+  }
+
+  /// The numbered tooth nearest to [a] on its image; '' when no tooth is
+  /// numbered close by.
+  String _toothNear(String imageId, RadAnnotation a) {
+    var c = Offset.zero;
+    for (final p in a.points) {
+      c += Offset(p.x, p.y) / a.points.length.toDouble();
+    }
+    final width = _pane.px?.width ?? 0;
+    var best = '';
+    // Further than a tooth's width away it would be a guess.
+    var dist = width * 0.06;
+    for (final n in _annos[imageId] ?? const <RadAnnotation>[]) {
+      if (n.kind != RadAnnoKind.toothLabel || n.points.isEmpty) continue;
+      final d = (Offset(n.points.first.x, n.points.first.y) - c).distance;
+      if (d < dist) (best, dist) = (n.text, d);
+    }
+    return best;
   }
 
   void _checkZoomUpgrade() {
@@ -327,7 +401,7 @@ extension _RadViewerActions on _RadViewerScreenState {
   Future<void> _markKeyImageImpl() async {
     final s = _study;
     final p = _pane;
-    if (s == null || !p.hasImage || _busy) return;
+    if (s == null || !p.hasImage || _busy || !_mayEdit) return;
     if (p.studyId != s.id) {
       radToast(context, 'Key images come from the study being read');
       return;
@@ -353,7 +427,14 @@ extension _RadViewerActions on _RadViewerScreenState {
       );
       if (k == null || !mounted) return;
       await _saveStudy(
-        (st) => st.copyWith(keyImages: [...st.keyImages, k]),
+        // Safe to run again if the save has to be tried again.
+        (st) => st.copyWith(
+          keyImages: [
+            for (final x in st.keyImages)
+              if (x.id != k.id) x,
+            k,
+          ],
+        ),
         audit: 'Marked key image',
       );
       if (mounted) radToast(context, 'Key image saved');
@@ -562,7 +643,9 @@ extension _RadViewerActions on _RadViewerScreenState {
       final a = id == null
           ? null
           : _annotationsFor(p).where((x) => x.id == id).firstOrNull;
-      if (a == null || p.studyId != _study?.id) return KeyEventResult.ignored;
+      if (a == null || p.studyId != _study?.id || !_mayEdit) {
+        return KeyEventResult.ignored;
+      }
       deleteAnnotation(a);
       return KeyEventResult.handled;
     }

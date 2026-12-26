@@ -8,13 +8,14 @@ import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper.js';
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData.js';
 import vtkDataArray from '@kitware/vtk.js/Common/Core/DataArray.js';
 import MesherWorker from './mesher.worker.js?worker&inline';
-import { core } from './core.js';
+import { core, vp } from './core.js';
 import { state } from './state.js';
 
 const GRID = { pc: 256, tablet: 192 }; // voxels per axis of the grid a mesh is built from
 
 let worker = null;
 let lastId = 0;
+let meshRequest = 1e9; // ids of meshGrid, apart from the surface builds
 const waiting = new Map();
 const sourceIds = new WeakMap();
 let sourceCount = 0;
@@ -83,7 +84,7 @@ function makeActor(m) {
   const actor = vtkActor.newInstance();
   actor.setMapper(mapper);
   actor.setVisibility(false);
-  return { uid: `cbctMesh${++meshCount}`, actor };
+  return { uid: `cbctMesh${++meshCount}`, actor, points: m.points, polys: m.polys };
 }
 
 // Builds the meshes for `specs` ([{ iso (real units), color, opacity }]) with
@@ -103,8 +104,52 @@ export async function buildSurfaces(specs, passes) {
   meshStats.ms = res.ms;
   meshStats.grid = dims;
   meshStats.triangles = res.meshes.reduce((n, m) => n + m.polys.length / 4, 0);
-  return { key, entries: res.meshes.map(makeActor) };
+  return { key, step: Math.max(...geo.spacing), entries: res.meshes.map(makeActor) };
 }
+
+// One smoothed surface of any grid, built in the same worker (the airway).
+export async function meshGrid({ grid, dims, geo }, iso, passes) {
+  const id = ++meshRequest;
+  const res = await new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject });
+    getWorker().postMessage({ id, grid, dims, geo, isos: [iso], passes }, [grid.buffer]);
+  });
+  return res.meshes[0];
+}
+
+// The surfaces on the view, for saving: [{ points, polys, step (mm) }].
+export const surfaceMeshes = () => (shown ? shown.entries.map((e) => ({ points: e.points, polys: e.polys, step: shown.step })) : []);
+
+// ───────────────────────── Separate parts (parts.js) ─────────────────────────
+
+let parts = []; // [{ id, uid, actor }]
+
+export function setParts(list) {
+  const v = vp('threeD');
+  if (v && parts.length) v.removeActors(parts.map((e) => e.uid).filter((uid) => v.getActor(uid)));
+  dispose(parts);
+  parts = list.map((m) => {
+    const e = { id: m.id, ...makeActor(m) };
+    e.actor.setVisibility(true);
+    light(e.actor.getProperty(), m.color, 1);
+    return e;
+  });
+}
+export function placeParts(viewport) {
+  for (const e of parts) if (!viewport.getActor(e.uid)) viewport.addActor(e);
+}
+// How solid one part is, 0..1; at 0 it is not drawn at all.
+export function setPartOpacity(id, opacity) {
+  for (const e of parts) {
+    if (e.id !== id) continue;
+    e.actor.getProperty().setOpacity(opacity);
+    // While see-through only the near side is drawn, or the far side shows and
+    // the part jumps as it turns solid.
+    e.actor.getProperty().setBackfaceCulling(opacity < 1);
+    e.actor.setVisibility(opacity > 0.003);
+  }
+}
+export const partStates = () => parts.map((e) => ({ id: e.id, visible: e.actor.getVisibility(), opacity: e.actor.getProperty().getOpacity() }));
 
 function dispose(entries) {
   for (const { actor } of entries) {
@@ -142,7 +187,7 @@ export function keepPlaced(viewport) {
   for (const e of shown.entries) if (!viewport.getActor(e.uid)) viewport.addActor(e);
 }
 
-export const surfaceActors = () => (shown ? shown.entries.map((e) => e.actor) : []);
+export const surfaceActors = () => [...(shown ? shown.entries : []), ...parts].map((e) => e.actor);
 
 // Colour, opacity and lighting; `visible` false hides every mesh.
 export function styleSurfaces(specs, visible) {
@@ -152,13 +197,16 @@ export function styleSurfaces(specs, visible) {
     const on = !!(visible && s && s.opacity > 0.003);
     actor.setVisibility(on);
     if (!s) return;
-    const p = actor.getProperty();
-    p.setColor(...s.color);
-    p.setOpacity(Math.min(1, s.opacity));
-    p.setAmbient(0.16);
-    p.setDiffuse(0.84);
-    p.setSpecular(0.22);
-    p.setSpecularPower(22);
-    p.setInterpolationToPhong();
+    light(actor.getProperty(), s.color, Math.min(1, s.opacity));
   });
+}
+
+function light(p, color, opacity) {
+  p.setColor(...color);
+  p.setOpacity(opacity);
+  p.setAmbient(0.16);
+  p.setDiffuse(0.84);
+  p.setSpecular(0.22);
+  p.setSpecularPower(22);
+  p.setInterpolationToPhong();
 }

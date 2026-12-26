@@ -1,12 +1,17 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:printing/printing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
@@ -14,21 +19,104 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/denta
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
+import 'package:doctor_management_app/features/radiology/viewer/annotation_painter.dart';
+import 'package:doctor_management_app/features/radiology/viewer_plus/plus_canvas.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/presentation/reports/report_kit.dart';
 import 'package:doctor_management_app/features/radiology/presentation/reports/report_pdf.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// "Radiology report - Asha Patil - 2026-09-24.pdf" (safe on Windows).
-String radReportFileName(RadStudy s) {
+String radReportFileName(
+  RadStudy s, {
+  String what = 'Radiology report',
+  String type = 'pdf',
+}) {
   final d = s.studyDate;
   final date =
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   final name = s.patientName.trim().isEmpty ? 'Patient' : s.patientName.trim();
-  return 'Radiology report - $name - $date.pdf'.replaceAll(
+  return '$what - $name - $date.$type'.replaceAll(
     RegExp(r'[<>:"/\\|?*\x00-\x1F]'),
     '-',
   );
+}
+
+/// A close-up of the image for each of [teeth] that has a box on it, with the
+/// box drawn. A picture that can't be read is left out.
+Future<Map<String, Uint8List>> radToothCloseUps(
+  RadiologyController rad,
+  RadStudy study,
+  Set<String> teeth,
+) async {
+  final byImage = <String, Map<String, Rect>>{};
+  final done = <String>{};
+  for (final m in radToothMarks(study)) {
+    final box = m.finding.box;
+    if (!m.confirmed || box == null || !teeth.contains(m.tooth)) continue;
+    if (done.add(m.tooth)) (byImage[m.imageId] ??= {})[m.tooth] = box;
+  }
+  final out = <String, Uint8List>{};
+  for (final e in byImage.entries) {
+    try {
+      final px = await plusLoadPixels(rad, study, e.key);
+      final (center, width) = px.defaultWindow;
+      final image = await (await PlusRaster.of(px)).render(center, width);
+      try {
+        for (final t in e.value.entries) {
+          out[t.key] = await radCloseUpPng(image, t.value);
+        }
+      } finally {
+        image.dispose();
+      }
+    } catch (_) {
+      // The words stand without the picture.
+    }
+  }
+  return out;
+}
+
+/// [box] (parts of [image]) with some room around it, as a square PNG.
+Future<Uint8List> radCloseUpPng(ui.Image image, Rect box) {
+  const side = 320.0;
+  final from = radCloseUp(
+    box,
+    Size(image.width.toDouble(), image.height.toDouble()),
+  );
+  final k = side / from.longestSide;
+  return plusRenderPng(side.toInt(), side.toInt(), (canvas) {
+    canvas
+      ..drawColor(RadInk.viewport, BlendMode.src)
+      ..drawImageRect(
+        image,
+        from,
+        Offset.zero & (from.size * k),
+        Paint()..filterQuality = FilterQuality.medium,
+      )
+      ..drawRect(
+        Rect.fromLTRB(
+          (box.left * image.width - from.left) * k,
+          (box.top * image.height - from.top) * k,
+          (box.right * image.width - from.left) * k,
+          (box.bottom * image.height - from.top) * k,
+        ),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 7
+          ..color = RadInk.annotation,
+      );
+  });
+}
+
+/// How the last report was printed or saved, kept on this device.
+const kRadPrintCloseUps = 'rad.print.closeUps';
+const kRadPrintBlackWhite = 'rad.print.blackWhite';
+
+/// A picture without its colours. One that can't be read is left as it is.
+Uint8List radGreyPng(Uint8List png) {
+  final picture = img.decodePng(png);
+  return picture == null ? png : img.encodePng(img.grayscale(picture));
 }
 
 /// Gathers what the PDF prints: letterhead, the chosen measurements and
@@ -36,11 +124,14 @@ String radReportFileName(RadStudy s) {
 Future<RadReportPdfData> radCollectPdf(
   WidgetRef ref,
   RadStudy study,
-  RadReport report,
-) async {
+  RadReport report, {
+  bool closeUps = true,
+  bool blackWhite = false,
+}) async {
   final settings = await ref.read(radSettingsProvider.future);
   final identity = ref.read(doctorIdentityProvider);
   final rad = ref.read(radiologyProvider);
+  final numbering = await ref.read(toothNumberingProvider.future);
   final keys = <({String caption, Uint8List png})>[];
   for (final id in report.keyImageIds) {
     final k = study.keyImages.where((k) => k.id == id).firstOrNull;
@@ -48,13 +139,60 @@ Future<RadReportPdfData> radCollectPdf(
     try {
       final f = await rad.fileOf(study, k.pngPath);
       if (await f.exists()) {
-        keys.add((caption: k.caption, png: await f.readAsBytes()));
+        final png = await f.readAsBytes();
+        keys.add((
+          caption: k.caption,
+          png: blackWhite ? radGreyPng(png) : png,
+        ));
       }
     } catch (_) {
       // A missing picture is left out of the PDF, not a reason to fail.
     }
   }
+  Uint8List ink(Uint8List png) => blackWhite ? radGreyPng(png) : png;
+  final others = <({RadStudy study, String label})>[];
+  final xrays = <String>[];
+  if (report.included.isNotEmpty) {
+    final all = await ref.read(radStudiesProvider.future);
+    for (final x in report.included) {
+      final s = all.where((s) => s.id == x.studyId).firstOrNull;
+      if (s == null) {
+        xrays.add(x.label);
+        continue;
+      }
+      others.add((study: s, label: x.label));
+      xrays.add(
+        '${x.label}: ${RadFormat.date(s.studyDate)}, '
+        '${RadFormat.time(s.studyDate)}',
+      );
+    }
+  }
+  final pictures = <String, Uint8List>{};
+  final more = <String, List<({String from, Uint8List png})>>{};
+  if (closeUps) {
+    final own = await radToothCloseUps(
+      rad,
+      study,
+      report.toothFindings.keys.toSet(),
+    );
+    for (final e in own.entries) {
+      pictures[e.key] = ink(e.value);
+    }
+    for (final o in others) {
+      final theirs = await radToothCloseUps(rad, o.study, {
+        // Only teeth the report still says something about from it.
+        for (final e in report.toothFindings.entries)
+          if (e.value.contains(radFromTag(o.label))) e.key,
+      });
+      for (final e in theirs.entries) {
+        (more[e.key] ??= []).add((from: o.label, png: ink(e.value)));
+      }
+    }
+  }
   return RadReportPdfData(
+    included: xrays,
+    moreCloseUps: more,
+    blackWhite: blackWhite,
     study: study,
     report: report,
     referrer: ref.read(radReferrerByIdProvider)[study.referrerId],
@@ -65,32 +203,64 @@ Future<RadReportPdfData> radCollectPdf(
       profile: ref.read(doctorProfileProvider).value,
     ),
     measurements: [
-      for (final m in radMeasurementRows(study))
+      for (final m in [
+        ...radMeasurementRows(study),
+        if (report.included.isNotEmpty)
+          for (final x in report.included)
+            for (final s in ref.read(radStudiesProvider).value ?? <RadStudy>[])
+              if (s.id == x.studyId) ...radBoneRows(s, x.label),
+      ])
         if (report.measurementIds.contains(m.id))
           (label: m.label, value: m.value),
     ],
     keyImages: keys,
     ceph: radCephTables(study),
+    closeUps: pictures,
+    numbering: numbering,
   );
 }
 
 Future<Uint8List> radReportPdfBytes(
   WidgetRef ref,
   RadStudy study,
-  RadReport report,
-) async => buildRadReportPdf(await radCollectPdf(ref, study, report));
+  RadReport report, {
+  bool closeUps = true,
+  bool blackWhite = false,
+}) async => buildRadReportPdf(
+  await radCollectPdf(
+    ref,
+    study,
+    report,
+    closeUps: closeUps,
+    blackWhite: blackWhite,
+  ),
+);
 
 /// Asks where to save the PDF and saves it. Returns the path, or null if
 /// the doctor cancelled.
 Future<String?> radSavePdfAs(
   WidgetRef ref,
   RadStudy study,
-  RadReport report,
-) async {
-  final bytes = await radReportPdfBytes(ref, study, report);
+  RadReport report, {
+  bool forPatient = false,
+  bool closeUps = true,
+  bool blackWhite = false,
+}) async {
+  final data = await radCollectPdf(
+    ref,
+    study,
+    report,
+    closeUps: closeUps,
+    blackWhite: blackWhite,
+  );
+  final bytes = forPatient
+      ? await buildRadPatientPdf(data)
+      : await buildRadReportPdf(data);
   final path = await FilePicker.saveFile(
-    dialogTitle: 'Save report as PDF',
-    fileName: radReportFileName(study),
+    dialogTitle: forPatient ? 'Save patient page' : 'Save report as PDF',
+    fileName: forPatient
+        ? radReportFileName(study, what: 'Your X-ray')
+        : radReportFileName(study),
     type: FileType.custom,
     allowedExtensions: const ['pdf'],
     bytes: bytes,
@@ -103,7 +273,7 @@ Future<String?> radSavePdfAs(
   await ref
       .read(radiologyProvider)
       .log(
-        'Exported PDF',
+        forPatient ? 'Exported patient page' : 'Exported PDF',
         targetKind: 'report',
         targetId: report.id,
         detail: study.patientName,
@@ -192,7 +362,7 @@ Future<void> showRadShareDialog(
   ),
 );
 
-enum _Action { whatsApp, email, print, save }
+enum _Action { whatsApp, email, print, save, patient }
 
 class _ShareDialog extends ConsumerStatefulWidget {
   const _ShareDialog({
@@ -217,6 +387,42 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
   String? _message;
   bool _warn = false;
 
+  /// As last chosen on this device.
+  bool _closeUps = true;
+  bool _blackWhite = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadChoices());
+  }
+
+  Future<void> _loadChoices() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _closeUps = prefs.getBool(kRadPrintCloseUps) ?? true;
+      _blackWhite = prefs.getBool(kRadPrintBlackWhite) ?? false;
+    });
+  }
+
+  void _choose(String key, bool value) {
+    setState(
+      () => key == kRadPrintCloseUps ? _closeUps = value : _blackWhite = value,
+    );
+    unawaited(
+      SharedPreferences.getInstance().then((p) => p.setBool(key, value)),
+    );
+  }
+
+  Future<Uint8List> _bytes() => radReportPdfBytes(
+    ref,
+    widget.study,
+    widget.report,
+    closeUps: _closeUps,
+    blackWhite: _blackWhite,
+  );
+
   bool get _sendable => widget.report.status != RadReportStatus.draft;
 
   void _say(String text, {bool warn = false}) {
@@ -238,11 +444,7 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
         case _Action.email:
           await _send(a);
         case _Action.print:
-          final bytes = await radReportPdfBytes(
-            ref,
-            widget.study,
-            widget.report,
-          );
+          final bytes = await _bytes();
           final done = await Printing.layoutPdf(
             name: radReportFileName(widget.study),
             onLayout: (_) async => bytes,
@@ -255,8 +457,15 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
                   : 'Printed.',
             );
           }
-        case _Action.save:
-          final path = await radSavePdfAs(ref, widget.study, widget.report);
+        case _Action.save || _Action.patient:
+          final path = await radSavePdfAs(
+            ref,
+            widget.study,
+            widget.report,
+            forPatient: a == _Action.patient,
+            closeUps: _closeUps,
+            blackWhite: _blackWhite,
+          );
           if (path != null) {
             setState(() => _savedPath = path);
             _say('Saved ${p.basename(path)}.');
@@ -271,7 +480,7 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
 
   Future<void> _send(_Action a) async {
     final r = widget.referrer;
-    final bytes = await radReportPdfBytes(ref, widget.study, widget.report);
+    final bytes = await _bytes();
     final file = await _saveInStudy(ref, widget.study, bytes);
     if (!mounted) return;
     setState(() => _savedPath = file.path);
@@ -384,6 +593,25 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: CruSpace.s8),
+            child: Column(
+              children: [
+                if (widget.report.toothFindings.isNotEmpty)
+                  CruSwitchRow(
+                    title: 'Close-up pictures',
+                    value: _closeUps,
+                    onChanged: (v) => _choose(kRadPrintCloseUps, v),
+                  ),
+                CruSwitchRow(
+                  title: 'Black and white',
+                  value: _blackWhite,
+                  onChanged: (v) => _choose(kRadPrintBlackWhite, v),
+                ),
+              ],
+            ),
+          ),
+          const CruSeparator(),
           _row(
             icon: CruIcons.whatsapp,
             title: 'WhatsApp',
@@ -429,6 +657,19 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
             body: 'Choose where to keep a copy.',
             action: _capsule('Save', _Action.save),
           ),
+          if (radPatientWords(widget.report).isNotEmpty) ...[
+            const CruSeparator(
+              indent: CruSpace.s8 + CruSize.iconTile + CruSpace.s12,
+            ),
+            _row(
+              icon: CruIcons.patients,
+              title: 'Page for the patient',
+              body:
+                  notYet ??
+                  'Each tooth in simple words, with its picture. No measurements.',
+              action: _capsule('Save', _Action.patient, enabled: _sendable),
+            ),
+          ],
           const CruSeparator(
             indent: CruSpace.s8 + CruSize.iconTile + CruSpace.s12,
           ),

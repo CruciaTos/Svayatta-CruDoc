@@ -26,6 +26,9 @@ abstract final class RadInk {
   static const annotation = Color(0xFFFFD166);
   static const selected = Color(0xFFFFFFFF);
 
+  /// Boxes the AI drew: a violet light enough to read on film.
+  static const ai = Color(0xFFA78BFA);
+
   /// The calibration ruler while it is drawn.
   static const calibrate = Color(0xFF7FDBFF);
   static const handleFill = Color(0xFFFFFFFF);
@@ -187,6 +190,28 @@ class RadAnnotationPainter {
           labelAt =
               pts[1] + Offset(math.cos(mid), math.sin(mid)) * (r + 10 * k);
         }
+      case RadAnnoKind.boneLevel:
+        // The root as a line, with a mark across it at the enamel edge, the
+        // bone and the root tip.
+        if (pts.length >= 2) {
+          final root = pts.length >= 3 ? pts[2] : pts[1];
+          both((p) => canvas.drawLine(pts[0], root, p));
+          final d = root - pts[0];
+          if (d.distance > 0) {
+            final u = d / d.distance;
+            final n = Offset(-u.dy, u.dx);
+            final along =
+                (pts[1] - pts[0]).dx * u.dx + (pts[1] - pts[0]).dy * u.dy;
+            final bone = pts[0] + u * along.clamp(0.0, d.distance);
+            both(
+              (p) => canvas.drawLine(pts[0] - n * 7 * k, pts[0] + n * 7 * k, p),
+            );
+            both(
+              (p) => canvas.drawLine(bone - n * 14 * k, bone + n * 14 * k, p),
+            );
+            if (pts.length >= 3) labelAt = bone + n * 18 * k;
+          }
+        }
       case RadAnnoKind.polygon:
       case RadAnnoKind.polyline:
       case RadAnnoKind.freehand:
@@ -265,6 +290,10 @@ class RadAnnotationPainter {
       if (lines.isNotEmpty) _label(canvas, labelAt, lines, ink);
     }
   }
+
+  /// A name tag at [at], as on the measurements.
+  void tag(Canvas canvas, Offset at, List<String> lines, Color ink) =>
+      _label(canvas, at, lines, ink);
 
   void _label(Canvas canvas, Offset at, List<String> lines, Color ink) {
     final tp = TextPainter(

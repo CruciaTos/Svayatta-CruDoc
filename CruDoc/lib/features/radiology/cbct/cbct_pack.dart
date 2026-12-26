@@ -575,9 +575,23 @@ Map<String, dynamic> _build(_Job job, _Report report) {
   if (midData != null) _writeAtomic(dir.path, 'mid.i16', _bytes(midData));
   if (lod1Data != null) _writeAtomic(dir.path, 'lod1.i16', _bytes(lod1Data));
   _writeAtomic(dir.path, 'full.i16', _bytes(out));
+  _dropStaleParts(dir.path, job.fingerprint);
   _writeAtomic(dir.path, 'meta.json', utf8.encode(jsonEncode(meta)));
   report('Done', 1);
   return meta;
+}
+
+/// Parts the AI made from other files would not line up with this volume.
+void _dropStaleParts(String dir, String fingerprint) {
+  final parts = File(p.join(dir, 'parts.json'));
+  if (!parts.existsSync()) return;
+  try {
+    final old = jsonDecode(File(p.join(dir, 'meta.json')).readAsStringSync());
+    if ((old as Map)['source']['fingerprint'] == fingerprint) return;
+  } on Object {
+    // Can't tell what they were made from.
+  }
+  parts.deleteSync();
 }
 
 class _Landmarks {

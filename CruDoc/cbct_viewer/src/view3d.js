@@ -5,11 +5,11 @@ import { Enums, eventTarget } from '@cornerstonejs/core';
 import { Enums as ToolsEnums } from '@cornerstonejs/tools';
 import vtkPlane from '@kitware/vtk.js/Common/DataModel/Plane.js';
 import { core, vp, MPR, COLORS, dot, cross, sub, add, mul, norm, boxCorners, valueAt, centre } from './core.js';
-import { state, subscribe } from './state.js';
+import { bus, state, subscribe } from './state.js';
 import { svgEl } from './chrome.js';
 import { buildLook } from './presets3d.js';
 import { flyTo, cancelFlight, smoothZoom } from './motion.js';
-import { buildSurfaces, placeSurfaces, discardSurfaces, dropSurfaces, keepPlaced, styleSurfaces, surfaceActors, surfaceKey, shownKey, meshStats } from './surface.js';
+import { buildSurfaces, placeSurfaces, discardSurfaces, dropSurfaces, keepPlaced, placeParts, styleSurfaces, surfaceActors, surfaceKey, shownKey, meshStats } from './surface.js';
 
 // The kept side is the side the normal points to: keep inferior, posterior, left.
 const CUT_NORMAL = { axial: [0, 0, -1], coronal: [0, 1, 0], sagittal: [1, 0, 0] };
@@ -546,6 +546,7 @@ export function applyCut(render = true) {
 // of the view that fades away when the new picture is ready.
 export async function refresh3D({ cover = true } = {}) {
   if (!fastActor()) return;
+  placeParts(v3()); // a new volume took them off the view
   const look = buildLook(core.meta, state.view3d, solid);
   if (look.surfaces) {
     // Surfaces: the old picture stays until the meshes are built, then fades.
@@ -558,6 +559,7 @@ export async function refresh3D({ cover = true } = {}) {
       presentStill();
       if (!is3dHidden()) v3().render();
       scheduleDraw();
+      bus.emit('look');
       return;
     }
     // 'failed': draw this look by ray casting instead.
@@ -571,6 +573,7 @@ export async function refresh3D({ cover = true } = {}) {
   else presentStill();
   if (!is3dHidden()) v3().render();
   scheduleDraw();
+  bus.emit('look');
   if (overlay) fadeOutOverlay(overlay, 260);
 }
 

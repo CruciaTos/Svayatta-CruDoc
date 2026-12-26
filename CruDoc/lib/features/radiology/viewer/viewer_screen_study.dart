@@ -1,11 +1,24 @@
 part of 'viewer_screen.dart';
 
-/// Annotations and calibration at one moment (an undo step).
+/// Annotations and calibration at one moment (an undo step), or a finding
+/// marked by hand, which is kept apart from them.
 class _Snapshot {
-  const _Snapshot(this.annos, this.cal);
+  const _Snapshot(this.annos, this.cal) : mark = null;
+  const _Snapshot.mark(this.mark) : annos = const {}, cal = const {};
   final Map<String, List<RadAnnotation>> annos;
   final Map<String, double> cal;
+  final ({String imageId, RadAiFinding finding})? mark;
 }
+
+/// No change of its own: a save of the working copy.
+RadStudy _asIs(RadStudy s) => s;
+
+/// A change to the study, and its words for the audit.
+typedef _Change = ({
+  RadStudy Function(RadStudy s) apply,
+  String? audit,
+  String detail,
+});
 
 Map<String, List<RadAnnotation>> _copyOf(Map<String, List<RadAnnotation>> m) =>
     {
@@ -61,8 +74,8 @@ extension _RadViewerStudy on _RadViewerScreenState {
     if (cur == null ||
         fresh.updatedAt.millisecondsSinceEpoch >=
             cur.updatedAt.millisecondsSinceEpoch) {
-      _study = fresh;
-      _studies[fresh.id] = fresh;
+      _study = _withUnsaved(fresh);
+      _studies[fresh.id] = _study!;
     }
     // Another device's annotations show at once while nothing here is
     // waiting to save (otherwise the save merges them in).
@@ -492,6 +505,7 @@ extension _RadViewerStudy on _RadViewerScreenState {
   }
 
   void _scheduleSave() {
+    if (!_mayEdit) return;
     _dirty = true;
     _setSaveState(RadSaveState.saving);
     _saveTimer?.cancel();
@@ -501,8 +515,13 @@ extension _RadViewerStudy on _RadViewerScreenState {
   Future<void> _flush() async {
     _saveTimer?.cancel();
     if (!_dirty && _lookEdits.isEmpty) return;
-    await _saveStudy((s) => s);
+    await _saveStudy(_asIs);
   }
+
+  /// [s] with the changes still waiting to be saved, so they stay on screen.
+  /// Each may run more than once, so each must be safe to repeat.
+  RadStudy _withUnsaved(RadStudy s) =>
+      _unsaved.fold(s, (study, c) => c.apply(study));
 
   /// Saves the study with [change] applied, the working annotations and
   /// the changed looks. Saves run one at a time.
@@ -511,6 +530,8 @@ extension _RadViewerStudy on _RadViewerScreenState {
     String? audit,
     String detail = '',
   }) {
+    // The server would refuse it.
+    if (!_mayEdit) return Future.value();
     final run = _saving.then(
       (_) => _save(change, audit: audit, detail: detail),
     );
@@ -532,8 +553,15 @@ extension _RadViewerStudy on _RadViewerScreenState {
     _dirty = false;
     final looks = {..._lookEdits};
     _lookEdits.clear();
+    // What an earlier save could not write goes first.
+    final changes = <_Change>[
+      ..._unsaved,
+      if (change != _asIs) (apply: change, audit: audit, detail: detail),
+    ];
+    _unsaved.clear();
     _setSaveState(RadSaveState.saving);
     _writing = true;
+    RadStudy? merged;
     try {
       final latest = await _repo.study(mine.id) ?? mine;
       final local = _copyAnnos();
@@ -548,13 +576,22 @@ extension _RadViewerStudy on _RadViewerScreenState {
         local: cal,
         remote: latest.calibration,
       );
-      final changed = change(latest);
-      final next = changed.copyWith(
+      final changed = changes.fold(latest, (study, c) => c.apply(study));
+      final next = merged = changed.copyWith(
         annotations: annos,
         calibration: mergedCal,
         extras: radExtrasWithLooks(changed.extras, looks),
       );
-      await _ctl.saveStudy(next, auditAction: audit, detail: detail);
+      await _ctl.saveStudy(next);
+      for (final c in changes) {
+        if (c.audit == null) continue;
+        await _ctl.log(
+          c.audit!,
+          targetKind: 'study',
+          targetId: next.id,
+          detail: c.detail,
+        );
+      }
       _study = next;
       _studies[next.id] = next;
       _savedAnnos = _copyOf(annos);
@@ -584,6 +621,11 @@ extension _RadViewerStudy on _RadViewerScreenState {
       for (final e in looks.entries) {
         _lookEdits.putIfAbsent(e.key, () => e.value);
       }
+      _unsaved.insertAll(0, changes);
+      // Shown as done: asked for again (a second Accept) it would be written
+      // to the chart twice.
+      _study = merged ?? _withUnsaved(mine);
+      _studies[mine.id] = _study!;
       _dirty = true;
       _setSaveState(RadSaveState.failed);
       if (mounted) {
@@ -617,10 +659,37 @@ extension _RadViewerStudy on _RadViewerScreenState {
     }
   }
 
+  /// Takes a finding marked by hand off the image again, and off the chart if
+  /// it went there since.
+  void _unmark(({String imageId, RadAiFinding finding}) mark) {
+    final now = _study == null
+        ? null
+        : radToothMarks(
+            _study!,
+          ).where((m) => m.id == mark.finding.id).firstOrNull;
+    // Removed in the panel already: undo the step before it.
+    if (now == null) return _undoStep();
+    _redo.add(_Snapshot.mark((imageId: mark.imageId, finding: now.finding)));
+    if (now.finding.chartId.isNotEmpty) {
+      unawaited(
+        ref
+            .read(dentalRepositoryProvider)
+            .deleteToothChartEntry(now.finding.chartId),
+      );
+    }
+    unawaited(
+      changeStudy(
+        (s) => radChangeFinding(s, mark.finding.id, (_) => null),
+        audit: 'Removed a finding',
+      ),
+    );
+  }
+
   void _undoStep() {
     if (_undo.isEmpty) return;
-    _redo.add(_Snapshot(_copyAnnos(), {..._cal}));
     final s = _undo.removeLast();
+    if (s.mark case final mark?) return _unmark(mark);
+    _redo.add(_Snapshot(_copyAnnos(), {..._cal}));
     _set(() {
       _annos = s.annos;
       _cal = s.cal;
@@ -631,8 +700,23 @@ extension _RadViewerStudy on _RadViewerScreenState {
 
   void _redoStep() {
     if (_redo.isEmpty) return;
-    _undo.add(_Snapshot(_copyAnnos(), {..._cal}));
     final s = _redo.removeLast();
+    if (s.mark case final mark?) {
+      _undo.add(s);
+      // Its chart entry went with the undo.
+      unawaited(
+        changeStudy(
+          (st) => radWithHandMark(
+            st,
+            mark.imageId,
+            mark.finding.copyWith(chartId: ''),
+          ),
+          audit: 'Marked a finding',
+        ),
+      );
+      return;
+    }
+    _undo.add(_Snapshot(_copyAnnos(), {..._cal}));
     _set(() {
       _annos = s.annos;
       _cal = s.cal;
@@ -663,20 +747,24 @@ extension _RadViewerStudy on _RadViewerScreenState {
     return _studies[p.studyId]?.annotations[p.imageId] ?? const [];
   }
 
-  List<RadAiFinding> _aiFindingsFor(RadPane p) {
+  /// The findings to draw on [p]'s image.
+  List<RadToothMark> _marksFor(RadPane p) {
     final s = _studies[p.studyId] ?? (_study?.id == p.studyId ? _study : null);
     if (s == null || p.imageId.isEmpty) return const [];
-    for (final read in s.aiReads.reversed) {
-      if (read['imageId'] == p.imageId) {
-        final list = (read['findings'] as List?) ?? const [];
-        return list
-            .map(
-              (f) => RadAiFinding.fromJson(Map<String, dynamic>.from(f as Map)),
-            )
-            .toList();
-      }
-    }
-    return const [];
+    final draft = _draftMark;
+    // The area picked in the Teeth panel; it goes by the whole study.
+    final shown = radInArea(
+      radToothMarks(s).where(radShowsMark).toList(),
+      ref.watch(radAreaProvider),
+    );
+    return [
+      for (final m in shown)
+        if (m.imageId == p.imageId) m,
+      if (draft != null &&
+          draft.imageId == p.imageId &&
+          p.studyId == _study?.id)
+        draft,
+    ];
   }
 
   double? _mmPerPxFor(RadPane p) {

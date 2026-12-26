@@ -360,6 +360,24 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
 .psec .chips + .pnote, .psec .chips + .prow { margin-top: 8px; }
 .plan-implant { margin-top: 10px; display: grid; gap: 8px; }
 
+.plan-implant .chips + .pnote, .plan-implant .pnote { margin: 0; }
+.check { display: flex; gap: 6px; align-items: baseline; }
+.check + .check { margin-top: 4px; }
+.check i { width: 6px; height: 6px; flex: none; border-radius: 50%; transform: translateY(-1px); }
+.libpick, .field {
+  width: 100%; height: 28px; box-sizing: border-box; padding: 0 8px; min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--radius-small); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-chip);
+}
+.libsizes { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: start; color: var(--text2); font-variant-numeric: tabular-nums; }
+.libsizes label { line-height: 28px; }
+.mylist { margin-top: 12px; }
+.mylist summary { cursor: pointer; color: var(--text2); font-size: var(--fs-ui); }
+.mylist .field { margin-top: 8px; }
+.mylist .chips { margin-top: 8px; }
+.libsaved .prow { justify-content: space-between; }
+.awlegend { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text2); font-family: var(--font-mono); font-size: var(--fs-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.awlegend i { flex: 1; height: 4px; border-radius: 2px; }
+
 /* 3D mouth: tooth marks */
 /* in view while marking, wherever the panel is scrolled: it says what to click next */
 .psec.marking { position: sticky; top: 0; bottom: 0; z-index: 2; background: var(--panel); border-top: 1px solid var(--line); }
@@ -369,4 +387,29 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
 .teethstrip .chip.done.on { background: var(--accent-fill); }
 .teethstrip .chip.gone { text-decoration: line-through; opacity: 0.55; }
 .chip:disabled { opacity: 0.45; cursor: default; }
-.pnote.bad { color: #F2B45A; }
+.psec h3.psub { margin: 16px 0 8px; }
+.partshead { justify-content: space-between; }
+.partshead label { width: auto; }
+.partshead + .chips { margin-top: 8px; }
+.pnote.bad { color: var(--warn); }
+
+/* 3D scan AI: split into parts (parts.js) */
+.pnote.ai { color: var(--ai); white-space: pre-line; }
+.aibtn {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 32px;
+  border: 0; border-radius: var(--radius-chip); background: var(--ai-tint);
+  color: var(--ai); font-size: var(--fs-chip); font-weight: var(--fw-title);
+  transition: filter var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+.aibtn:hover:enabled { filter: brightness(1.25); }
+.aibtn:disabled { opacity: 0.55; cursor: default; }
+.aibtn[hidden], .aiwork[hidden] { display: none; }
+.aiwork { animation: aiin var(--dur) var(--ease); }
+.ailine { display: flex; justify-content: space-between; font-size: var(--fs-chip); font-variant-numeric: tabular-nums; }
+.aibar { height: 2px; margin-top: 8px; border-radius: 1px; background: var(--track); overflow: hidden; }
+.aibar i { display: block; height: 100%; background: var(--ai); transform-origin: left; transition: transform var(--dur) var(--ease); }
+/* No real number to show: a short piece travels, and only while the work runs. */
+.aiwork.busy .aibar i { width: 40%; transition: none; animation: aislide 1.2s var(--ease) infinite; }
+@keyframes aiin { from { opacity: 0; } }
+@keyframes aislide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+html.reduced .aiwork, html.reduced .aiwork.busy .aibar i { animation: none; }

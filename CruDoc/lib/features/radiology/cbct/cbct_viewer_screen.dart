@@ -10,11 +10,18 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_screen.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_snapshot.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
+import 'package:doctor_management_app/features/radiology/ai/scan_parts.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_ai_server.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_send.dart'
+    show askScanToSend;
 import 'package:doctor_management_app/features/radiology/cbct/cbct_device.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_pack.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_poster_layer.dart';
@@ -68,6 +75,42 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
   /// cannot hold both) and comes back as it was left.
   bool _away = false;
 
+  /// The split into parts that is running, and what the page shows of it.
+  ScanSplit? _split;
+  bool _asking = false;
+  Map<String, Object?> _splitShown = const {'state': 'idle'};
+  ProviderSubscription<Object?>? _ai;
+
+  /// Roles that may only look cannot change the plan or the implant list.
+  bool get _mayEdit =>
+      ref.read(clinicCanProvider(ClinicPermission.clinicalEdit));
+
+  /// The clinic's implant list, kept in the synced radiology settings.
+  static const _libraryKey = 'implantLibrary';
+
+  Future<void> _sendLibrary() async {
+    try {
+      final settings = await ref.read(radSettingsProvider.future);
+      if (!mounted) return;
+      _callPage(
+        'if (window.CbctViewer) window.CbctViewer.setLibrary?.(list);',
+        {'list': settings.viewer[_libraryKey] ?? const []},
+      );
+    } on Object catch (e) {
+      debugPrint('[cbct] implant list: $e');
+    }
+  }
+
+  Future<void> _saveLibrary(Object? list) async {
+    if (list is! List || !_mayEdit) return;
+    try {
+      await ref.read(radiologyProvider).saveViewerPrefs({_libraryKey: list});
+    } on Object catch (e) {
+      debugPrint('[cbct] implant list: $e');
+      if (mounted) radToast(context, "Couldn't save the implant list");
+    }
+  }
+
   /// Asks the page to save fresh posters and its view state (it answers within
   /// 300 ms), then leaves. System back, Esc and the page's back button all end here.
   Future<void> _leave() async {
@@ -104,6 +147,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
 
   @override
   void dispose() {
+    _split?.cancel();
     unawaited(_sub?.cancel());
     final token = _token;
     if (token != null) CbctServer.instance.revoke(token);
@@ -117,6 +161,8 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
         throw CbctPackException('This study could not be found.');
       }
       unawaited(cbctPageBackground().then((c) => _background = c));
+      // Asked early, so the answer is there when the page is opened.
+      _ai ??= ref.listenManual(xrayAiStatusProvider, (_, _) {});
       final store = ref.read(cbctStoreProvider);
       final first = await store.refresh(study);
       if (first.state != CbctPackState.ready &&
@@ -165,6 +211,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
       final reduced = MediaQuery.disableAnimationsOf(context);
       final badge = await _badge(study, dir);
       final fit = await _fitParams(study);
+      final ai3d = await _ai3d(meta);
       await _arrived;
       if (!mounted) {
         CbctServer.instance.revoke(opened.token);
@@ -187,6 +234,8 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
             'device': device.name,
             'first': hasState ? '0' : '1',
             'reduced': reduced ? '1' : '0',
+            if (!_mayEdit) 'ro': '1',
+            'ai3d': ?ai3d,
             ...fit,
           },
         );
@@ -197,6 +246,96 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
         setState(() => _error = 'The 3D viewer could not read this scan.');
       }
     }
+  }
+
+  /// Whether the page may offer "Split into parts": 'ready' when our 3D AI is
+  /// and the clinic switched it on, 'off' when only the switch is missing,
+  /// null when there is no 3D AI for this scan.
+  Future<String?> _ai3d(Map<String, dynamic> meta) async {
+    if ((meta['kind'] ?? 'dental') != 'dental') return null;
+    try {
+      final status = await ref
+          .read(xrayAiStatusProvider.future)
+          .timeout(const Duration(seconds: 3));
+      if (status?.parts == null) return null;
+      final settings = await ref.read(radSettingsProvider.future);
+      return settings.ai('cbct') ? 'ready' : 'off';
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Asks the patient, sends the scan and brings the parts into the pack
+  /// folder. Closing the viewer stops it.
+  Future<void> _splitParts() async {
+    final dir = _packDir, meta = _meta;
+    if (_split != null || _asking || dir == null || meta == null) {
+      return _tellPage(_splitShown);
+    }
+    _asking = true;
+    try {
+      final agreed = await askScanToSend(context, ref, patientId: _patientId);
+      if (!mounted) return;
+      if (!agreed) return _tellPage(const {'state': 'idle'});
+      final split = _split = ref.read(scanSplitProvider)(dir, meta);
+      var last = '';
+      await split.run((stage, sent) {
+        final percent = sent == null ? null : (sent * 100).floor();
+        if (last == '${stage.name} $percent') return;
+        last = '${stage.name} $percent';
+        _tellPage({
+          'state': stage.name,
+          if (sent != null) 'progress': percent! / 100,
+        });
+      });
+      if (!mounted) return;
+      _splitShown = const {'state': 'idle'};
+      _callPage('if (window.CbctViewer) window.CbctViewer.loadParts?.();');
+      unawaited(
+        ref
+            .read(radiologyProvider)
+            .log(
+              'Split 3D scan with AI',
+              targetKind: 'study',
+              targetId: widget.studyId,
+            )
+            .catchError((Object e) => debugPrint('[cbct] audit: $e')),
+      );
+    } on ScanSplitCancelled {
+      // The viewer is gone.
+    } on Object catch (e) {
+      debugPrint('[cbct] split failed: $e');
+      if (!mounted) return;
+      _tellPage({
+        'state': 'failed',
+        'text': e is XrayNotSent || e is AiConsentRequired
+            ? '$e'
+            : 'The scan could not be split. Try again.',
+      });
+    } finally {
+      _split = null;
+      _asking = false;
+    }
+  }
+
+  /// Also kept, so a page that was reloaded can be told again.
+  void _tellPage(Map<String, Object?> shown) {
+    _splitShown = shown;
+    _callPage(
+      'if (window.CbctViewer) window.CbctViewer.partsState?.(shown);',
+      {'shown': shown},
+    );
+  }
+
+  void _callPage(String body, [Map<String, dynamic> arguments = const {}]) {
+    final web = _web;
+    if (web == null) return;
+    unawaited(
+      web
+          .callAsyncJavaScript(functionBody: body, arguments: arguments)
+          .then<void>((_) {})
+          .catchError((Object e) => debugPrint('[cbct] page: $e')),
+    );
   }
 
   /// Marking teeth for the 3D mouth, for dentists who chart: `fit=1`, or `link`
@@ -309,6 +448,13 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
       case 'full':
         debugPrint('[cbct] tap->full ${_clock.elapsedMilliseconds} ms');
         _hidePosters();
+        if (_splitShown['state'] != 'idle') _tellPage(_splitShown);
+      case 'implant-library':
+        unawaited(_sendLibrary());
+      case 'implant-library-save':
+        unawaited(_saveLibrary(msg['list']));
+      case 'split-parts':
+        unawaited(_splitParts());
       case 'snapshot':
         final dir = _packDir;
         if (dir != null && mounted) {
@@ -320,6 +466,20 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
               packDir: dir,
               file: '${msg['file'] ?? ''}',
               view: '${msg['view'] ?? ''}',
+            ),
+          );
+        }
+      case 'mesh':
+        final dir = _packDir;
+        if (dir != null && mounted) {
+          unawaited(
+            saveCbctMesh(
+              context: context,
+              ref: ref,
+              studyId: widget.studyId,
+              packDir: dir,
+              file: '${msg['file'] ?? ''}',
+              what: '${msg['what'] ?? ''}',
             ),
           );
         }

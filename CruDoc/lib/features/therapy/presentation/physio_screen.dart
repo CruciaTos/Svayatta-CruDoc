@@ -17,7 +17,6 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/chart
 import 'package:doctor_management_app/features/dental/presentation/desktop/charting_screen.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
-import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
 import 'package:doctor_management_app/features/files/presentation/patient_files_card.dart';
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
@@ -165,25 +164,10 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
     final caseSheet = isHomeopath
         ? ref.watch(homeopathyCaseSheetProvider(p.id)).value
         : null;
-    final omHistory = isDentist
-        ? omHistoryOf(
-            ref
-                    .watch(
-                      patientRecordsProvider((
-                        patientId: p.id,
-                        kind: RecKind.omHistory,
-                      )),
-                    )
-                    .value ??
-                const [],
-          )
-        : null;
     final allergies = KnownAllergies.parse(
       isHomeopath
           ? caseSheet?.medicalHistory.allergies
-          // Whoever asked: the dentist's history, else the physio's check.
-          : (isDentist ? omAllergyText(omHistory) : null) ??
-                watchHealthCheck(ref, p).allergyText,
+          : watchHealthCheck(ref, p, dentist: isDentist).allergyText,
     );
 
     final allergyPill = allergies == null
@@ -395,9 +379,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             CruIcons.search,
             'Browse exercise library.',
             () => Navigator.of(context, rootNavigator: true).push(
-              CruPageRoute<void>(
-                builder: (_) => const ExerciseLibraryScreen(),
-              ),
+              CruPageRoute<void>(builder: (_) => const ExerciseLibraryScreen()),
             ),
           ).asRecord(),
           ActionTile(
@@ -458,9 +440,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             CruIcons.arrowUpRight,
             'Pain and daily function over time.',
             () => Navigator.of(context, rootNavigator: true).push(
-              CruPageRoute<void>(
-                builder: (_) => ProgressScreen(patient: p),
-              ),
+              CruPageRoute<void>(builder: (_) => ProgressScreen(patient: p)),
             ),
           ).asRecord(),
         ];

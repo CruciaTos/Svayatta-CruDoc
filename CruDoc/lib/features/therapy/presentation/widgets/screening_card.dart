@@ -114,8 +114,9 @@ class ScreeningBanner extends ConsumerWidget {
       )),
     );
     final screening = screeningOf(recs.value ?? const <DentalRecord>[]);
-    final story = firstAssessments(intake.value ?? const <DentalRecord>[])
-        .firstOrNull;
+    final story = firstAssessments(
+      intake.value ?? const <DentalRecord>[],
+    ).firstOrNull;
     final banner = physioFlagBanner(
       context,
       screening,
@@ -152,10 +153,27 @@ Future<void> showScreeningSheet(
     )).future,
   );
   if (!context.mounted) return;
+  final story = firstAssessments(
+    await ref.read(
+      patientRecordsProvider((
+        patientId: patient.id,
+        kind: RecKind.physioIntake,
+      )).future,
+    ),
+  ).firstOrNull;
+  if (!context.mounted) return;
   final existing = screeningOf(recs);
   await showPhysioForm<void>(
     context,
-    ScreeningForm(patient: patient, existing: existing),
+    ScreeningForm(
+      patient: patient,
+      existing: existing,
+      only: {
+        for (final f in physioFlagsFor(story?.places ?? const [])) f.id,
+        // An answer given before can always be changed.
+        ...existing.answers.keys,
+      },
+    ),
     tone: PhysioTone.attention,
   );
 }
@@ -172,7 +190,8 @@ class ScreeningForm extends ConsumerStatefulWidget {
   final Patient patient;
   final PhysioScreening existing;
 
-  /// The flags to ask about; the rest were answered before. Null is all.
+  /// The flags to ask about; the rest were answered before, or do not belong
+  /// to this problem. Null is all.
   final Set<String>? only;
 
   @override

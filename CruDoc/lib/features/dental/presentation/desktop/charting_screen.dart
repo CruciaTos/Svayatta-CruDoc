@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
+import 'package:doctor_management_app/features/dental/presentation/procedure_health.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -259,7 +261,8 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
               .value ??
           const [],
     );
-    final allergies = KnownAllergies.parse(omAllergyText(omHistory));
+    final health = watchHealthCheck(ref, p, dentist: true);
+    final allergies = KnownAllergies.parse(health.allergyText);
     final entries =
         ref.watch(patientToothChartProvider(p.id)).value ??
         const <ToothChartEntryModel>[];
@@ -404,6 +407,10 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
             label: 'Medical history',
             onPressed: () =>
                 showOmHistoryDialog(context, p, existing: omHistory),
+          ),
+          (
+            label: 'Health questions',
+            onPressed: () => showHealthCheck(context, ref, p, dentist: true),
           ),
           if (widget.picker != null)
             (
@@ -584,6 +591,12 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
       line: omHistory == null ? null : omCardLine(omHistory),
       allergies: allergies,
       onEdit: () => showOmHistoryDialog(context, p, existing: omHistory),
+      health: health.toReview
+          ? 'Health questions filled in, not checked yet'
+          : health.present.isNotEmpty
+          ? dentalHealthLine(health)
+          : 'Health questions',
+      onHealth: () => showHealthCheck(context, ref, p, dentist: true),
     );
 
     DoctorLetterheadConfig letterhead() =>
@@ -1324,11 +1337,17 @@ class _HistoryCard extends StatelessWidget {
     required this.line,
     required this.allergies,
     required this.onEdit,
+    required this.health,
+    required this.onHealth,
   });
 
   final String? line;
   final KnownAllergies? allergies;
   final VoidCallback onEdit;
+
+  /// Where the health questions stand; opens them.
+  final String health;
+  final VoidCallback onHealth;
 
   @override
   Widget build(BuildContext context) {
@@ -1362,6 +1381,11 @@ class _HistoryCard extends StatelessWidget {
             const SizedBox(height: CruSpace.s4),
             Text(line!, style: CruType.subhead.tint(c.label)),
           ],
+          const SizedBox(height: CruSpace.s4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: CruLink(label: health, onPressed: onHealth),
+          ),
         ],
       ),
     );

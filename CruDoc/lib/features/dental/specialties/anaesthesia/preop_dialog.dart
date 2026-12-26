@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/therapy/data/health_check.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/consent_dialog.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
-import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -209,20 +209,21 @@ class _PreopDialogState extends ConsumerState<PreopDialog> {
     } else {
       _procedure.text = 'Surgical extractions / Dental procedure';
       // Prefill patient known allergies if available
-      final omRecords = ref
-          .read(
-            patientRecordsProvider((
-              patientId: widget.patient.id,
-              kind: RecKind.omHistory,
-            )),
-          )
-          .value;
-      if (omRecords != null && omRecords.isNotEmpty) {
-        final omAllergies = omAllergyText(omRecords.firstOrNull);
-        if (omAllergies != null && omAllergies.isNotEmpty) {
-          _allergies.text = omAllergies;
-        }
-      }
+      final health = HealthCheck.of(
+        widget.patient,
+        (kind) =>
+            ref
+                .read(
+                  patientRecordsProvider((
+                    patientId: widget.patient.id,
+                    kind: kind,
+                  )),
+                )
+                .value ??
+            const [],
+        dentist: true,
+      );
+      _allergies.text = health.allergyText ?? '';
     }
   }
 

@@ -46,6 +46,7 @@ class VisitSteps extends ConsumerWidget {
     final canEdit = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
     final intake = of(RecKind.physioIntake),
         healthRecs = of(RecKind.physioHealth),
+        sentRecs = of(RecKind.healthForm),
         flags = of(RecKind.physioScreening),
         romRecs = of(RecKind.physioRom),
         neuroRecs = of(RecKind.physioNeuroScreen),
@@ -57,6 +58,7 @@ class VisitSteps extends ConsumerWidget {
     final loaded = ![
       intake,
       healthRecs,
+      sentRecs,
       flags,
       romRecs,
       neuroRecs,
@@ -119,6 +121,9 @@ class VisitSteps extends ConsumerWidget {
         health.started &&
         checked != null &&
         checked.isBefore(DateTime(n.year, n.month, n.day));
+    final unasked = screening
+        .unaskedOf(physioFlagsFor(story?.places ?? const []))
+        .length;
     final red = screening.presentOf(FlagKind.red).length;
     final yellow = screening.presentOf(FlagKind.yellow).length;
     String count(int n, String w) => '$n $w${n == 1 ? '' : 's'}';
@@ -150,28 +155,26 @@ class VisitSteps extends ConsumerWidget {
         group: 'Ask',
         title: 'Health check',
         icon: const CruIconData.glyph(PhosphorIconsRegular.heartbeat),
-        done: health.started && !ask,
-        line: !health.started
+        done: health.started && !ask && !health.toReview,
+        line: !health.started && health.present.isEmpty
             ? 'Conditions, medicines, allergies'
             : [
                 if (health.present.isNotEmpty)
                   [for (final i in health.present) health.line(i)].join(', ')
-                else if (health.unasked == 0)
-                  'Nothing to report',
+                else
+                  'No health problems',
                 if (health.medicines.isNotEmpty && !ask)
                   'Medicines: ${health.medicines}',
               ].join('. '),
-        note: !health.started
-            ? null
+        note: health.toReview
+            ? 'Filled in by the patient, not checked yet'
+            : health.form?.waiting ?? false
+            ? 'Sent to the patient'
             : ask
             ? 'Any change since ${DentalFormat.shortDate(checked)}?'
-            : health.unasked > 0
-            ? '${health.unasked} not asked'
             : null,
-        color: health.started && !ask && health.unasked > 0
-            ? c.amberText
-            : null,
-        action: ask ? 'No change' : null,
+        color: health.toReview ? c.amberText : null,
+        action: ask && !health.toReview ? 'No change' : null,
         onAction: () => confirmHealthCheck(ref, health),
         onTap: canEdit ? () => showHealthCheck(context, ref, patient) : null,
       ),
@@ -196,9 +199,7 @@ class VisitSteps extends ConsumerWidget {
             : yellow > 0
             ? c.amberText
             : null,
-        note: screening.started && screening.unanswered > 0
-            ? '${screening.unanswered} not asked'
-            : null,
+        note: screening.started && unasked > 0 ? '$unasked not asked' : null,
         color: c.amberText,
         onTap: canEdit ? () => showScreeningSheet(context, ref, patient) : null,
       ),

@@ -129,6 +129,17 @@ abstract final class RecKind {
   /// Cancer, steroids and fever are answered in `physioScreening`.
   static const physioHealth = 'physioHealth';
 
+  /// The health questions a dentist asked, the same shape as `physioHealth`
+  /// with every answer in `answers` (patientId = patient, one per patient,
+  /// updated in place). Apart from `physioHealth`, so asking one does not
+  /// make a dental patient a physio patient.
+  static const dentalHealth = 'dentalHealth';
+
+  /// Health questions sent to the patient's own page, and what they sent back
+  /// `{askedAt, at, answers: {itemId: bool}, medicines, allergies}`
+  /// (patientId = patient, one per patient, updated in place).
+  static const healthForm = 'healthForm';
+
   /// Physiotherapy first assessment, one per problem the patient came with
   /// `{problem, places, onset, since, feels, timing, worse, better, past,
   /// work, limits}` (patientId = patient).

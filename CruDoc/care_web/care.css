@@ -43,6 +43,18 @@ body[data-page=plan] #stage{visibility:hidden}
 #plan #call{margin:10px 8px 0;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--stop) 10%,var(--panel));color:var(--stop);font-size:16px}
 #plan #saved{min-height:20px;margin:10px 10px 0;font-size:14px;color:var(--soft)}
 #plan .note{margin:4px 10px 10px;font-size:13px;color:var(--soft)}
+#plan .has{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;padding:8px 10px;border-radius:14px;text-align:left;font-size:16px;line-height:1.3}
+#plan .has svg{width:26px;height:26px;padding:4px;box-sizing:border-box;flex:none;border-radius:50%;box-shadow:inset 0 0 0 2px currentColor;color:var(--soft)}
+#plan .has svg path{opacity:0}
+#plan .has[aria-pressed=true]{font-weight:600}
+#plan .has[aria-pressed=true] svg{background:var(--accent);color:#fff;box-shadow:none}
+#plan .has[aria-pressed=true] svg path{opacity:1}
+#plan .say{display:block;margin:14px 10px 0;font-size:15px;font-weight:600}
+#plan .say textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;border:0;border-radius:12px;background:var(--inset);color:inherit;font:400 16px/1.4 inherit;font-family:inherit;resize:vertical}
+#plan #post{display:block;width:calc(100% - 20px);margin:18px 10px 0;min-height:50px}
+#plan #redo{margin:0 10px 10px}
+#plan #posted{margin:8px 10px 0;font-size:14px;color:var(--soft)}
+#plan #posted:empty{display:none}
 /* how far the 3D has come; nothing to read or wait for */
 #wait{position:fixed;left:0;top:0;height:3px;width:0;background:var(--accent);z-index:21;transition:width .25s}
 #load{visibility:hidden}

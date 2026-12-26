@@ -47,6 +47,11 @@ class HomeReportSync {
       if (raw is! Map) continue;
       final id = '${raw['patientId'] ?? ''}';
       if (id.isEmpty) continue;
+      if (await _healthForm(id, raw['health']) case final r?) changed.add(r);
+      // Nothing marked yet: only their health questions came.
+      if (raw['days'] case final Map<dynamic, dynamic> d when d.isEmpty) {
+        continue;
+      }
       final sent = HomeReport.fromData(Map<String, dynamic>.from(raw));
       final old = await repo.byId(recordId(id));
       final data =
@@ -70,7 +75,48 @@ class HomeReportSync {
     if (patientId == null && result['now'] is num) {
       _since = (result['now'] as num).toInt();
     }
-    return changed.length;
+    return {for (final r in changed) r.patientId}.length;
+  }
+
+  /// One record per patient, whichever device sent the questions or brings
+  /// the answers in.
+  static String healthFormId(String patientId) => 'healthform_$patientId';
+
+  /// The health questions they sent back, when they are new here.
+  Future<DentalRecord?> _healthForm(String patientId, Object? raw) async {
+    if (raw is! Map) return null;
+    final ms = raw['at'];
+    if (ms is! num) return null;
+    final at = DateTime.fromMillisecondsSinceEpoch(ms.toInt());
+    final old = await repo.byId(healthFormId(patientId));
+    if (old?.str('at') == at.toIso8601String()) return null;
+    return healthFormRecord(patientId, old, {
+      ...?old?.data,
+      'at': at.toIso8601String(),
+      'answers': {
+        if (raw['answers'] case final Map<dynamic, dynamic> a)
+          for (final e in a.entries) '${e.key}': e.value == true,
+      },
+      'medicines': '${raw['medicines'] ?? ''}',
+      'allergies': '${raw['allergies'] ?? ''}',
+    });
+  }
+
+  static DentalRecord healthFormRecord(
+    String patientId,
+    DentalRecord? old,
+    Map<String, dynamic> data,
+  ) {
+    final now = DateTime.now();
+    return DentalRecord(
+      id: healthFormId(patientId),
+      patientId: patientId,
+      kind: RecKind.healthForm,
+      data: data,
+      recordedAt: now,
+      createdAt: old?.createdAt ?? now,
+      updatedAt: now,
+    );
   }
 }
 
@@ -114,7 +160,7 @@ Map<String, String> homeExerciseNames(Iterable<DentalRecord> given) => {
 };
 
 /// Reads the patients' answers when the app opens or comes back, and every
-/// half hour while it is open. For a clinic that gives exercises only.
+/// half hour while it is open. For physios and dentists only.
 class HomeReportWatcher extends ConsumerStatefulWidget {
   const HomeReportWatcher({super.key, required this.child});
 
@@ -167,9 +213,12 @@ class _HomeReportWatcherState extends ConsumerState<HomeReportWatcher>
     if (patient != null) DashboardActions.openPatient(context, patient);
   }
 
+  /// Physios send exercises and health questions, dentists the questions.
+  static final _senders = [isPhysiotherapyProvider, isDentistProvider];
+
   bool get _wanted =>
       ref.read(featureOnProvider(FeatureSwitch.homeReports)) &&
-      ref.read(isPhysiotherapyProvider) &&
+      _senders.any(ref.read) &&
       ref.read(clinicCanProvider(ClinicPermission.clinicalView));
 
   /// The feature switches first: this one may have been turned off or on.
@@ -194,10 +243,12 @@ class _HomeReportWatcherState extends ConsumerState<HomeReportWatcher>
   @override
   Widget build(BuildContext context) {
     // The specialty is known a moment after the app opens.
-    ref.listen(isPhysiotherapyProvider, (_, physio) {
-      if (physio) unawaited(_pull());
-    });
-    if (_last == null && ref.watch(isPhysiotherapyProvider)) {
+    for (final p in _senders) {
+      ref.listen(p, (_, on) {
+        if (on) unawaited(_pull());
+      });
+    }
+    if (_last == null && _senders.any(ref.watch)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _pull());
     }
     return widget.child;

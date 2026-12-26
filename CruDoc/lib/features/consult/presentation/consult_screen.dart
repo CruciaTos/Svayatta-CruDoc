@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/dental/presentation/procedure_health.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/models/doctor_specialty.dart';
@@ -266,12 +267,13 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           for (final kind in const [
             RecKind.physioIntake,
             RecKind.physioGoal,
-            RecKind.physioHealth,
-            RecKind.physioScreening,
+            ...HealthCheck.kinds,
           ])
             ref.refresh(
-              patientRecordsProvider((patientId: patient.id, kind: kind))
-                  .future,
+              patientRecordsProvider((
+                patientId: patient.id,
+                kind: kind,
+              )).future,
             ),
         ]);
       }
@@ -298,15 +300,11 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
       existing: k.story,
       goal: k.goal,
     ),
-    ConsultPart.health => HealthCheckForm(
-      patient: patient,
-      check: k.health,
-      groups: healthGroupsToAsk(k.health),
-    ),
+    ConsultPart.health => HealthCheckForm(patient: patient, check: k.health),
     ConsultPart.safety => ScreeningForm(
       patient: patient,
       existing: k.health.screening,
-      only: switch (unaskedFlags(k.health.screening)) {
+      only: switch (unaskedFlags(k.health.screening, k.story)) {
         final left when left.isNotEmpty => left,
         _ => null,
       },
@@ -624,20 +622,26 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
     const none = <DentalRecord>[];
     final intake = physio ? _records(RecKind.physioIntake) : none;
     final goals = physio ? _records(RecKind.physioGoal) : none;
-    final health = physio ? _records(RecKind.physioHealth) : none;
-    final flags = physio ? _records(RecKind.physioScreening) : none;
+    final dentist = !physio && ref.watch(isDentistProvider);
+    final known = {
+      for (final kind in HealthCheck.kinds)
+        kind: physio || dentist ? _records(kind) : none,
+    };
     final body = physio ? _records(RecKind.physioSession) : none;
     final plans = _records(RecKind.sessionPlan);
     if (intake == null ||
         goals == null ||
-        health == null ||
-        flags == null ||
+        known.containsValue(null) ||
         body == null ||
         plans == null) {
       return null;
     }
     final story = firstAssessments(intake).firstOrNull;
-    final check = HealthCheck.of(patient, health: health, screening: flags);
+    final check = HealthCheck.of(
+      patient,
+      (kind) => known[kind]!,
+      dentist: dentist,
+    );
     final seen = summary.value;
     final now = DateTime.now();
     return _Known(
@@ -671,11 +675,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
 
   Widget _header(CruColors c, _Known? k, {required bool tight}) {
     final allergies = KnownAllergies.parse(
-      _physio
-          ? k?.health.allergyText
-          : ref.watch(isDentistProvider)
-          ? omAllergyText(omHistoryOf(_records(RecKind.omHistory) ?? const []))
-          : null,
+      _physio || ref.watch(isDentistProvider) ? k?.health.allergyText : null,
     );
     final red = k?.health.screening.hasRed ?? false;
     final undone = !_physio && ref.watch(isDentistProvider)
@@ -725,6 +725,12 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
               ],
             ),
           ],
+          if (!tight && !_physio && ref.watch(isDentistProvider))
+            ProcedureHealth(
+              patient: patient,
+              procedure: widget.reason ?? '',
+              padding: const EdgeInsets.only(top: CruSpace.s12),
+            ),
           // They are in the chair: the best time to raise it.
           if (undone != null && !tight) ...[
             const SizedBox(height: CruSpace.s8),
@@ -911,8 +917,10 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
         PhysioLinkRow(
           label: g.label,
           line: switch (g) {
-            ConsultPart.health when k.health.started =>
-              '${k.health.unasked} not asked yet',
+            ConsultPart.health when k.health.toReview =>
+              'Filled in by the patient, not checked yet',
+            ConsultPart.health when k.health.form?.waiting ?? false =>
+              'Sent to the patient',
             _ => 'Not asked yet',
           },
           onTap: () => ask(g),
@@ -926,6 +934,21 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
             label: 'No change',
             onPressed: () => unawaited(confirmHealthCheck(ref, k.health)),
           ),
+        ),
+      if (specialty == DoctorSpecialtyType.dentist)
+        PhysioLinkRow(
+          label: 'Health questions',
+          line: k.health.toReview
+              ? 'Filled in by the patient, not checked yet'
+              : k.health.form?.waiting ?? false
+              ? 'Sent to the patient'
+              : k.health.present.isNotEmpty
+              ? dentalHealthLine(k.health)
+              : k.health.started
+              ? 'No health problems'
+              : 'Not asked yet',
+          onTap: () =>
+              unawaited(showHealthCheck(outer, ref, patient, dentist: true)),
         ),
       if (specialty == DoctorSpecialtyType.dentist)
         if (omHistoryOf(_records(RecKind.omHistory) ?? const [])

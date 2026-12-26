@@ -48,6 +48,62 @@ test('the link opens what was sent, and nothing else', async () => {
   });
 });
 
+const items = [{id: 'pacemaker', label: 'Pacemaker'}, {id: 'bp', label: 'High <b>pressure</b>'}];
+const askHealth = (over = {}, now = NOW) => send({sessionKey: undefined, date: undefined, exercises: [], treatments: [], health: items, ...over}, 'clinic1', now);
+const pulled = async (since = 0) => (await careReportsImpl({auth: {uid: 'clinic1', token: {}}, data: {clinicId: 'clinic1', since}}, NOW)).patients;
+
+test('health questions go out without a session, and the answers come back once sent', async () => {
+  const link = secret(await askHealth());
+  let page = await readCarePage(link, NOW);
+  assert.deepStrictEqual(page.sessions, []);
+  assert.deepStrictEqual(page.health, {items: [items[0], {id: 'bp', label: 'High b pressure /b'}], sent: false});
+  assert.deepStrictEqual(await pulled(), []);
+  const at = later(0.01);
+  assert.deepStrictEqual(await saveCareReport({link, health: {has: ['pacemaker', 'made-up'], medicines: 'Ecosprin <75>', allergies: ''}}, at), {ok: true, call: false});
+  page = await readCarePage(link, at);
+  assert.strictEqual(page.health.sent, true);
+  // The link can be passed on, so it never shows what was answered.
+  assert.ok(!JSON.stringify(page).includes('Ecosprin'));
+  assert.ok(!JSON.stringify([...db.store.values()]).includes('Ecosprin'));
+  assert.deepStrictEqual(await pulled(), [{patientId: 'p1', stopAt: 7, days: {},
+    health: {answers: {pacemaker: true, bp: false}, medicines: 'Ecosprin 75', allergies: '', at: at.getTime()}}]);
+  assert.deepStrictEqual(await pulled(at.getTime()), []);
+});
+
+test('a session sent later keeps the questions and answers, and asking again asks again', async () => {
+  const link = secret(await askHealth());
+  await saveCareReport({link, health: {has: [], medicines: '', allergies: ''}}, NOW);
+  assert.strictEqual(secret(await send()), link);
+  let page = await readCarePage(link, NOW);
+  assert.strictEqual(page.sessions.length, 1);
+  assert.strictEqual(page.health.sent, true);
+  assert.strictEqual((await pulled())[0].health.answers.pacemaker, false);
+  assert.strictEqual(secret(await askHealth({}, later(1))), link);
+  page = await readCarePage(link, later(1));
+  assert.strictEqual(page.sessions.length, 1);
+  assert.strictEqual(page.health.sent, false);
+});
+
+test('health answers are refused when not asked for, malformed, or switched off', async () => {
+  const link = secret(await send());
+  assert.strictEqual((await readCarePage(link, NOW)).health, undefined);
+  await refused(saveCareReport({link, health: {has: []}}, NOW), 'invalid-argument');
+  const asked = secret(await askHealth());
+  for (const health of [null, 'x', {}, {has: 'pacemaker'}]) {
+    await refused(saveCareReport({link: asked, health}, NOW), 'invalid-argument');
+  }
+  switches.homeReports = async () => false;
+  try {
+    assert.strictEqual((await readCarePage(asked, NOW)).health, undefined);
+    await refused(saveCareReport({link: asked, health: {has: []}}, NOW), 'failed-precondition');
+  } finally {
+    switches.homeReports = async () => true;
+  }
+  for (let i = 0; i < 60; i++) await saveCareReport({link: asked, health: {has: []}}, NOW);
+  await refused(saveCareReport({link: asked, health: {has: []}}, NOW), 'resource-exhausted');
+  await refused(askHealth({health: [{id: '<', label: 'x'}]}), 'invalid-argument');
+});
+
 test('switched off, the page asks nothing and takes nothing, and still opens', async () => {
   const link = secret(await send());
   switches.homeReports = async () => false;

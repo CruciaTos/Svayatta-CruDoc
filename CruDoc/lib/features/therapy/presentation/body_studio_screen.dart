@@ -373,16 +373,29 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
     _show();
   }
 
-  Future<void> _checkHealth() async {
-    if (!await showHealthCheck(context, ref, widget.patient) || !mounted) {
-      return;
-    }
+  /// Asks what nobody asked yet and treatment [t] needs to know.
+  Future<void> _checkHealth(Map<String, dynamic> t) async {
+    final id = t['id'] as String? ?? '';
+    final unasked = treatmentSafety(
+      _health,
+      id,
+      BodyPlace.ofTreatment(t),
+    ).unasked;
+    if (unasked.isEmpty) return;
+    final asked = await askHealthFor(
+      context,
+      ref,
+      widget.patient,
+      about: kSafetyTreatments[id] ?? '',
+      ids: {for (final h in unasked) h.id},
+    );
+    if (!asked || !mounted) return;
     _health = await readHealthCheck(ref, widget.patient);
     if (mounted) _body.call('safety', safetyTable(_health));
   }
 
-  /// A treatment the health check speaks against needs a reason before it is
-  /// written down.
+  /// Choosing a treatment asks what it needs to know. One the answers speak
+  /// against needs a reason before it is written down.
   Future<void> _treatments(
     BodySession s,
     List<Map<String, dynamic>> list,
@@ -391,6 +404,10 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
     final keep = <Map<String, dynamic>>[], reasons = <String, String>{};
     for (final t in list) {
       final key = treatmentKey(t);
+      if (!had.contains(key)) {
+        await _checkHealth(t);
+        if (!mounted) return;
+      }
       final safety = treatmentSafety(
         _health,
         t['id'] as String? ?? '',
@@ -489,7 +506,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
       return;
     }
     if (type == 'health') {
-      unawaited(_checkHealth());
+      unawaited(_checkHealth(list.firstOrNull ?? const {}));
       return;
     }
     final s = _session;
@@ -619,11 +636,7 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
 
     final card = widget.card;
     if (card != null) {
-      final view = BodyView(
-        key: card.viewKey,
-        controller: _body,
-        studio: true,
-      );
+      final view = BodyView(key: card.viewKey, controller: _body, studio: true);
       return _growing(context, card, phone, pad, view);
     }
 

@@ -396,9 +396,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
     final allergies = KnownAllergies.parse(
       isHomeopath
           ? caseSheet?.medicalHistory.allergies
-          : isPhysio
-          ? watchHealthCheck(ref, p).allergyText
-          : omAllergyText(omHistory),
+          // One history for the clinic, whoever asked.
+          : isPhysio || isDentist
+          ? watchHealthCheck(ref, p, dentist: isDentist).allergyText
+          : null,
     );
 
     void newVisit() => PatientActions.newVisit(context, ref, p);
@@ -1747,6 +1748,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
   String? _resolvedForId;
   String? _downloadingFileId;
   String? _pendingSavedId;
+
   /// As sharp as the poster can show and no larger: a phone's photo is
   /// several times its own screen.
   ImageProvider _forPoster(File file) {

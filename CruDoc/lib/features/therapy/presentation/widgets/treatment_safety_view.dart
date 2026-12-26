@@ -12,7 +12,7 @@ class TreatmentSafetyBox extends StatelessWidget {
 
   final TreatmentSafety safety;
 
-  /// Opens the health check, offered while something was never asked.
+  /// Asks what was never asked, offered while there is something.
   final VoidCallback? onCheck;
 
   @override
@@ -62,7 +62,7 @@ class TreatmentSafetyBox extends StatelessWidget {
               CruCapsuleButton(
                 label: 'Check',
                 kind: CruCapsuleKind.surface,
-                semanticLabel: 'Open the health check',
+                semanticLabel: 'Ask what this treatment needs',
                 onPressed: onCheck,
               ),
             ],

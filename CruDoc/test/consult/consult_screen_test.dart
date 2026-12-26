@@ -353,7 +353,9 @@ void main() {
     await w.tap('Ask the rest later');
     await w.shot('4_health');
     expect(w.records.of(RecKind.physioIntake), isEmpty);
-    await w.tap('Ask the rest later');
+    expect(find.text('Any health problems?'), findsOneWidget);
+    await w.tap('Skip for now');
+    expect(w.records.of(RecKind.physioHealth), isEmpty);
     await w.shot('5_safety');
     expect(find.text('Is it safe to treat?'), findsOneWidget);
     await w.tap('None of these');
@@ -480,7 +482,7 @@ void main() {
     await w.open(patient: _priya);
     await w.start();
     await w.tap('Ask the rest later');
-    await w.tap('Ask the rest later');
+    await w.tap('Skip for now');
     expect(find.text('Is it safe to treat?'), findsOneWidget);
     await t.tap(find.text('Yes').first);
     await w.settle(3);
@@ -492,7 +494,9 @@ void main() {
       i++
     ) {
       await w.tap(
-        find.text('None of these').evaluate().isNotEmpty
+        find.text('Any health problems?').evaluate().isNotEmpty
+            ? 'Yes, go through the list'
+            : find.text('None of these').evaluate().isNotEmpty
             ? 'None of these'
             : 'Next',
       );

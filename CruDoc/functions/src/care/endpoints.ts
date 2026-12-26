@@ -50,9 +50,13 @@ interface Exercise {
 }
 type Treatment = Record<string, unknown>;
 interface Session {date: string; exercises: Exercise[]; treatments: Treatment[]}
+/** Health questions for the patient to answer; `at` tells one sending from the next. */
+interface Ask {at: number; items: {id: string; label: string}[]}
 interface Page {
-  first: string; clinic: string; by: string; stopAt?: number; sessions: Record<string, Session>;
+  first: string; clinic: string; by: string; stopAt?: number; sessions: Record<string, Session>; health?: Ask;
 }
+/** What the patient answered. Anything they did not tick is false. */
+interface HealthAnswers {answers: Record<string, boolean>; medicines: string; allergies: string}
 /** One day, as the patient reported it. */
 interface Report {done: string[]; pain: number | null; feel: Record<string, "hard" | "easy">}
 type Reports = Record<string, Report>;
@@ -103,11 +107,17 @@ function treatments(v: unknown): Treatment[] {
   }).filter((t) => t.id && t.name && (t.area || t.at));
 }
 
+function healthItems(v: unknown): Ask["items"] {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, MAX_ITEMS).map((h) => ({id: slug(h?.id), label: plain(h?.label, 80)}))
+    .filter((h) => h.id && h.label);
+}
+
 export interface ShareResult {url: string | null}
 
 /**
- * Adds one session to the patient's page and answers with the page's link, or
- * with `stop: true` closes the page. Separate from onCall so tests can drive it.
+ * Adds one session, or health questions to answer, to the patient's page and
+ * answers with the page's link, or with `stop: true` closes the page. Separate from onCall so tests can drive it.
  */
 export async function shareCareSessionImpl(
   request: Pick<CallableRequest, "auth" | "data">,
@@ -146,9 +156,12 @@ export async function shareCareSessionImpl(
     exercises: exercises(data.exercises),
     treatments: treatments(data.treatments),
   };
-  if (!key || !date) throw new HttpsError("invalid-argument", "sessionKey and date are required.");
-  if (!session.exercises.length && !session.treatments.length) {
-    throw new HttpsError("invalid-argument", "Choose something to send.");
+  const ask = healthItems(data.health);
+  if (!ask.length) {
+    if (!key || !date) throw new HttpsError("invalid-argument", "sessionKey and date are required.");
+    if (!session.exercises.length && !session.treatments.length) {
+      throw new HttpsError("invalid-argument", "Choose something to send.");
+    }
   }
 
   const salt = await db.runTransaction(async (tx) => {
@@ -157,7 +170,8 @@ export async function shareCareSessionImpl(
     const live = old && old.doctorId === clinicId && old.expiresAt.toMillis() > now.getTime();
     const page = live ? unseal<Page>(clinicId, patientId, old.sealed) : null;
     const keep = page && live ? String(old.salt) : newSalt();
-    const sessions = {...page?.sessions, [key]: session};
+    const sessions = ask.length ? {...page?.sessions} : {...page?.sessions, [key]: session};
+    const health = ask.length ? {at: now.getTime(), items: ask} : page?.health;
     const stopAt = data.stopAt === undefined ? page?.stopAt ?? STOP_AT : whole(data.stopAt, 1, 10);
     const newest = Object.entries(sessions)
       .sort((a, b) => b[1].date.localeCompare(a[1].date)).slice(0, MAX_SESSIONS);
@@ -171,9 +185,11 @@ export async function shareCareSessionImpl(
         by: plain(data.doctorName, 80),
         stopAt,
         sessions: Object.fromEntries(newest),
+        ...(health ? {health} : {}),
       } as Page),
       // Sending again must not lose what the patient sent back.
       ...(live && old.reports ? {reports: old.reports, reportedAt: old.reportedAt} : {}),
+      ...(live && old.health ? {health: old.health, healthAt: old.healthAt} : {}),
       sentBy: uid,
       updatedAt: Timestamp.fromDate(now),
       expiresAt: Timestamp.fromMillis(now.getTime() + KEEP_DAYS * 86400000),
@@ -214,6 +230,9 @@ async function openPage(secret: unknown, now: Date): Promise<Open | null> {
 const reportsOf = (clinicId: string, patientId: string, sealed: unknown): Reports =>
   unseal<Reports>(clinicId, `${patientId}#reports`, sealed) ?? {};
 
+const healthOf = (clinicId: string, patientId: string, sealed: unknown): HealthAnswers | null =>
+  unseal<HealthAnswers>(clinicId, `${patientId}#health`, sealed);
+
 /** The clinic's date, and the days either side a phone's clock may say. */
 function daysNear(now: Date): string[] {
   return [-1, 0, 1].map((d) => localDateOf(new Date(now.getTime() + d * 86400000)));
@@ -225,17 +244,56 @@ export async function readCarePage(secret: unknown, now: Date = new Date()): Pro
   if (!open) return null;
   const {page, saved, patientId} = open;
   const reports = reportsOf(saved.doctorId, patientId, saved.reports);
+  const asks = await switches.homeReports();
   return {
     first: page.first,
     clinic: page.clinic,
     by: page.by,
     stopAt: page.stopAt ?? STOP_AT,
     // The page shows Done and the pain question only when this says so.
-    asks: await switches.homeReports(),
+    asks,
+    // The answers never go back to the page: a link can be passed on.
+    ...(asks && page.health ? {health: {
+      items: page.health.items,
+      sent: Boolean(saved.healthAt && saved.healthAt.toMillis() >= page.health.at),
+    }} : {}),
     sessions: Object.values(page.sessions).sort((a, b) => b.date.localeCompare(a.date)),
     // Only the days that can still change, so the page can show what is ticked.
     reports: Object.fromEntries(daysNear(now).filter((d) => reports[d]).map((d) => [d, reports[d]])),
   };
+}
+
+/** One more change through this link, or an error when there were too many this hour. */
+function counted(saved: DocumentData | undefined, now: Date): {hour: number; n: number} {
+  if (!saved) throw new HttpsError("not-found", "closed");
+  const hour = Math.floor(now.getTime() / 3600000);
+  const sends = saved.sends?.hour === hour ? Number(saved.sends.n) : 0;
+  if (sends >= MAX_SENDS_PER_HOUR) throw new HttpsError("resource-exhausted", "slow down");
+  return {hour, n: sends + 1};
+}
+
+/** Keeps the patient's health answers, replacing any earlier ones. */
+async function saveHealth(open: Open, body: Record<string, unknown>, now: Date): Promise<ReportResult> {
+  const {page, patientId, ref} = open;
+  const clinicId: string = open.saved.doctorId;
+  if (!page.health) throw new HttpsError("invalid-argument", "health");
+  const raw = body.health as Record<string, unknown>;
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.has)) throw new HttpsError("invalid-argument", "health");
+  const has = new Set(raw.has);
+  const answers: HealthAnswers = {
+    answers: Object.fromEntries(page.health.items.map((h) => [h.id, has.has(h.id)])),
+    medicines: plain(raw.medicines, 500),
+    allergies: plain(raw.allergies, 500),
+  };
+  await getDb().runTransaction(async (tx) => {
+    const sends = counted((await tx.get(ref)).data(), now);
+    tx.set(ref, {
+      health: seal(clinicId, `${patientId}#health`, answers),
+      healthAt: Timestamp.fromDate(now),
+      sends,
+    }, {merge: true});
+  });
+  return {ok: true, call: false};
 }
 
 export interface ReportResult {ok: boolean; call: boolean}
@@ -251,6 +309,7 @@ export async function saveCareReport(
   if (!open) return null;
   // Switched off while the page was open.
   if (!await switches.homeReports()) throw new HttpsError("failed-precondition", "off");
+  if (body?.health !== undefined) return saveHealth(open, body, now);
   const {page, patientId, ref} = open;
   const clinicId: string = open.saved.doctorId;
   const day = String(body?.day ?? "");
@@ -271,18 +330,15 @@ export async function saveCareReport(
   }
   const report: Report = {done, pain: pain as number | null, feel};
 
-  const hour = Math.floor(now.getTime() / 3600000);
   await getDb().runTransaction(async (tx) => {
     const fresh = (await tx.get(ref)).data();
-    if (!fresh) throw new HttpsError("not-found", "closed");
-    const sends = fresh.sends?.hour === hour ? Number(fresh.sends.n) : 0;
-    if (sends >= MAX_SENDS_PER_HOUR) throw new HttpsError("resource-exhausted", "slow down");
-    const reports = {...reportsOf(clinicId, patientId, fresh.reports), [day]: report};
+    const sends = counted(fresh, now);
+    const reports = {...reportsOf(clinicId, patientId, fresh?.reports), [day]: report};
     const newest = Object.entries(reports).sort((a, b) => b[0].localeCompare(a[0])).slice(0, MAX_REPORT_DAYS);
     tx.set(ref, {
       reports: seal(clinicId, `${patientId}#reports`, Object.fromEntries(newest)),
       reportedAt: Timestamp.fromDate(now),
-      sends: {hour, n: sends + 1},
+      sends,
     }, {merge: true});
   });
 
@@ -303,7 +359,9 @@ export async function saveCareReport(
   return {ok: true, call};
 }
 
-export interface PatientReports {patientId: string; stopAt: number; days: Reports}
+export interface PatientReports {
+  patientId: string; stopAt: number; days: Reports; health?: HealthAnswers & {at: number};
+}
 
 /**
  * What patients of a clinic sent back, for the app to keep in their records.
@@ -339,16 +397,18 @@ export async function careReportsImpl(
   const patients: PatientReports[] = [];
   for (const doc of docs) {
     const saved = doc.data();
-    if (!saved || saved.doctorId !== clinicId || !saved.reports) continue;
-    if (saved.reportedAt.toMillis() <= since) continue;
+    if (!saved || saved.doctorId !== clinicId || !(saved.reports || saved.health)) continue;
+    if (Math.max(saved.reportedAt?.toMillis() ?? 0, saved.healthAt?.toMillis() ?? 0) <= since) continue;
     const patient = (await db.collection("patients").doc(doc.id).get()).data();
     if (!patient || patient.isDeleted === true || patient.doctorId !== clinicId) continue;
     const mine = patient.assignedDoctorUids;
     if (scoped && Array.isArray(mine) && mine.length && !mine.includes(uid)) continue;
+    const health = healthOf(clinicId, doc.id, saved.health);
     patients.push({
       patientId: doc.id,
       stopAt: unseal<Page>(clinicId, doc.id, saved.sealed)?.stopAt ?? STOP_AT,
       days: reportsOf(clinicId, doc.id, saved.reports),
+      ...(health ? {health: {...health, at: saved.healthAt.toMillis()}} : {}),
     });
   }
   return {now: now.getTime(), patients};

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/features/dental/presentation/procedure_health.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
@@ -805,6 +806,7 @@ class _ProcedureLogDialogState extends ConsumerState<_ProcedureLogDialog> {
                     _edited();
                   },
                 ),
+                ProcedureHealth(patient: widget.patient, procedure: _name.text),
                 if (t?.isOrtho ?? false)
                   _jawRow(
                     context,
@@ -1161,6 +1163,7 @@ class _PlanItemDialogState extends ConsumerState<_PlanItemDialog> {
                     _edited();
                   },
                 ),
+                ProcedureHealth(patient: widget.patient, procedure: _name.text),
                 if (_isOrtho(_picked?.code ?? '', _name.text))
                   _jawRow(
                     context,

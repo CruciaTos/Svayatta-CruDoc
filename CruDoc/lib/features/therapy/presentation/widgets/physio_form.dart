@@ -543,6 +543,7 @@ class PhysioStep {
     this.onNext,
     this.onSkip,
     this.skip = 'Skip for now',
+    this.save = 'Save',
   });
 
   final String title;
@@ -556,6 +557,9 @@ class PhysioStep {
   /// Offers to move on without an answer.
   final VoidCallback? onSkip;
   final String skip;
+
+  /// What the button says on the last page of a sheet.
+  final String save;
 }
 
 /// A long form, one page at a time. The sheet keeps its height and the
@@ -726,37 +730,38 @@ class _PhysioStepsState extends State<PhysioSteps> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Where you are; tap to go back to any page.
-              Semantics(
-                label: 'Step ${_at + 1} of ${widget.steps.length}',
-                child: Row(
-                  children: [
-                    for (var i = 0; i < widget.steps.length; i++)
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _go(i),
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                              left: i == 0 ? 0 : CruSpace.s4,
-                              bottom: CruSpace.s20,
-                            ),
-                            child: AnimatedContainer(
-                              duration: CruMotion.of(context),
-                              curve: CruMotion.curve,
-                              height: CruSpace.s4,
-                              decoration: ShapeDecoration(
-                                color: i <= _at
-                                    ? _ToneScope.of(context)
-                                    : c.track,
-                                shape: const StadiumBorder(),
+              if (widget.steps.length > 1)
+                Semantics(
+                  label: 'Step ${_at + 1} of ${widget.steps.length}',
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < widget.steps.length; i++)
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _go(i),
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: i == 0 ? 0 : CruSpace.s4,
+                                bottom: CruSpace.s20,
+                              ),
+                              child: AnimatedContainer(
+                                duration: CruMotion.of(context),
+                                curve: CruMotion.curve,
+                                height: CruSpace.s4,
+                                decoration: ShapeDecoration(
+                                  color: i <= _at
+                                      ? _ToneScope.of(context)
+                                      : c.track,
+                                  shape: const StadiumBorder(),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               Expanded(child: _pages(step)),
               const SizedBox(height: CruSpace.s8),
               Row(
@@ -779,7 +784,7 @@ class _PhysioStepsState extends State<PhysioSteps> {
                   Expanded(
                     child: _Main(
                       label: last
-                          ? (widget.saving ? 'Saving…' : 'Save')
+                          ? (widget.saving ? 'Saving…' : step.save)
                           : step.next,
                       onPressed: last && !canSave ? null : next,
                     ),

@@ -81,7 +81,7 @@ void main() {
       final s = screening(const {});
       expect(s.started, isFalse);
       expect(s.asked, 0);
-      expect(s.unanswered, kPhysioFlags.length);
+      expect(s.unaskedOf(kPhysioFlags).length, kPhysioFlags.length);
       expect(s.hasRed, isFalse);
     });
 
@@ -97,7 +97,7 @@ void main() {
         'bladder-bowel': FlagAnswer.present,
       });
       expect(s.asked, 2);
-      expect(s.unanswered, kPhysioFlags.length - 2);
+      expect(s.unaskedOf(kPhysioFlags).length, kPhysioFlags.length - 2);
     });
 
     test('notAsked is not written to the record, so it stays small', () {
@@ -119,7 +119,7 @@ void main() {
       expect(s.hasRed, isFalse);
       expect(s.presentOf(FlagKind.red), isEmpty);
       expect(s.asked, 0);
-      expect(s.unanswered, kPhysioFlags.length);
+      expect(s.unaskedOf(kPhysioFlags).length, kPhysioFlags.length);
     });
   });
 

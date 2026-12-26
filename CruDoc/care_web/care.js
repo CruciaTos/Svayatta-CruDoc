@@ -24,14 +24,38 @@ function draw(){
  const tick=x=>`<button class="tick" data-id="${esc(x.exerciseId)}" aria-pressed="false" aria-label="${esc(x.name)}: done today">${TICK}<i>Done</i></button>`;
  const line=(s,i,x,j)=>s===now0&&asks()?`<div class="ex" data-ex="${esc(x.exerciseId)}"><div class="two">${row(i,'e',j,x.name,dose(x))}${tick(x)}</div><div class="feel" hidden role="group" aria-label="How was ${esc(x.name)}?">${[['hard','Too hard'],['easy','Too easy']].map(([v,t])=>`<button data-id="${esc(x.exerciseId)}" data-feel="${v}" aria-pressed="false">${t}</button>`).join('')}</div></div>`:row(i,'e',j,x.name,dose(x));
  const body=(s,i)=>{const e=s.exercises.map((x,j)=>line(s,i,x,j)).join(''),t=s.treatments.map((x,j)=>row(i,'t',j,x.name,place(x))).join('');return (s===now0?'<p class="stop">Stop if you feel sharp pain, dizziness, numbness or tingling.</p>':'')+e+(s===now0&&asks()?ask():'')+(t?`<h3>${e?'Treatments you had':'Treatments'}</h3>${t}`:'')};
- const [now,...old]=page.sessions,by=[page.by,page.clinic].filter(Boolean).map(esc).join(', ');
- H.innerHTML=`<header><h1>${page.first?`${esc(page.first)}, here ${now0?'are your exercises':'is your session'}`:now0?'Your exercises':'Your session'}</h1>${by?`<p>From ${by}</p>`:''}</header><section><h2>${day(now.date)}</h2>${body(now,0)}</section>${old.map((s,i)=>`<section><details${s===now0?' open':''}><summary>${day(s.date)}<small>${count(s)}</small></summary>${body(s,i+1)}</details></section>`).join('')}`;
+ const [now,...old]=page.sessions,ill=form(),by=[page.by,page.clinic].filter(Boolean).map(esc).join(', ');
+ H.innerHTML=`<header><h1>${title(now0,ill)}</h1>${by?`<p>From ${by}</p>`:''}</header>${ill}${now?`<section><h2>${day(now.date)}</h2>${body(now,0)}</section>`:''}${old.map((s,i)=>`<section><details${s===now0?' open':''}><summary>${day(s.date)}<small>${count(s)}</small></summary>${body(s,i+1)}</details></section>`).join('')}`;
  H.querySelectorAll('.go').forEach(b=>b.onclick=()=>tapped(b));
  H.querySelectorAll('.tick').forEach(b=>b.onclick=()=>{const id=b.dataset.id;mine.done=mine.done.includes(id)?mine.done.filter(x=>x!==id):[...mine.done,id];if(!mine.done.includes(id))delete mine.feel[id];said()});
  H.querySelectorAll('[data-feel]').forEach(b=>b.onclick=()=>{const{id,feel}=b.dataset;if(mine.feel[id]===feel)delete mine.feel[id];else mine.feel[id]=feel;said()});
  H.querySelectorAll('[data-pain]').forEach(b=>b.onclick=()=>{const n=+b.dataset.pain;mine.pain=mine.pain===n?null:n;said()});
  if(now0&&asks())paint();
+ if($('#health'))health();
 }
+const title=(now0,ill)=>{const n=page.first?esc(page.first)+', ':'',t=ill&&!page.health.sent?n?'a few health questions':'A few health questions':!page.sessions.length?n?'thank you':'Thank you':n?`here ${now0?'are your exercises':'is your session'}`:now0?'Your exercises':'Your session';return n+t};
+
+/* the clinic's health questions; what is ticked here stays on the phone until it is sent */
+const sick={has:new Set(),medicines:'',allergies:''};let filled=false;
+const form=()=>{const h=page.health;if(!h)return '';
+ if(h.sent)return `<section id="health"><h2>Health questions</h2><p class="stop" role="status">Sent. Your clinic will go through it with you.</p><button class="pill" id="redo">Fill in again</button></section>`;
+ return `<section id="health"><h2 id="hq">Do you have any of these?</h2><p class="stop">Tap what you have, now or in the past. Leave the rest.</p><div role="group" aria-labelledby="hq">${h.items.map(x=>`<button class="has" data-has="${esc(x.id)}" aria-pressed="${sick.has.has(x.id)}"><span>${esc(x.label)}</span>${TICK}</button>`).join('')}</div>${[['medicines','Medicines you take'],['allergies','Allergies']].map(([k,t])=>`<label class="say">${t}<textarea data-say="${k}" rows="2" maxlength="500">${esc(sick[k])}</textarea></label>`).join('')}<button class="pill main" id="post"></button><p id="posted" role="status"></p><p class="note">Only your clinic sees this. In an emergency, call 112.</p></section>`};
+function health(){
+ const word=()=>{const b=$('#post');if(b)b.textContent=sick.has.size||sick.medicines.trim()||sick.allergies.trim()?'Send to your clinic':'I have none of these'};word();
+ H.querySelectorAll('[data-has]').forEach(b=>b.onclick=()=>{const id=b.dataset.has,on=!sick.has.has(id);sick.has[on?'add':'delete'](id);b.setAttribute('aria-pressed',on);filled=true;word()});
+ H.querySelectorAll('[data-say]').forEach(t=>t.oninput=()=>{sick[t.dataset.say]=t.value;filled=true;word()});
+ if($('#redo'))$('#redo').onclick=()=>{page.health.sent=false;draw()};
+ if($('#post'))$('#post').onclick=async e=>{
+  const b=e.currentTarget,say=t=>{b.disabled=false;$('#posted').textContent=t};b.disabled=true;$('#posted').textContent='Sending';let r;
+  try{r=await fetch(REPORT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({link:location.hash.slice(1),health:{has:[...sick.has],medicines:sick.medicines,allergies:sick.allergies}})})}catch{return say('No connection. Check your internet and send again.')}
+  if(r.status===404)return message('This link is closed','Ask your clinic to send you a new one.');
+  if(r.status===403){delete page.health;return page.sessions.length?draw():message('This link is closed','Tell your clinic at your visit.')}
+  if(!r.ok)return say(r.status===429?'Too many tries. Send again in an hour.':'Not sent yet. Please try again.');
+  filled=false;page.health.sent=true;draw();$('#home').scrollTop=0;
+ };
+}
+// leaving with something ticked and not sent
+addEventListener('beforeunload',e=>{if(filled)e.preventDefault()});
 /* the server says whether the clinic takes answers now; an older one says nothing, and has nowhere to put them */
 const asks=()=>page.asks===true;
 const ask=()=>`<div id="ask" hidden><h3 id="q">How much did it hurt?</h3><div class="pain" role="group" aria-labelledby="q">${Array.from({length:11},(_,n)=>`<button data-pain="${n}" aria-pressed="false">${n}</button>`).join('')}</div><p class="ends"><span>No pain</span><span>Worst pain</span></p><p id="call" role="alert" hidden><b>Stop and call your clinic.</b> Do not do more today.</p></div><p id="saved" role="status"></p><p class="note">Your clinic can see what you mark here, but nobody watches it live. In an emergency, call 112.</p>`;
@@ -115,6 +139,6 @@ async function start(){
  let r;try{r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({link})})}catch{return message('No connection','Check your internet and try again.',true)}
  if(r.status===404)return message('This link is closed','Ask your clinic to send you a new one.');
  if(!r.ok)return message('Something went wrong','Please try again in a minute.',true);
- page=await r.json();today=localDay();mine=page.reports?.[today]??mine;draw();load3D();
+ page=await r.json();if(!page.sessions.length&&!page.health)return message('Nothing here right now','Your clinic will send you a link when there is something for you.');today=localDay();mine=page.reports?.[today]??mine;draw();if(page.sessions.length)load3D();
 }
 start();

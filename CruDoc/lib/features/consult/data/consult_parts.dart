@@ -36,31 +36,18 @@ List<ConsultPart> consultGaps({
   if (missingDetails(patient).isNotEmpty) ConsultPart.details,
   if (physio) ...[
     if (story == null) ConsultPart.story,
-    if (health == null || !health.started || health.unasked > 0)
+    // Asked once, in one tap. What a treatment needs is asked with it.
+    if (health == null || !health.started || health.toReview)
       ConsultPart.health,
-    if (unaskedFlags(health?.screening).isNotEmpty) ConsultPart.safety,
+    if (unaskedFlags(health?.screening, story).isNotEmpty) ConsultPart.safety,
   ],
 ];
 
-/// The red and yellow flags without an answer.
-Set<String> unaskedFlags(PhysioScreening? s) => {
-  for (final f in kPhysioFlags)
-    if ((s?.answerFor(f.id) ?? FlagAnswer.notAsked) == FlagAnswer.notAsked)
-      f.id,
-};
-
-/// The parts of the body with a question left. All of them once every one is
-/// answered: then the check is opened to change something.
-List<HealthGroup> healthGroupsToAsk(HealthCheck h) {
-  final left = {
-    for (final i in h.items)
-      if (h.answer(i.id) == FlagAnswer.notAsked) i.group,
-  };
-  return [
-    for (final g in HealthGroup.values)
-      if (left.isEmpty || left.contains(g)) g,
-  ];
-}
+/// The red and yellow flags without an answer that belong to this problem.
+Set<String> unaskedFlags(PhysioScreening? s, [FirstAssessment? story]) =>
+    (s ?? const PhysioScreening(answers: {}, note: '', record: null)).unaskedOf(
+      physioFlagsFor(story?.places ?? const []),
+    );
 
 /// Answers from an earlier day are asked about once more: "Any change?"
 bool healthNeedsConfirming(HealthCheck h, DateTime now) {

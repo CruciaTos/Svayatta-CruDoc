@@ -13,6 +13,7 @@ import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
+import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/core/services/local_database_service.dart';
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
@@ -510,7 +511,9 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
           ),
     ];
     untreated = _optional(() => ref.watch(untreatedProvider)) ?? const [];
-    home = homeFacts(records(RecKind.physioHomeReport) ?? const [], now);
+    if (ref.watch(featureOnProvider(FeatureSwitch.homeReports))) {
+      home = homeFacts(records(RecKind.physioHomeReport) ?? const [], now);
+    }
     procedures =
         _optional(() => ref.watch(_proceduresProvider).value) ?? const [];
     finished = [

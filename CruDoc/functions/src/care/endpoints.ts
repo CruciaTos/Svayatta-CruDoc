@@ -7,6 +7,7 @@ import {notify} from "../notify/guard";
 import {localDateOf} from "../voice/schedule";
 import {patientKekPepperSecret} from "../crypto/patientCipher";
 import {getDb} from "../whatsapp/db";
+import {switches} from "./switch";
 import {linkSecret, newSalt, seal, SECRET, secretHash, unseal} from "./vault";
 
 /**
@@ -229,6 +230,8 @@ export async function readCarePage(secret: unknown, now: Date = new Date()): Pro
     clinic: page.clinic,
     by: page.by,
     stopAt: page.stopAt ?? STOP_AT,
+    // The page shows Done and the pain question only when this says so.
+    asks: await switches.homeReports(),
     sessions: Object.values(page.sessions).sort((a, b) => b.date.localeCompare(a.date)),
     // Only the days that can still change, so the page can show what is ticked.
     reports: Object.fromEntries(daysNear(now).filter((d) => reports[d]).map((d) => [d, reports[d]])),
@@ -246,6 +249,8 @@ export async function saveCareReport(
 ): Promise<ReportResult | null> {
   const open = await openPage(body?.link, now);
   if (!open) return null;
+  // Switched off while the page was open.
+  if (!await switches.homeReports()) throw new HttpsError("failed-precondition", "off");
   const {page, patientId, ref} = open;
   const clinicId: string = open.saved.doctorId;
   const day = String(body?.day ?? "");
@@ -390,6 +395,7 @@ export const careReport = onRequest(
     } catch (err) {
       const code = err instanceof HttpsError ? err.code : "";
       if (code === "invalid-argument") res.status(400).json({error: "bad"});
+      else if (code === "failed-precondition") res.status(403).json({error: "off"});
       else if (code === "resource-exhausted") res.status(429).json({error: "slow"});
       else if (code === "not-found") res.status(404).json({error: "closed"});
       else {

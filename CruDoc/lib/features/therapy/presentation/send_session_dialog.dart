@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/services/callable_client.dart';
+import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
@@ -60,6 +61,7 @@ class _SendSessionDialogState extends ConsumerState<SendSessionDialog> {
   /// Everything goes unless it is unticked.
   final _leaveOut = <Object>{};
   late DateTime? _sentAt = widget.session.sentAt;
+
   /// The pain at which the page tells them to stop and call; null leaves it
   /// as it was, 7 the first time.
   int? _stopAt;
@@ -226,7 +228,8 @@ class _SendSessionDialogState extends ConsumerState<SendSessionDialog> {
               for (final t in _treatments) _item(t, t.name, t.where),
             ],
           ),
-          if (_exercises.isNotEmpty) ...[
+          if (_exercises.isNotEmpty &&
+              ref.watch(featureOnProvider(FeatureSwitch.homeReports))) ...[
             const SizedBox(height: CruSpace.s16),
             CruFieldFrame(
               label: 'Tell them to stop and call you at pain',

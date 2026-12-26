@@ -10,6 +10,9 @@ const {NestedFakeDb, installNestedFake} = require('./fake-firestore-nested');
 const db = new NestedFakeDb();
 installNestedFake(db);
 const {shareCareSessionImpl, readCarePage, saveCareReport, careReportsImpl} = require('../lib/care/endpoints');
+const {switches} = require('../lib/care/switch');
+const realSwitch = switches.homeReports;
+switches.homeReports = async () => true;
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -40,9 +43,27 @@ test('the link opens what was sent, and nothing else', async () => {
   const r = await send();
   assert.match(r.url, /^https:\/\/crudoc-care\.vercel\.app\/#[A-Za-z0-9_-]{22}$/);
   assert.deepStrictEqual(await readCarePage(secret(r), NOW), {
-    first: 'Asha', clinic: 'Move Well', by: 'Dr Rao', stopAt: 7,
+    first: 'Asha', clinic: 'Move Well', by: 'Dr Rao', stopAt: 7, asks: true,
     sessions: [{date: '2026-12-23', exercises: [squat], treatments: [us]}], reports: {},
   });
+});
+
+test('switched off, the page asks nothing and takes nothing, and still opens', async () => {
+  const link = secret(await send());
+  switches.homeReports = async () => false;
+  try {
+    const page = await readCarePage(link, NOW);
+    assert.strictEqual(page.asks, false);
+    assert.strictEqual(page.sessions.length, 1);
+    await refused(saveCareReport({link, day: '2026-12-23', done: [squat.exerciseId], pain: 9}, NOW), 'failed-precondition');
+    assert.strictEqual(await saveCareReport({link: 'x'.repeat(22)}, NOW), null);
+  } finally {
+    switches.homeReports = async () => true;
+  }
+});
+
+test('a switch that cannot be read leaves it on', async () => {
+  assert.strictEqual(await realSwitch(), true);
 });
 
 test('a patient keeps one link, newest session first; sending again replaces that session', async () => {

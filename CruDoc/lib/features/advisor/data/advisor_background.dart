@@ -12,6 +12,7 @@ import 'package:doctor_management_app/core/clinic/clinic_access.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
+import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/core/services/local_database_service.dart';
 import 'package:doctor_management_app/core/services/local_storage_manager.dart';
 import 'package:doctor_management_app/core/services/push_notifications.dart';
@@ -363,6 +364,7 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
     var accepted = const <AdvisorFact>[];
     var undone = const <UntreatedPatient>[];
     var home = const HomeFacts([], []);
+    final off = await featuresOff();
     var procedures = const <AdvisorFact>[];
     var finished = const <AdvisorFact>[];
     var pain = const <AdvisorFact>[];
@@ -422,7 +424,9 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
             ),
       ];
 
-      home = homeFacts(await recs(RecKind.physioHomeReport), now);
+      if (!off.contains(FeatureSwitch.homeReports)) {
+        home = homeFacts(await recs(RecKind.physioHomeReport), now);
+      }
       final pkgRecords = await recs(RecKind.physioPackage);
       expiring = advisorExpiringPackages(pkgRecords, now);
       final today = DateTime(now.year, now.month, now.day);
@@ -470,26 +474,28 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
         // Not through recs(): a read that failed must not make finished work
         // look untreated.
         final records = DentalRecordsRepository.instance;
-        undone = untreated(
-          chart: await DentalRepository.instance.getUntreatedChartRows(owner),
-          plans: plans,
-          logs: await DentalRepository.instance.getCompletedProcedureLogs(
-            owner,
-          ),
-          visits: visits,
-          activePatientIds: {
-            for (final p in patients)
-              if (!p.isArchived) p.id,
-          },
-          now: now,
-          otherWork: untreatedOtherWork(
-            endo: await records.all(owner, RecKind.endo),
-            srp: await records.all(owner, RecKind.srp),
-          ),
-          closings: untreatedClosings(
-            await records.all(owner, RecKind.untreatedClosed),
-          ),
-        );
+        if (!off.contains(FeatureSwitch.untreatedFinder)) {
+          undone = untreated(
+            chart: await DentalRepository.instance.getUntreatedChartRows(owner),
+            plans: plans,
+            logs: await DentalRepository.instance.getCompletedProcedureLogs(
+              owner,
+            ),
+            visits: visits,
+            activePatientIds: {
+              for (final p in patients)
+                if (!p.isArchived) p.id,
+            },
+            now: now,
+            otherWork: untreatedOtherWork(
+              endo: await records.all(owner, RecKind.endo),
+              srp: await records.all(owner, RecKind.srp),
+            ),
+            closings: untreatedClosings(
+              await records.all(owner, RecKind.untreatedClosed),
+            ),
+          );
+        }
       } catch (_) {}
 
       try {

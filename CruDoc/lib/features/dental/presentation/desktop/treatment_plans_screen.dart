@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
@@ -107,6 +108,8 @@ class _TreatmentPlansScreenState extends ConsumerState<TreatmentPlansScreen> {
   Widget build(BuildContext context) {
     final c = context.cru;
     ref.listen(openUntreatedProvider, (_, asked) => _openNotDone(asked));
+    final notDone = ref.watch(featureOnProvider(FeatureSwitch.untreatedFinder));
+    if (!notDone && _filter == _PlanFilter.notDone) _filter = _PlanFilter.open;
     final itemsAsync = ref.watch(clinicTreatmentPlansProvider);
     final byId =
         ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
@@ -257,14 +260,15 @@ class _TreatmentPlansScreenState extends ConsumerState<TreatmentPlansScreen> {
             builder: (context, constraints) {
               final filter = CruSegmentedControl<_PlanFilter>(
                 semanticLabel: 'Show',
-                segments: const [
-                  CruSegment(_PlanFilter.open, 'Open'),
-                  CruSegment(_PlanFilter.notDone, 'Not done yet'),
-                  CruSegment(_PlanFilter.awaiting, 'Awaiting yes'),
-                  CruSegment(_PlanFilter.accepted, 'Accepted'),
-                  CruSegment(_PlanFilter.invoiced, 'Invoiced'),
-                  CruSegment(_PlanFilter.declined, 'Declined'),
-                  CruSegment(_PlanFilter.all, 'All'),
+                segments: [
+                  const CruSegment(_PlanFilter.open, 'Open'),
+                  if (notDone)
+                    const CruSegment(_PlanFilter.notDone, 'Not done yet'),
+                  const CruSegment(_PlanFilter.awaiting, 'Awaiting yes'),
+                  const CruSegment(_PlanFilter.accepted, 'Accepted'),
+                  const CruSegment(_PlanFilter.invoiced, 'Invoiced'),
+                  const CruSegment(_PlanFilter.declined, 'Declined'),
+                  const CruSegment(_PlanFilter.all, 'All'),
                 ],
                 selected: _filter,
                 onChanged: (f) => setState(() => _filter = f),

@@ -8,6 +8,7 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
+import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/core/services/push_notifications.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
@@ -83,6 +84,7 @@ final homeReportSyncProvider = Provider<HomeReportSync>(
 /// How one patient is doing at home; null when they reported nothing lately.
 final homeProgressProvider = Provider.autoDispose.family<HomeProgress?, String>(
   (ref, patientId) {
+    if (!ref.watch(featureOnProvider(FeatureSwitch.homeReports))) return null;
     List<DentalRecord> of(String kind) =>
         ref
             .watch(patientRecordsProvider((patientId: patientId, kind: kind)))
@@ -133,7 +135,7 @@ class _HomeReportWatcherState extends ConsumerState<HomeReportWatcher>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     PushNotifications.instance.setRoute('care_pain', _fromNotification);
-    _timer = Timer.periodic(_every, (_) => _pull());
+    _timer = Timer.periodic(_every, (_) => _look());
   }
 
   @override
@@ -146,7 +148,7 @@ class _HomeReportWatcherState extends ConsumerState<HomeReportWatcher>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _pull();
+    if (state == AppLifecycleState.resumed) _look();
   }
 
   /// "A patient reported high pain": opens that patient.
@@ -166,8 +168,16 @@ class _HomeReportWatcherState extends ConsumerState<HomeReportWatcher>
   }
 
   bool get _wanted =>
+      ref.read(featureOnProvider(FeatureSwitch.homeReports)) &&
       ref.read(isPhysiotherapyProvider) &&
       ref.read(clinicCanProvider(ClinicPermission.clinicalView));
+
+  /// The feature switches first: this one may have been turned off or on.
+  Future<void> _look() async {
+    if (!mounted) return;
+    await ref.read(featureSwitchesProvider.notifier).refresh();
+    await _pull();
+  }
 
   Future<void> _pull() async {
     if (!mounted || !_wanted) return;

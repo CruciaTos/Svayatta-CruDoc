@@ -22,16 +22,18 @@ function draw(){
  const now0=program();
  const row=(s,k,i,name,small)=>`<button class="go" data-s="${s}" data-k="${k}" data-i="${i}">${PLAY}<span><b>${esc(name)}</b><small>${esc(small)}</small></span></button>`;
  const tick=x=>`<button class="tick" data-id="${esc(x.exerciseId)}" aria-pressed="false" aria-label="${esc(x.name)}: done today">${TICK}<i>Done</i></button>`;
- const line=(s,i,x,j)=>s===now0?`<div class="ex" data-ex="${esc(x.exerciseId)}"><div class="two">${row(i,'e',j,x.name,dose(x))}${tick(x)}</div><div class="feel" hidden role="group" aria-label="How was ${esc(x.name)}?">${[['hard','Too hard'],['easy','Too easy']].map(([v,t])=>`<button data-id="${esc(x.exerciseId)}" data-feel="${v}" aria-pressed="false">${t}</button>`).join('')}</div></div>`:row(i,'e',j,x.name,dose(x));
- const body=(s,i)=>{const e=s.exercises.map((x,j)=>line(s,i,x,j)).join(''),t=s.treatments.map((x,j)=>row(i,'t',j,x.name,place(x))).join('');return (s===now0?'<p class="stop">Stop if you feel sharp pain, dizziness, numbness or tingling.</p>':'')+e+(s===now0?ask():'')+(t?`<h3>${e?'Treatments you had':'Treatments'}</h3>${t}`:'')};
+ const line=(s,i,x,j)=>s===now0&&asks()?`<div class="ex" data-ex="${esc(x.exerciseId)}"><div class="two">${row(i,'e',j,x.name,dose(x))}${tick(x)}</div><div class="feel" hidden role="group" aria-label="How was ${esc(x.name)}?">${[['hard','Too hard'],['easy','Too easy']].map(([v,t])=>`<button data-id="${esc(x.exerciseId)}" data-feel="${v}" aria-pressed="false">${t}</button>`).join('')}</div></div>`:row(i,'e',j,x.name,dose(x));
+ const body=(s,i)=>{const e=s.exercises.map((x,j)=>line(s,i,x,j)).join(''),t=s.treatments.map((x,j)=>row(i,'t',j,x.name,place(x))).join('');return (s===now0?'<p class="stop">Stop if you feel sharp pain, dizziness, numbness or tingling.</p>':'')+e+(s===now0&&asks()?ask():'')+(t?`<h3>${e?'Treatments you had':'Treatments'}</h3>${t}`:'')};
  const [now,...old]=page.sessions,by=[page.by,page.clinic].filter(Boolean).map(esc).join(', ');
  H.innerHTML=`<header><h1>${page.first?`${esc(page.first)}, here ${now0?'are your exercises':'is your session'}`:now0?'Your exercises':'Your session'}</h1>${by?`<p>From ${by}</p>`:''}</header><section><h2>${day(now.date)}</h2>${body(now,0)}</section>${old.map((s,i)=>`<section><details${s===now0?' open':''}><summary>${day(s.date)}<small>${count(s)}</small></summary>${body(s,i+1)}</details></section>`).join('')}`;
  H.querySelectorAll('.go').forEach(b=>b.onclick=()=>tapped(b));
  H.querySelectorAll('.tick').forEach(b=>b.onclick=()=>{const id=b.dataset.id;mine.done=mine.done.includes(id)?mine.done.filter(x=>x!==id):[...mine.done,id];if(!mine.done.includes(id))delete mine.feel[id];said()});
  H.querySelectorAll('[data-feel]').forEach(b=>b.onclick=()=>{const{id,feel}=b.dataset;if(mine.feel[id]===feel)delete mine.feel[id];else mine.feel[id]=feel;said()});
  H.querySelectorAll('[data-pain]').forEach(b=>b.onclick=()=>{const n=+b.dataset.pain;mine.pain=mine.pain===n?null:n;said()});
- if(now0)paint();
+ if(now0&&asks())paint();
 }
+/* the server says whether the clinic takes answers now; an older one says nothing, and has nowhere to put them */
+const asks=()=>page.asks===true;
 const ask=()=>`<div id="ask" hidden><h3 id="q">How much did it hurt?</h3><div class="pain" role="group" aria-labelledby="q">${Array.from({length:11},(_,n)=>`<button data-pain="${n}" aria-pressed="false">${n}</button>`).join('')}</div><p class="ends"><span>No pain</span><span>Worst pain</span></p><p id="call" role="alert" hidden><b>Stop and call your clinic.</b> Do not do more today.</p></div><p id="saved" role="status"></p><p class="note">Your clinic can see what you mark here, but nobody watches it live. In an emergency, call 112.</p>`;
 
 /* the page as today's answers stand */
@@ -56,6 +58,7 @@ async function send(){
  if(sending)return;
  if(r.ok){again=false;return status('Saved. Your clinic can see it.')}
  if(r.status===404)return message('This link is closed','Ask your clinic to send you a new one.');
+ if(r.status===403){again=false;page.asks=false;draw();return}
  again=true;status(r.status===429?'Too many changes. It will try again in a few minutes.':'Not saved yet. It will try again.');
  sending=setTimeout(send,r.status===429?3e5:15e3);
 }

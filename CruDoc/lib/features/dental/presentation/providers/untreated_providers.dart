@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
+import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
@@ -32,6 +33,9 @@ final _untreatedRowsProvider = FutureProvider<_Rows>((ref) async {
 
 /// Everyone in the clinic with treatment still to do; null while loading.
 final untreatedProvider = Provider<List<UntreatedPatient>?>((ref) {
+  if (!ref.watch(featureOnProvider(FeatureSwitch.untreatedFinder))) {
+    return const [];
+  }
   final rows = ref.watch(_untreatedRowsProvider).value;
   final plans = ref.watch(clinicTreatmentPlansProvider).value;
   final visits = ref.watch(allVisitsProvider).value;

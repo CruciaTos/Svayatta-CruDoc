@@ -18,10 +18,17 @@ const omConditions = [
   'Asthma',
   'Epilepsy',
   'Bleeding disorder',
+  'Heart disease',
+  'Artificial heart valve or past heart infection',
+  'Stroke',
+  'Kidney disease',
   'Hepatitis',
+  'Liver disease',
   'HIV',
+  'Osteoporosis',
   'Pregnancy',
   'Cancer / radiotherapy',
+  'Radiotherapy to head or neck',
   'Other',
 ];
 
@@ -180,6 +187,8 @@ class _OmHistoryDialogState extends ConsumerState<_OmHistoryDialog> {
   final List<_Line> _meds = [];
   final List<_Line> _allergies = [];
   bool _nka = false;
+  bool _noConditions = false;
+  bool _noMeds = false;
   String _tobaccoUse = 'none';
   final _packYears = TextEditingController();
   bool _areca = false;
@@ -209,6 +218,8 @@ class _OmHistoryDialogState extends ConsumerState<_OmHistoryDialog> {
       _allergies.add(_Line([a['to']!, a['reaction']!]));
     }
     _nka = d['nka'] == true;
+    _noConditions = d['noConditions'] == true;
+    _noMeds = d['noMedicines'] == true;
     final h = d['habits'];
     if (h is Map) {
       _tobaccoUse = _tobacco.containsKey(h['tobacco'])
@@ -251,13 +262,17 @@ class _OmHistoryDialogState extends ConsumerState<_OmHistoryDialog> {
           },
     ];
     final allergies = rows(_allergies, const ['to', 'reaction']);
+    final meds = rows(_meds, const ['name', 'dose', 'frequency']);
     return {
       'systemic': [
         for (final c in omConditions)
           if (_conditions.contains(c)) c,
       ],
       'systemicNotes': _conditionNotes.text.trim(),
-      'medications': rows(_meds, const ['name', 'dose', 'frequency']),
+      // Asked, and none: a blank list only means nobody has asked.
+      'noConditions': _conditions.isEmpty && _noConditions,
+      'medications': meds,
+      'noMedicines': meds.isEmpty && _noMeds,
       'allergies': allergies,
       'nka': allergies.isEmpty && _nka,
       'habits': {
@@ -405,6 +420,18 @@ class _OmHistoryDialogState extends ConsumerState<_OmHistoryDialog> {
             first: true,
             title: 'Systemic conditions',
             children: [
+              if (_conditions.isEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: DentalChoiceChip(
+                    label: 'No medical conditions',
+                    selected: _noConditions,
+                    onTap: () {
+                      setState(() => _noConditions = !_noConditions);
+                      _edited();
+                    },
+                  ),
+                ),
               DentalChipWrap<String>(
                 options: omConditions,
                 label: (s) => s,
@@ -432,6 +459,18 @@ class _OmHistoryDialogState extends ConsumerState<_OmHistoryDialog> {
           CruFormSection(
             title: 'Medicines',
             children: [
+              if (_meds.isEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: DentalChoiceChip(
+                    label: 'No regular medicines',
+                    selected: _noMeds,
+                    onTap: () {
+                      setState(() => _noMeds = !_noMeds);
+                      _edited();
+                    },
+                  ),
+                ),
               _lines(
                 lines: _meds,
                 labels: const ['Medicine', 'Dose', 'How often'],
@@ -648,6 +687,8 @@ String omNoteText(DentalRecord? existing) {
         )
         .join(', ');
     prevLines.add('Medicines: $list');
+  } else if (d['noMedicines'] == true) {
+    prevLines.add('Medicines: None');
   }
   if (prevLines.isNotEmpty) {
     sections.add('Previous problems:\n${prevLines.join('\n')}');

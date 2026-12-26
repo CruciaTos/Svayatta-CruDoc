@@ -40,6 +40,7 @@ import 'package:doctor_management_app/features/scribe/presentation/prescription_
 import 'package:doctor_management_app/features/therapy/presentation/exercise_library_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_icons.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
+import 'package:doctor_management_app/features/therapy/presentation/posture_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/progress_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/rom_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/special_tests_screen.dart';
@@ -354,6 +355,12 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
               context: context,
               builder: (_) => PhysioPhotosDialog(patient: p),
             ),
+          ).asRecord(),
+          ActionTile(
+            'Posture',
+            PhysioIcons.physio,
+            'Measure how they stand from a photo.',
+            () => openPosture(context, p),
           ).asRecord(),
           ActionTile(
             'ROM',

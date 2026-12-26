@@ -21,6 +21,7 @@ class CareShareApi {
     required List<SessionTreatment> treatments,
     required String clinicName,
     required String doctorName,
+    int? stopAt,
   }) async {
     final result = await _client.call('shareCareSession', {
       'patientId': patient.id,
@@ -30,6 +31,8 @@ class CareShareApi {
       'firstName': patient.firstName,
       'clinicName': clinicName,
       'doctorName': doctorName,
+      // The pain at which the page tells them to stop and call.
+      'stopAt': ?stopAt,
       'exercises': [for (final e in exercises) e.toJson()],
       'treatments': [for (final t in treatments) t.data],
     }, timeout: _timeout);

@@ -6,6 +6,7 @@ import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/therapy/data/home_report_sync.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/exercise_library_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/exercise_player_screen.dart';
@@ -37,6 +38,7 @@ class HepCard extends ConsumerWidget {
     ]..sort((a, b) => b.date.compareTo(a.date));
     final latest = programs.firstOrNull;
     final playable = ExercisePlayerScreen.playable(latest);
+    final home = ref.watch(homeProgressProvider(patient.id));
 
     return CruCard(
       padding: const EdgeInsets.all(CruSpace.s16),
@@ -88,6 +90,24 @@ class HepCard extends ConsumerWidget {
               style: CruType.caption.tint(c.label2),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
+            ),
+          ],
+          if (home != null) ...[
+            const SizedBox(height: CruSpace.s12),
+            Text(
+              home.line,
+              style: CruType.subhead.w500.tabular.tint(
+                home.painUp || home.stoppedDays != null
+                    ? c.amberText
+                    : c.label,
+              ),
+            ),
+            Text(
+              [
+                if (home.stoppedDays case final days?) 'Nothing for $days days',
+                'Reported by the patient',
+              ].join(' · '),
+              style: CruType.caption.tabular.tint(c.label2),
             ),
           ],
         ],

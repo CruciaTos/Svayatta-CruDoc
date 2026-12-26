@@ -27,8 +27,12 @@ import 'package:doctor_management_app/features/appointments/data/model/visits_mo
 import 'package:doctor_management_app/features/appointments/data/services/visits_local_service.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
+import 'package:doctor_management_app/features/dental/domain/procedure_safety.dart';
+import 'package:doctor_management_app/features/dental/domain/untreated.dart';
+import 'package:doctor_management_app/features/dental/presentation/safety_line.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/recalls.dart';
+import 'package:doctor_management_app/features/dental/records/untreated_records.dart';
 import 'package:doctor_management_app/features/inventory/data/services/inventory_local_service.dart';
 import 'package:doctor_management_app/features/patients/data/services/patient_local_service.dart';
 import 'package:doctor_management_app/features/queue/data/services/queue_local_service.dart';
@@ -39,6 +43,7 @@ import 'package:doctor_management_app/features/revenue/domain/collect_due.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_unbilled.dart';
 import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/therapy/domain/package_drop_off.dart';
+import 'package:doctor_management_app/features/therapy/data/home_facts.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/firebase_options.dart';
 
@@ -356,12 +361,15 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
     var stalled = const <AdvisorFact>[];
     var expiring = const <AdvisorFact>[];
     var accepted = const <AdvisorFact>[];
+    var undone = const <UntreatedPatient>[];
+    var home = const HomeFacts([], []);
     var procedures = const <AdvisorFact>[];
     var finished = const <AdvisorFact>[];
     var pain = const <AdvisorFact>[];
     var referrals = const <AdvisorFact>[];
     var usedUp = const <AdvisorFact>[];
     Set<String>? consents;
+    var procedureChecks = const <String, String>{};
     Set<String>? withHistory;
     Set<String>? notedVisitIds;
     Set<String>? notedPatientDayKeys;
@@ -414,6 +422,7 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
             ),
       ];
 
+      home = homeFacts(await recs(RecKind.physioHomeReport), now);
       final pkgRecords = await recs(RecKind.physioPackage);
       expiring = advisorExpiringPackages(pkgRecords, now);
       final today = DateTime(now.year, now.month, now.day);
@@ -458,6 +467,32 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
       ];
 
       try {
+        // Not through recs(): a read that failed must not make finished work
+        // look untreated.
+        final records = DentalRecordsRepository.instance;
+        undone = untreated(
+          chart: await DentalRepository.instance.getUntreatedChartRows(owner),
+          plans: plans,
+          logs: await DentalRepository.instance.getCompletedProcedureLogs(
+            owner,
+          ),
+          visits: visits,
+          activePatientIds: {
+            for (final p in patients)
+              if (!p.isArchived) p.id,
+          },
+          now: now,
+          otherWork: untreatedOtherWork(
+            endo: await records.all(owner, RecKind.endo),
+            srp: await records.all(owner, RecKind.srp),
+          ),
+          closings: untreatedClosings(
+            await records.all(owner, RecKind.untreatedClosed),
+          ),
+        );
+      } catch (_) {}
+
+      try {
         final done = await DentalRecordsRepository.instance.completedProcedures(
           owner,
           now.subtract(const Duration(days: 180)),
@@ -493,9 +528,16 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
 
       if (isDental) {
         consents = {for (final r in await recs(RecKind.consent)) r.patientId};
-        withHistory = {
-          for (final r in await recs(RecKind.omHistory)) r.patientId,
-        };
+        final histories = await recs(RecKind.omHistory);
+        withHistory = {for (final r in histories) r.patientId};
+        procedureChecks = procedureChecksFor(
+          [
+            for (final v in visits)
+              (id: v.id, patientId: v.patientId, treatment: v.treatmentType),
+          ],
+          histories,
+          signed: kDentalRulesApproval != null,
+        );
       }
     }
 
@@ -628,6 +670,10 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
       recalls: recalls,
       stalledPackages: stalled,
       acceptedTreatments: accepted,
+      untreated: undone,
+      homeStopped: home.stopped,
+      procedureChecks: procedureChecks,
+      homePain: home.pain,
       dues: dues,
       unbilledVisitIds: unbilled,
       consentPatientIds: consents,

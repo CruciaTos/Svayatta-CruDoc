@@ -102,6 +102,13 @@ class FirstAssessment {
       for (final e in l) ?BodyPlace.parse('$e'),
   ];
 
+  /// Whether the neck or back is part of it; null when no place was marked.
+  bool? get spinal {
+    const spine = {BodyZone.neck, BodyZone.upback, BodyZone.lowback};
+    final p = places;
+    return p.isEmpty ? null : p.any((x) => spine.contains(x.zone));
+  }
+
   /// Only answers the app still offers.
   Set<String> answers(IntakeQuestion q) => {
     if (record.data[q.name] case final List<dynamic> l)

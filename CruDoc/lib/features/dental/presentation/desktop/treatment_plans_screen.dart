@@ -11,12 +11,14 @@ import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dar
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_dialogs.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/untreated_list.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/untreated_providers.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-enum _PlanFilter { open, awaiting, accepted, invoiced, declined, all }
+enum _PlanFilter { open, notDone, awaiting, accepted, invoiced, declined, all }
 
 /// One patient's plan on the clinic-wide list.
 class _PatientPlan {
@@ -50,6 +52,8 @@ class _PatientPlan {
     _PlanFilter.accepted => accepted.isNotEmpty,
     _PlanFilter.invoiced => invoiced.isNotEmpty,
     _PlanFilter.declined => declined.isNotEmpty,
+    // Its own list, which also has people with no plan (see [UntreatedList]).
+    _PlanFilter.notDone => false,
     _PlanFilter.all => true,
   };
 }
@@ -70,6 +74,21 @@ class _TreatmentPlansScreenState extends ConsumerState<TreatmentPlansScreen> {
   String _query = '';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openNotDone(ref.read(openUntreatedProvider));
+    });
+  }
+
+  /// A suggestion's "See all" lands on that list.
+  void _openNotDone(bool asked) {
+    if (!asked) return;
+    ref.read(openUntreatedProvider.notifier).state = false;
+    setState(() => _filter = _PlanFilter.notDone);
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     super.dispose();
@@ -87,6 +106,7 @@ class _TreatmentPlansScreenState extends ConsumerState<TreatmentPlansScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    ref.listen(openUntreatedProvider, (_, asked) => _openNotDone(asked));
     final itemsAsync = ref.watch(clinicTreatmentPlansProvider);
     final byId =
         ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
@@ -239,6 +259,7 @@ class _TreatmentPlansScreenState extends ConsumerState<TreatmentPlansScreen> {
                 semanticLabel: 'Show',
                 segments: const [
                   CruSegment(_PlanFilter.open, 'Open'),
+                  CruSegment(_PlanFilter.notDone, 'Not done yet'),
                   CruSegment(_PlanFilter.awaiting, 'Awaiting yes'),
                   CruSegment(_PlanFilter.accepted, 'Accepted'),
                   CruSegment(_PlanFilter.invoiced, 'Invoiced'),
@@ -257,7 +278,7 @@ class _TreatmentPlansScreenState extends ConsumerState<TreatmentPlansScreen> {
                 width: cruIsPhone(context) ? double.infinity : 280,
                 child: field,
               );
-              if (constraints.maxWidth < 900) {
+              if (constraints.maxWidth < 1010) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -285,7 +306,9 @@ class _TreatmentPlansScreenState extends ConsumerState<TreatmentPlansScreen> {
             child: CruCard(
               semanticLabel: 'Plans',
               padding: const EdgeInsets.all(CruSpace.s12),
-              child: items == null
+              child: _filter == _PlanFilter.notDone
+                  ? UntreatedList(query: _query)
+                  : items == null
                   ? const SizedBox.shrink()
                   : shown.isEmpty
                   ? Center(

@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,10 +10,14 @@ import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart'
+    show DentalFormat;
 import 'package:doctor_management_app/features/dental/presentation/providers/chart_session_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/radiology/ai/rad_ai.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_send.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
@@ -84,17 +91,28 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
       if (p == null || !p.hasImage) {
         throw StateError('Please open an image in the viewer first.');
       }
-      final view = await radRenderPaneView(
-        p,
-        annotations: const [],
-        mmPerPx: null,
-        withAnnotations: false,
-      );
+      // The whole image, turned as shown but not zoomed: the AI's boxes are
+      // fractions of it, and the marks are drawn on the whole image.
+      final turns = p.quarterTurns, flipH = p.flipH, flipV = p.flipV;
+      final view = await _asShown(p);
       if (view == null) {
         throw StateError('Could not render image pixels.');
       }
-      final pngBytes = await radEncodePng(view);
-      view.dispose();
+      final ui.Image? toSend;
+      try {
+        if (!mounted) return;
+        toSend = await prepareXrayToSend(
+          context,
+          ref,
+          patientId: widget.study.patientId,
+          image: view,
+        );
+      } finally {
+        view.dispose();
+      }
+      if (toSend == null) return;
+      final pngBytes = await radEncodePng(toSend);
+      toSend.dispose();
       if (pngBytes == null) {
         throw StateError('Could not encode image to PNG.');
       }
@@ -103,7 +121,19 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
       final modality = widget.study.modality == RadModality.other
           ? 'Dental X-Ray'
           : widget.study.modality.label;
-      final findings = await ai.secondRead(pngBytes, modality: modality);
+      final findings = [
+        for (final f in await ai.secondRead(pngBytes, modality: modality))
+          f.box == null
+              ? f
+              : f.copyWith(
+                  box: boxOnImage(
+                    f.box!,
+                    quarterTurns: turns,
+                    flipH: flipH,
+                    flipV: flipV,
+                  ),
+                ),
+      ];
 
       final runId = const Uuid().v4();
       final run = {
@@ -132,7 +162,9 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e is AiConsentRequired ? '$e' : "Couldn't reach the AI: $e";
+          _error = e is AiConsentRequired || e is XrayNotSent
+              ? '$e'
+              : "Couldn't reach the AI: $e";
         });
       }
     } finally {
@@ -141,6 +173,31 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
           _running = false;
         });
       }
+    }
+  }
+
+  /// The whole image at its own size, turned and flipped as on screen.
+  Future<ui.Image?> _asShown(RadPane p) async {
+    final full = await p.renderFull();
+    if (full == null) return null;
+    if (p.quarterTurns % 4 == 0 && !p.flipH && !p.flipV) return full;
+    final w = full.width.toDouble(), h = full.height.toDouble();
+    final sideways = p.quarterTurns.isOdd;
+    final rec = ui.PictureRecorder();
+    Canvas(rec)
+      ..translate(sideways ? h / 2 : w / 2, sideways ? w / 2 : h / 2)
+      ..rotate(p.quarterTurns % 4 * math.pi / 2)
+      ..scale(p.flipH ? -1 : 1, p.flipV ? -1 : 1)
+      ..drawImage(full, Offset(-w / 2, -h / 2), Paint());
+    final picture = rec.endRecording();
+    try {
+      return await picture.toImage(
+        sideways ? full.height : full.width,
+        sideways ? full.width : full.height,
+      );
+    } finally {
+      picture.dispose();
+      full.dispose();
     }
   }
 
@@ -159,7 +216,7 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
   Future<void> _accept(RadAiFinding f) async {
     final patientId = widget.study.patientId;
     if (patientId.isEmpty || !_canChart(f)) return;
-    // Guard against double taps and Accept-all overlapping single accepts:
+    // Guard against double taps:
     // the study/finding list stays stale until the next rebuild.
     if (!f.isPending || !_accepted.add(f.id)) return;
     try {
@@ -201,14 +258,6 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
     } catch (_) {
       _accepted.remove(f.id);
       if (mounted) radToast(context, "Couldn't add to the chart. Try again.");
-    }
-  }
-
-  Future<void> _acceptAllConfident(List<RadAiFinding> all) async {
-    for (final f in all) {
-      if (f.isPending && f.confidence >= 0.8 && _canChart(f)) {
-        await _accept(f);
-      }
     }
   }
 
@@ -386,7 +435,7 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
           const RadAiActionButton(label: 'Run AI second read', expand: true),
           const SizedBox(height: CruSpace.s6),
           Text(
-            'Runs once an AI key is connected. The image is de-identified first.',
+            'Runs once an AI key is connected. You see the picture before it is sent.',
             style: CruType.caption.tint(c.label3),
           ),
         ] else ...[
@@ -400,10 +449,11 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
             const LinearProgressIndicator(),
             const SizedBox(height: CruSpace.s6),
             Text(
-              'Analyzing de-identified pixels with Gemini...',
+              'Reading the picture...',
               style: CruType.caption.tint(c.label2),
             ),
           ],
+          if (linked) _ConsentLine(patientId: widget.study.patientId),
           if (_error != null) ...[
             const SizedBox(height: CruSpace.s10),
             Text(_error!, style: CruType.caption.tint(c.amberText)),
@@ -432,22 +482,7 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
               ],
             ),
             const SizedBox(height: CruSpace.s12),
-            if (linked)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: CruCapsuleButton(
-                  label: 'Accept all above 80%',
-                  icon: CruIcons.check,
-                  onPressed:
-                      findings.any(
-                        (f) =>
-                            f.isPending && f.confidence >= 0.8 && _canChart(f),
-                      )
-                      ? () => _acceptAllConfident(findings)
-                      : null,
-                ),
-              )
-            else
+            if (!linked)
               Text(
                 'Link this image to a patient to add findings to the chart',
                 style: CruType.caption.tint(c.label2),
@@ -539,9 +574,7 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
                               children: [
                                 if (linked)
                                   Tooltip(
-                                    message: _canChart(f)
-                                        ? ''
-                                        : 'Not supported in chart yet (no tooth number)',
+                                    message: _canChart(f) ? '' : 'Not supported in chart yet (no tooth number)',
                                     child: CruCapsuleButton(
                                       label: 'Accept',
                                       icon: CruIcons.check,
@@ -612,6 +645,47 @@ class _RadAiSecondReadPanelState extends ConsumerState<RadAiSecondReadPanel> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// What the patient said about the AI, and a way to change it.
+class _ConsentLine extends ConsumerWidget {
+  const _ConsentLine({required this.patientId});
+
+  final String patientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final consent = XrayAiConsent.of(
+      ref
+          .watch(
+            patientRecordsProvider((
+              patientId: patientId,
+              kind: RecKind.aiConsent,
+            )),
+          )
+          .value,
+    );
+    if (consent == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: CruSpace.s10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${consent.guardian.isEmpty ? 'The patient' : consent.guardian} '
+              '${consent.agreed ? 'agreed' : 'said no'} on '
+              '${DentalFormat.date(consent.at)}',
+              style: CruType.caption.tint(context.cru.label2),
+            ),
+          ),
+          CruLink(
+            label: 'Ask again',
+            onPressed: () => askXrayAiConsent(context, patientId),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -705,8 +779,7 @@ const _aiSwitches = <({String key, String title, String detail})>[
   (
     key: 'secondRead',
     title: 'AI second read',
-    detail:
-        'Checks 2D images for caries, periapical lesions, bone loss and more, for you to confirm.',
+    detail: 'Checks 2D images for caries, periapical lesions, bone loss and more, for you to confirm.',
   ),
   (
     key: 'cbct',
@@ -747,7 +820,7 @@ class RadAiSwitches extends ConsumerWidget {
           title: 'No AI key connected',
           body:
               'The tools you switch on here run once an AI key is connected. '
-              'Images are de-identified before they are sent.',
+              'The patient agrees first, and you see each picture before it is sent.',
         ),
         const SizedBox(height: CruSpace.s8),
         for (var i = 0; i < _aiSwitches.length; i++) ...[

@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/patients/data/models/patient.dart
 import 'package:doctor_management_app/features/therapy/domain/physio_photos_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_comparison_dialog.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
+import 'package:doctor_management_app/features/therapy/presentation/posture_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -52,6 +53,11 @@ class PhysioPhotosCard extends ConsumerWidget {
                     ? 'Record photo series per treatment session'
                     : '${sets.length} session${sets.length == 1 ? '' : 's'} recorded, last ${DentalFormat.date(latest!.date)}',
                 actions: [
+                  CruCapsuleButton(
+                    label: 'Posture',
+                    semanticLabel: 'Posture check',
+                    onPressed: () => openPosture(context, patient),
+                  ),
                   if (sets.length >= 2) ...[
                     CruCapsuleButton(
                       label: 'Compare',

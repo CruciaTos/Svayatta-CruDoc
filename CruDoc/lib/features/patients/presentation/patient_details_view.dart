@@ -57,6 +57,7 @@ import 'package:doctor_management_app/features/therapy/presentation/physio_icons
 import 'package:doctor_management_app/features/therapy/presentation/physio_page.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/untreated_list.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/screening_card.dart';
 import 'package:doctor_management_app/features/dental/records/recalls.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -707,11 +708,12 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               assignedDoctors,
             ],
           );
-          final overview = canPhysio
+          final overview = canPhysio || isDentist
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ScreeningBanner(patient: p),
+                    if (canPhysio) ScreeningBanner(patient: p),
+                    if (isDentist) UntreatedBanner(patient: p),
                     overviewColumns,
                   ],
                 )
@@ -772,6 +774,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (canPhysio) ScreeningBanner(patient: p),
+                    if (isDentist) UntreatedBanner(patient: p),
                     // Unreviewed scribe drafts wait at the top.
                     if (draftsCard != null) ...[
                       draftsCard,

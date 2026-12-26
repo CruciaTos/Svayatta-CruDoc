@@ -170,3 +170,4 @@ google_desktop_oauth.json
 
 # The patient page, made by care_web/build.mjs
 /care_web/dist/
+/care_web/trial_dist/

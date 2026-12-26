@@ -13,6 +13,7 @@ import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
+import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/core/services/local_database_service.dart';
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
@@ -26,7 +27,9 @@ import 'package:doctor_management_app/features/appointments/data/model/visits_mo
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/dental/data/models/sterilization_log_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
+import 'package:doctor_management_app/features/dental/domain/untreated.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/untreated_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/recalls.dart';
 import 'package:doctor_management_app/features/dental/referrals/referral_models.dart';
@@ -50,7 +53,9 @@ import 'package:doctor_management_app/features/revenue/domain/revenue_unbilled.d
 import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/scribe/data/services/consultation_note_local_service.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
+import 'package:doctor_management_app/features/dental/presentation/safety_line.dart';
 import 'package:doctor_management_app/features/subscription/data/scan_credits_provider.dart';
+import 'package:doctor_management_app/features/therapy/data/home_facts.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/features/todos/data/todo.dart';
 import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
@@ -443,7 +448,10 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
   var expiring = const <AdvisorFact>[];
   var lab = const <AdvisorFact>[];
   var accepted = const <AdvisorFact>[];
+  var untreated = const <UntreatedPatient>[];
+  var home = const HomeFacts([], []);
   Set<String>? consents;
+  var procedureChecks = const <String, String>{};
   Set<String>? withHistory;
   var plans = const <TreatmentPlanLineItemModel>[];
   var procedures = const <AdvisorFact>[];
@@ -502,6 +510,10 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
             date: p.updatedAt,
           ),
     ];
+    untreated = _optional(() => ref.watch(untreatedProvider)) ?? const [];
+    if (ref.watch(featureOnProvider(FeatureSwitch.homeReports))) {
+      home = homeFacts(records(RecKind.physioHomeReport) ?? const [], now);
+    }
     procedures =
         _optional(() => ref.watch(_proceduresProvider).value) ?? const [];
     finished = [
@@ -533,6 +545,14 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
 
       consents = ids(RecKind.consent);
       withHistory = ids(RecKind.omHistory);
+      procedureChecks = procedureChecksFor(
+        [
+          for (final v in visits)
+            (id: v.id, patientId: v.patientId, treatment: v.treatmentType),
+        ],
+        records(RecKind.omHistory) ?? const [],
+        signed: ref.watch(dentalRulesSignedProvider),
+      );
     }
   }
 
@@ -731,6 +751,10 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
     stalledPackages: stalled,
     pendingLabCases: lab,
     acceptedTreatments: accepted,
+    untreated: untreated,
+    homeStopped: home.stopped,
+    procedureChecks: procedureChecks,
+    homePain: home.pain,
     dues: dues,
     unbilledVisitIds: unbilled,
     consentPatientIds: consents,

@@ -9,7 +9,10 @@ process.env.PATIENT_KEK_PEPPER = process.env.PATIENT_KEK_PEPPER || 'test-pepper'
 const {NestedFakeDb, installNestedFake} = require('./fake-firestore-nested');
 const db = new NestedFakeDb();
 installNestedFake(db);
-const {shareCareSessionImpl, readCarePage} = require('../lib/care/endpoints');
+const {shareCareSessionImpl, readCarePage, saveCareReport, careReportsImpl} = require('../lib/care/endpoints');
+const {switches} = require('../lib/care/switch');
+const realSwitch = switches.homeReports;
+switches.homeReports = async () => true;
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -40,9 +43,27 @@ test('the link opens what was sent, and nothing else', async () => {
   const r = await send();
   assert.match(r.url, /^https:\/\/crudoc-care\.vercel\.app\/#[A-Za-z0-9_-]{22}$/);
   assert.deepStrictEqual(await readCarePage(secret(r), NOW), {
-    first: 'Asha', clinic: 'Move Well', by: 'Dr Rao',
-    sessions: [{date: '2026-12-23', exercises: [squat], treatments: [us]}],
+    first: 'Asha', clinic: 'Move Well', by: 'Dr Rao', stopAt: 7, asks: true,
+    sessions: [{date: '2026-12-23', exercises: [squat], treatments: [us]}], reports: {},
   });
+});
+
+test('switched off, the page asks nothing and takes nothing, and still opens', async () => {
+  const link = secret(await send());
+  switches.homeReports = async () => false;
+  try {
+    const page = await readCarePage(link, NOW);
+    assert.strictEqual(page.asks, false);
+    assert.strictEqual(page.sessions.length, 1);
+    await refused(saveCareReport({link, day: '2026-12-23', done: [squat.exerciseId], pain: 9}, NOW), 'failed-precondition');
+    assert.strictEqual(await saveCareReport({link: 'x'.repeat(22)}, NOW), null);
+  } finally {
+    switches.homeReports = async () => true;
+  }
+});
+
+test('a switch that cannot be read leaves it on', async () => {
+  assert.strictEqual(await realSwitch(), true);
 });
 
 test('a patient keeps one link, newest session first; sending again replaces that session', async () => {
@@ -127,6 +148,104 @@ test('a guess or a wrong value opens nothing', async () => {
   for (const v of [undefined, '', 'x', 'A'.repeat(22), {}, ['a'], 'A'.repeat(5000)]) {
     assert.strictEqual(await readCarePage(v, NOW), null);
   }
+});
+
+const DAY = '2026-12-23';
+const say = (link, over = {}, now = NOW) =>
+  saveCareReport({link, day: DAY, done: [squat.exerciseId], pain: 3, feel: {}, ...over}, now);
+const read = (over = {}, uid = 'physio') =>
+  careReportsImpl({auth: {uid, token: {}}, data: {clinicId: 'clinic1', ...over}}, NOW);
+
+test('what the patient ticks comes back to the clinic, and to their own page', async () => {
+  const link = secret(await send());
+  assert.deepStrictEqual(await say(link, {feel: {[squat.exerciseId]: 'hard'}}), {ok: true, call: false});
+  const report = {done: [squat.exerciseId], pain: 3, feel: {[squat.exerciseId]: 'hard'}};
+  assert.deepStrictEqual((await readCarePage(link, NOW)).reports, {[DAY]: report});
+  assert.deepStrictEqual((await read()).patients, [{patientId: 'p1', stopAt: 7, days: {[DAY]: report}}]);
+});
+
+test('sending a day again replaces it; another day is added', async () => {
+  const link = secret(await send());
+  await say(link);
+  await say(link, {done: [], pain: null});
+  await say(link, {day: '2026-12-24', pain: 2}, later(1));
+  const {days} = (await read()).patients[0];
+  assert.deepStrictEqual(Object.keys(days).sort(), [DAY, '2026-12-24']);
+  assert.deepStrictEqual(days[DAY], {done: [], pain: null, feel: {}});
+});
+
+test('sending a new session keeps the answers; turning the link off drops them', async () => {
+  const link = secret(await send());
+  await say(link);
+  await send({sessionKey: 'v2', date: '2026-12-24'});
+  assert.strictEqual((await read()).patients.length, 1);
+  await send({stop: true});
+  assert.strictEqual((await read()).patients.length, 0);
+  assert.strictEqual(await say(link), null);
+});
+
+test('only what the page could send is kept', async () => {
+  const link = secret(await send());
+  await say(link, {done: ['nope', squat.exerciseId, squat.exerciseId, 5], note: 'free text',
+    feel: {[squat.exerciseId]: 'awful', nope: 'hard', __proto__: 'hard'}});
+  assert.deepStrictEqual((await read()).patients[0].days[DAY], {done: [squat.exerciseId], pain: 3, feel: {}});
+  for (const pain of [-1, 11, 2.5, '3', {}, NaN]) await refused(say(link, {pain}), 'invalid-argument');
+  for (const day of [undefined, '', '2026-12-20', '2026-12-26', 'x']) await refused(say(link, {day}), 'invalid-argument');
+  for (const v of [undefined, '', 'A'.repeat(22), {}]) assert.strictEqual(await say(v), null);
+});
+
+test('one link can only send so often', async () => {
+  const link = secret(await send());
+  for (let i = 0; i < 60; i++) await say(link);
+  await refused(say(link), 'resource-exhausted');
+  await say(link, {}, new Date(NOW.getTime() + 3600000));
+});
+
+test('the pain the physio set decides when to say call', async () => {
+  const link = secret(await send({stopAt: 5}));
+  assert.strictEqual((await say(link, {pain: 4})).call, false);
+  assert.strictEqual((await say(link, {pain: 5})).call, true);
+  assert.strictEqual((await readCarePage(link, NOW)).stopAt, 5);
+  // Sending again without a level keeps it.
+  await send({sessionKey: 'v2'});
+  assert.strictEqual((await readCarePage(link, NOW)).stopAt, 5);
+  const said = [...db.store.entries()].filter(([k]) => k.includes('care_pain_'));
+  assert.ok(said.length > 0);
+  assert.ok(!JSON.stringify(said).includes('Asha'));
+});
+
+test('only clinic staff who may see records can read the answers', async () => {
+  await say(secret(await send()));
+  await refused(read({}, 'desk'), 'permission-denied');
+  await refused(read({}, 'clinic2'), 'permission-denied');
+  await refused(careReportsImpl({data: {clinicId: 'clinic1'}}), 'unauthenticated');
+  assert.strictEqual((await read({clinicId: 'clinic2'}, 'clinic2')).patients.length, 0);
+  assert.strictEqual((await read({clinicId: 'clinic2', patientId: 'p1'}, 'clinic2')).patients.length, 0);
+  assert.strictEqual((await read({patientId: 'p1'})).patients.length, 1);
+  assert.strictEqual((await read({since: NOW.getTime()})).patients.length, 0);
+  assert.strictEqual((await read({since: NOW.getTime() - 1})).patients.length, 1);
+});
+
+test('a doctor kept to their own patients gets only theirs', async () => {
+  db.seed('clinics/clinic1', {clinicalAccessScope: 'assigned'});
+  for (const uid of ['physio', 'other']) {
+    db.seed(`clinics/clinic1/members/${uid}`, {active: true, kind: 'doctor', roleId: 'x', perms: ['clinical.view']});
+  }
+  db.seed('patients/p1', {doctorId: 'clinic1', assignedDoctorUids: ['other']});
+  await say(secret(await send()));
+  assert.strictEqual((await read({}, 'physio')).patients.length, 0);
+  assert.strictEqual((await read({}, 'other')).patients.length, 1);
+  assert.strictEqual((await read({}, 'clinic1')).patients.length, 1);
+});
+
+test('the answers cannot be read in the database, nor moved to another patient', async () => {
+  await say(secret(await send()));
+  const one = db.store.get('care_pages/p1');
+  assert.ok(!JSON.stringify(one).includes(squat.exerciseId));
+  await send({patientId: 'p2'});
+  db.seed('care_pages/p2', {...db.store.get('care_pages/p2'), reports: one.reports, reportedAt: one.reportedAt});
+  const p2 = (await read({patientId: 'p2'})).patients[0];
+  assert.deepStrictEqual(p2.days, {});
 });
 
 (async () => {

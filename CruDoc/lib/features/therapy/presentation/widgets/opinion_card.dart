@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/data/first_assessment.dart';
 import 'package:doctor_management_app/features/therapy/data/opinion.dart';
+import 'package:doctor_management_app/features/therapy/data/opinion_summary.dart';
 import 'package:doctor_management_app/features/therapy/presentation/special_tests_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
@@ -25,6 +27,8 @@ class OpinionSheet extends ConsumerStatefulWidget {
 
 class _OpinionSheetState extends ConsumerState<OpinionSheet> {
   bool _more = false;
+  bool _drafting = false;
+  String? _draftError;
 
   List<DentalRecord> _of(String kind) =>
       ref
@@ -54,6 +58,7 @@ class _OpinionSheetState extends ConsumerState<OpinionSheet> {
       tests: _of(RecKind.physioTestResult),
       rom: _of(RecKind.physioRom),
       neuro: _of(RecKind.physioNeuroScreen),
+      photos: _of(RecKind.physioPhotoSet),
       now: DateTime.now(),
     );
     final text = mine?.str('text') ?? '';
@@ -75,17 +80,53 @@ class _OpinionSheetState extends ConsumerState<OpinionSheet> {
             data(change),
           ),
     );
-    Future<void> write([OpinionSuggestion? from]) async {
+    Future<void> write([OpinionSuggestion? from, String? draft]) async {
       final next = await showPhysioForm<String>(
         context,
         _OpinionForm(
-          text: from == null ? text : '${from.pattern.name}. ${from.reasons}.',
+          text:
+              draft ??
+              (from == null
+                  ? text
+                  : '${from.pattern.name}. ${from.reasons}.'),
+          drafted: draft != null,
         ),
         tone: PhysioTone.treatment,
       );
       if (next == null) return;
       await save({'text': next, 'patternId': from?.pattern.id ?? ''});
       if (mounted) setState(() => _more = false);
+    }
+
+    // The rules above decided; this only puts it into sentences.
+    Future<void> draft() async {
+      setState(() {
+        _drafting = true;
+        _draftError = null;
+      });
+      String? written;
+      String? error;
+      try {
+        written = await OpinionSummaryService().write(
+          facts,
+          all,
+          names: [widget.patient.fullName],
+        );
+      } on AiConsentRequired catch (e) {
+        error = '$e';
+      } on FormatException {
+        error = "The AI's draft added something you didn't record, so it was "
+            'not used. Try again, or write your own.';
+      } catch (e) {
+        debugPrint('opinion draft failed: $e');
+        error = "Couldn't reach the AI. Check the connection.";
+      }
+      if (!mounted) return;
+      setState(() {
+        _drafting = false;
+        _draftError = error;
+      });
+      if (written != null) await write(null, written);
     }
 
     return PhysioFormSheet(
@@ -123,6 +164,25 @@ class _OpinionSheetState extends ConsumerState<OpinionSheet> {
             'Suggestions come from the assessment and the tests.',
             style: CruType.body.tint(c.label2),
           ),
+        if (canEdit && text.isEmpty && all.isNotEmpty) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: CruCapsuleButton(
+              label: _drafting ? 'Writing…' : 'Draft with AI',
+              semanticLabel: 'Draft a summary of these findings with AI',
+              icon: CruIcons.sparkle,
+              onPressed: _drafting ? null : draft,
+            ),
+          ),
+          if (_draftError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: CruSpace.s8),
+              child: Text(
+                _draftError!,
+                style: CruType.callout.tint(c.amberText),
+              ),
+            ),
+        ],
         ...physioRows([
           for (final s in shown)
             _Suggestion(
@@ -224,9 +284,12 @@ class _Suggestion extends StatelessWidget {
 }
 
 class _OpinionForm extends StatefulWidget {
-  const _OpinionForm({required this.text});
+  const _OpinionForm({required this.text, this.drafted = false});
 
   final String text;
+
+  /// Written by the AI: said so above it.
+  final bool drafted;
 
   @override
   State<_OpinionForm> createState() => _OpinionFormState();
@@ -247,6 +310,15 @@ class _OpinionFormState extends State<_OpinionForm> {
     action: 'Save',
     onAction: () => Navigator.of(context).pop(_text.text.trim()),
     children: [
+      if (widget.drafted)
+        Padding(
+          padding: const EdgeInsets.only(bottom: CruSpace.s12),
+          child: Text(
+            'Drafted by AI from what you recorded. Check it and change it '
+            'before you save.',
+            style: CruType.callout.tint(context.cru.ai),
+          ),
+        ),
       CruTextField(
         label: 'What do you think it is, and why?',
         controller: _text,

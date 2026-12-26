@@ -13,6 +13,7 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/dental/records/dental_photo_cloud_sync.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_photos_models.dart';
+import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_comparison_dialog.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -145,7 +146,12 @@ class _PhysioPhotosDialogState extends ConsumerState<PhysioPhotosDialog> {
       nextPhotos[slot.name] = destPath;
 
       final updated = set.record.copyWith(
-        data: {...set.record.data, 'photos': nextPhotos},
+        // Its posture reading was made on the old photo.
+        data: withPosture(
+          {...set.record.data, 'photos': nextPhotos},
+          slot.name,
+          null,
+        ),
       );
       await saveDentalRecord(ref, updated);
       // Saved locally; the photo goes to the cloud in the background.
@@ -188,10 +194,14 @@ class _PhysioPhotosDialogState extends ConsumerState<PhysioPhotosDialog> {
 
     final nextPhotos = Map<String, String>.from(set.photos)..remove(slot.name);
     final updated = set.record.copyWith(
-      data: DentalPhotoCloudSync.dropSlot({
-        ...set.record.data,
-        'photos': nextPhotos,
-      }, slot.name),
+      data: withPosture(
+        DentalPhotoCloudSync.dropSlot({
+          ...set.record.data,
+          'photos': nextPhotos,
+        }, slot.name),
+        slot.name,
+        null,
+      ),
     );
     unawaited(DentalPhotoCloudSync.discardSlot(set.record, slot.name));
     await saveDentalRecord(ref, updated);

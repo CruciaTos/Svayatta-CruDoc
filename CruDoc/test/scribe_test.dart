@@ -15,6 +15,7 @@ class _FakeGemini extends GeminiJsonClient {
   final Map<String, dynamic> reply;
   int calls = 0;
   String? lastPrompt;
+  String? lastSystem;
   Uint8List? lastAudio;
 
   @override
@@ -34,6 +35,7 @@ class _FakeGemini extends GeminiJsonClient {
   }) async {
     calls++;
     lastPrompt = prompt;
+    lastSystem = systemPrompt;
     lastAudio = audioBytes;
     return reply;
   }
@@ -92,9 +94,8 @@ void main() {
         'title': 'Right knee pain',
         'confidenceNote': '',
       });
-      final note = await ScribeProcessingService(
-        client: gemini,
-      ).writeSessionNote(session: _session(), transcript: _conversation);
+      final note = await ScribeProcessingService(client: gemini)
+          .writeSessionNote(session: _session(), transcript: _conversation);
 
       expect(gemini.calls, 1);
       expect(gemini.lastAudio, isNull, reason: 'audio never leaves the device');
@@ -120,12 +121,53 @@ void main() {
       expect(gemini.lastPrompt, contains('a physiotherapist'));
     });
 
+    test('possible red flags: physiotherapy only, and only when on', () async {
+      final reply = {
+        'notes': 'Seen.',
+        'title': 'Review',
+        'possibleRedFlags': [
+          {'flag': 'trauma', 'words': 'I twisted it playing football'},
+        ],
+      };
+      Future<(ConsultationNote, String)> write(
+        String specialty, {
+        required bool on,
+      }) async {
+        final gemini = _FakeGemini(reply);
+        final note =
+            await ScribeProcessingService(
+              client: gemini,
+              redFlagsOn: () async => on,
+            ).writeSessionNote(
+              session: _session(specialty: specialty),
+              transcript: _conversation,
+            );
+        return (note, gemini.lastSystem!);
+      }
+
+      final (note, asked) = await write(
+        SessionSpecialty.physiotherapy,
+        on: true,
+      );
+      expect(asked, contains('possibleRedFlags'));
+      expect(note.physio.heard.single.words, 'I twisted it playing football');
+      expect(note.physio.heard.single.answer, isNull);
+      // It survives storage, and adds nothing to the note by itself.
+      final back = PhysioFindings.fromStored(note.physio.toStored());
+      expect(back.heard.single.id, 'trauma');
+      expect(note.physio.isEmpty, isTrue);
+
+      final (_, off) = await write(SessionSpecialty.physiotherapy, on: false);
+      expect(off, isNot(contains('possibleRedFlags')));
+      final (_, other) = await write(SessionSpecialty.none, on: true);
+      expect(other, isNot(contains('possibleRedFlags')));
+    });
+
     test('too little conversation fails without calling the AI', () async {
       final gemini = _FakeGemini({'notes': 'x'});
       await expectLater(
-        ScribeProcessingService(
-          client: gemini,
-        ).writeSessionNote(session: _session(), transcript: 'hello there'),
+        ScribeProcessingService(client: gemini)
+            .writeSessionNote(session: _session(), transcript: 'hello there'),
         throwsA(
           isA<ScribeProcessingException>().having(
             (e) => e.kind,
@@ -137,23 +179,25 @@ void main() {
       expect(gemini.calls, 0);
     });
 
-    test('no notes back means no consultation, never an invented note', () async {
-      final gemini = _FakeGemini({
-        'notes': '',
-        'title': '',
-        'confidenceNote': 'Only background noise.',
-      });
-      await expectLater(
-        ScribeProcessingService(
-          client: gemini,
-        ).writeSessionNote(session: _session(), transcript: _conversation),
-        throwsA(
-          isA<ScribeProcessingException>()
-              .having((e) => e.kind, 'kind', ScribeFailureKind.noConversation)
-              .having((e) => e.message, 'message', contains('noise')),
-        ),
-      );
-    });
+    test(
+      'no notes back means no consultation, never an invented note',
+      () async {
+        final gemini = _FakeGemini({
+          'notes': '',
+          'title': '',
+          'confidenceNote': 'Only background noise.',
+        });
+        await expectLater(
+          ScribeProcessingService(client: gemini)
+              .writeSessionNote(session: _session(), transcript: _conversation),
+          throwsA(
+            isA<ScribeProcessingException>()
+                .having((e) => e.kind, 'kind', ScribeFailureKind.noConversation)
+                .having((e) => e.message, 'message', contains('noise')),
+          ),
+        );
+      },
+    );
 
     test('only transient failures are retryable', () {
       expect(ScribeFailureKind.offline.isRetryable, isTrue);
@@ -188,16 +232,17 @@ void main() {
   });
 
   group('Session note fields', () {
-    final session = _note(
-      chiefComplaint: 'Migraine',
-      notes: 'Presenting complaint\nMigraine, left side.',
-    ).copyWith(
-      specialty: SessionSpecialty.homeopathy,
-      queueEntryId: 'q7',
-      authorUid: 'doc-2',
-      editedAt: DateTime(2026, 10, 1, 9),
-      editedByUid: 'doc-3',
-    );
+    final session =
+        _note(
+          chiefComplaint: 'Migraine',
+          notes: 'Presenting complaint\nMigraine, left side.',
+        ).copyWith(
+          specialty: SessionSpecialty.homeopathy,
+          queueEntryId: 'q7',
+          authorUid: 'doc-2',
+          editedAt: DateTime(2026, 10, 1, 9),
+          editedByUid: 'doc-3',
+        );
 
     void expectSessionFields(ConsultationNote n) {
       expect(n.notes, 'Presenting complaint\nMigraine, left side.');

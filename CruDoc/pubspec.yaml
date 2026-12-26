@@ -80,6 +80,9 @@ dependencies:
   http: ^1.3.0
   package_info_plus: ^9.0.1
   google_mlkit_text_recognition: ^0.14.0
+  # Body points on posture photos, on the device. 0.13 shares ML Kit commons
+  # 0.9 with text recognition 0.14: raise the two together.
+  google_mlkit_pose_detection: ^0.13.0
   firebase_ai: ^3.0.0
   record: ^6.0.0
   firebase_remote_config: ^6.5.6
@@ -160,6 +163,9 @@ flutter:
     # (45° steps), occlusal, apical. Source PNGs: assets/images/bonebox_teeth/
     # (git-ignored, not bundled).
     - assets/images/teeth/
+    # How to stand for a posture photo, rendered from the physio 3D body
+    # (Z-Anatomy, CC BY-SA 4.0, see LICENSE.txt in the folder).
+    - assets/images/posture/
     # Sarvam AI's mark (black for light, white for dark), the button that
     # reads a visit's pictures with Sarvam.
     - assets/images/sarvam/

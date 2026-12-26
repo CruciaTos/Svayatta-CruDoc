@@ -16,6 +16,7 @@ CruIconData adviceIcon(AdviceKind kind) => switch (kind) {
   AdviceKind.invoicesUnpaid ||
   AdviceKind.notesUnfinished ||
   AdviceKind.consentMissing ||
+  AdviceKind.findingNoPlan ||
   AdviceKind.documentsIncomplete => CruIcons.fileText,
   AdviceKind.freedSlot ||
   AdviceKind.requestsWaiting ||
@@ -37,6 +38,8 @@ CruIconData adviceIcon(AdviceKind kind) => switch (kind) {
   AdviceKind.packageExpiring ||
   AdviceKind.packageUsedUp ||
   AdviceKind.treatmentStopped ||
+  AdviceKind.homePainUp ||
+  AdviceKind.homeExerciseStopped ||
   AdviceKind.painNotImproving ||
   AdviceKind.newNoReturn ||
   AdviceKind.notSeenIn6Months => CruIcons.user,

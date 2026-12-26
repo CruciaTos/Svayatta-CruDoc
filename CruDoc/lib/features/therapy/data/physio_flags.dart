@@ -62,6 +62,24 @@ const List<PhysioFlag> kPhysioFlags = [
     why: 'Bilateral signs raise the suspicion of cord or cauda involvement',
   ),
   PhysioFlag(
+    'chest-pain',
+    FlagKind.red,
+    'Chest pain, or a tight chest on effort',
+    why: 'Can come from the heart, even when it feels like a muscle',
+  ),
+  PhysioFlag(
+    'breathless',
+    FlagKind.red,
+    'Sudden breathlessness with no known cause',
+    why: 'Can mean a clot in the lung',
+  ),
+  PhysioFlag(
+    'calf-swelling',
+    FlagKind.red,
+    'One calf swollen, warm or painful',
+    why: 'Can mean a clot in the leg, above all after surgery or bed rest',
+  ),
+  PhysioFlag(
     'cancer-history',
     FlagKind.red,
     'Past history of cancer',

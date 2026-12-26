@@ -28,6 +28,7 @@ import 'package:doctor_management_app/features/curo/presentation/curo_chat_panel
 import 'package:doctor_management_app/features/curo/presentation/curo_controller.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_launcher.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/untreated_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_schedule.dart';
@@ -568,6 +569,14 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
                 container,
                 desktop,
                 DesktopTab.sterilization,
+              );
+            case AdviceTarget.untreated:
+              container.read(openUntreatedProvider.notifier).state = true;
+              _openDesktopOrMobileTab(
+                root,
+                container,
+                desktop,
+                DesktopTab.treatmentPlans,
               );
             case AdviceTarget.inventory:
               _openDesktopOrMobileTab(

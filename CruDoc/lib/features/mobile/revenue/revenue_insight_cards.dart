@@ -6,8 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
+import 'package:doctor_management_app/features/mobile/mobile_more.dart';
+import 'package:doctor_management_app/features/mobile/mobile_revenue.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_payment_mode_sheet.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_trend_card.dart';
+import 'package:doctor_management_app/features/mobile/revenue/revenue_weekday_card.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_billing_provider.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
@@ -15,17 +21,18 @@ import 'package:doctor_management_app/features/revenue/data/models/invoice_model
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
-import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_insights.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-const double _cardWidth = 288;
-const double _cardHeight = 224;
+/// "-₹200" with a true minus, ₹0 and up as usual.
+String _signed(double amount) => amount < 0
+    ? '−${DashFormat.rupees(amount.abs())}'
+    : DashFormat.rupees(amount);
 
-/// "Insights": a swipeable row of cards under the period's hero card. Each
-/// card hides itself when its data is missing; with none, the section
-/// takes no space.
+/// The Insights screen above "Breakdown": what came in and its trend, four
+/// key figures, what needs doing, then the cards behind them, one under
+/// another. Each card hides itself when its data is missing.
 class RevenueInsightsSection extends ConsumerWidget {
   const RevenueInsightsSection({super.key, required this.overview});
 
@@ -33,29 +40,82 @@ class RevenueInsightsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final entries = ref.watch(recentRevenueEntriesProvider).value;
-    if (entries == null) return const SizedBox.shrink();
+    if (!ref.watch(clinicCanProvider(ClinicPermission.revenue))) {
+      return const SizedBox.shrink();
+    }
+    final async = ref.watch(recentRevenueEntriesProvider);
+    final entries = async.value;
+    if (entries == null) {
+      if (!async.hasError) return const SizedBox.shrink();
+      return MobileEmpty(
+        icon: CruIcons.wallet,
+        title: "Couldn't load revenue",
+        body: 'Your records are safe. Try again in a moment.',
+        action: 'Try again',
+        actionIcon: null,
+        onAction: () => ref.invalidate(recentRevenueEntriesProvider),
+      );
+    }
     final invoices =
         ref.watch(invoicesStreamProvider).value ?? const <InvoiceModel>[];
     final patients =
-        ref.watch(patientsStreamProvider).value ?? const <Patient>[];
+        ref.watch(patientsByIdProvider).value ?? const <String, Patient>{};
     final pending =
         ref.watch(pendingPaymentsProvider).value ?? const <PendingPayment>[];
+    final dues = ref.watch(revenuePendingProvider);
     final doctors = ref.watch(clinicDoctorsProvider).value ?? const [];
-    final canSeeRevenue = ref.watch(
-      clinicCanProvider(ClinicPermission.revenue),
-    );
-    if (!canSeeRevenue) return const SizedBox.shrink();
 
     final w = overview.window;
-    final cards = <Widget>[];
+    final income = RevenueInsights.incomeIn(entries, w.toDate);
+    final rate = RevenueInsights.collectionRate(invoices, w.toDate);
 
-    final rate = RevenueInsights.collectionRate(
-      invoices,
-      w.toDate,
-      overview.collected,
+    if (overview.periodTransactionCount == 0 &&
+        rate == null &&
+        (dues == null || dues.isEmpty)) {
+      return const MobileEmpty(
+        icon: CruIcons.dashboard,
+        title: 'Nothing to show yet',
+        body: 'Insights appear once money is recorded in this period.',
+      );
+    }
+
+    void openDues() => ref.read(revenueSectionProvider.notifier).state =
+        RevenueSection.dues;
+
+    final payers = RevenueInsights.payers(
+      entries: entries,
+      span: w.toDate,
+      nameFor: (id) => patients[id]?.fullName,
     );
-    if (rate != null) cards.add(_CollectionCard(rate: rate));
+
+    final overdue = [
+      for (final g in dues ?? const <PendingGroup>[])
+        if (g.overdue) g,
+    ];
+    final noMode = RevenueInsights.withoutMode(entries, w.toDate);
+
+    final cards = <Widget>[
+      RevenueTrendCard(
+        overview: overview,
+        running: RevenueInsights.runningTotal(entries, w),
+      ),
+      _KeyFigures(
+        overview: overview,
+        paymentCount: income.length,
+        payers: payers,
+        dues: dues,
+        onDues: openDues,
+      ),
+      if (overdue.isNotEmpty || noMode.isNotEmpty)
+        _AttentionCard(
+          overdue: overdue,
+          noMode: noMode,
+          onOverdue: openDues,
+          onNoMode: () => showPaymentModeFixSheet(context, w.period),
+        ),
+      if (rate != null)
+        _CollectionCard(rate: rate, collected: overview.collected),
+    ];
 
     final proj = RevenueInsights.projection(
       entries: entries,
@@ -63,15 +123,23 @@ class RevenueInsightsSection extends ConsumerWidget {
       collected: overview.collected,
       todayIn: overview.todayIn,
     );
-    if (proj != null) cards.add(_ProjectionCard(p: proj, window: w));
+    if (proj != null) cards.add(_ProjectionCard(p: proj));
 
-    final byId = {for (final p in patients) p.id: p.fullName};
-    final payers = RevenueInsights.payers(
-      entries: entries,
-      span: w.toDate,
-      nameFor: (id) => byId[id],
-    );
-    if (payers != null) cards.add(_PayersCard(s: payers));
+    // A week has one of each day, which the chart above already shows.
+    if (w.period == RevenuePeriod.month || w.period == RevenuePeriod.year) {
+      final days = RevenueInsights.byWeekday(entries, w.toDate);
+      if (days != null) cards.add(RevenueWeekdayCard(totals: days));
+    }
+
+    if (payers != null) {
+      cards.add(
+        _PayersCard(
+          s: payers,
+          collected: overview.collected,
+          patients: patients,
+        ),
+      );
+    }
 
     if (doctors.length >= 2) {
       final r = RevenueInsights.byDoctor(
@@ -97,38 +165,23 @@ class RevenueInsightsSection extends ConsumerWidget {
     );
     if (lines.isNotEmpty) cards.add(_LinesCard(lines: lines));
 
-    if (cards.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: CruSpace.s16),
+      padding: const EdgeInsets.symmetric(horizontal: MobileMetrics.gutter),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const MobileGroupTitle('Insights', onBackground: true),
-          const SizedBox(height: CruSpace.s4),
-          SizedBox(
-            height: _cardHeight + CruSpace.s16,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              padding: const EdgeInsets.fromLTRB(
-                MobileMetrics.gutter,
-                0,
-                MobileMetrics.gutter,
-                CruSpace.s16,
-              ),
-              itemCount: cards.length,
-              separatorBuilder: (_, _) => const SizedBox(width: CruSpace.s12),
-              itemBuilder: (_, i) =>
-                  SizedBox(width: _cardWidth, child: cards[i]),
-            ),
-          ),
+          for (final (i, card) in cards.indexed) ...[
+            if (i > 0) const SizedBox(height: CruSpace.s12),
+            card,
+          ],
         ],
       ),
     );
   }
 }
 
-/// The shell every card shares: fixed height, 16 padding, small title.
+/// The shell every card shares: 16 padding, a small title, and as tall as
+/// what is in it.
 class _InsightCard extends StatelessWidget {
   const _InsightCard({required this.title, required this.child});
 
@@ -138,18 +191,236 @@ class _InsightCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    return SizedBox(
-      height: _cardHeight,
-      child: MobileCard(
-        padding: const EdgeInsets.all(CruSpace.s16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return MobileCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: MobileType.groupLabel.tint(c.label)),
+          const SizedBox(height: CruSpace.s12),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// To collect, average payment, patients who paid and net, two by two.
+class _KeyFigures extends StatelessWidget {
+  const _KeyFigures({
+    required this.overview,
+    required this.paymentCount,
+    required this.payers,
+    required this.dues,
+    required this.onDues,
+  });
+
+  final RevenueOverview overview;
+  final int paymentCount;
+  final PayerSummary? payers;
+
+  /// Null while loading.
+  final List<PendingGroup>? dues;
+  final VoidCallback onDues;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = dues;
+    final owed = (d ?? const <PendingGroup>[]).fold(0.0, (s, g) => s + g.total);
+    final p = payers;
+    final paidBy = p == null ? 0 : p.newCount + p.returningCount;
+    return Column(
+      children: [
+        Row(
           children: [
-            Text(title, style: MobileType.groupLabel.tint(c.label)),
-            const SizedBox(height: CruSpace.s12),
-            Expanded(child: child),
+            Expanded(
+              child: _Figure(
+                label: 'To collect',
+                icon: CruIcons.clock,
+                tone: MobileTone.amber,
+                value: d == null ? '—' : DashFormat.rupees(owed),
+                caption: d == null
+                    ? 'Loading'
+                    : d.isEmpty
+                    ? 'No one owes you'
+                    : 'From ${DashFormat.plural(d.length, 'patient')}',
+                onTap: d == null || d.isEmpty ? null : onDues,
+              ),
+            ),
+            const SizedBox(width: CruSpace.s12),
+            Expanded(
+              child: _Figure(
+                label: 'Net',
+                icon: CruIcons.wallet,
+                value: _signed(overview.net),
+                caption: overview.expenses > 0
+                    ? 'After ${DashFormat.rupeesCompact(overview.expenses)} spent'
+                    : 'No expenses yet',
+              ),
+            ),
           ],
         ),
+        const SizedBox(height: CruSpace.s12),
+        Row(
+          children: [
+            Expanded(
+              child: _Figure(
+                label: 'Average payment',
+                icon: CruIcons.rupee,
+                value: paymentCount == 0
+                    ? '—'
+                    : DashFormat.rupees(overview.collected / paymentCount),
+                caption: paymentCount == 0
+                    ? 'No payments yet'
+                    : DashFormat.plural(paymentCount, 'payment'),
+              ),
+            ),
+            const SizedBox(width: CruSpace.s12),
+            Expanded(
+              child: _Figure(
+                label: 'Patients paid',
+                icon: CruIcons.patients,
+                value: '$paidBy',
+                caption: p == null
+                    ? 'No names recorded'
+                    : [
+                        if (p.newCount > 0) '${p.newCount} new',
+                        if (p.returningCount > 0)
+                          '${p.returningCount} returning',
+                      ].join(', '),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _Figure extends StatelessWidget {
+  const _Figure({
+    required this.label,
+    required this.icon,
+    this.tone,
+    required this.value,
+    required this.caption,
+    this.onTap,
+  });
+
+  final String label;
+  final CruIconData icon;
+
+  /// Only to say a state, such as waiting; else the icon's own colour.
+  final MobileTone? tone;
+  final String value;
+  final String caption;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    // One line each, so the two cards of a row are always the same height.
+    return MobileCard(
+      padding: const EdgeInsets.all(CruSpace.s16),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              MobileIconTile(icon: icon, tone: tone, size: 30),
+              const Spacer(),
+              if (onTap != null)
+                CruIcon(
+                  CruIcons.chevronRight,
+                  size: 14,
+                  strokeWidth: 2,
+                  color: c.label3,
+                ),
+            ],
+          ),
+          const SizedBox(height: CruSpace.s12),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: MobileType.subhead.tint(c.label2),
+          ),
+          const SizedBox(height: CruSpace.s2),
+          SizedBox(
+            // The line's height, held even when a long amount shrinks.
+            height: MediaQuery.textScalerOf(context).scale(30),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: MobileType.metric.tint(c.label),
+              ),
+            ),
+          ),
+          const SizedBox(height: CruSpace.s2),
+          Text(
+            caption,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: MobileType.caption.tabular.tint(c.label3),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What the doctor can act on now. Hidden when there is nothing.
+class _AttentionCard extends StatelessWidget {
+  const _AttentionCard({
+    required this.overdue,
+    required this.noMode,
+    required this.onOverdue,
+    required this.onNoMode,
+  });
+
+  final List<PendingGroup> overdue;
+  final List<RevenueEntry> noMode;
+  final VoidCallback onOverdue;
+  final VoidCallback onNoMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final late = overdue.fold(0.0, (s, g) => s + g.total);
+    final untagged = noMode.fold(0.0, (s, e) => s + e.amount);
+    return MobileCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const MobileGroupTitle('Needs attention'),
+          if (overdue.isNotEmpty)
+            MobileRow(
+              leading: const MobileIconTile(
+                icon: CruIcons.clock,
+                tone: MobileTone.amber,
+              ),
+              title: '${DashFormat.rupees(late)} overdue',
+              subtitle:
+                  '${DashFormat.plural(overdue.length, 'patient')} '
+                  'waiting over 14 days',
+              chevron: true,
+              onTap: onOverdue,
+            ),
+          if (overdue.isNotEmpty && noMode.isNotEmpty)
+            const CruSeparator(indent: 64),
+          if (noMode.isNotEmpty)
+            MobileRow(
+              leading: const MobileIconTile(icon: CruIcons.wallet),
+              title: 'Add payment methods',
+              subtitle:
+                  'Missing on ${DashFormat.plural(noMode.length, 'payment')}, '
+                  '${DashFormat.rupees(untagged)}',
+              chevron: true,
+              onTap: onNoMode,
+            ),
+        ],
       ),
     );
   }
@@ -234,27 +505,103 @@ class _RingPainter extends CustomPainter {
       old.value != value || old.track != track || old.color != color;
 }
 
+/// A wide bar filling up to [fraction], on a lighter step of its own blue.
+class _Meter extends StatelessWidget {
+  const _Meter({required this.fraction});
+
+  final double fraction;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return SizedBox(
+      height: 12,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: c.accentTint,
+          shape: const StadiumBorder(),
+        ),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: fraction.clamp(0.0, 1.0)),
+          duration: CruMotion.of(context),
+          curve: CruMotion.curve,
+          builder: (context, v, _) => FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: v,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: c.barActive,
+                shape: const StadiumBorder(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How much of this period's bills is paid. Money that came in without a
+/// bill is named apart, never counted against the bills.
 class _CollectionCard extends StatelessWidget {
-  const _CollectionCard({required this.rate});
+  const _CollectionCard({required this.rate, required this.collected});
 
   final CollectionRate rate;
+
+  /// Everything that came in over the period.
+  final double collected;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     return _InsightCard(
-      title: 'Collection rate',
-      child: Row(
+      title: 'Bills paid',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Ring(fraction: rate.fraction, size: 96, label: '${rate.percent}%'),
-          const SizedBox(width: CruSpace.s16),
-          Expanded(
-            child: Text(
-              'Collected ${DashFormat.rupees(rate.collected)} of '
-              '${DashFormat.rupees(rate.billed)} billed',
-              style: MobileType.subhead.tabular.tint(c.label2),
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${rate.percent}%',
+                style: MobileType.metric
+                    .copyWith(fontSize: 32, height: 38 / 32)
+                    .tint(c.label),
+              ),
+              const SizedBox(width: CruSpace.s12),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: CruSpace.s4),
+                  child: Text(
+                    '${DashFormat.rupees(rate.received)} of '
+                    '${DashFormat.rupees(rate.billed)}',
+                    textAlign: TextAlign.end,
+                    style: MobileType.callout.tabular.tint(c.label),
+                  ),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: CruSpace.s8),
+          _Meter(fraction: rate.fraction),
+          const SizedBox(height: CruSpace.s8),
+          Text(
+            rate.settled
+                ? 'Every bill from this period is paid.'
+                : '${DashFormat.rupees(rate.due)} still to come on bills '
+                      'from this period.',
+            style: MobileType.subhead.tabular.tint(c.label2),
+          ),
+          if (collected - rate.received >= 1) ...[
+            const SizedBox(height: CruSpace.s12),
+            const CruSeparator(),
+            const SizedBox(height: CruSpace.s12),
+            Text(
+              '${DashFormat.rupees(collected)} came in altogether. That can '
+              'include payments with no bill, or for older bills.',
+              style: MobileType.caption.tabular.tint(c.label2),
+            ),
+          ],
         ],
       ),
     );
@@ -262,10 +609,9 @@ class _CollectionCard extends StatelessWidget {
 }
 
 class _ProjectionCard extends StatelessWidget {
-  const _ProjectionCard({required this.p, required this.window});
+  const _ProjectionCard({required this.p});
 
   final Projection p;
-  final PeriodWindow window;
 
   @override
   Widget build(BuildContext context) {
@@ -289,14 +635,16 @@ class _ProjectionCard extends StatelessWidget {
             '(${DashFormat.rupees(p.previousTotal)})',
             style: MobileType.caption.tabular.tint(c.label2),
           ),
-          const Spacer(),
+          const SizedBox(height: CruSpace.s12),
           if (target != null)
             Row(
               children: [
                 _Ring(
                   fraction: p.todayCollected / target,
                   size: 44,
-                  label: '${(p.todayCollected / target * 100).round()}%',
+                  // Past the day's target is still a full ring.
+                  label:
+                      '${math.min(100, (p.todayCollected / target * 100).floor())}%',
                 ),
                 const SizedBox(width: CruSpace.s12),
                 Expanded(
@@ -319,61 +667,53 @@ class _ProjectionCard extends StatelessWidget {
   }
 }
 
+/// The five who paid most. A row opens the patient.
 class _PayersCard extends StatelessWidget {
-  const _PayersCard({required this.s});
+  const _PayersCard({
+    required this.s,
+    required this.collected,
+    required this.patients,
+  });
 
   final PayerSummary s;
+  final double collected;
+  final Map<String, Patient> patients;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final split = [
-      if (s.newCount > 0) '${s.newCount} new',
-      if (s.returningCount > 0) '${s.returningCount} returning',
-    ].join(', ');
-    return _InsightCard(
-      title: 'Top patients',
+    return MobileCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final p in s.top)
-            SizedBox(
-              height: 24,
-              child: Row(
-                children: [
-                  CruMonogram(name: p.name, size: 20),
-                  const SizedBox(width: CruSpace.s8),
-                  Expanded(
-                    child: Text(
-                      p.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: MobileType.subhead.tint(c.label),
-                    ),
-                  ),
-                  const SizedBox(width: CruSpace.s8),
-                  Text(
-                    '${DashFormat.rupeesCompact(p.amount)} · '
-                    '${(p.share * 100).round()}%',
-                    style: MobileType.caption.tabular.tint(c.label2),
-                  ),
-                ],
-              ),
-            ),
-          const Spacer(),
-          Text(
-            'Top ${math.min(3, s.top.length)} = ${s.top3Percent}% of revenue',
-            style: MobileType.caption.tabular.tint(c.label2),
-          ),
-          if (split.isNotEmpty)
-            Text(
-              'This period: $split',
-              style: MobileType.caption.tabular.tint(c.label2),
-            ),
+          const MobileGroupTitle('Top patients'),
+          for (final (i, p) in s.top.indexed) ...[
+            if (i > 0) const CruSeparator(indent: 68),
+            _row(context, c, p, patients[p.patientId]),
+          ],
         ],
       ),
     );
   }
+
+  Widget _row(
+    BuildContext context,
+    CruColors c,
+    PayerShare p,
+    Patient? patient,
+  ) => MobileRow(
+    leading: MobileAvatar(name: p.name, size: 32, patientId: p.patientId),
+    title: p.name,
+    subtitle: collected <= 0
+        ? null
+        : '${(p.amount / collected * 100).round()}% of collections',
+    trailing: Text(
+      DashFormat.rupees(p.amount),
+      style: MobileType.callout.tabular.tint(c.label),
+    ),
+    chevron: patient != null,
+    onTap: patient == null ? null : () => openMobilePatient(context, patient),
+  );
 }
 
 class _DoctorsCard extends StatelessWidget {
@@ -390,7 +730,7 @@ class _DoctorsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final r in rows.take(3))
+          for (final r in rows.take(5))
             Padding(
               padding: const EdgeInsets.only(bottom: CruSpace.s8),
               child: Column(

@@ -1,5 +1,6 @@
 import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -54,6 +55,21 @@ abstract final class RecKind {
   /// Prosthodontic lab cases (patientId = patient).
   static const labCase = 'labCase';
 
+  /// Untreated work someone closed by hand `{keys: [UntreatedItem.key],
+  /// outcome: watching|elsewhere|notInterested, until?}` (patientId =
+  /// patient, one per closing).
+  static const untreatedClosed = 'untreatedClosed';
+
+  /// A dentist went through the safety lines before a procedure or a
+  /// prescription `{about, rules: [id], shown: [line], note, byName, code}`
+  /// (patientId = patient, one per review). `code` is the signed rules' code.
+  static const safetyReview = 'safetyReview';
+
+  /// What the patient said about a cloud AI seeing their X-rays `{use, agreed,
+  /// guardian, version, text, askedBy}` (patientId = patient, one per answer;
+  /// the newest counts).
+  static const aiConsent = 'aiConsent';
+
   /// Orthodontic photo series (patientId = patient).
   static const photoSet = 'photoSet';
 
@@ -97,6 +113,11 @@ abstract final class RecKind {
 
   /// Physiotherapy home exercise program (patientId = patient).
   static const physioHep = 'physioHep';
+
+  /// What the patient marked on their exercise page, as they reported it
+  /// `{stopAt, days: {yyyy-MM-dd: {done, pain, feel}}}` (patientId = patient,
+  /// one per patient, updated in place).
+  static const physioHomeReport = 'physioHomeReport';
 
   /// One physiotherapy goal with a target date
   /// `{text, target, status, note}` (patientId = patient).

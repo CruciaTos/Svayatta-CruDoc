@@ -31,11 +31,15 @@ class ReferralEditDialog extends ConsumerStatefulWidget {
     this.initialReferral,
     this.initialPatient,
     this.initialContact,
+    this.draft,
   });
 
   final DentalReferral? initialReferral;
   final Patient? initialPatient;
   final ReferralContact? initialContact;
+
+  /// What a new referral starts with, to edit before it goes anywhere.
+  final ReferralDraft? draft;
 
   @override
   ConsumerState<ReferralEditDialog> createState() => _ReferralEditDialogState();
@@ -63,14 +67,15 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
   void initState() {
     super.initState();
     final r = widget.initialReferral;
+    final d = widget.draft;
     _direction = r?.direction ?? ReferralDirection.out;
     _patient = widget.initialPatient;
     _selectedContact = widget.initialContact;
-    _reason = TextEditingController(text: r?.reason ?? '');
+    _reason = TextEditingController(text: r?.reason ?? d?.reason ?? '');
     _teeth = TextEditingController(text: r?.teeth.join(', ') ?? '');
-    _findings = TextEditingController(text: r?.findings ?? '');
-    _question = TextEditingController(text: r?.question ?? '');
-    _urgency = r?.urgency ?? ReferralUrgency.routine;
+    _findings = TextEditingController(text: r?.findings ?? d?.findings ?? '');
+    _question = TextEditingController(text: r?.question ?? d?.question ?? '');
+    _urgency = r?.urgency ?? d?.urgency ?? ReferralUrgency.routine;
     _attachments = r != null ? [...r.attachments] : [];
 
     if (r != null && _patient == null) {
@@ -1216,8 +1221,7 @@ class _WriteReplyDialogState extends ConsumerState<WriteReplyDialog> {
               label: 'Treatment summary & clinical outcome',
               controller: _reply,
               maxLines: 8,
-              hint:
-                  'Summary of procedures performed, findings, post-op instructions, recommendations...',
+              hint: 'Summary of procedures performed, findings, post-op instructions, recommendations...',
               validator: (v) => (v ?? '').trim().isEmpty
                   ? 'Enter the treatment summary.'
                   : null,
@@ -1270,8 +1274,7 @@ class PatientReferralsDialog extends ConsumerWidget {
           ? DentalEmptyState(
               icon: CruIcons.arrowUpRight,
               title: 'No referrals for this patient',
-              body:
-                  'Refer to an external specialist or log an incoming referral.',
+              body: 'Refer to an external specialist or log an incoming referral.',
               actions: [
                 CruButton(
                   label: 'New referral',

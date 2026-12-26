@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--csp-->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Camera trial</title>
+<link rel="stylesheet" href="trial.css">
+</head>
+<body>
+<main>
+<h1>Camera trial</h1>
+<p>For CruDoc staff and volunteers only, not for care. The video stays on this phone: nothing is saved or sent. You copy the results yourself at the end.</p>
+<section id="view" hidden>
+  <div id="stage"><video id="video" playsinline muted></video><canvas id="draw"></canvas><output id="big"></output><p id="say" role="status"></p></div>
+</section>
+<section class="row">
+  <label>Camera<select id="lens"><option value="user">Front</option><option value="environment">Back</option></select></label>
+  <button id="open" class="main">Open the camera</button>
+</section>
+<section id="tests" hidden>
+  <h2>1. Measure a movement</h2>
+  <div class="row"><label>Movement<select id="move"></select></label><label>Side<select id="side"><option value="R">Right</option><option value="L">Left</option></select></label></div>
+  <p id="stand"></p>
+  <button id="measure">Measure three tries</button>
+  <form id="compare" hidden><label>Goniometer<input id="gonio" type="number" inputmode="numeric" min="-90" max="200" required></label><button>Keep both</button><button type="button" id="drop">Throw away</button></form>
+  <h2>2. Count an exercise</h2>
+  <div class="row"><label>Exercise<select id="exercise"></select></label><button id="count">Start counting</button></div>
+  <form id="really" hidden><label>Really done<input id="done" type="number" inputmode="numeric" min="0" max="100" required></label><button>Keep both</button></form>
+  <h2>3. Five minutes</h2>
+  <p>Leave it running with someone in view, then feel the phone.</p>
+  <button id="long">Start five minutes</button>
+  <form id="heat" hidden><label>How warm is it?<select id="warm"><option>Not warm</option><option>Warm</option><option>Too hot to hold</option></select></label><button>Keep</button></form>
+</section>
+<section id="results" hidden>
+  <h2>Results</h2>
+  <pre id="text"></pre>
+  <div class="row"><button id="copy" class="main">Copy</button><button id="clear">Clear</button></div>
+</section>
+</main>
+<script type="module" src="trial.js"></script>
+</body>
+</html>

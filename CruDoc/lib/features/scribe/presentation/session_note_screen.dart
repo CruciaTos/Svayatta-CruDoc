@@ -15,6 +15,9 @@ import 'package:doctor_management_app/features/scribe/data/providers/scribe_prov
 import 'package:doctor_management_app/features/scribe/data/repo/consultation_note_repository.dart';
 import 'package:doctor_management_app/features/scribe/presentation/widgets/session_scan_card.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
+import 'package:doctor_management_app/features/therapy/domain/heard_flags.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/heard_flags_card.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/screening_card.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/soap_phrase_bar.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -112,6 +115,17 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
       );
       if (!checked || !mounted) return;
     }
+    if (_note.physio.heard.any((h) => h.answer == null)) {
+      final go = await confirmDental(
+        context,
+        title: 'Add it without answering?',
+        body:
+            'A question about the patient’s safety is not answered yet. It '
+            'stays on the note.',
+        action: 'Add to record',
+      );
+      if (!go || !mounted) return;
+    }
     setState(() => _saving = true);
     try {
       final saved = await ref
@@ -128,6 +142,16 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
       setState(() => _saving = false);
       _say("Couldn't add it to the record: $e");
     }
+  }
+
+  /// The physio's yes or no to what the patient may have said.
+  Future<void> _answered(List<HeardFlag> heard) async {
+    final repo = ref.read(consultationNoteRepositoryProvider);
+    final note = _note.copyWith(physio: _note.physio.withHeard(heard));
+    final saved = note.needsReview
+        ? await repo.saveDraft(note)
+        : await repo.updateSessionNote(note);
+    if (mounted) setState(() => _note = saved);
   }
 
   Future<void> _discard() async {
@@ -260,6 +284,19 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
                         SessionNoteHeader(note: _note, patient: widget.patient),
                         const SizedBox(height: CruSpace.s16),
                         if (edit == null) ...[
+                          if (_note.physio.heard case final heard
+                              when heard.isNotEmpty) ...[
+                            HeardFlagsCard(
+                              patientId: _note.patientId,
+                              heard: heard,
+                              enabled: canEdit && !_saving,
+                              onAnswered: _answered,
+                            ),
+                            const SizedBox(height: CruSpace.s16),
+                            if (widget.patient case final p?
+                                when heard.any((h) => h.answer ?? false))
+                              ScreeningBanner(patient: p),
+                          ],
                           SessionNoteBody(note: _note),
                           if (_note.scanFileIds.isNotEmpty) ...[
                             const SizedBox(height: CruSpace.s16),

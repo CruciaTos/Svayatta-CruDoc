@@ -29,6 +29,7 @@ import 'package:doctor_management_app/features/team/presentation/clinic_invite_w
 import 'package:doctor_management_app/features/tutorial/domain/tutorial_step.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_gate.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/therapy/data/home_report_sync.dart';
 
 /// Picks between the phone [MobileShell] and [DesktopShell] by device type
 /// ([usesDesktopLayout]): phones get the phone layout, tablets (any
@@ -94,7 +95,10 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                   child: UploadFailureNotice(
                     child: UpdateLauncher(
                       // A finished visit still to be paid for is followed up.
-                      child: CollectDueWatcher(child: _content(context)),
+                      child: CollectDueWatcher(
+                        // What patients marked on their exercise page.
+                        child: HomeReportWatcher(child: _content(context)),
+                      ),
                     ),
                   ),
                 ),

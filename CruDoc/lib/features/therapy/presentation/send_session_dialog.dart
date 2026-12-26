@@ -5,14 +5,19 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:doctor_management_app/core/services/callable_client.dart';
+import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/team/presentation/team_widgets.dart';
 import 'package:doctor_management_app/features/therapy/data/body_sessions.dart';
 import 'package:doctor_management_app/features/therapy/data/care_share.dart';
+import 'package:doctor_management_app/features/therapy/data/home_report_sync.dart';
+import 'package:doctor_management_app/features/therapy/domain/home_report.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 final careShareApiProvider = Provider<CareShareApi>((_) => CareShareApi());
@@ -56,6 +61,10 @@ class _SendSessionDialogState extends ConsumerState<SendSessionDialog> {
   /// Everything goes unless it is unticked.
   final _leaveOut = <Object>{};
   late DateTime? _sentAt = widget.session.sentAt;
+
+  /// The pain at which the page tells them to stop and call; null leaves it
+  /// as it was, 7 the first time.
+  int? _stopAt;
   bool _busy = false;
   String? _notice;
 
@@ -80,6 +89,7 @@ class _SendSessionDialogState extends ConsumerState<SendSessionDialog> {
             treatments: treatments,
             clinicName: clinic,
             doctorName: me.fullName ?? '',
+            stopAt: _stopAt,
           );
       final text = careMessage(
         firstName: widget.patient.firstName,
@@ -136,6 +146,12 @@ class _SendSessionDialogState extends ConsumerState<SendSessionDialog> {
     );
     if (!sure || !mounted) return;
     await _run(() async {
+      // Closing the page drops what they reported, so it is read first.
+      try {
+        await ref
+            .read(homeReportSyncProvider)
+            .pull(patientId: widget.patient.id);
+      } catch (_) {}
       await ref.read(careShareApiProvider).stop(widget.patient);
       widget.onSent(null);
       _sentAt = null;
@@ -176,6 +192,20 @@ class _SendSessionDialogState extends ConsumerState<SendSessionDialog> {
           }),
   );
 
+  /// What the page says now.
+  int get _now {
+    final r = ref
+        .watch(
+          patientRecordsProvider((
+            patientId: widget.patient.id,
+            kind: RecKind.physioHomeReport,
+          )),
+        )
+        .value
+        ?.firstOrNull;
+    return r == null ? 7 : HomeReport.fromData(r.data).stopAt;
+  }
+
   @override
   Widget build(BuildContext context) {
     final sent = _sentAt;
@@ -198,6 +228,26 @@ class _SendSessionDialogState extends ConsumerState<SendSessionDialog> {
               for (final t in _treatments) _item(t, t.name, t.where),
             ],
           ),
+          if (_exercises.isNotEmpty &&
+              ref.watch(featureOnProvider(FeatureSwitch.homeReports))) ...[
+            const SizedBox(height: CruSpace.s16),
+            CruFieldFrame(
+              label: 'Tell them to stop and call you at pain',
+              child: Wrap(
+                spacing: CruSpace.s8,
+                runSpacing: CruSpace.s8,
+                children: [
+                  for (final n in const [5, 6, 7, 8])
+                    DentalChoiceChip(
+                      label: '$n',
+                      tabular: true,
+                      selected: (_stopAt ?? _now) == n,
+                      onTap: () => setState(() => _stopAt = n),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: CruSpace.s16),
           Wrap(
             spacing: CruSpace.s8,

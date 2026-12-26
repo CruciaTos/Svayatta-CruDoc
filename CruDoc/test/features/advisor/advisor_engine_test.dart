@@ -216,24 +216,6 @@ void main() {
     expect(card(snapshot({'p-a'}), AdviceKind.consentMissing), isNull);
   });
 
-  test('what to settle before a procedure comes first', () {
-    final rows = card(
-      AdvisorSnapshot(
-        now: now,
-        hours: hours,
-        visits: [
-          visit('a', at(0, 10), treatment: 'Extraction'),
-          visit('b', at(0, 11), treatment: 'Scaling'),
-        ],
-        consentPatientIds: const {'p-b'},
-        procedureChecks: const {'a': 'On warfarin'},
-      ),
-      AdviceKind.consentMissing,
-    )!.rows;
-    expect(rows.single.patientId, 'p-a');
-    expect(rows.single.subtitle, startsWith('On warfarin'));
-  });
-
   test('a cancelled slot is offered only while it is free', () {
     final cancelled = visit('x', at(0, 11), status: VisitStatus.cancelled);
     AdvisorSnapshot snapshot(List<Visit> extra) => AdvisorSnapshot(

@@ -10,10 +10,8 @@ import 'package:printing/printing.dart';
 
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
-import 'package:doctor_management_app/features/dental/domain/procedure_safety.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
-import 'package:doctor_management_app/features/dental/presentation/safety_line.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -453,17 +451,6 @@ class _ConsentDialogState extends ConsumerState<_ConsentDialog> {
                 onChanged: (_) => setState(() {}),
               ),
             ],
-          ),
-          SafetyLine.procedure(
-            patientId: patient.id,
-            padding: const EdgeInsets.only(top: CruSpace.s16),
-            procedures: switch (_type) {
-              ConsentType.implant => const [PlannedProcedure('Implant')],
-              ConsentType.surgical when _details.text.trim().isEmpty => const [
-                PlannedProcedure('Surgical extraction'),
-              ],
-              _ => proceduresIn(_details.text),
-            },
           ),
           CruFormSection(
             title: 'About this treatment',

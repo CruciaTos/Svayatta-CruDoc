@@ -60,11 +60,6 @@ abstract final class RecKind {
   /// patient, one per closing).
   static const untreatedClosed = 'untreatedClosed';
 
-  /// A dentist went through the safety lines before a procedure or a
-  /// prescription `{about, rules: [id], shown: [line], note, byName, code}`
-  /// (patientId = patient, one per review). `code` is the signed rules' code.
-  static const safetyReview = 'safetyReview';
-
   /// What the patient said about a cloud AI seeing their X-rays `{use, agreed,
   /// guardian, version, text, askedBy}` (patientId = patient, one per answer;
   /// the newest counts).

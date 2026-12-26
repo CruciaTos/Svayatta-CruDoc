@@ -11,7 +11,6 @@ import 'package:doctor_management_app/features/dental/referrals/referral_dialogs
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/therapy/data/first_assessment.dart';
 import 'package:doctor_management_app/features/therapy/data/physio_flags.dart';
-import 'package:doctor_management_app/features/therapy/data/refer_level.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/features/therapy/domain/red_flag_referral.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
@@ -27,32 +26,20 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// The banner for a patient whose screening found something, or null when
 /// there is nothing to say. Shown above the patient's cards, not among them.
-///
-/// How urgent it is shows once the rules are [signed]; until then every red
-/// flag says the same.
 Widget? physioFlagBanner(
   BuildContext context,
   PhysioScreening screening, {
   required VoidCallback onOpen,
   VoidCallback? onRefer,
-  bool? spinePain,
-  bool? signed,
 }) {
   if (!screening.hasRed && !screening.hasYellow) return null;
   final c = context.cru;
   final red = screening.presentOf(FlagKind.red);
   final yellow = screening.presentOf(FlagKind.yellow);
-  final hasRed = red.isNotEmpty;
-  final level = hasRed && (signed ?? kReferRulesApproval != null)
-      ? screening.advice(spinePain: spinePain)
-      : null;
-  // A flag no rule knows keeps the old message.
-  final advice = level?.level == null ? null : level;
-  // One mild flag on its own is a note, not an alarm.
-  final isRed = hasRed && advice?.level != ReferLevel.note;
-  final found = hasRed ? red : yellow;
+  final isRed = red.isNotEmpty;
+  final found = isRed ? red : yellow;
   return CruCard(
-    semanticLabel: hasRed ? 'Red flags present' : 'Yellow flags present',
+    semanticLabel: isRed ? 'Red flags present' : 'Yellow flags present',
     padding: const EdgeInsets.symmetric(
       horizontal: CruSpace.s16,
       vertical: CruSpace.s12,
@@ -69,10 +56,9 @@ Widget? physioFlagBanner(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                advice?.title ??
-                    (hasRed
-                        ? 'Red flag: refer before treating'
-                        : 'Yellow flags noted'),
+                isRed
+                    ? 'Red flag: refer before treating'
+                    : 'Yellow flags noted',
                 style: CruType.callout.w600.tint(
                   isRed ? c.redText : c.amberText,
                 ),
@@ -83,14 +69,9 @@ Widget? physioFlagBanner(
                 overflow: TextOverflow.ellipsis,
                 style: CruType.subhead.tint(c.label2),
               ),
-              if (advice != null)
-                Text(
-                  advice.reasons.first.says,
-                  style: CruType.subhead.tint(c.label2),
-                ),
               // Both kinds found: the red ones are named above, so say the
               // rest is there rather than hiding it.
-              if (hasRed && yellow.isNotEmpty)
+              if (isRed && yellow.isNotEmpty)
                 Text(
                   'Also ${yellow.length} yellow flag'
                   '${yellow.length == 1 ? '' : 's'}',
@@ -138,7 +119,6 @@ class ScreeningBanner extends ConsumerWidget {
     final banner = physioFlagBanner(
       context,
       screening,
-      spinePain: story?.spinal,
       onRefer: ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit))
           ? () => showDialog<void>(
               context: context,

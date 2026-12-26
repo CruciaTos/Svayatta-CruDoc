@@ -17,5 +17,3 @@ An open app follows within the hour. A closed one follows shortly after it opens
 `home_reports` is read by the server too, for the patient's page, and only its default value counts there: a condition for some clinics changes the app and not the page.
 
 The first time `home_reports` is turned off, open a patient's link to see that the Done buttons are gone. If they are not, look in the logs of `carePage` for "home_reports switch not read": the server's account may need the Firebase Remote Config Viewer role.
-
-The dental and physio rules are not here. They stay off until they are signed.

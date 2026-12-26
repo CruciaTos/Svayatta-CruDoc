@@ -72,7 +72,6 @@ class AdvisorSnapshot {
     this.acceptedTreatments = const [],
     this.untreated = const [],
     this.homeStopped = const [],
-    this.procedureChecks = const {},
     this.homePain = const [],
     this.dues = const {},
     this.unbilledVisitIds = const [],
@@ -132,10 +131,6 @@ class AdvisorSnapshot {
   /// Dental work agreed, suggested or found and never done, the most serious
   /// first.
   final List<UntreatedPatient> untreated;
-
-  /// What to settle before today's dental visits, by visit id. Empty until
-  /// a dentist has signed the rules.
-  final Map<String, String> procedureChecks;
 
   /// Patients who did their home exercises and stopped, labelled with how it
   /// went (`value` = days since).
@@ -258,10 +253,6 @@ class AdvisorSnapshot {
           if (ownPatientIds.contains(u.patientId)) u,
       ],
       homeStopped: ownFacts(homeStopped),
-      procedureChecks: {
-        for (final e in procedureChecks.entries)
-          if (doctorVisitIds.contains(e.key)) e.key: e.value,
-      },
       homePain: ownFacts(homePain),
       dues: {
         for (final e in dues.entries)

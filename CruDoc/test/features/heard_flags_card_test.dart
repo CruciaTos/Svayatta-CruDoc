@@ -33,7 +33,7 @@ void main() {
       'p',
       RecKind.physioScreening,
       PhysioScreening.toData(
-        answers: const {'chest-pain': FlagAnswer.absent},
+        answers: const {'cancer-history': FlagAnswer.absent},
         note: 'kept',
       ),
     );
@@ -71,7 +71,7 @@ void main() {
     await t.pumpAndSettle();
     final s = PhysioScreening.fromRecord(repo.saved.single);
     expect(s.answerFor('bladder-bowel'), FlagAnswer.present);
-    expect(s.answerFor('chest-pain'), FlagAnswer.absent);
+    expect(s.answerFor('cancer-history'), FlagAnswer.absent);
     expect(s.note, 'kept');
     expect(answers.single.first.answer, isTrue);
   });

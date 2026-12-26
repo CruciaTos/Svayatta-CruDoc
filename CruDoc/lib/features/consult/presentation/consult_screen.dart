@@ -16,7 +16,6 @@ import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dar
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/untreated_list.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/untreated_providers.dart';
-import 'package:doctor_management_app/features/dental/presentation/safety_line.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
 import 'package:doctor_management_app/features/files/data/file_models.dart';
@@ -39,7 +38,6 @@ import 'package:doctor_management_app/features/queue/data/model/queue_entry_mode
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/therapy/data/first_assessment.dart';
 import 'package:doctor_management_app/features/therapy/data/health_check.dart';
-import 'package:doctor_management_app/features/therapy/data/refer_level.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
 import 'package:doctor_management_app/features/therapy/presentation/body_studio_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_screen.dart';
@@ -679,13 +677,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           ? omAllergyText(omHistoryOf(_records(RecKind.omHistory) ?? const []))
           : null,
     );
-    final screening = k?.health.screening;
-    // How urgent it is shows once the rules are signed.
-    final advice = kReferRulesApproval == null
-        ? null
-        : screening?.advice(spinePain: k?.story?.spinal);
-    final red =
-        (screening?.hasRed ?? false) && advice?.level != ReferLevel.note;
+    final red = k?.health.screening.hasRed ?? false;
     final undone = !_physio && ref.watch(isDentistProvider)
         ? ref.watch(patientUntreatedProvider(patient.id))
         : null;
@@ -727,19 +719,12 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
               spacing: CruSpace.s8,
               runSpacing: CruSpace.s8,
               children: [
-                if (red)
-                  _Alert(advice?.title ?? 'Red flag: refer before treating'),
+                if (red) const _Alert('Red flag: refer before treating'),
                 if (allergies != null && !allergies.none)
                   _Alert('Allergy: ${allergies.text}'),
               ],
             ),
           ],
-          if (!tight && !_physio && ref.watch(isDentistProvider))
-            SafetyLine.procedure(
-              patientId: patient.id,
-              procedures: proceduresIn(widget.reason ?? ''),
-              padding: const EdgeInsets.only(top: CruSpace.s12),
-            ),
           // They are in the chair: the best time to raise it.
           if (undone != null && !tight) ...[
             const SizedBox(height: CruSpace.s8),

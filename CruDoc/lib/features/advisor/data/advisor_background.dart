@@ -28,9 +28,7 @@ import 'package:doctor_management_app/features/appointments/data/model/visits_mo
 import 'package:doctor_management_app/features/appointments/data/services/visits_local_service.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
-import 'package:doctor_management_app/features/dental/domain/procedure_safety.dart';
 import 'package:doctor_management_app/features/dental/domain/untreated.dart';
-import 'package:doctor_management_app/features/dental/presentation/safety_line.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/recalls.dart';
 import 'package:doctor_management_app/features/dental/records/untreated_records.dart';
@@ -371,7 +369,6 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
     var referrals = const <AdvisorFact>[];
     var usedUp = const <AdvisorFact>[];
     Set<String>? consents;
-    var procedureChecks = const <String, String>{};
     Set<String>? withHistory;
     Set<String>? notedVisitIds;
     Set<String>? notedPatientDayKeys;
@@ -534,16 +531,9 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
 
       if (isDental) {
         consents = {for (final r in await recs(RecKind.consent)) r.patientId};
-        final histories = await recs(RecKind.omHistory);
-        withHistory = {for (final r in histories) r.patientId};
-        procedureChecks = procedureChecksFor(
-          [
-            for (final v in visits)
-              (id: v.id, patientId: v.patientId, treatment: v.treatmentType),
-          ],
-          histories,
-          signed: kDentalRulesApproval != null,
-        );
+        withHistory = {
+          for (final r in await recs(RecKind.omHistory)) r.patientId,
+        };
       }
     }
 
@@ -678,7 +668,6 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
       acceptedTreatments: accepted,
       untreated: undone,
       homeStopped: home.stopped,
-      procedureChecks: procedureChecks,
       homePain: home.pain,
       dues: dues,
       unbilledVisitIds: unbilled,

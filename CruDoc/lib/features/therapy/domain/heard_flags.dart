@@ -2,9 +2,9 @@
 // own words, for the physio to answer yes or no.
 //
 // The AI only points at words. It never sets a flag, and never says how
-// urgent one is: a yes goes into the screening, and the fixed rules
-// (refer_level.dart) take it from there. If it hears nothing, nothing is
-// said: a question it did not raise is still "not asked".
+// urgent one is: a yes goes into the screening, like one ticked by hand. If
+// it hears nothing, nothing is said: a question it did not raise is still
+// "not asked".
 
 import 'package:doctor_management_app/features/therapy/data/physio_flags.dart';
 

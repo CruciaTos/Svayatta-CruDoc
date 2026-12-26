@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
@@ -15,11 +14,8 @@ import 'package:doctor_management_app/core/pdf/services/medical_pdf_service.dart
 import 'package:doctor_management_app/core/pdf/services/whatsapp_document_share.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
-import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
-import 'package:doctor_management_app/features/dental/domain/procedure_safety.dart';
-import 'package:doctor_management_app/features/dental/presentation/safety_line.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/scribe/data/saved_medicines.dart';
@@ -608,18 +604,6 @@ class _PrescriptionGenerationSheetState
                         child: _buildDrugCard(c, i, _drugs[i]),
                       ),
                     ),
-                    if (widget.initialPatient case final p?
-                        when kDentalRulesApproval != null)
-                      Consumer(
-                        builder: (_, ref, _) => ref.watch(isDentistProvider)
-                            ? SafetyLine.prescription(
-                                patientId: p.id,
-                                medicines: [
-                                  for (final d in _writtenDrugs) d.drugName,
-                                ],
-                              )
-                            : const SizedBox.shrink(),
-                      ),
                   ],
                 ),
                 const SizedBox(height: CruSpace.s16),

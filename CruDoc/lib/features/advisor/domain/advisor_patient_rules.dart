@@ -72,20 +72,9 @@ extension _AdvisorPatientRules on _Advisor {
         history[v.patientId] = v;
       }
     }
-    // Medicines, conditions and allergies to look at for the procedure.
-    final checks = {
-      for (final v in _scheduledOn(today))
-        if (s.procedureChecks.containsKey(v.id)) v.patientId: v,
-    };
-    final all = {...checks, ...history, ...consent}.values.toList()
+    final all = {...history, ...consent}.values.toList()
       ..sort((a, b) => a.scheduledStart.compareTo(b.scheduledStart));
     String missing(String patient) {
-      if (checks[patient] case final v?) {
-        return [
-          s.procedureChecks[v.id]!,
-          if (consent.containsKey(patient)) 'Consent not on file',
-        ].join('. ');
-      }
       if (!history.containsKey(patient)) return 'Consent not on file';
       if (!consent.containsKey(patient)) return 'Medical history not filled';
       return 'Consent and medical history missing';
@@ -98,8 +87,8 @@ extension _AdvisorPatientRules on _Advisor {
       title: 'Fill in before the sitting',
       reason:
           '${_count(all.length, 'patient')} today '
-          '${all.length == 1 ? 'has' : 'have'} '
-          '${checks.isEmpty ? 'a consent or medical history missing' : 'something to check first'}.',
+          '${all.length == 1 ? 'has' : 'have'} a consent or medical history '
+          'missing.',
       rows: [
         for (final v in all)
           AdviceRow(

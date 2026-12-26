@@ -38,12 +38,12 @@ void main() {
         'flag': 'bladder-bowel',
         'words': 'I cannot feel when I need to pass urine',
       },
-      {'flag': 'chest-pain', 'words': 'My chest hurts when I climb stairs'},
-      {'flag': 'breathless'},
+      {'flag': 'cancer-history', 'words': 'They removed a lump last year'},
+      {'flag': 'weight-loss'},
     ]);
     expect(
       {for (final h in heard) h.id: h.words.isEmpty},
-      {'bladder-bowel': false, 'chest-pain': true, 'breathless': true},
+      {'bladder-bowel': false, 'cancer-history': true, 'weight-loss': true},
     );
     expect(heard.first.words, contains('feel when I need to pass urine'));
   });
@@ -76,10 +76,10 @@ void main() {
   });
 
   test('an answer is kept', () {
-    const h = HeardFlag(id: 'chest-pain', words: 'chest pain');
+    const h = HeardFlag(id: 'cancer-history', words: 'I had cancer');
     final back = HeardFlag.listFrom([h.answered(false).toJson(), h.toJson()]);
     expect([for (final b in back) b.answer], [false, null]);
-    expect(back.first.words, 'chest pain');
+    expect(back.first.words, 'I had cancer');
   });
 
   test('the instructions name every red flag and no yellow one', () {

@@ -53,7 +53,6 @@ import 'package:doctor_management_app/features/revenue/domain/revenue_unbilled.d
 import 'package:doctor_management_app/features/revenue/data/unconfirmed_payments.dart';
 import 'package:doctor_management_app/features/scribe/data/services/consultation_note_local_service.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
-import 'package:doctor_management_app/features/dental/presentation/safety_line.dart';
 import 'package:doctor_management_app/features/subscription/data/scan_credits_provider.dart';
 import 'package:doctor_management_app/features/therapy/data/home_facts.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
@@ -451,7 +450,6 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
   var untreated = const <UntreatedPatient>[];
   var home = const HomeFacts([], []);
   Set<String>? consents;
-  var procedureChecks = const <String, String>{};
   Set<String>? withHistory;
   var plans = const <TreatmentPlanLineItemModel>[];
   var procedures = const <AdvisorFact>[];
@@ -545,14 +543,6 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
 
       consents = ids(RecKind.consent);
       withHistory = ids(RecKind.omHistory);
-      procedureChecks = procedureChecksFor(
-        [
-          for (final v in visits)
-            (id: v.id, patientId: v.patientId, treatment: v.treatmentType),
-        ],
-        records(RecKind.omHistory) ?? const [],
-        signed: ref.watch(dentalRulesSignedProvider),
-      );
     }
   }
 
@@ -753,7 +743,6 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
     acceptedTreatments: accepted,
     untreated: untreated,
     homeStopped: home.stopped,
-    procedureChecks: procedureChecks,
     homePain: home.pain,
     dues: dues,
     unbilledVisitIds: unbilled,

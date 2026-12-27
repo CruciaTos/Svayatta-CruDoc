@@ -33,7 +33,7 @@ class AiAgentReply {
   ];
 }
 
-/// Keeps patient names on the phone. Each word of a known name (3 or more
+/// Keeps patient names on the phone. Each word of a known name (2 or more
 /// letters) is swapped for a stable token ("P1", "P2"...) before text or a
 /// tool result goes to the model, and swapped back in what the model says
 /// and in the arguments it sends to tools, so "open P1" still finds the
@@ -42,7 +42,14 @@ class AiNameMask {
   final _tokenOf = <String, String>{};
   final _wordOf = <String, String>{};
 
-  static final _word = RegExp(r'[\p{L}\p{M}]{3,}', unicode: true);
+  static final _word = RegExp(r'[\p{L}\p{M}]{2,}', unicode: true);
+
+  /// Everyday words that are also short names. In small letters they are the
+  /// word: "do", not the patient Do.
+  static const _small = {
+    'am', 'an', 'as', 'at', 'be', 'by', 'do', 'go', 'he', 'if', 'in', 'is', //
+    'it', 'me', 'my', 'no', 'of', 'on', 'or', 'so', 'to', 'up', 'us', 'we',
+  };
   static final _token = RegExp(
     r'(?<![\p{L}\p{N}])P(\d+)(?![\p{L}\p{N}])',
     unicode: true,
@@ -73,7 +80,9 @@ class AiNameMask {
   /// Text for the model: known name words become tokens.
   String out(String text) => text.replaceAllMapped(
     _word,
-    (m) => _tokenOf[m[0]!.toLowerCase()] ?? m[0]!,
+    (m) => _small.contains(m[0]!)
+        ? m[0]!
+        : _tokenOf[m[0]!.toLowerCase()] ?? m[0]!,
   );
 
   /// A tool result for the model: names learned, then masked; phone numbers,

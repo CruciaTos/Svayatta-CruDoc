@@ -3,7 +3,7 @@ part of 'viewer_screen.dart';
 enum _ExportKind { toFiles, pngMarks, png, jpgMarks, jpg, area, dicom }
 
 /// The phone bar's groups: each opens its own row of tools.
-enum _PhoneGroup { adjust, measure, draw, rotate, more }
+enum _PhoneGroup { adjust, measure, draw, tooth, rotate, more }
 
 /// The desktop toolbar's groups: the active group's tools show on the row
 /// below the group tabs, each with its name.
@@ -37,7 +37,7 @@ enum _DeskGroup {
       RadTool.ellipse,
       RadTool.polyline,
     ],
-    tooth => const [RadTool.tooth],
+    tooth => const [RadTool.finding, RadTool.boneLevel, RadTool.tooth],
     view => const [],
   };
 
@@ -59,6 +59,7 @@ extension _RadViewerBars on _RadViewerScreenState {
     final p = _pane;
     final has = p.hasImage;
     final own = p.studyId == s.id;
+    final writes = own && _mayEdit;
     final image = _imageRef(p);
 
     Widget tool(RadTool t) => RadBarButton(
@@ -68,7 +69,9 @@ extension _RadViewerBars on _RadViewerScreenState {
       selected: _tool == t,
       style: RadBarButtonStyle.tool,
       onPressed: t == RadTool.calibrate
-          ? (has && own ? startCalibration : null)
+          ? (has && writes ? startCalibration : null)
+          : !_mayEdit && (t == RadTool.finding || t == RadTool.boneLevel)
+          ? null
           : () => _toggleTool(t),
     );
     Widget act(
@@ -179,7 +182,16 @@ extension _RadViewerBars on _RadViewerScreenState {
         ),
       ],
       _DeskGroup.draw => [for (final t in _DeskGroup.draw.tools) tool(t)],
-      _DeskGroup.tooth => [tool(RadTool.tooth)],
+      _DeskGroup.tooth => [
+        for (final t in _DeskGroup.tooth.tools) tool(t),
+        const RadBarDivider(),
+        RadBarButton(
+          icon: RadViewerIcons.panel,
+          label: 'All findings',
+          tooltip: 'What was found on each tooth',
+          onPressed: () => _showPanelTab(RadPanelTab.teeth),
+        ),
+      ],
       _DeskGroup.view => [
         act(
           RadViewerIcons.rotate,
@@ -306,7 +318,7 @@ extension _RadViewerBars on _RadViewerScreenState {
                   RadBarButton(
                     icon: RadViewerIcons.keyImage,
                     tooltip: _tip('Mark key image', RadViewerAction.keyImage),
-                    onPressed: has && own && !_busy
+                    onPressed: has && writes && !_busy
                         ? () => _run(RadViewerAction.keyImage)
                         : null,
                   ),
@@ -442,8 +454,7 @@ extension _RadViewerBars on _RadViewerScreenState {
     final own = p.studyId == s.id;
     final group = _phoneGroup;
 
-    void open(_PhoneGroup g) =>
-        _set(() => _phoneGroup = group == g ? null : g);
+    void open(_PhoneGroup g) => _set(() => _phoneGroup = group == g ? null : g);
     RadPhoneBarItem tool(RadTool t, {bool enabled = true}) => RadPhoneBarItem(
       icon: t.icon,
       label: t.short,
@@ -521,11 +532,10 @@ extension _RadViewerBars on _RadViewerScreenState {
       RadPhoneBarItem(
         icon: RadTool.tooth.icon,
         label: 'Tooth',
-        selected: group == null && _tool == RadTool.tooth,
-        onTap: () {
-          _toggleTool(RadTool.tooth);
-          _set(() => _phoneGroup = null);
-        },
+        selected:
+            group == _PhoneGroup.tooth ||
+            (group == null && _DeskGroup.tooth.tools.contains(_tool)),
+        onTap: () => open(_PhoneGroup.tooth),
       ),
       RadPhoneBarItem(
         icon: RadViewerIcons.rotate,
@@ -591,7 +601,7 @@ extension _RadViewerBars on _RadViewerScreenState {
         tool(RadTool.length),
         tool(RadTool.angle),
         tool(RadTool.polygon),
-        tool(RadTool.calibrate, enabled: has && own),
+        tool(RadTool.calibrate, enabled: has && own && _mayEdit),
       ],
       _PhoneGroup.draw => [
         tool(RadTool.arrow),
@@ -600,6 +610,15 @@ extension _RadViewerBars on _RadViewerScreenState {
         tool(RadTool.rect),
         tool(RadTool.ellipse),
         tool(RadTool.polyline),
+      ],
+      _PhoneGroup.tooth => [
+        tool(RadTool.finding, enabled: has && own && _mayEdit),
+        tool(RadTool.boneLevel, enabled: has && own && _mayEdit),
+        tool(RadTool.tooth),
+        act(RadViewerIcons.panel, 'Findings', () {
+          _setTab(RadPanelTab.teeth);
+          if (!_phonePanel) _togglePanel();
+        }),
       ],
       _PhoneGroup.rotate => [
         act(
@@ -626,7 +645,7 @@ extension _RadViewerBars on _RadViewerScreenState {
           RadViewerIcons.keyImage,
           'Key image',
           () => _run(RadViewerAction.keyImage),
-          enabled: has && own && !_busy,
+          enabled: has && own && _mayEdit && !_busy,
         ),
         if (others.isNotEmpty)
           act(

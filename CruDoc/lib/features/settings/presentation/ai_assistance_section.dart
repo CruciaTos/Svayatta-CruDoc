@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/speech_style.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_ai_server.dart';
+import 'package:doctor_management_app/features/radiology/ai_showcase/showcase_screen.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/ai/ai_panels.dart';
 import 'package:doctor_management_app/features/scan/presentation/powered_by_sarvam.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
@@ -108,6 +111,25 @@ class AiAssistanceSection extends ConsumerWidget {
             child: const RadAiSwitches(),
           ),
           gap,
+          // Never in a build that ships without X-ray AI.
+          if (!XrayAiServer.off) ...[
+            SettingsGroup(
+              children: [
+                SettingsRow(
+                  icon: CruIcons.sparkle,
+                  tone: TileTone.ai,
+                  title: 'See what is coming (sample)',
+                  chevron: true,
+                  onTap: () => Navigator.of(context).push(
+                    CruPageRoute<void>(
+                      builder: (_) => const AiShowcaseScreen(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            gap,
+          ],
         ],
 
         SettingsGroup(

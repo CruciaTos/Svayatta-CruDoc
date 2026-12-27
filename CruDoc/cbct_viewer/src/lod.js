@@ -22,6 +22,7 @@ let busy = false;
 let timer = null;
 let wired = false;
 const kept = new Map(); // level index -> { data, geo } fetched before
+const lost = new Set(); // levels that could not be read: not asked for again
 
 export const getCurrentLod = () => current;
 
@@ -37,6 +38,7 @@ export function initLod(meta) {
   current = 0;
   cap = Infinity;
   kept.clear();
+  lost.clear();
   publish();
   if (wired) return;
   wired = true;
@@ -76,10 +78,11 @@ export async function evaluateLod(now = false) {
   const voxelPx = (i) => Math.min(...spacingOf(levels[i])) * pxPerMm;
   // This computer cannot draw the level on screen fast enough: never above the one below it.
   if (current > 1 && stillMs() > TOO_SLOW_MS) cap = Math.min(cap, current - 1);
-  const top = Math.min(levels.length - 1, cap);
+  let top = Math.min(levels.length - 1, cap);
+  while (lost.has(top)) top--; // level 0 is already in the view
   let want = top;
   for (let i = 0; i <= top; i++) {
-    if (voxelPx(i) <= SHARP_PX) {
+    if (!lost.has(i) && voxelPx(i) <= SHARP_PX) {
       want = i;
       break;
     }
@@ -98,7 +101,10 @@ export async function evaluateLod(now = false) {
       const lv = levels[want];
       if (lv.shared) level = 'slices';
       else {
-        level = kept.get(want) || (await loadLevel(lv));
+        level = kept.get(want) || (await loadLevel(lv).catch((err) => {
+          lost.add(want);
+          throw err;
+        }));
         kept.set(want, level);
       }
     }

@@ -319,7 +319,10 @@ enum RadAnnoKind {
   arrow,
   text,
   freehand,
-  toothLabel;
+  toothLabel,
+
+  /// Three points on one root: enamel edge (CEJ), bone, root tip.
+  boneLevel;
 
   bool get isMeasurement =>
       this == length ||
@@ -327,7 +330,8 @@ enum RadAnnoKind {
       this == polygon ||
       this == ellipse ||
       this == rect ||
-      this == polyline;
+      this == polyline ||
+      this == boneLevel;
 
   static RadAnnoKind fromName(Object? name) =>
       values.firstWhere((k) => k.name == name, orElse: () => arrow);
@@ -938,6 +942,17 @@ class RadAddendum {
   );
 }
 
+/// Another X-ray of the same visit whose findings are in a report. [label] is
+/// what its findings are tagged with in the text.
+typedef RadIncludedXray = ({String studyId, String label});
+
+/// What was put in a report for one finding: the tooth ('' for a line in a
+/// section) and the exact words, so that line can follow the finding.
+typedef RadWritten = ({String tooth, String text});
+
+/// A measurement as a report listed it when it was signed.
+typedef RadSignedRow = ({String label, String value});
+
 /// The radiology report for one study.
 class RadReport {
   const RadReport({
@@ -961,6 +976,11 @@ class RadReport {
     this.signedBy = '',
     this.sharedAt,
     this.sharedVia = '',
+    this.included = const [],
+    this.written = const {},
+    this.offeredRows = const [],
+    this.signedRows,
+    this.signedByUid = '',
     required this.createdAt,
     required this.updatedAt,
   });
@@ -997,6 +1017,23 @@ class RadReport {
 
   /// "WhatsApp", "Email", "Print".
   final String sharedVia;
+
+  /// Other X-rays of the visit that this report speaks for.
+  final List<RadIncludedXray> included;
+
+  /// The lines the app wrote for findings, by finding.
+  final Map<String, RadWritten> written;
+
+  /// Measurements of included X-rays already put in once, so one the dentist
+  /// unticked is not brought back.
+  final List<String> offeredRows;
+
+  /// The measurements as signed. Null when not saved (not signed, or signed
+  /// before this was kept).
+  final List<RadSignedRow>? signedRows;
+
+  /// The account that signed; '' when not saved.
+  final String signedByUid;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -1020,6 +1057,11 @@ class RadReport {
     String? signedBy,
     DateTime? sharedAt,
     String? sharedVia,
+    List<RadIncludedXray>? included,
+    Map<String, RadWritten>? written,
+    List<String>? offeredRows,
+    List<RadSignedRow>? signedRows,
+    String? signedByUid,
   }) => RadReport(
     id: id,
     studyId: studyId,
@@ -1041,6 +1083,11 @@ class RadReport {
     signedBy: signedBy ?? this.signedBy,
     sharedAt: sharedAt ?? this.sharedAt,
     sharedVia: sharedVia ?? this.sharedVia,
+    included: included ?? this.included,
+    written: written ?? this.written,
+    offeredRows: offeredRows ?? this.offeredRows,
+    signedRows: signedRows ?? this.signedRows,
+    signedByUid: signedByUid ?? this.signedByUid,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -1105,6 +1152,21 @@ class RadReport {
     'signedBy': signedBy,
     'sharedAt': sharedAt?.millisecondsSinceEpoch,
     'sharedVia': sharedVia,
+    if (included.isNotEmpty)
+      'included': [
+        for (final x in included) {'studyId': x.studyId, 'label': x.label},
+      ],
+    if (written.isNotEmpty)
+      'written': {
+        for (final e in written.entries)
+          e.key: {'tooth': e.value.tooth, 'text': e.value.text},
+      },
+    if (offeredRows.isNotEmpty) 'offeredRows': offeredRows,
+    if (signedRows != null)
+      'signedRows': [
+        for (final r in signedRows!) {'label': r.label, 'value': r.value},
+      ],
+    if (signedByUid.isNotEmpty) 'signedByUid': signedByUid,
     'createdAt': createdAt.millisecondsSinceEpoch,
     'updatedAt': updatedAt.millisecondsSinceEpoch,
   };
@@ -1132,6 +1194,25 @@ class RadReport {
     signedBy: _str(j['signedBy']),
     sharedAt: _date(j['sharedAt']),
     sharedVia: _str(j['sharedVia']),
+    included: _list(
+      j['included'],
+      (m) => (studyId: _str(m['studyId']), label: _str(m['label'])),
+    ),
+    written: {
+      for (final e in _map(j['written']).entries)
+        e.key: (
+          tooth: _str(_map(e.value)['tooth']),
+          text: _str(_map(e.value)['text']),
+        ),
+    },
+    offeredRows: _strings(j['offeredRows']),
+    signedRows: j['signedRows'] is List
+        ? _list(
+            j['signedRows'],
+            (m) => (label: _str(m['label']), value: _str(m['value'])),
+          )
+        : null,
+    signedByUid: _str(j['signedByUid']),
     createdAt: _date(j['createdAt']) ?? DateTime.now(),
     updatedAt: _date(j['updatedAt']) ?? DateTime.now(),
   );

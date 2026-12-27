@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
+import 'package:doctor_management_app/features/scribe/domain/visit_templates.dart';
 import 'package:doctor_management_app/features/scribe/services/scribe_transcript_formatter.dart';
 import 'package:doctor_management_app/features/therapy/data/scribe_red_flags_switch.dart';
 import 'package:doctor_management_app/features/therapy/domain/heard_flags.dart';
@@ -147,6 +148,7 @@ RULES:
     required ConsultationNote session,
     required String transcript,
     List<String> patientNames = const [],
+    List<String> headings = const [],
   }) async {
     final text = cleanTranscript(transcript);
     if (wordCount(text) < minTranscriptWords) {
@@ -160,12 +162,18 @@ RULES:
 
     Map<String, dynamic> parsed;
     try {
-      parsed = await _call(text, session, patientNames);
+      parsed = await _call(text, session, patientNames, headings: headings);
     } on FormatException catch (e) {
       // Malformed or truncated JSON — retry once with a stricter prompt.
       debugPrint('[ScribeProcessing] Malformed response, retrying: $e');
       try {
-        parsed = await _call(text, session, patientNames, strict: true);
+        parsed = await _call(
+          text,
+          session,
+          patientNames,
+          headings: headings,
+          strict: true,
+        );
       } catch (retryError) {
         throw _classify(retryError);
       }
@@ -173,7 +181,10 @@ RULES:
       throw _classify(e);
     }
 
-    final note = noteFromParsed(parsed, session: session, transcript: text);
+    var note = noteFromParsed(parsed, session: session, transcript: text);
+    if (headings.isNotEmpty) {
+      note = note.copyWith(notes: dropEmptyHeadings(note.notes, headings));
+    }
     if (note.notes.isEmpty) {
       throw ScribeProcessingException(
         note.confidenceNote.isEmpty
@@ -190,6 +201,7 @@ RULES:
     String transcript,
     ConsultationNote session,
     List<String> patientNames, {
+    List<String> headings = const [],
     bool strict = false,
   }) async {
     final flags =
@@ -207,6 +219,13 @@ RULES:
           ? 'Write the session notes for this conversation. Respond ONLY '
                 'with a valid JSON object — no text outside it.'
           : 'Write the session notes for this conversation.',
+      if (headings.isNotEmpty)
+        'Use these headings in place of the usual ones, in this order: '
+            '${headings.join(', ')}. Leave a heading out when nothing was '
+            'said for it. Never write None for something that did not come '
+            'up. Always put medicines under a heading called Medicines, even '
+            'if it is not in the list. Put anything said that fits none under '
+            'Other.',
       '',
       'TRANSCRIPT:',
       transcript,

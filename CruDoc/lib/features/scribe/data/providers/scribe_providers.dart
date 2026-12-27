@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/repo/consultation_note_repository.dart';
 import 'package:doctor_management_app/features/scribe/services/scribe_processing_service.dart';
+import 'package:doctor_management_app/features/scribe/services/scribe_rewrite_service.dart';
 
 // ---- Repository provider ----
 
@@ -14,6 +15,11 @@ final consultationNoteRepositoryProvider = Provider<ConsultationNoteRepository>(
 
 final scribeProcessingServiceProvider = Provider<ScribeProcessingService>(
   (ref) => ScribeProcessingService(),
+);
+
+/// The letter's plain words and laying a note out by visit type.
+final scribeRewriteServiceProvider = Provider<ScribeRewriteService>(
+  (ref) => ScribeRewriteService(),
 );
 
 // ---- Per-visit notes stream ----

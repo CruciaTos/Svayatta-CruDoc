@@ -24,6 +24,7 @@ CruIconData adviceIcon(AdviceKind kind) => switch (kind) {
   AdviceKind.busyDay ||
   AdviceKind.followUpOverdue ||
   AdviceKind.treatmentNotBooked ||
+  AdviceKind.openWorkToday ||
   AdviceKind.oftenMissedSlot => CruIcons.calendar,
   AdviceKind.staffTasksOverdue || AdviceKind.unclosed => CruIcons.check,
   AdviceKind.noPhone => CruIcons.phone,

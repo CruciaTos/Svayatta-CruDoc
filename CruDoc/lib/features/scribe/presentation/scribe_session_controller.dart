@@ -13,6 +13,7 @@ import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/repo/consultation_note_repository.dart';
+import 'package:doctor_management_app/features/scribe/domain/visit_templates.dart';
 import 'package:doctor_management_app/features/scribe/services/scribe_processing_service.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 import 'package:doctor_management_app/features/voice/services/speech_engine.dart';
@@ -98,6 +99,15 @@ class ScribeSessionController extends ChangeNotifier {
 
   ScribeSessionPhase _phase = ScribeSessionPhase.ready;
   ScribeSessionPhase get phase => _phase;
+
+  /// The type of visit picked; its headings lay the note out.
+  VisitTemplate? _visitType;
+  VisitTemplate? get visitType => _visitType;
+
+  void setVisitType(VisitTemplate? type) {
+    _visitType = type;
+    _notify();
+  }
 
   bool _consentGiven = false;
   bool get consentGiven => _consentGiven;
@@ -407,6 +417,7 @@ class ScribeSessionController extends ChangeNotifier {
         session: _newNote(),
         transcript: transcript.value,
         patientNames: patientNames,
+        headings: _visitType?.headings ?? const [],
       );
       // Kept even if the screen was closed meanwhile: the doctor was told
       // the draft would wait under the patient's session notes for review.

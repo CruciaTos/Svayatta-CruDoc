@@ -21,6 +21,9 @@
   --coronal: #2fc1ae;       /* coronal dot, line/plane, thumb */
   --sagittal: #a193ff;      /* sagittal dot, line/plane, thumb */
   --good: #3fd08f;          /* "Anonymized" badge, "No network access" dot */
+  --warn: #f2b45a;          /* needs care: a failure to read */
+  --ai: #b98cea;            /* violet: only what the AI does or made (the app's c.ai) */
+  --ai-tint: rgba(185, 140, 234, 0.14);
   --mpr-bg: #000000;        /* MPR viewport background */
   --3d-bg-centre: #0e1626;  /* 3D viewport background, centre */
   --3d-bg-edge: #070a10;    /* 3D viewport background, edge */

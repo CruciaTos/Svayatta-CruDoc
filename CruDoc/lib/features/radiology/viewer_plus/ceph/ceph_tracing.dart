@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_analysis.dart';
+import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_front_analysis.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/plus_canvas.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -106,6 +107,110 @@ void paintCephTracing(
           ..strokeWidth = 1.8 * unit,
       );
     }
+    if (isNow) canvas.drawCircle(s, 9 * unit, now);
+    if (labels || isNow || isHover) {
+      _text(
+        canvas,
+        e.key,
+        s + Offset(7 * unit, -15 * unit),
+        unit,
+        color: isNow || isHover ? ink.accentText : ink.label,
+      );
+    }
+  }
+}
+
+/// Draws a front (PA) ceph tracing: midline, symmetry drop lines to the
+/// midline, Penn transverse jaw width lines, and placed landmarks.
+void paintFrontCephTracing(
+  Canvas canvas, {
+  required Map<String, Offset> points,
+  required Offset Function(Offset p) toScreen,
+  double unit = 1,
+  String? current,
+  String? hover,
+  bool planes = true,
+  bool labels = true,
+}) {
+  const ink = PlusStage.ink;
+  if (planes) {
+    final midlinePaint = Paint()
+      ..color = ink.label.withValues(alpha: 0.85)
+      ..strokeWidth = 1.3 * unit
+      ..strokeCap = StrokeCap.round;
+    final symPaint = Paint()
+      ..color = ink.label2.withValues(alpha: 0.75)
+      ..strokeWidth = 1.1 * unit
+      ..strokeCap = StrokeCap.round;
+    final widthPaint = Paint()
+      ..color = ink.accentText.withValues(alpha: 0.85)
+      ..strokeWidth = 1.5 * unit
+      ..strokeCap = StrokeCap.round;
+
+    final ml1 = points['ML1'], ml2 = points['ML2'];
+    if (ml1 != null && ml2 != null) {
+      final a = toScreen(ml1), b = toScreen(ml2);
+      final d = b - a;
+      if (d.distance >= 1) {
+        _dashed(canvas, a - d * 0.25, b + d * 0.25, midlinePaint, 6 * unit, 4 * unit);
+        if (labels) {
+          final u = d / d.distance;
+          _text(canvas, 'Midline', a - u * 10 * unit, unit, color: ink.label, centred: true);
+        }
+        for (final (rId, lId, _) in cephFrontPairs) {
+          for (final id in [rId, lId]) {
+            final pt = points[id];
+            if (pt == null) continue;
+            final foot = midlineFoot(pt, ml1, ml2);
+            if (foot == null) continue;
+            _dashed(canvas, toScreen(pt), toScreen(foot), symPaint, 3 * unit, 3 * unit);
+          }
+        }
+      }
+    }
+
+    for (final (rId, lId, lbl) in const [
+      ('MxR', 'MxL', 'Mx'),
+      ('MdR', 'MdL', 'Md'),
+    ]) {
+      final pr = points[rId], pl = points[lId];
+      if (pr != null && pl != null) {
+        final sr = toScreen(pr), sl = toScreen(pl);
+        canvas.drawLine(sr, sl, widthPaint);
+        if (labels) {
+          _text(
+            canvas,
+            lbl,
+            (sr + sl) / 2 + Offset(0, -12 * unit),
+            unit,
+            color: ink.accentText,
+            centred: true,
+          );
+        }
+      }
+    }
+  }
+
+  final dotFill = Paint()..color = ink.label;
+  final dotRing = Paint()
+    ..style = PaintingStyle.stroke
+    ..color = PlusStage.background
+    ..strokeWidth = 1.5 * unit;
+  final now = Paint()
+    ..style = PaintingStyle.stroke
+    ..color = ink.accentText
+    ..strokeWidth = 2 * unit;
+  for (final e in points.entries) {
+    final s = toScreen(e.value);
+    final isNow = e.key == current;
+    final isHover = e.key == hover;
+    canvas
+      ..drawCircle(
+        s,
+        3.5 * unit,
+        isHover ? (Paint()..color = ink.accentText) : dotFill,
+      )
+      ..drawCircle(s, 3.5 * unit, dotRing);
     if (isNow) canvas.drawCircle(s, 9 * unit, now);
     if (labels || isNow || isHover) {
       _text(

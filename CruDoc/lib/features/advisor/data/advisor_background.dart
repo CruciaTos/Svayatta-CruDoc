@@ -29,12 +29,14 @@ import 'package:doctor_management_app/features/appointments/data/services/visits
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/data/repositories/dental_repository.dart';
 import 'package:doctor_management_app/features/dental/domain/untreated.dart';
+import 'package:doctor_management_app/features/dental/domain/xray_open_work.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/recalls.dart';
 import 'package:doctor_management_app/features/dental/records/untreated_records.dart';
 import 'package:doctor_management_app/features/inventory/data/services/inventory_local_service.dart';
 import 'package:doctor_management_app/features/patients/data/services/patient_local_service.dart';
 import 'package:doctor_management_app/features/queue/data/services/queue_local_service.dart';
+import 'package:doctor_management_app/features/radiology/data/radiology_repository.dart';
 import 'package:doctor_management_app/features/revenue/data/collect_later.dart';
 import 'package:doctor_management_app/features/revenue/data/services/invoice_local_service.dart';
 import 'package:doctor_management_app/features/revenue/data/services/revenue_local_service.dart';
@@ -361,6 +363,7 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
     var expiring = const <AdvisorFact>[];
     var accepted = const <AdvisorFact>[];
     var undone = const <UntreatedPatient>[];
+    List<UntreatedPatient>? openWork;
     var home = const HomeFacts([], []);
     final off = await featuresOff();
     var procedures = const <AdvisorFact>[];
@@ -472,26 +475,42 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
         // look untreated.
         final records = DentalRecordsRepository.instance;
         if (!off.contains(FeatureSwitch.untreatedFinder)) {
-          undone = untreated(
-            chart: await DentalRepository.instance.getUntreatedChartRows(owner),
-            plans: plans,
-            logs: await DentalRepository.instance.getCompletedProcedureLogs(
-              owner,
-            ),
-            visits: visits,
-            activePatientIds: {
-              for (final p in patients)
-                if (!p.isArchived) p.id,
-            },
-            now: now,
-            otherWork: untreatedOtherWork(
-              endo: await records.all(owner, RecKind.endo),
-              srp: await records.all(owner, RecKind.srp),
-            ),
-            closings: untreatedClosings(
-              await records.all(owner, RecKind.untreatedClosed),
-            ),
+          final chart = await DentalRepository.instance.getUntreatedChartRows(
+            owner,
           );
+          final logs = await DentalRepository.instance
+              .getCompletedProcedureLogs(owner);
+          final active = {
+            for (final p in patients)
+              if (!p.isArchived) p.id,
+          };
+          final otherWork = untreatedOtherWork(
+            endo: await records.all(owner, RecKind.endo),
+            srp: await records.all(owner, RecKind.srp),
+          );
+          final closings = untreatedClosings(
+            await records.all(owner, RecKind.untreatedClosed),
+          );
+          var xray = const <XrayFinding>[];
+          try {
+            xray = xrayOpenWork(await RadiologyRepository().studies(owner));
+          } catch (_) {
+            // Films that can't be read are done without.
+          }
+          List<UntreatedPatient> find({bool includeNew = false}) => untreated(
+            chart: chart,
+            plans: plans,
+            logs: logs,
+            visits: visits,
+            activePatientIds: active,
+            now: now,
+            otherWork: otherWork,
+            closings: closings,
+            xray: xray,
+            includeNew: includeNew,
+          );
+          undone = find();
+          openWork = find(includeNew: true);
         }
       } catch (_) {}
 
@@ -667,6 +686,7 @@ Future<AdvisorSnapshot?> _buildLocalSnapshot(
       stalledPackages: stalled,
       acceptedTreatments: accepted,
       untreated: undone,
+      openWork: openWork,
       homeStopped: home.stopped,
       homePain: home.pain,
       dues: dues,

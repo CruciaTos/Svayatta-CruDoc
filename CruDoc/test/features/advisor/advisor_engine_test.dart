@@ -1,5 +1,6 @@
 import 'package:doctor_management_app/features/advisor/domain/advisor_engine.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_roles.dart';
 import 'package:doctor_management_app/features/advisor/domain/learned_durations.dart';
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -643,5 +644,188 @@ void main() {
       stopped!.rows.single.subtitle,
       'Nothing for 6 days. Did 2 of 7 days.',
     );
+  });
+
+  group('morning list (openWorkToday)', () {
+    AdvisorSnapshot day(int patients, {bool newOnly = false}) {
+      final ids = [for (var i = 0; i < patients; i++) 'p$i'];
+      return AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        dentist: true,
+        patients: {
+          for (final id in ids) id: AdvisorPatient(name: id, phone: '1'),
+        },
+        visits: [
+          for (final (i, id) in ids.indexed)
+            visit('v$id', at(0, 10, i), patient: id),
+        ],
+        untreated: [if (!newOnly) for (final id in ids) undonePatient(id)],
+        openWork: [for (final id in ids) undonePatient(id)],
+      );
+    }
+
+    test('includes work too new to chase', () {
+      final s = day(1, newOnly: true);
+      expect(card(s, AdviceKind.openWorkToday)!.rows.single.patientId, 'p0');
+      expect(card(s, AdviceKind.treatmentNotBooked), isNull);
+    });
+
+    test('lists every patient it counts', () {
+      expect(card(day(11), AdviceKind.openWorkToday)!.rows, hasLength(11));
+    });
+
+    test('a viewer not shown the list keeps them on the other card', () {
+      final cards = adviseForViewer(
+        day(2),
+        const AdvisorViewer(isOwner: false, roles: {AdvisorRole.receptionist}),
+      );
+      expect(
+        cards
+            .firstWhere((a) => a.kind == AdviceKind.treatmentNotBooked)
+            .rows
+            .map((r) => r.patientId),
+        ['p0', 'p1'],
+      );
+    });
+
+    test(
+      'lists today booked dental patients with open work in time order and keeps earliest visit',
+      () {
+        final snapshot = AdvisorSnapshot(
+          now: now,
+          hours: hours,
+          dentist: true,
+          patients: const {
+            'a': AdvisorPatient(name: 'Asha Rao', phone: '900001'),
+            'b': AdvisorPatient(name: 'Bala Menon', phone: '900002'),
+            'old': AdvisorPatient(name: 'Omkar Das', phone: '900003'),
+            'tmrw': AdvisorPatient(name: 'Tara Iyer', phone: '900004'),
+          },
+          visits: [
+            visit('v-b', at(0, 10, 30), patient: 'b'),
+            visit('v-a2', at(0, 16, 0), patient: 'a'),
+            visit('v-a1', at(0, 11, 15), patient: 'a'),
+            visit('v-old', at(0, 12, 0), patient: 'old'),
+            visit('v-tmrw', at(1, 10, 0), patient: 'tmrw'),
+          ],
+          untreated: [
+            undonePatient('a', label: 'Crown'),
+            undonePatient('b', label: 'Filling'),
+            undonePatient('old', label: 'Old crown', older: true),
+            undonePatient('tmrw', label: 'Inlay'),
+          ],
+        );
+
+        final open = card(snapshot, AdviceKind.openWorkToday);
+        expect(open, isNotNull);
+        // Work agreed over a year ago is still open for someone coming in.
+        expect(open!.rows.map((r) => r.patientId).toList(), ['b', 'a', 'old']);
+        expect(open.rows.map((r) => r.visitId).toList(), [
+          'v-b',
+          'v-a1',
+          'v-old',
+        ]);
+        expect(open.rows.first.title, contains('10:30'));
+        expect(open.rows.first.title, contains('Bala Menon'));
+        expect(open.rows.first.subtitle, contains('Filling'));
+        expect(
+          open.rows.map((r) => r.action),
+          everyElement(AdviceDo.openPatient),
+        );
+        // Patient booked today with open work is not repeated under unbooked treatment.
+        expect(
+          card(
+            snapshot,
+            AdviceKind.treatmentNotBooked,
+          )!.rows.map((r) => r.patientId),
+          ['tmrw'],
+        );
+      },
+    );
+
+    test('silent when not a dentist or when nobody today has open work', () {
+      final nonDentist = AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        dentist: false,
+        patients: const {'a': AdvisorPatient(name: 'Asha Rao', phone: '1')},
+        visits: [visit('v1', at(0, 11), patient: 'a')],
+        untreated: [undonePatient('a', label: 'Crown')],
+      );
+      expect(card(nonDentist, AdviceKind.openWorkToday), isNull);
+
+      final emptyToday = AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        dentist: true,
+        patients: const {'a': AdvisorPatient(name: 'Asha Rao', phone: '1')},
+        visits: [visit('v1', at(0, 11), patient: 'a')],
+      );
+      expect(card(emptyToday, AdviceKind.openWorkToday), isNull);
+    });
+
+    test('visible to dentist/owner, hidden from non-doctors, scoped to own patients', () {
+      final snapshot = AdvisorSnapshot(
+        now: now,
+        hours: hours,
+        dentist: true,
+        patients: const {
+          'mine': AdvisorPatient(
+            name: 'Meera Nair',
+            phone: '1',
+            assignedDoctorUids: ['doc-1'],
+          ),
+          'theirs': AdvisorPatient(
+            name: 'Kiran Joshi',
+            phone: '2',
+            assignedDoctorUids: ['doc-2'],
+          ),
+        },
+        visits: [
+          visit('v1', at(0, 10), patient: 'mine').copyWith(
+            attendingDoctorUid: 'doc-1',
+          ),
+          visit('v2', at(0, 11), patient: 'theirs').copyWith(
+            attendingDoctorUid: 'doc-2',
+          ),
+        ],
+        untreated: [
+          undonePatient('mine', label: 'Root canal'),
+          undonePatient('theirs', label: 'Crown'),
+        ],
+      );
+
+      final ownerOpen = adviseForViewer(
+        snapshot,
+        AdvisorViewer.owner,
+      ).where((a) => a.kind == AdviceKind.openWorkToday).firstOrNull;
+      expect(ownerOpen?.rows.map((r) => r.patientId), ['mine', 'theirs']);
+
+      final doc1Viewer = const AdvisorViewer(
+        isOwner: false,
+        roles: {AdvisorRole.doctor},
+        doctorUid: 'doc-1',
+      ).withOwnPatients(ownPatientIdsForDoctor(snapshot, 'doc-1'));
+      final doc1Open = adviseForViewer(
+        snapshot,
+        doc1Viewer,
+      ).where((a) => a.kind == AdviceKind.openWorkToday).firstOrNull;
+      expect(doc1Open?.rows.map((r) => r.patientId), ['mine']);
+
+      for (final role in const [
+        AdvisorRole.receptionist,
+        AdvisorRole.assistant,
+        AdvisorRole.accountant,
+        AdvisorRole.admin,
+      ]) {
+        final otherViewer = AdvisorViewer(isOwner: false, roles: {role});
+        final cards = adviseForViewer(
+          snapshot,
+          otherViewer,
+        ).where((a) => a.kind == AdviceKind.openWorkToday);
+        expect(cards, isEmpty);
+      }
+    });
   });
 }

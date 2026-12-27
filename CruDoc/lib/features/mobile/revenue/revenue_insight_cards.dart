@@ -22,6 +22,7 @@ import 'package:doctor_management_app/features/revenue/data/models/revenue_entry
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_view_providers.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_insights.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/doctor_work_card.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -155,6 +156,7 @@ class RevenueInsightsSection extends ConsumerWidget {
         ]..sort((a, b) => b.amount.compareTo(a.amount));
         cards.add(_DoctorsCard(rows: rows, total: r.all));
       }
+      cards.add(const DoctorWorkCard(padding: CruSpace.s16));
     }
 
     final lines = RevenueInsights.lines(

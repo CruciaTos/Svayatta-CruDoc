@@ -10,11 +10,20 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_screen.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_snapshot.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
+import 'package:doctor_management_app/features/files/data/file_models.dart';
+import 'package:doctor_management_app/features/files/data/files_repository.dart';
+import 'package:doctor_management_app/features/radiology/ai/scan_parts.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_ai_server.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_send.dart'
+    show askScanToSend;
 import 'package:doctor_management_app/features/radiology/cbct/cbct_device.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_pack.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_poster_layer.dart';
@@ -24,8 +33,10 @@ import 'package:doctor_management_app/features/radiology/cbct/cbct_store.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/dicom/dicom_file.dart';
+import 'package:doctor_management_app/features/radiology/open_study.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_screen.dart';
+import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/stage_page.dart';
 
@@ -47,6 +58,8 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
   final Stopwatch _clock = Stopwatch()..start();
   Uri? _url;
   String? _token;
+  String? _meshToken;
+  int _mouthScanReq = 0;
   String? _error;
   bool _started = false;
 
@@ -67,6 +80,170 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
   /// The 3D mouth is open on top: the scan is closed meanwhile (a tablet
   /// cannot hold both) and comes back as it was left.
   bool _away = false;
+
+  /// The split into parts that is running, and what the page shows of it.
+  ScanSplit? _split;
+  bool _asking = false;
+  Map<String, Object?> _splitShown = const {'state': 'idle'};
+  ProviderSubscription<Object?>? _ai;
+
+  /// Roles that may only look cannot change the plan or the implant list.
+  bool get _mayEdit =>
+      ref.read(clinicCanProvider(ClinicPermission.clinicalEdit));
+
+  /// The clinic's implant list, kept in the synced radiology settings.
+  static const _libraryKey = 'implantLibrary';
+
+  Future<void> _sendLibrary() async {
+    try {
+      final settings = await ref.read(radSettingsProvider.future);
+      if (!mounted) return;
+      _callPage(
+        'if (window.CbctViewer) window.CbctViewer.setLibrary?.(list);',
+        {'list': settings.viewer[_libraryKey] ?? const []},
+      );
+    } on Object catch (e) {
+      debugPrint('[cbct] implant list: $e');
+    }
+  }
+
+  Future<void> _saveLibrary(Object? list) async {
+    if (list is! List || !_mayEdit) return;
+    try {
+      await ref.read(radiologyProvider).saveViewerPrefs({_libraryKey: list});
+    } on Object catch (e) {
+      debugPrint('[cbct] implant list: $e');
+      if (mounted) radToast(context, "Couldn't save the implant list");
+    }
+  }
+
+  static const _maxMouthScanBytes = 512 * 1024 * 1024;
+
+  static bool _isMouthScanFile(PatientFile f) =>
+      const ['.stl', '.ply', '.obj'].contains(p.extension(f.name).toLowerCase());
+
+  Future<void> _sendMouthScans() async {
+    try {
+      final isDental =
+          ref.read(isDentalProvider) &&
+          ((_meta?['kind'] ?? 'dental') == 'dental');
+      if (!isDental) {
+        _callPage(
+          'if (window.CbctViewer) window.CbctViewer.setMouthScans?.(info);',
+          {
+            'info': const {'available': false, 'linked': false, 'files': []},
+          },
+        );
+        return;
+      }
+      if (_patientId.isEmpty) {
+        _callPage(
+          'if (window.CbctViewer) window.CbctViewer.setMouthScans?.(info);',
+          {
+            'info': const {'available': true, 'linked': false, 'files': []},
+          },
+        );
+        return;
+      }
+      final all = await FilesRepository.instance.files(patientId: _patientId);
+      if (!mounted) return;
+      final scans = [
+        for (final f in all)
+          if (_isMouthScanFile(f))
+            {
+              'id': f.id,
+              'name': f.name,
+              'sizeBytes': f.sizeBytes,
+              'updatedAt': f.updatedAt.millisecondsSinceEpoch,
+            },
+      ];
+      _callPage(
+        'if (window.CbctViewer) window.CbctViewer.setMouthScans?.(info);',
+        {
+          'info': {'available': true, 'linked': true, 'files': scans},
+        },
+      );
+    } on Object catch (e) {
+      debugPrint('[cbct] mouth scans: $e');
+    }
+  }
+
+  Future<void> _openMouthScan(String fileId) async {
+    final reqId = ++_mouthScanReq;
+    void sendResult(Map<String, Object?> payload) {
+      if (!mounted || reqId != _mouthScanReq) return;
+      _callPage(
+        'if (window.CbctViewer) window.CbctViewer.setMouthScanFile?.(data);',
+        {'data': payload},
+      );
+    }
+
+    if (fileId.isEmpty) return;
+    try {
+      final isDental =
+          ref.read(isDentalProvider) &&
+          ((_meta?['kind'] ?? 'dental') == 'dental');
+      if (!isDental) {
+        sendResult({
+          'fileId': fileId,
+          'error': 'Mouth scans are only available for dental scans.',
+        });
+        return;
+      }
+      if (_patientId.isEmpty) {
+        sendResult({
+          'fileId': fileId,
+          'error': 'Link this scan to a patient first.',
+        });
+        return;
+      }
+      final f = await FilesRepository.instance.file(fileId);
+      if (!mounted || reqId != _mouthScanReq) return;
+      if (f == null ||
+          f.isDeleted ||
+          f.patientId != _patientId ||
+          !_isMouthScanFile(f)) {
+        sendResult({
+          'fileId': fileId,
+          'error': 'This mouth scan file is missing.',
+        });
+        return;
+      }
+      final local = await FilesRepository.instance.localCopy(f);
+      if (!mounted || reqId != _mouthScanReq) return;
+      if (!await local.exists()) {
+        sendResult({
+          'fileId': fileId,
+          'error': 'This mouth scan file is not on this device.',
+        });
+        return;
+      }
+      if (await local.length() > _maxMouthScanBytes) {
+        sendResult({
+          'fileId': fileId,
+          'error': 'This scan is too large to open here.',
+        });
+        return;
+      }
+      final opened = await CbctServer.instance.openMesh(local);
+      if (!mounted || reqId != _mouthScanReq) {
+        CbctServer.instance.revoke(opened.token);
+        return;
+      }
+      final prev = _meshToken;
+      _meshToken = opened.token;
+      if (prev != null) CbctServer.instance.revoke(prev);
+      sendResult({'fileId': f.id, 'name': f.name, 'url': opened.base});
+    } on FilesException catch (e) {
+      sendResult({'fileId': fileId, 'error': e.message});
+    } on Object catch (e) {
+      debugPrint('[cbct] mouth scan open: $e');
+      sendResult({
+        'fileId': fileId,
+        'error': 'Could not open this mouth scan.',
+      });
+    }
+  }
 
   /// Asks the page to save fresh posters and its view state (it answers within
   /// 300 ms), then leaves. System back, Esc and the page's back button all end here.
@@ -104,9 +281,12 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
 
   @override
   void dispose() {
+    _split?.cancel();
     unawaited(_sub?.cancel());
     final token = _token;
     if (token != null) CbctServer.instance.revoke(token);
+    final meshToken = _meshToken;
+    if (meshToken != null) CbctServer.instance.revoke(meshToken);
     super.dispose();
   }
 
@@ -117,6 +297,8 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
         throw CbctPackException('This study could not be found.');
       }
       unawaited(cbctPageBackground().then((c) => _background = c));
+      // Asked early, so the answer is there when the page is opened.
+      _ai ??= ref.listenManual(xrayAiStatusProvider, (_, _) {});
       final store = ref.read(cbctStoreProvider);
       final first = await store.refresh(study);
       if (first.state != CbctPackState.ready &&
@@ -165,6 +347,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
       final reduced = MediaQuery.disableAnimationsOf(context);
       final badge = await _badge(study, dir);
       final fit = await _fitParams(study);
+      final ai3d = await _ai3d(meta);
       await _arrived;
       if (!mounted) {
         CbctServer.instance.revoke(opened.token);
@@ -187,6 +370,9 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
             'device': device.name,
             'first': hasState ? '0' : '1',
             'reduced': reduced ? '1' : '0',
+            if (!_mayEdit) 'ro': '1',
+            'ortho': ref.read(isDentalProvider) ? '1' : '0',
+            'ai3d': ?ai3d,
             ...fit,
           },
         );
@@ -197,6 +383,96 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
         setState(() => _error = 'The 3D viewer could not read this scan.');
       }
     }
+  }
+
+  /// Whether the page may offer "Split into parts": 'ready' when our 3D AI is
+  /// and the clinic switched it on, 'off' when only the switch is missing,
+  /// null when there is no 3D AI for this scan.
+  Future<String?> _ai3d(Map<String, dynamic> meta) async {
+    if ((meta['kind'] ?? 'dental') != 'dental') return null;
+    try {
+      final status = await ref
+          .read(xrayAiStatusProvider.future)
+          .timeout(const Duration(seconds: 3));
+      if (status?.parts == null) return null;
+      final settings = await ref.read(radSettingsProvider.future);
+      return settings.ai('cbct') ? 'ready' : 'off';
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Asks the patient, sends the scan and brings the parts into the pack
+  /// folder. Closing the viewer stops it.
+  Future<void> _splitParts() async {
+    final dir = _packDir, meta = _meta;
+    if (_split != null || _asking || dir == null || meta == null) {
+      return _tellPage(_splitShown);
+    }
+    _asking = true;
+    try {
+      final agreed = await askScanToSend(context, ref, patientId: _patientId);
+      if (!mounted) return;
+      if (!agreed) return _tellPage(const {'state': 'idle'});
+      final split = _split = ref.read(scanSplitProvider)(dir, meta);
+      var last = '';
+      await split.run((stage, sent) {
+        final percent = sent == null ? null : (sent * 100).floor();
+        if (last == '${stage.name} $percent') return;
+        last = '${stage.name} $percent';
+        _tellPage({
+          'state': stage.name,
+          if (sent != null) 'progress': percent! / 100,
+        });
+      });
+      if (!mounted) return;
+      _splitShown = const {'state': 'idle'};
+      _callPage('if (window.CbctViewer) window.CbctViewer.loadParts?.();');
+      unawaited(
+        ref
+            .read(radiologyProvider)
+            .log(
+              'Split 3D scan with AI',
+              targetKind: 'study',
+              targetId: widget.studyId,
+            )
+            .catchError((Object e) => debugPrint('[cbct] audit: $e')),
+      );
+    } on ScanSplitCancelled {
+      // The viewer is gone.
+    } on Object catch (e) {
+      debugPrint('[cbct] split failed: $e');
+      if (!mounted) return;
+      _tellPage({
+        'state': 'failed',
+        'text': e is XrayNotSent || e is AiConsentRequired
+            ? '$e'
+            : 'The scan could not be split. Try again.',
+      });
+    } finally {
+      _split = null;
+      _asking = false;
+    }
+  }
+
+  /// Also kept, so a page that was reloaded can be told again.
+  void _tellPage(Map<String, Object?> shown) {
+    _splitShown = shown;
+    _callPage(
+      'if (window.CbctViewer) window.CbctViewer.partsState?.(shown);',
+      {'shown': shown},
+    );
+  }
+
+  void _callPage(String body, [Map<String, dynamic> arguments = const {}]) {
+    final web = _web;
+    if (web == null) return;
+    unawaited(
+      web
+          .callAsyncJavaScript(functionBody: body, arguments: arguments)
+          .then<void>((_) {})
+          .catchError((Object e) => debugPrint('[cbct] page: $e')),
+    );
   }
 
   /// Marking teeth for the 3D mouth, for dentists who chart: `fit=1`, or `link`
@@ -309,6 +585,17 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
       case 'full':
         debugPrint('[cbct] tap->full ${_clock.elapsedMilliseconds} ms');
         _hidePosters();
+        if (_splitShown['state'] != 'idle') _tellPage(_splitShown);
+      case 'implant-library':
+        unawaited(_sendLibrary());
+      case 'implant-library-save':
+        unawaited(_saveLibrary(msg['list']));
+      case 'mouth-scans':
+        unawaited(_sendMouthScans());
+      case 'mouth-scan-open':
+        unawaited(_openMouthScan('${msg['fileId'] ?? ''}'));
+      case 'split-parts':
+        unawaited(_splitParts());
       case 'snapshot':
         final dir = _packDir;
         if (dir != null && mounted) {
@@ -323,6 +610,24 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
             ),
           );
         }
+      case 'mesh':
+        final dir = _packDir;
+        if (dir != null && mounted) {
+          unawaited(
+            saveCbctMesh(
+              context: context,
+              ref: ref,
+              studyId: widget.studyId,
+              packDir: dir,
+              file: '${msg['file'] ?? ''}',
+              what: '${msg['what'] ?? ''}',
+            ),
+          );
+        }
+      case 'ortho-ceph':
+        if (_mayEdit && ref.read(isDentalProvider)) {
+          unawaited(_saveAndOpenOrthoCeph(msg));
+        }
       case 'fit-teeth':
         unawaited(_fitMouth(msg));
       case 'error':
@@ -335,6 +640,35 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
           );
         }
     }
+  }
+
+  Future<void> _saveAndOpenOrthoCeph(Map<dynamic, dynamic> msg) async {
+    final dir = _packDir;
+    if (dir == null || !mounted || !_mayEdit) return;
+    final mmPerPx = (msg['mmPerPx'] as num?)?.toDouble() ?? 0;
+    final width = (msg['width'] as num?)?.toInt() ?? 0;
+    final height = (msg['height'] as num?)?.toInt() ?? 0;
+    final created = await saveCbctOrthoCeph(
+      context: context,
+      ref: ref,
+      studyId: widget.studyId,
+      packDir: dir,
+      file: '${msg['file'] ?? ''}',
+      viewKind: '${msg['viewKind'] ?? 'side'}',
+      mmPerPx: mmPerPx,
+      width: width,
+      height: height,
+      coverageNote: '${msg['coverageNote'] ?? ''}',
+    );
+    if (created == null || created.images.isEmpty || !mounted) return;
+    await Navigator.of(context, rootNavigator: true).push(
+      radRoute<void>(
+        RadCephScreen(
+          studyId: created.id,
+          imageId: created.images.first.id,
+        ),
+      ),
+    );
   }
 
   /// Posters from an earlier pack of this scan, shown behind the label

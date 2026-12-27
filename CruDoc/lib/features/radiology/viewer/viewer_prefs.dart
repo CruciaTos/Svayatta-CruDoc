@@ -23,6 +23,8 @@ enum RadTool {
   text('Note', RadViewerIcons.text),
   freehand('Pen', RadViewerIcons.pen),
   tooth('Tooth number', RadViewerIcons.tooth),
+  finding('Mark a finding', RadViewerIcons.finding),
+  boneLevel('Bone level', RadViewerIcons.boneLevel),
   calibrate('Calibrate', RadViewerIcons.calibrate);
 
   const RadTool(this.label, this.icon);
@@ -42,6 +44,8 @@ enum RadTool {
     text => RadAnnoKind.text,
     freehand => RadAnnoKind.freehand,
     tooth => RadAnnoKind.toothLabel,
+    finding => RadAnnoKind.rect,
+    boneLevel => RadAnnoKind.boneLevel,
     _ => null,
   };
 
@@ -112,6 +116,8 @@ enum RadViewerAction {
   text('Note', 'T', RadActionGroup.tools),
   freehand('Pen', 'D', RadActionGroup.tools),
   tooth('Tooth number', 'N', RadActionGroup.tools),
+  finding('Mark a finding', 'S', RadActionGroup.tools),
+  boneLevel('Bone level', 'G', RadActionGroup.tools),
   calibrate('Calibrate', 'C', RadActionGroup.tools),
   magnifier('Magnifier (hold or tap)', 'M', RadActionGroup.view),
   fit('Fit to pane', 'F', RadActionGroup.view),
@@ -275,7 +281,9 @@ class RadViewerPrefs {
           : defaultPanelWidth,
       panelOpen: v[panelOpenKey] != false,
       thumbs: v[thumbsKey] != false,
-      fullQuality: v.containsKey(fullQualityKey) ? (v[fullQualityKey] == true) : defaultFullQuality(),
+      fullQuality: v.containsKey(fullQualityKey)
+          ? (v[fullQualityKey] == true)
+          : defaultFullQuality(),
       cursorOffset: v[cursorOffsetKey] == true,
       cursorOffsetDistance: v[cursorOffsetDistKey] is num
           ? (v[cursorOffsetDistKey] as num).toDouble().clamp(

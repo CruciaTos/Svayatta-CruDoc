@@ -170,8 +170,43 @@ extension _AdvisorPatientRules on _Advisor {
           ),
         ];
 
+  void _openWorkToday() {
+    final found = openToday.values.toList()
+      ..sort((a, b) => a.scheduledStart.compareTo(b.scheduledStart));
+    _add(
+      AdviceKind.openWorkToday,
+      AdviceUrgency.soon,
+      // Everyone counted is listed: they are left off the other cards.
+      maxRows: found.length,
+      facts: [queueDateKeyFor(today), for (final v in found) v.id],
+      title: 'Still to do today',
+      reason:
+          '${_count(found.length, 'patient')} booked today '
+          '${found.length == 1 ? 'has' : 'have'} dental work still open.',
+      rows: [
+        for (final v in found)
+          AdviceRow(
+            title:
+                '${_timeFormat.format(v.scheduledStart)}  '
+                '${_name(v.patientId)}',
+            subtitle: openWork[v.patientId]!.line(),
+            action: AdviceDo.openPatient,
+            patientId: v.patientId,
+            visitId: v.id,
+          ),
+      ],
+    );
+  }
+
+  bool _namedToday(String patientId) =>
+      showsOpenToday && openToday.containsKey(patientId);
+
   void _treatmentNotBooked() {
-    final planned = [for (final u in undone.values) ?u.planned];
+    // Those on today's list are already named above.
+    final planned = [
+      for (final u in undone.values)
+        if (!_namedToday(u.patientId)) ?u.planned,
+    ];
     // Those with a visit coming need no call, so they come last.
     final found = [
       for (final u in planned)
@@ -226,7 +261,8 @@ extension _AdvisorPatientRules on _Advisor {
     final found = [
       for (final u in undone.values)
         // Someone with planned work is already on the card above.
-        if (u.planned == null) ?u.found,
+        if (u.planned == null && !_namedToday(u.patientId))
+          ?u.found,
     ];
     _add(
       AdviceKind.findingNoPlan,

@@ -10,6 +10,15 @@ W, H, STRIDE = 1280, 640, 4
 # The app's name for each MOPG-7 class (finding_kinds.dart). Class 6, "No
 # Target Findings", is a whole-picture label, not something to look for.
 KINDS = ["missing", "crown", "rootCanal", "caries", "fractured", "impacted"]
+# The tooth finder's classes: FDI numbers, 11 to 18, 21 to 28, 31 to 38, 41 to 48.
+TEETH = [str(10 * q + t) for q in (1, 2, 3, 4) for t in range(1, 9)]
+
+
+def mirror(kinds):
+    """For each class, the class it becomes when the picture is flipped left to
+    right. Tooth 11 becomes 21 and 34 becomes 44; findings stay what they are."""
+    other = {"1": "2", "2": "1", "3": "4", "4": "3"}
+    return [kinds.index(other[k[0]] + k[1]) if k in TEETH else n for n, k in enumerate(kinds)]
 
 
 class Finder(nn.Module):

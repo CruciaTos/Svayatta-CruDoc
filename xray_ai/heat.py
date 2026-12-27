@@ -2,7 +2,7 @@
 over 10 degrees in half a second, so the work is cut into short pieces. The
 next piece starts only if the biggest jump seen lately would still leave the
 card at HOT or below. No reading means no work."""
-import ctypes, time
+import ctypes, sys, time
 import torch
 
 HOT = 80  # Celsius. The owner's ceiling is 84.
@@ -10,7 +10,12 @@ HOT = 80  # Celsius. The owner's ceiling is 84.
 
 class Cooler:
     def __init__(self):
-        self.lib = ctypes.CDLL("nvml.dll")
+        name = "nvml.dll" if sys.platform == "win32" else "libnvidia-ml.so.1"
+        try:
+            self.lib = ctypes.CDLL(name)
+        except OSError as e:
+            raise RuntimeError("the card's temperature can't be read. On a rented computer, which "
+                               "cools its own cards, use --no-cooling") from e
         self.card = ctypes.c_void_p()
         if self.lib.nvmlInit_v2() or self.lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(self.card)):
             raise RuntimeError("the card's temperature can't be read")

@@ -29,6 +29,10 @@ Train (needs the graphics card; runs again from the last epoch):
 
     python train.py --data ../../dental_ai_data/mopg7/data --epochs 90
 
+No graphics card? `kaggle/train.ipynb` does the same on Kaggle, and trains the
+tooth number finder too (`START_HERE_SMIT.md`, section 2). The server does not
+use tooth numbers yet.
+
 Test once, on the test pictures, for the final numbers:
 
     python train.py --data ../../dental_ai_data/mopg7/data --test
@@ -61,7 +65,7 @@ serving so they stay off the graphics card.
 
 Checks (CPU, no network):
 
-    python -m unittest test_server
+    python -m unittest test_server test_train test_kaggle
 
 ## What is sent, and when nothing is
 
@@ -131,6 +135,8 @@ Nothing is deployed, and no Docker image has been written or built.
   Talukder J., Parvin C. A., Hasan Md Z., Bijoy Md H. I., Samad Md A. (2026).
   *MOPG-7: A Multi-Clinic Dental Panoramic Radiograph Dataset with Expert YOLO
   Labels*, version 1. Mendeley Data. https://doi.org/10.17632/24wytrvtcz.1
+- **Tooth number data:** Adnan N., 250 OPGs with numbered teeth, CC BY 4.0,
+  zenodo.org/records/10538750: the app must name it if that finder is used.
 - **Weights:** our own, trained from scratch on that data. No one else's
   weights go into them.
 - **Code:** ours, on PyTorch and torchvision (BSD), NumPy (BSD), Pillow

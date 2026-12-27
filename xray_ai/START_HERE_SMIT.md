@@ -18,9 +18,25 @@ Unpack `dental_ai_data/mopg7/MOPG-7.zip` into `dental_ai_data/mopg7/data` (it th
 
 ## 2. Carry on training
 
+### On Kaggle (no graphics card needed)
+
+Import `xray_ai/kaggle/train.ipynb` at kaggle.com (Create, Notebook, File, Import), keep it **private**, and follow the notes at its top. It trains two models side by side:
+
+- **Findings:** carries on from round 13 of 90.
+- **Tooth numbers:** new. It marks each tooth with its number, so missing teeth can be worked out from the gaps. It learns from 228 of the 250 pictures in `aku_250`; `prepare_teeth.py` lists the other 22, whose numbers a dentist should correct.
+
+Only public X-rays go there. Never bring a clinic's X-ray to Kaggle.
+
+### On your own PC
+
 Use Python 3.11, an NVIDIA card, and the packages in `requirements.txt`. From `xray_ai/`:
 
     python train.py --data ../dental_ai_data/mopg7/data --epochs 90 --batch 8 >> runs/log.txt
+
+For tooth numbers, unpack `aku_250/Dataset-v1.zip` **outside this repo**, because it shows patients' names, then:
+
+    python prepare_teeth.py --from <the unpacked folder> --to cache/teeth
+    python train.py --find teeth --data cache/teeth --epochs 400 --check 10 --batch 8 --start weights/opg.pt
 
 It carries on from `weights/last.pt`. Training was stopped after round 11 of 90. Use a smaller `--batch` if the card runs out of memory. `heat.py` pauses the work at 80 C; the limit is 84 C.
 
@@ -43,7 +59,7 @@ When training ends, run these once, in this order. Do not tune anything to the t
     python train.py --data ../dental_ai_data/mopg7/data --test
     python calibrate.py --data ../dental_ai_data/mopg7/data
 
-Then `python -m unittest test_server`, and `python server.py --local` to try it. `README.md` explains the server and how to connect the app.
+Then `python -m unittest test_server test_train test_kaggle`, and `python server.py --local` to try it. `README.md` explains the server and how to connect the app.
 
 ## 3. The data
 
@@ -51,12 +67,12 @@ Then `python -m unittest test_server`, and `python server.py --local` to try it.
 |---|---|---|---|
 | `mopg7` | 1,941 marked OPGs, used now | 1.6 GB | CC0, [source](https://doi.org/10.17632/24wytrvtcz.1) |
 | `asuncion_598` | 598 OPGs, for tooth numbers. The outlines are a [separate set](https://humansintheloop.org/resources/datasets/teeth-segmentation-dataset/), not here | 482 MB | CC BY 4.0, [source](https://zenodo.org/records/4457648) |
-| `aku_250` | 250 OPGs with numbered teeth | 532 MB | CC BY 4.0, [source](https://zenodo.org/records/10538750) |
+| `aku_250` | 250 OPGs with numbered teeth. **About 90 show the patient's name and date.** `prepare_teeth.py` blanks them; never share the originals | 532 MB | CC BY 4.0, [source](https://zenodo.org/records/10538750) |
 | `rct_pearl` | Small X-rays of root canal fillings | 180 MB | CC BY 4.0, [source](https://zenodo.org/records/24033967) |
 | `dental_segmentator` | Ready model: jaws, teeth and nerve in 3D scans | 230 MB | CC BY 4.0, [source](https://zenodo.org/records/10829675) |
 | `cephvit` | Ready model: 29 ceph points | 977 MB | OpenMDW 1.1, [source](https://huggingface.co/nlm-dir/CephViT). Its patients agreed to education and research, so ask a lawyer before paid use |
 
-CC BY sets need their makers credited wherever we use them. The files are unchanged copies; `asuncion_598/opgs_598.zip` was only renamed. Only `mopg7` has been used for training.
+CC BY sets need their makers credited wherever we use them. The files are unchanged copies; `asuncion_598/opgs_598.zip` was only renamed. `mopg7` trains the findings and `aku_250` the tooth numbers; the rest is not used yet.
 
 ## 4. What is not finished
 

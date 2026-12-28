@@ -5,7 +5,7 @@ import itertools, json
 import numpy as np
 from scipy.optimize import minimize
 
-from .common import KINDS, ap50, hits
+from .common import KINDS, LEVEL, ap50, hits, same_gap
 
 
 def honest(pairs):
@@ -27,7 +27,7 @@ def chance(s, ab):
     return 1 / (1 + np.exp(-(ab[0] * np.log(s / (1 - s)) + ab[1])))
 
 
-def fuse(parts, over=0.5):
+def fuse(parts, over=0.5, rule="box"):
     """Weighted boxes fusion for one class of one picture. parts: [(boxes, chances, weight)].
     Boxes that agree become one; how many models agree decides its score."""
     total = sum(w for _, _, w in parts)
@@ -41,9 +41,14 @@ def fuse(parts, over=0.5):
         mine, at = (b[2] - b[0]) * (b[3] - b[1]), -1
         if n:
             g = box[:n]
-            shared = np.clip(np.minimum(g[:, 2], b[2]) - np.maximum(g[:, 0], b[0]), 0, None) * np.clip(
+            along = np.clip(np.minimum(g[:, 2], b[2]) - np.maximum(g[:, 0], b[0]), 0, None)
+            shared = along * np.clip(
                 np.minimum(g[:, 3], b[3]) - np.maximum(g[:, 1], b[1]), 0, None)
-            v = np.where(who[:n, k], 0, shared / np.clip(area[:n] + mine - shared, 1e-12, None))
+            v = shared / np.clip(area[:n] + mine - shared, 1e-12, None)
+            if rule == "gap":  # thin strips: the same stretch of the same jaw, whatever the height
+                v = along / np.clip(g[:, 2] - g[:, 0] + b[2] - b[0] - along, 1e-12, None)
+                v[np.abs(g[:, 1] + g[:, 3] - b[1] - b[3]) / 2 > LEVEL] = 0
+            v[who[:n, k]] = 0
             if v.max() > over:
                 at = int(v.argmax())
         if at < 0:
@@ -53,7 +58,15 @@ def fuse(parts, over=0.5):
         mass[at] += p * w
         box[at] = add[at] / mass[at]
         area[at] = (box[at, 2] - box[at, 0]) * (box[at, 3] - box[at, 1])
-    return box[:n].astype(np.float32), (mass[:n] / total).astype(np.float32)
+    box, score = box[:n].astype(np.float32), (mass[:n] / total).astype(np.float32)
+    if rule == "gap" and n > 1:  # one strip for one gap: the surest
+        order, keep = np.argsort(-score, kind="stable"), []
+        same = same_gap(box, box) > over
+        for i in order:
+            if not any(same[i, j] for j in keep):
+                keep.append(i)
+        box, score = box[keep], score[keep]
+    return box, score
 
 
 def one(rows, c, few=60):
@@ -69,8 +82,12 @@ def one(rows, c, few=60):
 class System:
     """members: {name: ([tags], weight)}; a tag is one set of answers, such as "a" and "a_mirror"."""
 
-    def __init__(self, members):
+    def __init__(self, members, rules=None):
+        self.rules = {"missing": "gap"} if rules is None else rules  # how a finding is joined and judged; else by box
         self.members, self.ab, self.pick, self.cut = members, {}, {}, {}
+
+    def rule(self, c):
+        return self.rules.get(KINDS[c], "box")
 
     def ready(self, name, c):
         return [t for t in self.members[name][0] if (t, c) in self.ab]
@@ -79,7 +96,7 @@ class System:
         tags = [(t, self.members[n][1] / len(self.members[n][0])) for n in names for t in self.members[n][0] if (t, c) in self.ab]
         per = {t: one(sets[t], c) for t, _ in tags}
         n = len(next(iter(sets.values())))
-        return [fuse([(per[t][i][0], chance(per[t][i][1], self.ab[t, c]), w) for t, w in tags]) for i in range(n)]
+        return [fuse([(per[t][i][0], chance(per[t][i][1], self.ab[t, c]), w) for t, w in tags], rule=self.rule(c)) for i in range(n)]
 
     def choose(self, sets, true, margin=0.015):
         """For each finding: all models together, unless fewer are clearly better on val."""
@@ -90,13 +107,13 @@ class System:
             for name, (tags, _) in self.members.items():
                 for t in tags:
                     if any((k == c).any() for _, _, k in sets[t]):
-                        self.ab[t, c] = honest(hits(one(sets[t], c), marks))
+                        self.ab[t, c] = honest(hits(one(sets[t], c), marks, self.rule(c)))
             can = [m for m in self.members if self.ready(m, c)]
             row = {}
 
             def tried(names):
                 if names not in row:
-                    row[names] = ap50(hits(self.answer(sets, names, c), marks), n)
+                    row[names] = ap50(hits(self.answer(sets, names, c), marks, self.rule(c)), n)
                 return row[names]
             if len(can) <= 4:
                 for r in range(1, len(can) + 1):
@@ -110,14 +127,15 @@ class System:
             self.pick[c] = whole if row[whole] >= row[top] - margin else top
             table[kind] = {"+".join(k): round(v, 3) for k, v in row.items()}
             # Where to draw the line: the best balance of found and right on val.
-            pairs = sorted(hits(self.answer(sets, self.pick[c], c), marks), reverse=True)
+            pairs = sorted(hits(self.answer(sets, self.pick[c], c), marks, self.rule(c)), reverse=True)
             tp = np.cumsum([p[1] for p in pairs])
             f = 2 * tp / (np.arange(1, len(pairs) + 1) + max(n, 1))
             self.cut[c] = pairs[int(f.argmax())][0] if pairs else 1.0
         return table
 
-    def score(self, sets, true, rounds=500, only=KINDS):
-        """AP50 with a 95% range (by drawing pictures again), and found / right / false alarms at the cut."""
+    def score(self, sets, true, rounds=500, only=KINDS, rules={}):
+        """AP50 with a 95% range (by drawing pictures again), and found / right / false alarms at the cut.
+        Judged by box, so that rounds can be compared, unless [rules] says otherwise."""
         out, n = {}, len(true)
         rng = np.random.default_rng(0)
         draws = [rng.integers(0, n, n) for _ in range(rounds)]
@@ -126,7 +144,7 @@ class System:
             if kind not in only:
                 continue
             marks = [b[k == c] for b, k in true]
-            each = [hits([p], [t]) for p, t in zip(self.answer(sets, self.pick[c], c), marks)]
+            each = [hits([p], [t], rules.get(kind, "box")) for p, t in zip(self.answer(sets, self.pick[c], c), marks)]
             count = np.array([len(m) for m in marks])
             pairs = [p for e in each for p in e]
             for r, d in enumerate(draws):
@@ -142,14 +160,14 @@ class System:
         return out
 
     def dump(self):
-        return dict(members=self.members, pick={KINDS[c]: list(p) for c, p in self.pick.items()},
+        return dict(members=self.members, rules=self.rules, pick={KINDS[c]: list(p) for c, p in self.pick.items()},
                     cut={KINDS[c]: round(float(v), 4) for c, v in self.cut.items()},
                     scale={f"{t}|{KINDS[c]}": [round(x, 4) for x in ab] for (t, c), ab in self.ab.items()})
 
 
 def again(said):
     """The System that dump() described."""
-    s = System({n: (tags, w) for n, (tags, w) in said["members"].items()})
+    s = System({n: (tags, w) for n, (tags, w) in said["members"].items()}, said.get("rules", {}))
     s.pick = {KINDS.index(k): tuple(p) for k, p in said["pick"].items()}
     s.cut = {KINDS.index(k): v for k, v in said["cut"].items()}
     s.ab = {(t.split("|")[0], KINDS.index(t.split("|")[1])): tuple(ab) for t, ab in said["scale"].items()}

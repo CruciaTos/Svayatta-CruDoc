@@ -3,13 +3,15 @@
   python -m best.final2 --data <mopg7> --sets <answers> --other <other set> --others <answers there> --before <system.json> --to <folder>
 
 Choices are made on MOPG-7's checking pictures only. The other set's checking and test pictures
-come from other hospitals and taught nothing, so they show how it does on new machines."""
+come from other hospitals and taught nothing, so they show how it does on new machines. They
+are drawn differently there, so there a finding counts when our box points at the right spot."""
 import argparse, json, pathlib
 
 from .common import KINDS, load, truth
 from .join import System, again, show
 
-SAME = ["rootCanal", "caries", "fractured", "impacted"]  # marked in much the same way in both sets
+THERE = {"missing": "gap", "rootCanal": "point", "caries": "point", "fractured": "point", "impacted": "box"}
+PLACE = {"missing": "gap"}
 
 
 def main():
@@ -38,11 +40,13 @@ def main():
     out = dict(ways=table)
     for name, s in (("before", before), ("after", after)):
         out[f"val_{name}"] = s.score(val, true["val"])
+        out[f"val_{name}"]["by place"] = s.score(val, true["val"], only=["missing"], rules=PLACE)["missing"]
         show(f"{name.upper()}, checking pictures (a little flattering)", out[f"val_{name}"])
 
     test = read(a.sets, "test")
     for name, s in (("before", before), ("after", after)):
         out[f"test_{name}"] = s.score(test, true["test"])
+        out[f"test_{name}"]["by place"] = s.score(test, true["test"], only=["missing"], rules=PLACE)["missing"]
         show(f"{name.upper()}, test pictures", out[f"test_{name}"])
     marks, there = [], {t: [] for t in tags}
     for split in ("val", "test"):
@@ -50,9 +54,8 @@ def main():
         for t, rows in read(a.others, split).items():
             there[t] += rows
     for name, s in (("before", before), ("after", after)):
-        out[f"outside_{name}"] = s.score(there, marks, only=SAME)
-        out[f"outside_{name}"]["missing"] = s.score(there, marks, only=["missing"])["missing"]
-        show(f"{name.upper()}, OTHER HOSPITALS, {len(marks)} pictures (missing is marked another way there, so not in the average)", out[f"outside_{name}"])
+        out[f"outside_{name}"] = s.score(there, marks, only=list(THERE), rules=THERE)
+        show(f"{name.upper()}, OTHER HOSPITALS, {len(marks)} pictures, by place", out[f"outside_{name}"])
     (a.to / "result.json").write_text(json.dumps(out, indent=1))
 
 

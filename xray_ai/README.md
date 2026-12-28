@@ -38,7 +38,8 @@ teeth from tooth numbers, and all of it joined with our own finders. The server
 does not use it yet.
 
 `kaggle/more.ipynb` is the second round (`best/other.py`, `best/final2.py`): both
-public sets are taught together, and what a set does not mark (crowns in
+public sets are taught together. They draw their boxes differently, so what they
+do not share is taught under two names, and what a set does not mark (crowns in
 PanoraDent) is never taught from it. PanoraDent's checking and test pictures
 teach nothing: they show how the models do on X-rays from other hospitals.
 

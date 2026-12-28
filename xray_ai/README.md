@@ -33,6 +33,10 @@ No graphics card? `kaggle/train.ipynb` does the same on Kaggle, and trains the
 tooth number finder too (`START_HERE_SMIT.md`, section 2). The server does not
 use tooth numbers yet.
 
+`kaggle/best.ipynb` goes further (`best/`): RF-DETR Large at two sizes, missing
+teeth from tooth numbers, and all of it joined with our own finders. The server
+does not use it yet.
+
 Test once, on the test pictures, for the final numbers:
 
     python train.py --data ../../dental_ai_data/mopg7/data --test
@@ -65,7 +69,7 @@ serving so they stay off the graphics card.
 
 Checks (CPU, no network):
 
-    python -m unittest test_server test_train test_kaggle
+    python -m unittest test_server test_train test_kaggle test_best
 
 ## What is sent, and when nothing is
 
@@ -135,6 +139,9 @@ Nothing is deployed, and no Docker image has been written or built.
   Talukder J., Parvin C. A., Hasan Md Z., Bijoy Md H. I., Samad Md A. (2026).
   *MOPG-7: A Multi-Clinic Dental Panoramic Radiograph Dataset with Expert YOLO
   Labels*, version 1. Mendeley Data. https://doi.org/10.17632/24wytrvtcz.1
+- **RF-DETR Large** (`best/`): Roboflow, Apache 2.0, code and weights,
+  github.com/roboflow/rf-detr. Only the Nano to Large sizes: XL and 2XL have
+  another licence. Keep its notice with the app.
 - **Tooth number data:** Adnan N., 250 OPGs with numbered teeth, CC BY 4.0,
   zenodo.org/records/10538750: the app must name it if that finder is used.
 - **Weights:** our own, trained from scratch on that data. No one else's

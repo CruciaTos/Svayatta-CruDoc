@@ -1,0 +1,199 @@
+"""python -m unittest test_best    (no network, no graphics card, no real X-rays)"""
+import json, pathlib, tempfile, unittest
+
+import numpy as np
+import torch
+from PIL import Image
+
+import train
+from best import gaps, join
+from best.common import KINDS, ap50, fit, hits, iou, letterbox, load, mirrored, save, truth
+from model import H, W, mirror
+
+
+def world(seed, n=60, miss=0.2, noise=0.004, extra=2):
+    """Made-up truth and a made-up finder's answers, for all classes."""
+    r = np.random.default_rng(seed)
+    true, said = [], []
+    for i in range(n):
+        g = np.random.default_rng(1000 + i)  # the same truth whatever the finder
+        c = g.uniform(0.2, 0.8, (8, 2))
+        b, k = np.concatenate([c - 0.03, c + 0.03], 1).astype(np.float32), g.integers(0, len(KINDS), 8)
+        ok = r.random(8) > miss
+        p = b[ok] + r.normal(0, noise, (ok.sum(), 4))
+        w = r.uniform(0.1, 0.8, (extra, 2))
+        true.append((b, k))
+        said.append((np.concatenate([p, np.concatenate([w, w + 0.06], 1)]).astype(np.float32),
+                     np.concatenate([r.uniform(0.4, 1, ok.sum()), r.uniform(0.05, 0.6, extra)]),
+                     np.concatenate([k[ok], r.integers(0, len(KINDS), extra)])))
+    return true, said
+
+
+class Frame(unittest.TestCase):
+    def test_marks_sit_on_the_picture_they_belong_to(self):
+        """A white patch must be under its mark in the resized picture, for tall and wide X-rays."""
+        for w, h in ((2876, 1646), (1200, 500), (454, 224)):
+            with tempfile.TemporaryDirectory() as d:
+                p = pathlib.Path(d)
+                (p / "images" / "val").mkdir(parents=True)
+                (p / "annotations").mkdir()
+                x, y, bw, bh = int(w * 0.6), int(h * 0.3), int(w * 0.1), int(h * 0.2)
+                a = np.zeros((h, w), np.uint8)
+                a[y:y + bh, x:x + bw] = 255
+                Image.fromarray(a).save(p / "images" / "val" / "a.png")
+                (p / "annotations" / "instances_val.json").write_text(json.dumps(dict(
+                    images=[dict(id=7, file_name="images/val/a.png", width=w, height=h)],
+                    annotations=[dict(image_id=7, category_id=3, bbox=[x, y, bw, bh]), dict(image_id=7, category_id=6, bbox=[0, 0, w, h])])))
+                (f, b, k), = truth(p, "val")
+                self.assertEqual(k.tolist(), [3])  # the whole-picture label is left out
+                for size in ((1280, 640), (1664, 832)):
+                    ys, xs = np.where(np.asarray(letterbox(Image.open(f), size)) > 127)
+                    got = np.array([[xs.min() / size[0], ys.min() / size[1], (xs.max() + 1) / size[0], (ys.max() + 1) / size[1]]])
+                    self.assertGreater(iou(got, b)[0, 0], 0.93)
+
+    def test_same_frame_as_our_own_finders(self):
+        from model import letterbox as old
+        im = Image.fromarray(np.random.default_rng(0).integers(0, 255, (900, 1500), np.uint8))
+        _, (k, left, top) = old(im)
+        self.assertEqual((k, left, top), fit(1500, 900, (W, H)))
+
+    def test_mirror_twice_is_nothing(self):
+        b = np.array([[0.1, 0.2, 0.3, 0.5]], np.float32)
+        np.testing.assert_allclose(mirrored(b), [[0.7, 0.2, 0.9, 0.5]], atol=1e-6)
+        np.testing.assert_allclose(mirrored(mirrored(b)), b, atol=1e-6)
+
+    def test_save_and_load(self):
+        rows = [(np.ones((2, 4)), np.array([0.5, 0.4]), np.array([1, 2])), (np.zeros((0, 4)), np.zeros(0), np.zeros(0, int)),
+                (np.zeros((1, 4)), np.array([0.1]), np.array([5]))]
+        with tempfile.TemporaryDirectory() as d:
+            save(pathlib.Path(d) / "a.npz", rows)
+            got = load(pathlib.Path(d) / "a.npz")
+        self.assertEqual([len(r[1]) for r in got], [2, 0, 1])
+        self.assertEqual(got[2][2].tolist(), [5])
+
+
+class Score(unittest.TestCase):
+    def test_the_same_score_as_train_py(self):
+        """So the numbers can be set beside the ones we already have."""
+        true, said = world(1)
+
+        class Stand(torch.nn.Module):
+            pass
+        size = np.array([W, H, W, H], np.float32)
+        old = train.seen
+        train.seen = lambda *_: ((i, torch.tensor(b), torch.tensor(s, dtype=torch.float32), torch.tensor(c)) for i, (b, s, c) in enumerate(said))
+        try:
+            boxes = [torch.tensor(np.concatenate([b * size, k[:, None]], 1), dtype=torch.float32) for b, k in true]
+            want = train.measure(Stand(), torch.zeros(len(true)), boxes, "cpu", KINDS)
+        finally:
+            train.seen = old
+        for c, kind in enumerate(KINDS):
+            marks = [b[k == c] for b, k in true]
+            self.assertAlmostEqual(ap50(hits(join.one(said, c), marks), sum(map(len, marks))), want[kind]["ap50"], delta=0.012)
+
+    def test_two_answers_for_one_mark_count_once(self):
+        b = np.array([[0, 0, 1, 1]], np.float32)
+        self.assertEqual([r for _, r in hits([(np.concatenate([b, b]), np.array([0.9, 0.8]))], [b])], [True, False])
+
+
+class Join(unittest.TestCase):
+    def test_agreeing_boxes_become_one(self):
+        a, b = np.array([[0.1, 0.1, 0.2, 0.2]], np.float32), np.array([[0.11, 0.1, 0.21, 0.2], [0.6, 0.6, 0.7, 0.7]], np.float32)
+        box, p = join.fuse([(a, np.array([0.8]), 1.0), (b, np.array([0.8, 0.8]), 1.0)])
+        self.assertEqual(len(box), 2)
+        np.testing.assert_allclose(box[0], [0.105, 0.1, 0.205, 0.2], atol=1e-5)
+        np.testing.assert_allclose(p, [0.8, 0.4], atol=1e-6)  # one that only one model sees counts half
+
+    def test_joined_is_better_than_each_on_new_pictures(self):
+        true, a = world(1)
+        _, b = world(2)
+        _, c = world(3)
+        s = join.System({"x": (["x"], 1.0), "y": (["y"], 1.0), "z": (["z"], 1.0)})
+        s.choose(dict(x=a, y=b, z=c), true)
+        fresh = dict(x=world(11)[1], y=world(12)[1], z=world(13)[1])
+        whole = s.score(fresh, true, rounds=50)["average"]
+        for n in "xyz":
+            alone = np.mean([ap50(hits(join.one(fresh[n], c), [b[k == c] for b, k in true]), sum(int((k == c).sum()) for _, k in true))
+                             for c in range(len(KINDS))])
+            self.assertGreater(whole["ap50"], alone + 0.03)
+        self.assertTrue(whole["low"] <= whole["ap50"] <= whole["high"])
+
+    def test_a_useless_model_is_dropped(self):
+        true, a = world(1, miss=0.05)
+        r = np.random.default_rng(0)
+        junk = [(r.uniform(0, 0.5, (30, 4)).astype(np.float32) + [0, 0, 0.3, 0.3], r.uniform(0, 1, 30), r.integers(0, 6, 30)) for _ in true]
+        s = join.System({"good": (["good"], 1.0), "junk": (["junk"], 1.0)})
+        s.choose(dict(good=a, junk=junk), true)
+        self.assertTrue(all("good" in p for p in s.pick.values()))
+        self.assertGreater(s.score(dict(good=a, junk=junk), true, rounds=20)["average"]["ap50"], 0.85)
+
+
+def mouth(gone=()):
+    """(scores, boxes) of a neat mouth without the teeth in [gone]."""
+    s, b = np.zeros(32, np.float32), np.zeros((32, 4), np.float32)
+    for jaw, arch in enumerate(gaps.ARCHES):
+        for n, t in enumerate(arch):
+            x = 0.22 + n * 0.036
+            i = gaps.SLOT[t]
+            b[i] = [x, 0.35 + jaw * 0.17, x + 0.034, 0.51 + jaw * 0.17]
+            s[i] = 0.0 if t in gone else 0.95
+    return s, b
+
+
+class Gaps(unittest.TestCase):
+    def test_numbers_match_the_tooth_finder(self):
+        from model import TEETH
+        self.assertEqual([TEETH[gaps.SLOT[n]] for n in (11, 28, 36, 48)], ["11", "28", "36", "48"])
+        swap = mirror(TEETH)
+        for a in gaps.ARCHES:  # an arch read backwards is the arch of the mirrored picture
+            self.assertEqual([swap[gaps.SLOT[n]] for n in a], [gaps.SLOT[n] for n in reversed(a)])
+
+    def test_a_run_of_empty_places_is_one_site(self):
+        s, b = mouth(gone=(36, 37, 14))
+        got = {tuple(r[0].round(3)) for r in gaps.sites(s, b)}
+        two, one = b[[gaps.SLOT[36], gaps.SLOT[37]]], b[gaps.SLOT[14]]
+        self.assertTrue(any(abs(x0 - (two[0][0] - 0.002)) < 0.003 and abs(x1 - (two[1][2] + 0.002)) < 0.003 for x0, _, x1, _ in got))
+        self.assertTrue(any(abs(x0 - (one[0] - 0.002)) < 0.003 and abs(x1 - (one[2] + 0.002)) < 0.003 for x0, _, x1, _ in got))
+
+    def test_full_and_empty_mouths_do_not_break_it(self):
+        self.assertEqual(gaps.sites(*mouth()), [])
+        everything = [t for a in gaps.ARCHES for t in a]
+        for gone in (everything, everything[:16], everything[16:]):
+            for box, know, _ in gaps.sites(*mouth(gone)):
+                self.assertTrue(np.isfinite(box).all() and np.isfinite(know).all() and box[2] > box[0])
+
+    def test_learns_the_way_marks_are_drawn(self):
+        r = np.random.default_rng(0)
+        inner = [n for a in gaps.ARCHES for n in a[1:-1]]
+        rows, marks = [], []
+        for _ in range(150):
+            gone = r.choice(inner, r.integers(0, 4), replace=False)
+            s, b = mouth(gone)
+            rows.append((s, b))
+            m, used = [], set()
+            for jaw, a in enumerate(gaps.ARCHES):
+                for n, t in enumerate(a):
+                    if t in gone and t not in used:
+                        e = n
+                        while a[e] in gone:
+                            used.add(a[e])
+                            e += 1
+                        m.append([b[gaps.SLOT[t]][0], 0.46 + jaw * 0.07, b[gaps.SLOT[a[e - 1]]][2], 0.50 + jaw * 0.07])
+            marks.append(np.array(m, np.float32).reshape(-1, 4))
+        judge = gaps.teach(rows[:100], marks[:100], steps=600)
+        got = [gaps.missing(judge, *p) for p in rows[100:]]
+        self.assertGreater(ap50(hits(got, marks[100:]), sum(map(len, marks[100:]))), 0.9)
+
+    def test_one_tooth_keeps_one_number(self):
+        b = np.array([[0.3, 0.4, 0.34, 0.5], [0.301, 0.4, 0.341, 0.5]], np.float32)
+        s, _ = gaps.slots((b, np.array([0.9, 0.5]), np.array([4, 5])))
+        self.assertEqual((round(float(s[4]), 2), float(s[5])), (0.9, 0.0))
+
+    def test_counting_by_number(self):
+        s, b = mouth(gone=(36,))
+        r = gaps.by_number([(s, b)], [{i for n, i in gaps.SLOT.items() if n not in (36, 14)}], 0.5)
+        self.assertEqual(r, dict(missing=2, found=1, wrong=0, pictures=1))
+
+
+if __name__ == "__main__":
+    unittest.main()

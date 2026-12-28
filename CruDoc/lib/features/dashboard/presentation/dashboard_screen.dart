@@ -7,10 +7,12 @@ import 'package:doctor_management_app/core/services/ai_consent_prompt.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_cards.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
+import 'package:doctor_management_app/features/dashboard/data/providers/morning_huddle_provider.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/wrap_up_providers.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/wrap_up_card.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/dashboard/presentation/morning_huddle_view.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/dashboard_header.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/glance_card.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/schedule_card.dart';
@@ -122,6 +124,10 @@ class DashboardScreenState extends ConsumerState<DashboardScreen> {
     final seesRevenue = ref.watch(clinicCanProvider(ClinicPermission.revenue));
     final right = <Widget>[
       upNext,
+      if (ref.watch(
+        morningHuddleProvider.select((h) => h?.patients.isNotEmpty ?? false),
+      ))
+        const MorningHuddleCard(),
       if (ref.watch(adviceProvider.select((a) => a.isNotEmpty)))
         const SuggestionsBox(),
       ..._rightColumnTop(context, data),

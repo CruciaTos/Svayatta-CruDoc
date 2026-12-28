@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:doctor_management_app/features/shell/components/cru_sidebar.dart';
@@ -24,10 +25,17 @@ final _callbacks = SidebarCallbacks(
 );
 
 /// The dashboard inside the shell layout at the current view size.
-Widget dashboardApp({required bool evening, bool emptyQueue = false}) {
+Widget dashboardApp({
+  required bool evening,
+  bool emptyQueue = false,
+  List<Override> overrides = const [],
+}) {
   final appearance = evening ? CruAppearance.evening : CruAppearance.day;
   return ProviderScope(
-    overrides: dashboardOverrides(evening: evening, emptyQueue: emptyQueue),
+    overrides: [
+      ...dashboardOverrides(evening: evening, emptyQueue: emptyQueue),
+      ...overrides,
+    ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: CruTheme.day(),

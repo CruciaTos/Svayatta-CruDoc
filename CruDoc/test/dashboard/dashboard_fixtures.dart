@@ -252,6 +252,7 @@ const DoctorSubscriptionInfo fixturePlan = DoctorSubscriptionInfo(
 List<Override> dashboardOverrides({
   required bool evening,
   bool emptyQueue = false,
+  ClinicAccess? access,
 }) {
   final now = evening ? eveningNow : dayNow;
   final visits = [...(evening ? eveningVisits : dayVisits), ...tomorrowVisits];
@@ -286,7 +287,7 @@ List<Override> dashboardOverrides({
     // Dr Deshpande owns the clinic, so money (Collected today, Collections)
     // is shown: it is hidden from roles without revenue.
     clinicAccessProvider.overrideWith(
-      (ref) => Stream.value(ClinicAccess.owner('dr-deshpande')),
+      (ref) => Stream.value(access ?? ClinicAccess.owner('dr-deshpande')),
     ),
     // The header bell: nothing new (the feed reads device storage).
     activityUnreadProvider.overrideWithValue(false),

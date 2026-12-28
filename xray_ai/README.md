@@ -43,6 +43,10 @@ do not share is taught under two names, and what a set does not mark (crowns in
 PanoraDent) is never taught from it. PanoraDent's checking and test pictures
 teach nothing: they show how the models do on X-rays from other hospitals.
 
+`best/review.py` makes a page for dentists with every spot where the models and
+the set's own marks disagree, because the marks have gaps too. `best/settle.py`
+counts again with their answers. Send them `review.html`, never `key.json`.
+
 Test once, on the test pictures, for the final numbers:
 
     python train.py --data ../../dental_ai_data/mopg7/data --test

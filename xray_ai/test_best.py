@@ -285,5 +285,27 @@ class ByPlace(unittest.TestCase):
         self.assertEqual([r for _, r in hits([(roots, np.array([0.9, 0.8, 0.7]))], [tooth], "point")], [True, False])
 
 
+class Review(unittest.TestCase):
+    def test_every_disagreement_is_asked_about(self):
+        from best.review import cut_at, spots
+        t = np.array([[0.1, 0.1, 0.2, 0.2], [0.5, 0.5, 0.6, 0.6]])
+        b = np.float32([[0.12, 0.12, 0.18, 0.18], [0.8, 0.8, 0.9, 0.9], [0.3, 0.3, 0.4, 0.4]])
+        got = spots([(b, np.array([0.9, 0.8, 0.1]))], [t], "point", 0.5)
+        self.assertEqual(sorted(g[2] for g in got), ["both", "marks", "model"])
+        self.assertEqual(cut_at([(0.9, True), (0.8, False), (0.7, True), (0.6, False), (0.5, True)], 1), 0.7)
+
+    def test_counting_again(self):
+        from best.settle import alike, settle
+        spots = {"0": dict(kind="crown", what="model"), "1": dict(kind="crown", what="model"), "2": dict(kind="crown", what="marks"), "3": dict(kind="crown", what="both")}
+        key = dict(pictures=10, spots=spots, kinds={"crown": dict(both=8, model=2, marks=2)})
+        sheet = lambda *v: dict(answers=dict(zip("0123", v)))
+        three = [sheet("yes", "no", "no", "yes"), sheet("yes", "yes", "no", "yes"), sheet("no", "unsure", "yes", "yes")]
+        r = settle(key, three)["crown"]
+        self.assertEqual(r["before"], (0.8, 0.2))
+        self.assertEqual(r["worst"], (0.9, 0.1))   # one of its two is real, one mark is not, one is open
+        self.assertEqual(r["best"], (round(10 / 11, 3), 0.0))
+        self.assertEqual(alike(three[:2]), 0.75)
+
+
 if __name__ == "__main__":
     unittest.main()

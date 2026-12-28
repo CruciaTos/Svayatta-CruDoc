@@ -14,6 +14,8 @@ import 'package:doctor_management_app/features/campaigns/data/models/campaign_mo
 import 'package:doctor_management_app/features/campaigns/data/models/campaign_enums.dart';
 import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/campaign_audience_helper.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/campaign_tokens.dart';
+import 'package:doctor_management_app/features/campaigns/presentation/campaign_message_field.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/campaign_dispatch_service.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/whatsapp_campaign_service.dart';
 
@@ -69,7 +71,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
   // Step 1: Content
   final _composeForm = GlobalKey<FormState>();
   final _titleController = TextEditingController();
-  final _messageController = TextEditingController();
+  final _messageController = CampaignMessageController();
   final _mediaUrlController = TextEditingController();
   late CampaignCategory _selectedCategory;
 
@@ -179,22 +181,9 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
     );
   }
 
-  void _insertPlaceholder(String token) {
-    final text = _messageController.text;
-    final selection = _messageController.selection;
-    final newText = text.replaceRange(
-      selection.start < 0 ? text.length : selection.start,
-      selection.end < 0 ? text.length : selection.end,
-      token,
-    );
-    _messageController.text = newText;
-    _messageController.selection = TextSelection.collapsed(
-      offset:
-          (selection.start < 0 ? text.length : selection.start) + token.length,
-    );
-    // The field's check reads the new text.
-    setState(() {});
-  }
+  /// What is saved and sent: `[Patient name]` written as `{{patient_name}}`.
+  String get _storedMessage =>
+      campaignMessageForStorage(_messageController.text.trim());
 
   Future<void> _handlePublish() async {
     final user = FirebaseAuth.instance.currentUser;
@@ -228,7 +217,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
       id: 'camp_${_uuid.v4()}',
       doctorId: doctorId,
       title: _titleController.text.trim(),
-      message: _messageController.text.trim(),
+      message: _storedMessage,
       category: _selectedCategory,
       channels: channel,
       audienceType: _selectedAudienceType,
@@ -300,7 +289,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
     try {
       final res = await _whatsAppService.enqueueCampaign(
         campaignId: campaignId,
-        message: _messageController.text.trim(),
+        message: _storedMessage,
         clinicName: _clinicName,
         clinicPhone: _clinicPhone,
         recipients: [
@@ -373,7 +362,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Post Patient Campaign & Broadcast',
+                  'New campaign',
                   style: CruType.headline.w700.tint(context.cru.label),
                 ),
               ],
@@ -521,10 +510,9 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
             const SizedBox(height: 20),
 
             CruTextField(
-              label: 'Campaign Title / Subject *',
+              label: 'Title',
               controller: _titleController,
-              hint:
-                  'e.g. Free Blood Sugar & Diabetes Screening Camp this Sunday',
+              hint: 'e.g. Free diabetes screening camp',
               textInputAction: TextInputAction.done,
               validator: (v) =>
                   (v ?? '').trim().isEmpty ? 'Enter a campaign title.' : null,
@@ -532,60 +520,24 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
 
             const SizedBox(height: 20),
 
-            CruTextField(
-              label: 'Campaign Message / Body *',
+            CampaignMessageField(
               controller: _messageController,
               maxLines: 7,
-              hint:
-                  'Dear {{patient_name}},\n\nWe are pleased to invite you to our comprehensive health checkup camp at {{clinic_name}}...\n\nStay healthy,\n{{doctor_name}}',
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Write the message.' : null,
-              // Personalization tags
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Insert Tag: ',
-                    style: CruType.micro.w600.tint(context.cru.label2),
-                  ),
-                  _buildTagPill('+ Patient Name', '{{patient_name}}'),
-                  const SizedBox(width: 6),
-                  _buildTagPill('+ Clinic Name', '{{clinic_name}}'),
-                  const SizedBox(width: 6),
-                  _buildTagPill('+ Doctor Name', '{{doctor_name}}'),
-                ],
-              ),
+              onInsert: () => setState(() {}),
             ),
 
             const SizedBox(height: 16),
 
             CruTextField(
-              label: 'Banner Image URL',
+              label: 'Banner image link',
               optional: true,
               controller: _mediaUrlController,
-              hint:
-                  'https://example.com/banner.jpg (Included in Email header & WhatsApp media)',
+              hint: 'https://example.com/camp.jpg',
               keyboardType: TextInputType.url,
               textInputAction: TextInputAction.done,
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildTagPill(String label, String token) {
-    return InkWell(
-      onTap: () => _insertPlaceholder(token),
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: context.cru.accentWash,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: context.cru.accentTint),
-        ),
-        child: Text(label, style: CruType.micro.w700.tint(context.cru.accent)),
       ),
     );
   }
@@ -1094,12 +1046,8 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
     final samplePatient = _filteredAudience.first;
 
     final whatsAppText = CampaignAudienceHelper.buildFormattedWhatsAppText(
-      _messageController.text.trim().isNotEmpty
-          ? _messageController.text.trim()
-          : 'Campaign message content here...',
-      title: _titleController.text.trim().isNotEmpty
-          ? _titleController.text.trim()
-          : 'Campaign Title',
+      _storedMessage,
+      title: _titleController.text.trim(),
       patient: samplePatient,
       category: _selectedCategory,
       clinicName: _clinicName,
@@ -1202,9 +1150,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  _titleController.text.isNotEmpty
-                                      ? _titleController.text
-                                      : 'Campaign Title',
+                                  _titleController.text.trim(),
                                   style: const TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.w800,
@@ -1214,9 +1160,7 @@ class _PostCampaignModalState extends ConsumerState<PostCampaignModal> {
                                 const SizedBox(height: 14),
                                 Text(
                                   CampaignAudienceHelper.interpolateVariables(
-                                    _messageController.text.isNotEmpty
-                                        ? _messageController.text
-                                        : 'Dear {{patient_name}},\n\nYour campaign content will appear here.',
+                                    _storedMessage,
                                     patient: samplePatient,
                                     clinicName: _clinicName,
                                     doctorName: _doctorName,

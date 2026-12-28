@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:http/http.dart' as http;
 
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
 import 'package:doctor_management_app/core/services/maps_key.dart';
-import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 import 'package:doctor_management_app/core/services/places_service_stub.dart'
     if (dart.library.js) 'places_service_web.dart'
@@ -74,10 +74,9 @@ class GooglePlacesService {
   GooglePlacesService._();
   static final instance = GooglePlacesService._();
 
-  /// Whether a Google Maps key is known yet ([MapsKey]), or the API gateway
-  /// is enabled. Without one there are no suggestions: the address is typed
-  /// in full.
-  bool get isConfigured => ApiGateway.enabled || MapsKey.isSet;
+  /// Whether a Google Maps key is known yet ([MapsKey]). Without one there
+  /// are no suggestions: the address is typed in full.
+  bool get isConfigured => MapsKey.isSet;
 
   /// How far around the origin to prefer results: a city practice.
   static const double _biasRadiusMeters = 30000;
@@ -115,12 +114,12 @@ class GooglePlacesService {
 
 
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty && !ApiGateway.enabled) return const [];
+    if (apiKey.isEmpty) return const [];
 
     if (kIsWeb) return web_impl.getWebAutocomplete(trimmed);
 
     try {
-      final response = await ApiGateway.post(
+      final response = await http.post(
         Uri.parse('https://places.googleapis.com/v1/places:autocomplete'),
         headers: {'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey},
         body: jsonEncode(requestBody),
@@ -204,9 +203,9 @@ class GooglePlacesService {
     if (_geocoded.containsKey(key)) return _geocoded[key];
     ({double latitude, double longitude})? result;
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty && !ApiGateway.enabled) return null;
+    if (apiKey.isEmpty) return null;
     try {
-      final response = await ApiGateway.get(
+      final response = await http.get(
         Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
           'address': address.trim(),
           'region': 'in',
@@ -250,7 +249,7 @@ class GooglePlacesService {
     final apiKey = await MapsKey.load();
     if (apiKey.isEmpty) return null;
     try {
-      final response = await ApiGateway.get(
+      final response = await http.get(
         Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
           'latlng': '$latitude,$longitude',
           'key': apiKey,
@@ -292,7 +291,7 @@ class GooglePlacesService {
 
 
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty && !ApiGateway.enabled) return null;
+    if (apiKey.isEmpty) return null;
 
     if (kIsWeb) {
       return web_impl.getWebPlaceDetails(placeId);
@@ -301,7 +300,7 @@ class GooglePlacesService {
     final uri = Uri.parse('https://places.googleapis.com/v1/places/$placeId');
 
     try {
-      final response = await ApiGateway.get(
+      final response = await http.get(
         uri,
         headers: {
           'X-Goog-Api-Key': apiKey,

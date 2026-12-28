@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/subscription/data/doctor_subscription_service.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -58,7 +59,7 @@ class PaymentCheckoutSheet extends StatefulWidget {
     int? pages,
     VoiceNumberOrder? voiceNumber,
   }) {
-    return showModalBottomSheet<bool>(
+    return showCruSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

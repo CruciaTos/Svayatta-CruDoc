@@ -84,6 +84,8 @@
 	<string>CruDoc adds your clinic visits to the calendar you choose.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>CruDoc adds your clinic visits to the calendar you choose.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>CruDoc uses Face ID to unlock the app.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>CruDoc uses the camera to scan notes, reports and supplier bills.</string>
 	<key>UISupportedInterfaceOrientations~ipad</key>

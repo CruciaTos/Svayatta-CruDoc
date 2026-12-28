@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
+import 'package:doctor_management_app/core/services/speech_style.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -46,6 +47,9 @@ class AiAssistanceSection extends ConsumerWidget {
         const _CloudAiSwitchCard(),
         gap,
 
+        const _SpeechStyleCard(),
+        gap,
+
         SettingsGroup(
           title: 'Medical scribe',
           children: [
@@ -76,7 +80,6 @@ class AiAssistanceSection extends ConsumerWidget {
           children: [
             SettingsRow(
               icon: CruIcons.phone,
-              tone: TileTone.treat,
               title: 'Call forwarding',
               trailing: pill(isCallingEnabled, 'Connected'),
               chevron: true,
@@ -112,12 +115,10 @@ class AiAssistanceSection extends ConsumerWidget {
           children: [
             SettingsRow(
               icon: const CruIconData.glyph(PhosphorIconsRegular.lockSimple),
-              tone: TileTone.treat,
               title: 'Never used to train public models',
             ),
             SettingsRow(
               icon: const CruIconData.glyph(PhosphorIconsRegular.eyeSlash),
-              tone: TileTone.treat,
               title: 'Identifiers stripped on this device',
             ),
           ],
@@ -204,5 +205,52 @@ class _CloudAiSwitchCardState extends State<_CloudAiSwitchCard> {
         onTap: _loaded ? () => _toggle(!_granted) : null,
       ),
     ],
+  );
+}
+
+/// How Sarvam writes down speech in Indian languages.
+class _SpeechStyleCard extends StatefulWidget {
+  const _SpeechStyleCard();
+
+  @override
+  State<_SpeechStyleCard> createState() => _SpeechStyleCardState();
+}
+
+class _SpeechStyleCardState extends State<_SpeechStyleCard> {
+  SpeechStyle _style = SpeechStyle.translit;
+
+  @override
+  void initState() {
+    super.initState();
+    SpeechStyle.read().then((v) {
+      if (mounted) setState(() => _style = v);
+    });
+  }
+
+  void _choose(SpeechStyle v) {
+    setState(() => _style = v);
+    SpeechStyle.save(v);
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsCard(
+    icon: CruIcons.mic,
+    tone: TileTone.ai,
+    title: 'Speech in Indian languages',
+    description: switch (_style) {
+      SpeechStyle.translit =>
+        'Written as spoken, in English letters: "do din se dard hai".',
+      SpeechStyle.translate =>
+        'Written in English: "There has been pain for two days".',
+    },
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: CruSegmentedControl<SpeechStyle>(
+        semanticLabel: 'Speech in Indian languages',
+        segments: [for (final v in SpeechStyle.values) CruSegment(v, v.label)],
+        selected: _style,
+        onChanged: _choose,
+      ),
+    ),
   );
 }

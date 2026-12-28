@@ -18,8 +18,16 @@ extension _ScanReviewActions on _ScanReviewPageState {
     }
   }
 
+  Future<List<Visit>?> _loadSessions(Patient patient) =>
+      _sessions[patient.id] ??= _sessionsOf(patient).then((found) {
+        // A failed read is not kept: the next ask tries again.
+        if (found == null) _sessions.remove(patient.id);
+        return found;
+      });
+
   void _give(_Shot shot, Patient patient) {
     if (shot.patient?.id == patient.id) return;
+    _loadSessions(patient);
     shot
       ..patient = patient
       ..visit = null;
@@ -73,7 +81,6 @@ extension _ScanReviewActions on _ScanReviewPageState {
                 label: candidate.patient.fullName.trim(),
                 detail: scanCandidateDetail(candidate),
                 icon: CruIcons.user,
-                tone: MobileTone.blue,
                 onTap: () => give(candidate.patient),
               ),
           ],
@@ -96,7 +103,6 @@ extension _ScanReviewActions on _ScanReviewPageState {
               label: 'Switch to ${named.fullName.trim()}',
               detail: scanCandidateDetail(hint.candidates.first),
               icon: CruIcons.userCheck,
-              tone: MobileTone.amber,
               onTap: () => give(named),
             ),
             MobileSheetAction(
@@ -117,7 +123,7 @@ extension _ScanReviewActions on _ScanReviewPageState {
     final patient = shot.patient;
     if (patient == null || _busy) return;
     FocusScope.of(context).unfocus();
-    final choices = await _sessionsOf(patient);
+    final choices = await _loadSessions(patient);
     if (!mounted) return;
     if (choices == null || choices.isEmpty) {
       mobileSay(

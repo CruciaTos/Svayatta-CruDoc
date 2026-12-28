@@ -1,4 +1,3 @@
-import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_voice_dictation_sheet.dart';
@@ -23,32 +22,6 @@ class HomeopathyAccordionCard extends StatelessWidget {
     required this.children,
     this.initiallyExpanded = false,
   });
-
-  /// Sections are told apart by the kind of thing they ask about.
-  TileTone get _tone {
-    if (icon == HomeopathyIcons.heart ||
-        icon == HomeopathyIcons.female ||
-        icon == HomeopathyIcons.lock) {
-      return TileTone.health;
-    }
-    if (icon == HomeopathyIcons.moon || icon == HomeopathyIcons.person) {
-      return TileTone.opinion;
-    }
-    if (icon == HomeopathyIcons.pill || icon == HomeopathyIcons.refresh) {
-      return TileTone.treat;
-    }
-    if (icon == HomeopathyIcons.flask ||
-        icon == HomeopathyIcons.stethoscope ||
-        icon == HomeopathyIcons.history) {
-      return TileTone.tests;
-    }
-    if (icon == HomeopathyIcons.thermometer ||
-        icon == HomeopathyIcons.pulse ||
-        icon == HomeopathyIcons.sliders) {
-      return TileTone.range;
-    }
-    return TileTone.story;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +52,7 @@ class HomeopathyAccordionCard extends StatelessWidget {
               horizontal: CruSpace.s20,
               vertical: CruSpace.s8,
             ),
-            leading: ToneTile(icon: icon, tone: _tone),
+            leading: ToneTile(icon: icon),
             title: Text(title, style: CruType.headline.tint(c.label)),
             subtitle: subtitle == null
                 ? null
@@ -269,7 +242,7 @@ class HomeopathyChoiceChip extends StatelessWidget {
 class HomeopathyCategorySelector extends StatelessWidget {
   final HomeopathyCaseSheetCategory selectedCategory;
   final ValueChanged<HomeopathyCaseSheetCategory> onCategoryChanged;
-  final int patientAge;
+  final int? patientAge;
   final bool isFemale;
 
   const HomeopathyCategorySelector({
@@ -290,13 +263,15 @@ class HomeopathyCategorySelector extends StatelessWidget {
   /// A questionnaire worth suggesting for this patient, if it isn't the
   /// one already picked.
   HomeopathyCaseSheetCategory? get _suggestion {
-    if (patientAge > 0 &&
-        patientAge <= 16 &&
+    // An unknown age suggests nothing about children or adults.
+    final age = patientAge ?? 0;
+    if (age > 0 &&
+        age <= 16 &&
         selectedCategory != HomeopathyCaseSheetCategory.children) {
       return HomeopathyCaseSheetCategory.children;
     }
     if (isFemale &&
-        patientAge > 16 &&
+        age > 16 &&
         selectedCategory != HomeopathyCaseSheetCategory.femaleEndocrine) {
       return HomeopathyCaseSheetCategory.femaleEndocrine;
     }

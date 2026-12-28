@@ -1,12 +1,18 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/dental/referrals/referral_dialogs.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/therapy/data/first_assessment.dart';
 import 'package:doctor_management_app/features/therapy/data/physio_flags.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
+import 'package:doctor_management_app/features/therapy/domain/red_flag_referral.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -24,6 +30,7 @@ Widget? physioFlagBanner(
   BuildContext context,
   PhysioScreening screening, {
   required VoidCallback onOpen,
+  VoidCallback? onRefer,
 }) {
   if (!screening.hasRed && !screening.hasYellow) return null;
   final c = context.cru;
@@ -70,6 +77,10 @@ Widget? physioFlagBanner(
                   '${yellow.length == 1 ? '' : 's'}',
                   style: CruType.caption.tabular.tint(c.label3),
                 ),
+              if (isRed && onRefer != null) ...[
+                const SizedBox(height: CruSpace.s4),
+                CruLink(label: 'Write referral', onPressed: onRefer),
+              ],
             ],
           ),
         ),
@@ -96,9 +107,28 @@ class ScreeningBanner extends ConsumerWidget {
         kind: RecKind.physioScreening,
       )),
     );
+    final intake = ref.watch(
+      patientRecordsProvider((
+        patientId: patient.id,
+        kind: RecKind.physioIntake,
+      )),
+    );
+    final screening = screeningOf(recs.value ?? const <DentalRecord>[]);
+    final story = firstAssessments(
+      intake.value ?? const <DentalRecord>[],
+    ).firstOrNull;
     final banner = physioFlagBanner(
       context,
-      screeningOf(recs.value ?? const <DentalRecord>[]),
+      screening,
+      onRefer: ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit))
+          ? () => showDialog<void>(
+              context: context,
+              builder: (_) => ReferralEditDialog(
+                initialPatient: patient,
+                draft: redFlagReferral(screening, story: story),
+              ),
+            )
+          : null,
       onOpen: () => showScreeningSheet(context, ref, patient),
     );
     if (banner == null) return const SizedBox.shrink();
@@ -123,11 +153,28 @@ Future<void> showScreeningSheet(
     )).future,
   );
   if (!context.mounted) return;
+  final story = firstAssessments(
+    await ref.read(
+      patientRecordsProvider((
+        patientId: patient.id,
+        kind: RecKind.physioIntake,
+      )).future,
+    ),
+  ).firstOrNull;
+  if (!context.mounted) return;
   final existing = screeningOf(recs);
   await showPhysioForm<void>(
     context,
-    ScreeningForm(patient: patient, existing: existing),
-    tone: PhysioTone.safety,
+    ScreeningForm(
+      patient: patient,
+      existing: existing,
+      only: {
+        for (final f in physioFlagsFor(story?.places ?? const [])) f.id,
+        // An answer given before can always be changed.
+        ...existing.answers.keys,
+      },
+    ),
+    tone: PhysioTone.attention,
   );
 }
 
@@ -143,7 +190,8 @@ class ScreeningForm extends ConsumerStatefulWidget {
   final Patient patient;
   final PhysioScreening existing;
 
-  /// The flags to ask about; the rest were answered before. Null is all.
+  /// The flags to ask about; the rest were answered before, or do not belong
+  /// to this problem. Null is all.
   final Set<String>? only;
 
   @override

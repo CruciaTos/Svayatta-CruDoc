@@ -308,7 +308,7 @@ class _LabCaseListRow extends ConsumerWidget {
         patient?.fullName ?? 'Patient #${lc.patientId.substring(0, 4)}';
     final tile = CruIconTile(
       icon: CruIcons.box,
-      tone: isOverdue ? CruTileTone.amber : CruTileTone.neutral,
+      tone: isOverdue ? CruTileTone.amber : null,
     );
 
     return DentalListRow(

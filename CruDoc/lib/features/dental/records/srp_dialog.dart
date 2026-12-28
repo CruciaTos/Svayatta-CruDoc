@@ -426,10 +426,7 @@ class _QuadrantDialogState extends State<_QuadrantDialog> {
     return CruFormDialog(
       title: _quadrantName[widget.quadrant]!,
       subtitle: 'Root planing · teeth $from–$to',
-      leading: const CruIconTile(
-        icon: RecIcons.perio,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RecIcons.perio),
       submitLabel: 'Save quadrant',
       onSubmit: _save,
       width: CruSize.formDialog - 160,

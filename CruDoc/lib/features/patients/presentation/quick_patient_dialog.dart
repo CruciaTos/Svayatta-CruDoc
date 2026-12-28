@@ -102,7 +102,7 @@ class _QuickPatientDialogState extends ConsumerState<QuickPatientDialog> {
           builder: (dContext) => PatientDialog(
             title: '${dup.fullName} already has this number',
             body: Text(
-              '${dup.phone} · ${dup.age}',
+              [dup.phone, if (dup.age != null) '${dup.age}'].join(' · '),
               style: CruType.text.tabular.tint(dContext.cru.label2),
             ),
             cancelLabel: 'Add anyway',
@@ -146,10 +146,7 @@ class _QuickPatientDialogState extends ConsumerState<QuickPatientDialog> {
     return CruFormDialog(
       title: 'New patient',
       leading: name.isEmpty
-          ? const CruIconTile(
-              icon: CruIcons.userPlus,
-              tone: CruTileTone.neutral,
-            )
+          ? const CruIconTile(icon: CruIcons.userPlus)
           : CruMonogram(name: name, size: CruSize.iconTile),
       submitLabel: widget.submitLabel,
       onSubmit: _save,

@@ -11,6 +11,7 @@ abstract final class RadReportIcons {
   // Kept drawn: no Phosphor match.
   static const lesion = CruIconData(
     'M12 4.5c4.4 0 7.5 2.9 7.5 7 0 4.4-3.4 8-7.8 8-4 0-7.2-3.1-7.2-7.2 0-4.4 3.1-7.8 7.5-7.8z',
+    subject: TileTone.body,
     circles: [(12, 12, 2)],
   );
 

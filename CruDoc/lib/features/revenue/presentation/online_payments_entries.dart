@@ -276,10 +276,7 @@ class PaymentRequestsEntry extends ConsumerWidget {
           padding: const EdgeInsets.all(CruSpace.s16),
           child: Row(
             children: [
-              const CruIconTile(
-                icon: CruIcons.rupee,
-                tone: CruTileTone.neutral,
-              ),
+              const CruIconTile(icon: CruIcons.rupee),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Text(

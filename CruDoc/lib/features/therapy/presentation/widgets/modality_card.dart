@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/therapy/data/health_check.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -55,7 +57,6 @@ class ModalityCard extends ConsumerWidget {
         children: [
           PhysioCardHead(
             icon: const CruIconData.glyph(PhosphorIconsRegular.waveSine),
-            tone: PhysioTone.range,
             title: 'Electrotherapy',
             line: apps.isEmpty
                 ? 'TENS, IFT, ultrasound and the rest'
@@ -69,7 +70,7 @@ class ModalityCard extends ConsumerWidget {
                 semanticLabel: 'Show the patient a treatment',
                 onPressed: () =>
                     Navigator.of(context, rootNavigator: true).push(
-                      MaterialPageRoute<void>(
+                      CruPageRoute<void>(
                         builder: (_) => days.isEmpty
                             ? const TreatmentDemoScreen()
                             : TreatmentDemoScreen.forModality(
@@ -247,7 +248,7 @@ Future<void> showModalitySheet(
   WidgetRef ref,
   Patient patient, {
   ModalityApplication? existing,
-}) => showModalBottomSheet<void>(
+}) => showCruSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
@@ -348,9 +349,34 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
     if (_site.text.trim().isEmpty) _site.text = last.site;
   });
 
+  /// Asks what nobody asked yet and [m] needs to know.
+  Future<TreatmentSafety> _ask(ModalityDef m) async {
+    TreatmentSafety now(HealthCheck h) => machineSafety(h, m.id, _site.text);
+    final safety = now(await readHealthCheck(ref, widget.patient));
+    if (safety.unasked.isEmpty || !mounted) return safety;
+    final asked = await askHealthFor(
+      context,
+      ref,
+      widget.patient,
+      about: m.name,
+      ids: {for (final h in safety.unasked) h.id},
+    );
+    return asked && mounted
+        ? now(await readHealthCheck(ref, widget.patient))
+        : safety;
+  }
+
   Future<void> _save() async {
     final m = _modality;
     if (m == null) return;
+    if (_isNew) {
+      final safety = await _ask(m);
+      // The answers speak against it: the reason is asked for first.
+      if (!mounted ||
+          safety.level == SafetyLevel.avoid && _reason.text.trim().isEmpty) {
+        return;
+      }
+    }
     setState(() => _saving = true);
     final data = ModalityApplication.toData(
       modalityId: m.id,
@@ -457,8 +483,7 @@ class _ModalitySheetState extends ConsumerState<_ModalitySheet> {
                       const SizedBox(height: CruSpace.s16),
                       TreatmentSafetyBox(
                         safety: safety!,
-                        onCheck: () =>
-                            showHealthCheck(context, ref, widget.patient),
+                        onCheck: () => _ask(m),
                       ),
                       if (safety.level == SafetyLevel.avoid) ...[
                         const SizedBox(height: CruSpace.s12),

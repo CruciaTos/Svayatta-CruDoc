@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,7 +45,7 @@ Future<void> openSessionCollect(
   String? patientName,
   List<Visit> visits = const [],
 }) {
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: mobileRoot(context),
     useRootNavigator: true,
     isScrollControlled: true,
@@ -1035,8 +1036,7 @@ class _SessionCollectScreenState extends ConsumerState<SessionCollectScreen> {
   }
 
   /// Cash's tile, in the size of the brand marks beside it.
-  Widget _cashTile() =>
-      const ToneTile(icon: CruIcons.rupee, tone: TileTone.treat, size: _tile);
+  Widget _cashTile() => const ToneTile(icon: CruIcons.rupee, size: _tile);
 
   static final _money = <TextInputFormatter>[
     // A pasted "1,500" would otherwise be cut to 1.

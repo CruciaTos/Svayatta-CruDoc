@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -25,7 +26,7 @@ Future<void> pickRomRegion(BuildContext context, Patient patient) async {
         ]),
       ),
     ),
-    tone: PhysioTone.range,
+    tone: PhysioTone.body,
   );
   if (region == null || !context.mounted) return;
   openRomRegion(context, patient, region);
@@ -33,7 +34,7 @@ Future<void> pickRomRegion(BuildContext context, Patient patient) async {
 
 void openRomRegion(BuildContext context, Patient patient, RomRegion region) =>
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
+      CruPageRoute<void>(
         builder: (_) => RomRegionScreen(patient: patient, region: region),
       ),
     );
@@ -273,7 +274,7 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
 
     final head = CruType.caption.w600.tint(c.label2);
     return PhysioPageFrame(
-      tone: PhysioTone.range,
+      tone: PhysioTone.body,
       title: widget.region.label,
       line: _editing == null
           ? widget.patient.fullName

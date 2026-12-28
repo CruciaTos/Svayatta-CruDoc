@@ -30,15 +30,17 @@ export function createExplode(registry, store, stage) {
     let busy = false;
     if (Math.abs(s.explode - cur) > 1e-3) { cur += (s.explode - cur) * k; busy = true; } else if (cur !== s.explode) { cur = s.explode; busy = true; }
     if (Math.abs(s.jawOpen - curJaw) > 1e-3) { curJaw += (s.jawOpen - curJaw) * k; busy = true; } else if (curJaw !== s.jawOpen) { curJaw = s.jawOpen; busy = true; }
-    if (busy) apply();
+    if (busy) { apply(); api.onMove?.(); }
     return busy;
   }
   stage.addTicker(tick);
 
-  return {
+  const api = {
+    onMove: null, // what is not a child of a tooth (wire, trays) goes along
     apply,
     // jump straight to the stored values (used by tests and snapshots)
-    snap() { const s = store.get(); cur = s.explode; curJaw = s.jawOpen; apply(); stage.invalidate(); },
+    snap() { const s = store.get(); cur = s.explode; curJaw = s.jawOpen; apply(); api.onMove?.(); stage.invalidate(); },
     get current() { return { explode: cur, jawOpen: curJaw }; },
   };
+  return api;
 }

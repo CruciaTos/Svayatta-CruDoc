@@ -9,6 +9,8 @@
 // physio should read this list once and correct anything they word
 // differently; nothing here is computed, so changing a label is safe.
 
+import 'package:doctor_management_app/features/therapy/data/body_places.dart';
+
 enum FlagKind {
   red('Red flag', 'Serious pathology: refer, do not treat alone'),
   yellow('Yellow flag', 'Predicts slow recovery: changes how care is given');
@@ -67,11 +69,7 @@ const List<PhysioFlag> kPhysioFlags = [
     'Past history of cancer',
     why: 'New bone pain in someone with a cancer history needs imaging',
   ),
-  PhysioFlag(
-    'weight-loss',
-    FlagKind.red,
-    'Unexplained weight loss',
-  ),
+  PhysioFlag('weight-loss', FlagKind.red, 'Unexplained weight loss'),
   PhysioFlag(
     'night-pain',
     FlagKind.red,
@@ -135,21 +133,15 @@ const List<PhysioFlag> kPhysioFlags = [
     FlagKind.yellow,
     'A compensation or legal claim is going on',
   ),
-  PhysioFlag(
-    'sleep',
-    FlagKind.yellow,
-    'Sleeping badly because of the pain',
-  ),
-  PhysioFlag(
-    'catastrophising',
-    FlagKind.yellow,
-    'Expects the worst outcome',
-  ),
+  PhysioFlag('sleep', FlagKind.yellow, 'Sleeping badly because of the pain'),
+  PhysioFlag('catastrophising', FlagKind.yellow, 'Expects the worst outcome'),
 ];
 
 /// Flags of one kind, in list order.
-List<PhysioFlag> physioFlagsOf(FlagKind kind) =>
-    [for (final f in kPhysioFlags) if (f.kind == kind) f];
+List<PhysioFlag> physioFlagsOf(FlagKind kind) => [
+  for (final f in kPhysioFlags)
+    if (f.kind == kind) f,
+];
 
 /// The flag with [id], or null when the list no longer has it.
 PhysioFlag? physioFlagById(String id) {
@@ -157,4 +149,28 @@ PhysioFlag? physioFlagById(String id) {
     if (f.id == id) return f;
   }
   return null;
+}
+
+/// Signs of pressure on the spinal cord or the nerves below it. Only asked
+/// when the problem is in the back, neck or legs.
+const _spinal = {'bladder-bowel', 'saddle-anaesthesia', 'bilateral-leg'};
+
+/// The flags to ask about a problem at [places]; all of them while nobody has
+/// said where it is.
+List<PhysioFlag> physioFlagsFor(Iterable<BodyPlace> places) {
+  final spine =
+      places.isEmpty ||
+      places.any(
+        (p) =>
+            p.zone.limb == 'leg' ||
+            const {
+              BodyZone.neck,
+              BodyZone.upback,
+              BodyZone.lowback,
+            }.contains(p.zone),
+      );
+  return [
+    for (final f in kPhysioFlags)
+      if (spine || !_spinal.contains(f.id)) f,
+  ];
 }

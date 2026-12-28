@@ -289,10 +289,7 @@ class _RadWorklistScreenState extends ConsumerState<RadWorklistScreen> {
               ),
               child: Row(
                 children: [
-                  const CruIconTile(
-                    icon: RadIcons.import,
-                    tone: CruTileTone.neutral,
-                  ),
+                  const CruIconTile(icon: RadIcons.import),
                   const SizedBox(width: CruSpace.s12),
                   Expanded(
                     child: Text(
@@ -465,10 +462,7 @@ class _RadWorklistScreenState extends ConsumerState<RadWorklistScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const CruIconTile(
-                          icon: RadIcons.import,
-                          tone: CruTileTone.accent,
-                        ),
+                        const CruIconTile(icon: RadIcons.import),
                         const SizedBox(height: CruSpace.s12),
                         Text(
                           'Drop to import scans',

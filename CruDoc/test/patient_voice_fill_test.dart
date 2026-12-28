@@ -235,7 +235,7 @@ void main() {
       expect(saved!.phone, '9876543210');
       expect(saved!.email, 'kept@example.com'); // not heard, not touched
       expect(saved!.gender, 'Female');
-      expect(DateTime.now().year - saved!.dateOfBirth.year, 42);
+      expect(DateTime.now().year - saved!.dateOfBirth!.year, 42);
       expect(saved!.diagnosis, ['Low back pain']);
       expect(saved!.packageBalance, 0);
     });
@@ -300,11 +300,19 @@ void main() {
         '9876543210',
       );
 
+      // Sex is never assumed: nothing is saved until one is chosen.
+      expect(stateKey.currentState!.submit(), isFalse);
+      await tester.pump();
+      expect(find.text('Choose one.'), findsOneWidget);
+      await tester.tap(find.text('Male'));
+      await tester.pump();
+
       expect(stateKey.currentState!.submit(), isTrue);
       expect(saved!.firstName, 'Maya');
       expect(saved!.lastName, 'Patel');
       expect(saved!.phone, '9876543210');
       expect(saved!.gender, 'Male');
+      expect(saved!.dateOfBirth, isNull);
       expect(saved!.diagnosis, isEmpty);
       expect(saved!.packageBalance, 0);
     });

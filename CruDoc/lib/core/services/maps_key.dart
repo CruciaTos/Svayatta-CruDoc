@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/auth_providers.dart';
@@ -36,6 +37,9 @@ class MapsKey {
   static String get value => _builtIn.isNotEmpty ? _builtIn : _saved;
 
   static bool get isSet => value.isNotEmpty;
+
+  @visibleForTesting
+  static set valueForTesting(String key) => _saved = key;
 
   /// The key, fetching the saved one if it isn't known yet. Empty when
   /// none is saved, the doctor isn't signed in or there is no network.

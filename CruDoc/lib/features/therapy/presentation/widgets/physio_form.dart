@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 typedef PhysioTone = TileTone;
@@ -13,7 +14,6 @@ class PhysioCardHead extends StatelessWidget {
   const PhysioCardHead({
     super.key,
     required this.icon,
-    required this.tone,
     required this.title,
     required this.line,
     this.lineColor,
@@ -21,7 +21,6 @@ class PhysioCardHead extends StatelessWidget {
   });
 
   final CruIconData icon;
-  final PhysioTone tone;
   final String title;
   final String line;
   final Color? lineColor;
@@ -43,7 +42,7 @@ class PhysioCardHead extends StatelessWidget {
               ? CrossAxisAlignment.start
               : CrossAxisAlignment.center,
           children: [
-            PhysioTile(icon: icon, tone: tone),
+            PhysioTile(icon: icon),
             const SizedBox(width: CruSpace.s12),
             Expanded(
               child: Column(
@@ -72,7 +71,7 @@ class PhysioCardHead extends StatelessWidget {
 Future<T?> showPhysioForm<T>(
   BuildContext context,
   Widget child, {
-  PhysioTone tone = PhysioTone.story,
+  PhysioTone tone = PhysioTone.people,
   bool dim = true,
 }) {
   final c = context.cru;
@@ -126,7 +125,7 @@ Future<T?> showPhysioForm<T>(
       ),
     );
   }
-  return showModalBottomSheet<T>(
+  return showCruSheet<T>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
@@ -544,6 +543,7 @@ class PhysioStep {
     this.onNext,
     this.onSkip,
     this.skip = 'Skip for now',
+    this.save = 'Save',
   });
 
   final String title;
@@ -557,6 +557,9 @@ class PhysioStep {
   /// Offers to move on without an answer.
   final VoidCallback? onSkip;
   final String skip;
+
+  /// What the button says on the last page of a sheet.
+  final String save;
 }
 
 /// A long form, one page at a time. The sheet keeps its height and the
@@ -727,37 +730,38 @@ class _PhysioStepsState extends State<PhysioSteps> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Where you are; tap to go back to any page.
-              Semantics(
-                label: 'Step ${_at + 1} of ${widget.steps.length}',
-                child: Row(
-                  children: [
-                    for (var i = 0; i < widget.steps.length; i++)
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _go(i),
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                              left: i == 0 ? 0 : CruSpace.s4,
-                              bottom: CruSpace.s20,
-                            ),
-                            child: AnimatedContainer(
-                              duration: CruMotion.of(context),
-                              curve: CruMotion.curve,
-                              height: CruSpace.s4,
-                              decoration: ShapeDecoration(
-                                color: i <= _at
-                                    ? _ToneScope.of(context)
-                                    : c.track,
-                                shape: const StadiumBorder(),
+              if (widget.steps.length > 1)
+                Semantics(
+                  label: 'Step ${_at + 1} of ${widget.steps.length}',
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < widget.steps.length; i++)
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _go(i),
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: i == 0 ? 0 : CruSpace.s4,
+                                bottom: CruSpace.s20,
+                              ),
+                              child: AnimatedContainer(
+                                duration: CruMotion.of(context),
+                                curve: CruMotion.curve,
+                                height: CruSpace.s4,
+                                decoration: ShapeDecoration(
+                                  color: i <= _at
+                                      ? _ToneScope.of(context)
+                                      : c.track,
+                                  shape: const StadiumBorder(),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               Expanded(child: _pages(step)),
               const SizedBox(height: CruSpace.s8),
               Row(
@@ -780,7 +784,7 @@ class _PhysioStepsState extends State<PhysioSteps> {
                   Expanded(
                     child: _Main(
                       label: last
-                          ? (widget.saving ? 'Saving…' : 'Save')
+                          ? (widget.saving ? 'Saving…' : step.save)
                           : step.next,
                       onPressed: last && !canSave ? null : next,
                     ),

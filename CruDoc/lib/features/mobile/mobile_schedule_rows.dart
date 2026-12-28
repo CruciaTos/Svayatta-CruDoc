@@ -142,20 +142,17 @@ class _WalkInRow extends ConsumerWidget {
           MobileSheetAction(
             label: 'Open patient',
             icon: CruIcons.user,
-            tone: MobileTone.sky,
             onTap: () => openMobilePatient(context, p),
           ),
         if (p != null && p.phone.trim().isNotEmpty) ...[
           MobileSheetAction(
             label: 'Call',
             icon: CruIcons.phone,
-            tone: MobileTone.green,
             onTap: () => PatientActions.call(context, p),
           ),
           MobileSheetAction(
             label: 'WhatsApp',
             icon: CruIcons.whatsapp,
-            tone: MobileTone.teal,
             onTap: () => PatientActions.whatsApp(context, p),
           ),
         ],
@@ -163,7 +160,6 @@ class _WalkInRow extends ConsumerWidget {
           MobileSheetAction(
             label: 'Change stage',
             icon: CruIcons.queue,
-            tone: MobileTone.indigo,
             onTap: () {
               for (final e
                   in ref.read(todaysQueueProvider).value ??
@@ -408,13 +404,11 @@ class _ApptRow extends ConsumerWidget {
         MobileSheetAction(
           label: 'Visit details',
           icon: CruIcons.fileText,
-          tone: MobileTone.blue,
           onTap: () => ApptActions.openVisit(context, item),
         ),
         MobileSheetAction(
           label: 'Change stage',
           icon: CruIcons.queue,
-          tone: MobileTone.indigo,
           onTap: () => _showStageSheet(
             context,
             ref,
@@ -427,20 +421,17 @@ class _ApptRow extends ConsumerWidget {
           MobileSheetAction(
             label: 'Open patient',
             icon: CruIcons.user,
-            tone: MobileTone.sky,
             onTap: () => openMobilePatient(context, p),
           ),
         if (p != null && p.phone.trim().isNotEmpty) ...[
           MobileSheetAction(
             label: 'Call',
             icon: CruIcons.phone,
-            tone: MobileTone.green,
             onTap: () => PatientActions.call(context, p),
           ),
           MobileSheetAction(
             label: 'WhatsApp',
             icon: CruIcons.whatsapp,
-            tone: MobileTone.teal,
             onTap: () => PatientActions.whatsApp(context, p),
           ),
         ],
@@ -448,7 +439,6 @@ class _ApptRow extends ConsumerWidget {
           MobileSheetAction(
             label: 'Reschedule',
             icon: CruIcons.clock,
-            tone: MobileTone.amber,
             onTap: () => ApptActions.reschedule(context, ref, item),
           ),
         if (ApptActions.canCancel(item))

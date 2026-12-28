@@ -29,8 +29,9 @@ class WhatsAppTemplateService {
     // Strip leading zeros
     digits = digits.replaceFirst(RegExp(r'^0+'), '');
 
-    // 10-digit number -> prepend default country code
-    if (digits.length == 10) {
+    // 10-digit number -> prepend default country code, unless "+" says the
+    // number already carries one.
+    if (digits.length == 10 && !raw.trim().startsWith('+')) {
       digits = '$defaultCountryCode$digits';
     }
 

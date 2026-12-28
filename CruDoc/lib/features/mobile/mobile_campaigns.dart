@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +14,7 @@ import 'package:doctor_management_app/features/campaigns/presentation/mobile_pos
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 
 /// Campaigns on the phone: how many patients your messages reached, then
 /// every campaign with its delivery. Tap one for its log, a retry of the
@@ -138,13 +141,20 @@ class _MobileCampaignsPageState extends ConsumerState<MobileCampaignsPage> {
               ],
               const SizedBox(height: CruSpace.s16),
               MobileRowGroup(
+                // Rows and their separators take turns, so only the rows
+                // near the screen are built.
                 children: [
-                  for (final x in shown)
-                    _CampaignRow(
-                      campaign: x,
-                      repository: _repo,
-                      dispatchService: _dispatch,
-                    ),
+                  LazyRows(
+                    count: math.max(0, shown.length * 2 - 1),
+                    first: 23,
+                    builder: (_, i) => i.isOdd
+                        ? const CruSeparator(indent: 64)
+                        : _CampaignRow(
+                            campaign: shown[i ~/ 2],
+                            repository: _repo,
+                            dispatchService: _dispatch,
+                          ),
+                  ),
                 ],
               ),
             ],
@@ -205,16 +215,12 @@ class _CampaignRow extends StatelessWidget {
       title: x.title,
       subtitle:
           '${x.category.label} · ${DashFormat.plural(x.totalRecipients, 'patient')}',
-      leading: const MobileIconTile(
-        icon: CruIcons.megaphone,
-        tone: MobileTone.blue,
-      ),
+      leading: const MobileIconTile(icon: CruIcons.megaphone),
       actions: [
         MobileSheetAction(
           label: 'Delivery log',
           detail: '${x.totalSent} sent · ${x.totalFailed} failed',
           icon: CruIcons.fileText,
-          tone: MobileTone.blue,
           onTap: () =>
               CampaignAnalyticsDialog.show(mobileRoot(context), campaign: x),
         ),
@@ -222,7 +228,6 @@ class _CampaignRow extends StatelessWidget {
           MobileSheetAction(
             label: 'Retry the failed sends',
             icon: CruIcons.play,
-            tone: MobileTone.amber,
             onTap: () => dispatchService.retryFailedRecipients(
               doctorId: x.doctorId,
               campaignId: x.id,
@@ -255,10 +260,7 @@ class _CampaignRow extends StatelessWidget {
     final x = campaign;
     final failed = x.totalFailed > 0;
     return MobileRow(
-      leading: const MobileIconTile(
-        icon: CruIcons.megaphone,
-        tone: MobileTone.blue,
-      ),
+      leading: const MobileIconTile(icon: CruIcons.megaphone),
       title: x.title.isEmpty ? 'Untitled campaign' : x.title,
       subtitle:
           '$_channel · ${DashFormat.shortDate(x.createdAt)} · '

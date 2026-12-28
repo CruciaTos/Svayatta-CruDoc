@@ -14,6 +14,7 @@ import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/advisor/presentation/booking_warning.dart';
 import 'package:doctor_management_app/core/services/google_places_service.dart';
 import 'package:doctor_management_app/core/utils/maps_link.dart';
@@ -57,7 +58,7 @@ Future<bool> showScheduleVisitSheet(
       initialDate: initialDate,
     );
   }
-  return showModalBottomSheet<bool>(
+  return showCruSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -564,154 +565,142 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
           : doctors.first.uid;
     }
 
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final topPad = MediaQuery.paddingOf(context).top;
-    final keyboardUp = keyboard > 0;
     final home =
         _selectedType == VisitType.home &&
         PlanModules.instance.isOn('home_visits');
     final isLink = looksLikeMapsLink(_addressController.text);
-    // As tall as ever, but never taller than the room the keyboard leaves.
-    final height = math.min(
-      screenHeight * _heightFactor,
-      screenHeight - topPad - keyboard,
-    );
-    // With the map open over a keyboard, the title gives its room to the map.
-    final compactHeader = _mapOpen && keyboardUp;
-
     // One column: header, the form (the map opens over it), the address box,
     // then the buttons. Each takes its own room, so nothing sits on top of
     // another and the buttons never cover a field.
-    return Padding(
-      padding: EdgeInsets.only(bottom: keyboard),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: height),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    return _SheetFrame(
+      heightFactor: _heightFactor,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s24,
+              CruSpace.s12,
+              CruSpace.s24,
+              0,
+            ),
+            // With the map open over a keyboard, the title gives its room
+            // to the map.
+            child: Builder(
+              builder: (context) => _header(
+                c,
+                whatsApp,
+                compact:
+                    _mapOpen && MediaQuery.viewInsetsOf(context).bottom > 0,
+              ),
+            ),
+          ),
+          // As tall as the form, never more than the room left: the
+          // address box follows right under it. The map opens over it.
+          Flexible(
+            child: Stack(
+              key: _mapAreaKey,
+              clipBehavior: Clip.none,
+              children: [
+                _form(c, doctors, dateLabel, timeLabel),
+                if (home)
+                  Positioned.fill(
+                    child: _GrowFromPin(
+                      animation: _mapAnim,
+                      pinKey: _pinKey,
+                      areaKey: _mapAreaKey,
+                      padding: const EdgeInsets.fromLTRB(
+                        CruSpace.s12,
+                        CruSpace.s4,
+                        CruSpace.s12,
+                        CruSpace.s8,
+                      ),
+                      child: MapPickerPanel(
+                        start: _resolvedLat == null || _resolvedLng == null
+                            ? null
+                            : (
+                                latitude: _resolvedLat!,
+                                longitude: _resolvedLng!,
+                              ),
+                        fallback: ref.read(clinicLocationProvider).value,
+                        target: _mapTarget,
+                        targetLabel: _mapTargetLabel,
+                        onUse: _onMapUse,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (home)
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 CruSpace.s24,
-                CruSpace.s12,
+                CruSpace.s8,
                 CruSpace.s24,
                 0,
               ),
-              child: _header(c, whatsApp, compact: compactHeader),
-            ),
-            // As tall as the form, never more than the room left: the
-            // address box follows right under it. The map opens over it.
-            Flexible(
-              child: Stack(
-                key: _mapAreaKey,
-                clipBehavior: Clip.none,
-                children: [
-                  _form(c, doctors, dateLabel, timeLabel),
-                  if (home)
-                    Positioned.fill(
-                      child: _GrowFromPin(
-                        animation: _mapAnim,
-                        pinKey: _pinKey,
-                        areaKey: _mapAreaKey,
-                        padding: const EdgeInsets.fromLTRB(
-                          CruSpace.s12,
-                          CruSpace.s4,
-                          CruSpace.s12,
-                          CruSpace.s8,
-                        ),
-                        child: MapPickerPanel(
-                          start: _resolvedLat == null || _resolvedLng == null
-                              ? null
-                              : (
-                                  latitude: _resolvedLat!,
-                                  longitude: _resolvedLng!,
-                                ),
-                          fallback: ref.read(clinicLocationProvider).value,
-                          target: _mapTarget,
-                          targetLabel: _mapTargetLabel,
-                          onUse: _onMapUse,
-                        ),
+              child: CruFieldFrame(
+                label: 'Location',
+                optional: true,
+                // A returning patient: their last home address, one tap.
+                trailing:
+                    savedHome == null ||
+                        _addressController.text.trim().isNotEmpty
+                    ? null
+                    : CruLink(
+                        label: 'Use saved address',
+                        onPressed: _isSaving
+                            ? null
+                            : () => _useSaved(savedHome),
                       ),
-                    ),
-                ],
-              ),
-            ),
-            if (home)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  CruSpace.s24,
-                  CruSpace.s8,
-                  CruSpace.s24,
-                  0,
-                ),
-                child: CruFieldFrame(
-                  label: 'Location',
-                  optional: true,
-                  // A returning patient: their last home address, one tap.
-                  trailing:
-                      savedHome == null ||
-                          _addressController.text.trim().isNotEmpty
-                      ? null
-                      : CruLink(
-                          label: 'Use saved address',
-                          onPressed: _isSaving
-                              ? null
-                              : () => _useSaved(savedHome),
-                        ),
-                  help: isLink
-                      ? 'Maps link — directions will open from it'
-                      : null,
-                  child: AiBlurReveal(
-                    revealKey: _revealAddress,
-                    isPending: _pendingAddress,
-                    child: PlacesAutocompleteField(
-                      controller: _addressController,
-                      enabled: !_isSaving,
-                      hint: 'Home address or Maps link',
-                      onTextChanged: _onAddressTyped,
-                      onPlaceSelected: _onPlaceChosen,
-                      pinActive: _mapOpen,
-                      pinKey: _pinKey,
-                      onPinTap: supportsMapPicker
-                          ? () => setState(() => _setMapOpen(!_mapOpen))
-                          : null,
-                    ),
+                help: isLink
+                    ? 'Maps link — directions will open from it'
+                    : null,
+                child: AiBlurReveal(
+                  revealKey: _revealAddress,
+                  isPending: _pendingAddress,
+                  child: PlacesAutocompleteField(
+                    controller: _addressController,
+                    enabled: !_isSaving,
+                    hint: 'Home address or Maps link',
+                    onTextChanged: _onAddressTyped,
+                    onPlaceSelected: _onPlaceChosen,
+                    pinActive: _mapOpen,
+                    pinKey: _pinKey,
+                    onPinTap: supportsMapPicker
+                        ? () => setState(() => _setMapOpen(!_mapOpen))
+                        : null,
                   ),
                 ),
               ),
-            if (_errorText != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s24),
-                child: CruFieldError(_errorText!),
-              ),
+            ),
+          if (_errorText != null)
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                CruSpace.s24,
-                CruSpace.s12,
-                CruSpace.s24,
-                keyboardUp ? CruSpace.s12 : CruSpace.s24,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  CruButton(
-                    label: 'Cancel',
-                    kind: CruButtonKind.secondary,
-                    large: true,
-                    onPressed: _isSaving ? null : () => Navigator.pop(context),
-                  ),
-                  const SizedBox(width: CruSpace.s8),
-                  CruButton(
-                    label: _isSaving ? 'Scheduling…' : 'Schedule',
-                    large: true,
-                    onPressed: _isSaving ? null : _submit,
-                  ),
-                ],
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: CruSpace.s24),
+              child: CruFieldError(_errorText!),
             ),
-          ],
-        ),
+          _FooterPadding(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                CruButton(
+                  label: 'Cancel',
+                  kind: CruButtonKind.secondary,
+                  large: true,
+                  onPressed: _isSaving ? null : () => Navigator.pop(context),
+                ),
+                const SizedBox(width: CruSpace.s8),
+                CruButton(
+                  label: _isSaving ? 'Scheduling…' : 'Schedule',
+                  large: true,
+                  onPressed: _isSaving ? null : _submit,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -946,6 +935,55 @@ class _GrowFromPin extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// As tall as ever, but never taller than the room the keyboard leaves. Only
+/// this rebuilds while the keyboard slides, not the form inside it.
+class _SheetFrame extends StatelessWidget {
+  const _SheetFrame({required this.heightFactor, required this.child});
+
+  final double heightFactor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final topPad = MediaQuery.paddingOf(context).top;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: math.min(
+            screenHeight * heightFactor,
+            screenHeight - topPad - keyboard,
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// The buttons' padding: tighter under them while the keyboard is up.
+class _FooterPadding extends StatelessWidget {
+  const _FooterPadding({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        CruSpace.s24,
+        CruSpace.s12,
+        CruSpace.s24,
+        keyboardUp ? CruSpace.s12 : CruSpace.s24,
+      ),
+      child: child,
     );
   }
 }

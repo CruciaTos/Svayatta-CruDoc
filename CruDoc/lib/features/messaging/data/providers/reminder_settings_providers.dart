@@ -76,6 +76,10 @@ const String kReceiptsField = 'receiptsEnabled';
 /// doctor sets off for a home visit. Absent means off.
 const String kVisitUpdatesField = 'visitUpdatesEnabled';
 
+/// A WhatsApp reminder 30 minutes after a visit that is still unpaid. Absent
+/// means on.
+const String kPaymentRemindersField = 'paymentRemindersEnabled';
+
 /// `["whatsapp", "email"]` in the order the clinic prefers.
 const String kChannelOrderField = 'reminderChannelOrder';
 
@@ -189,6 +193,11 @@ final visitUpdatesEnabledProvider = Provider<bool>((ref) {
   return profile?[kVisitUpdatesField] == true;
 });
 
+final paymentRemindersEnabledProvider = Provider<bool>((ref) {
+  final profile = ref.watch(doctorProfileProvider).value;
+  return profile?[kPaymentRemindersField] != false;
+});
+
 final reminderChannelOrderProvider = Provider<List<ReminderChannel>>((ref) {
   final profile = ref.watch(doctorProfileProvider).value;
   final raw = profile?[kChannelOrderField];
@@ -245,6 +254,13 @@ Future<void> setReceiptsEnabled(bool enabled) async {
 Future<void> setVisitUpdatesEnabled(bool enabled) async {
   await _profileRef()?.set({
     kVisitUpdatesField: enabled,
+    'updatedAt': FieldValue.serverTimestamp(),
+  }, SetOptions(merge: true));
+}
+
+Future<void> setPaymentRemindersEnabled(bool enabled) async {
+  await _profileRef()?.set({
+    kPaymentRemindersField: enabled,
     'updatedAt': FieldValue.serverTimestamp(),
   }, SetOptions(merge: true));
 }

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as pkg_path;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
 import 'package:doctor_management_app/core/services/access_audit_service.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
@@ -55,6 +57,7 @@ import 'package:doctor_management_app/features/therapy/presentation/physio_icons
 import 'package:doctor_management_app/features/therapy/presentation/physio_page.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/untreated_list.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/screening_card.dart';
 import 'package:doctor_management_app/features/dental/records/recalls.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -393,9 +396,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
     final allergies = KnownAllergies.parse(
       isHomeopath
           ? caseSheet?.medicalHistory.allergies
-          : isPhysio
-          ? watchHealthCheck(ref, p).allergyText
-          : omAllergyText(omHistory),
+          // One history for the clinic, whoever asked.
+          : isPhysio || isDentist
+          ? watchHealthCheck(ref, p, dentist: isDentist).allergyText
+          : null,
     );
 
     void newVisit() => PatientActions.newVisit(context, ref, p);
@@ -445,7 +449,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
           ref.read(doctorProfileProvider).value,
           FirebaseAuth.instance.currentUser,
         );
-    void sheet(Widget child) => showModalBottomSheet<void>(
+    void sheet(Widget child) => showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -638,7 +642,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Condition',
                 icon: const CruIconData.glyph(PhosphorIconsRegular.heartbeat),
-                tone: PhysioTone.health,
+                tone: null,
                 value: s.condition!,
                 onTap: canClinicalEdit
                     ? () => _editConditionSheet(context, ref, p)
@@ -648,7 +652,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Allergies',
                 icon: allergies.none ? CruIcons.check : CruIcons.warning,
-                tone: allergies.none ? PhysioTone.treat : PhysioTone.allergy,
+                tone: allergies.none ? PhysioTone.done : PhysioTone.allergy,
                 value: allergies.none ? 'None known' : allergies.text,
                 onTap: canClinicalEdit && isDentist
                     ? () => showDentalAllergiesSheet(
@@ -662,7 +666,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Medications',
                 icon: const CruIconData.glyph(PhosphorIconsRegular.pill),
-                tone: PhysioTone.range,
+                tone: null,
                 value: medical.pastMedications.trim(),
                 onTap: editCaseSheet,
               ),
@@ -670,7 +674,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Past illnesses',
                 icon: CruIcons.clock,
-                tone: PhysioTone.tests,
+                tone: null,
                 value: medical.pastIllnesses.trim(),
                 onTap: editCaseSheet,
               ),
@@ -680,7 +684,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               (
                 label: 'Notes',
                 icon: CruIcons.fileText,
-                tone: PhysioTone.story,
+                tone: null,
                 value: p.notes.trim(),
                 onTap: canClinicalEdit
                     ? () => _editNotesSheet(context, ref, p)
@@ -705,11 +709,12 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
               assignedDoctors,
             ],
           );
-          final overview = canPhysio
+          final overview = canPhysio || isDentist
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ScreeningBanner(patient: p),
+                    if (canPhysio) ScreeningBanner(patient: p),
+                    if (isDentist) UntreatedBanner(patient: p),
                     overviewColumns,
                   ],
                 )
@@ -770,6 +775,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (canPhysio) ScreeningBanner(patient: p),
+                    if (isDentist) UntreatedBanner(patient: p),
                     // Unreviewed scribe drafts wait at the top.
                     if (draftsCard != null) ...[
                       draftsCard,
@@ -796,7 +802,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
           Widget clinicalScreen() {
             return _CaseSheetCard(
               onOpen: () => Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute<void>(
+                CruPageRoute<void>(
                   builder: (_) => HomeopathyPatientDetailsScreen(patient: p),
                 ),
               ),
@@ -1526,7 +1532,7 @@ Future<void> _showFieldSheet(
   required Widget Function(BuildContext ctx) builder,
 }) {
   final c = context.cru;
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -1742,6 +1748,21 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
   String? _resolvedForId;
   String? _downloadingFileId;
   String? _pendingSavedId;
+
+  /// As sharp as the poster can show and no larger: a phone's photo is
+  /// several times its own screen.
+  ImageProvider _forPoster(File file) {
+    final view = View.of(context);
+    final edge = (view.physicalSize.shortestSide * 1.6).round();
+    if (edge <= 0) return FileImage(file);
+    return ResizeImage(
+      FileImage(file),
+      width: edge,
+      height: edge,
+      policy: ResizeImagePolicy.fit,
+    );
+  }
+
   ImageProvider? _resolvedPhoto;
   ImageProvider? _optimisticPhoto;
   bool _optimisticRemoved = false;
@@ -1811,7 +1832,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
     }
     if (local != null) {
       setState(() {
-        _resolvedPhoto = FileImage(local);
+        _resolvedPhoto = _forPoster(local);
         _resolvedForId = file.id;
         if (_pendingSavedId == file.id) {
           _optimisticPhoto = null;
@@ -1863,7 +1884,7 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
           _optimisticRemoved) {
         return;
       }
-      final image = FileImage(downloaded);
+      final image = _forPoster(downloaded);
       // Decoded before it is shown. Handed straight to the poster, a
       // FileImage paints one empty frame while it decodes, which is the
       // flicker this whole path is here to avoid.
@@ -1928,7 +1949,6 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _PhotoSheetOption(
-            tone: PhysioTone.story,
             icon: _cameraIcon,
             label: 'Take photo',
             onTap: () {
@@ -1937,7 +1957,6 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
             },
           ),
           _PhotoSheetOption(
-            tone: PhysioTone.treat,
             icon: _galleryIcon,
             label: 'Choose from gallery',
             onTap: () {
@@ -1947,7 +1966,6 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
           ),
           if (hasPhoto)
             _PhotoSheetOption(
-              tone: PhysioTone.tests,
               icon: _trashIcon,
               label: 'Remove photo',
               onTap: () {
@@ -2091,13 +2109,11 @@ class _PatientPosterSectionState extends ConsumerState<_PatientPosterSection> {
 
 class _PhotoSheetOption extends StatelessWidget {
   const _PhotoSheetOption({
-    required this.tone,
     required this.icon,
     required this.label,
     required this.onTap,
   });
 
-  final PhysioTone tone;
   final CruIconData icon;
   final String label;
   final VoidCallback onTap;
@@ -2118,7 +2134,7 @@ class _PhotoSheetOption extends StatelessWidget {
         ),
         child: Row(
           children: [
-            PhysioTile(icon: icon, tone: tone),
+            PhysioTile(icon: icon),
             const SizedBox(width: CruSpace.s12),
             Expanded(child: Text(label, style: CruType.body.tint(c.label))),
           ],

@@ -22,6 +22,7 @@ import 'package:doctor_management_app/features/messaging/data/models/generated_d
 import 'package:doctor_management_app/features/messaging/data/providers/gmail_auth_providers.dart';
 import 'package:doctor_management_app/features/messaging/data/services/gmail_send_service.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
+import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_dialogs.dart';
@@ -342,7 +343,7 @@ class ReferralSendOptionsDialog extends ConsumerWidget {
       },
       child: Row(
         children: [
-          CruIconTile(icon: icon, tone: CruTileTone.neutral),
+          CruIconTile(icon: icon),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(
@@ -361,10 +362,7 @@ class ReferralSendOptionsDialog extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Send to ${drName(contact.name)}',
       subtitle: '${contact.name} isn\'t on CruDoc yet',
-      leading: const CruIconTile(
-        icon: CruIcons.arrowUpRight,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.arrowUpRight),
       width: 480,
       footer: CruButton(
         label: 'Later',
@@ -489,8 +487,11 @@ Future<Patient?> fileSharedReferral(
       lastName: parts.length > 1 ? parts.sublist(1).join(' ') : '',
       phone: share.patientPhone,
       gender: share.patientGender,
-      // Only the age was shared: the birthday is a placeholder.
-      dateOfBirth: DateTime(now.year - (share.patientAge ?? 0)),
+      // Only the age was shared: the birthday is worked out from it. With
+      // no age it stays unknown (the registration day).
+      dateOfBirth: share.patientAge == null
+          ? now
+          : dobForAge(share.patientAge!, now),
       diagnosis: const [],
       notes: 'Referred by ${drName(share.senderName)}',
       packageBalance: 0,
@@ -721,7 +722,6 @@ class _SharedReferralDialogState extends ConsumerState<SharedReferralDialog> {
       ].join(' · '),
       leading: CruIconTile(
         icon: incoming ? CruIcons.chevronLeft : CruIcons.arrowUpRight,
-        tone: CruTileTone.accent,
       ),
       width: 600,
       footer: Wrap(

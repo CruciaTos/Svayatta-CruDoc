@@ -83,3 +83,22 @@ export function wav(pcm: Buffer): Buffer {
   header.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([header, pcm]);
 }
+
+/**
+ * The language to listen for and how Sarvam writes it. [style] is the
+ * doctor's choice, in whatever language was spoken: "translit" (the same
+ * words in English letters) or "translate" (English). Without one, a command
+ * is code-mixed and dictation keeps its own language.
+ */
+export function speech(
+  cfg: {model: string; language: string; commandLanguage: string},
+  mode: string,
+  style: string,
+): {language: string; output: string} {
+  const v4 = cfg.model.startsWith("saaras:v4");
+  if (v4 && (style === "translit" || style === "translate")) {
+    return {language: "unknown", output: style};
+  }
+  if (mode === "dictation") return {language: cfg.language, output: ""};
+  return {language: cfg.commandLanguage, output: v4 ? "codemix" : ""};
+}

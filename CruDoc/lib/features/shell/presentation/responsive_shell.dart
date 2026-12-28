@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:doctor_management_app/features/shell/components/upload_failure_notice.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_island_watcher.dart';
 import 'package:doctor_management_app/core/services/standing_notice.dart';
 import 'package:doctor_management_app/features/update/presentation/update_launcher.dart';
@@ -20,6 +21,7 @@ import 'package:doctor_management_app/features/onboarding/presentation/onboardin
     show SvayattaMark;
 import 'package:doctor_management_app/features/onboarding/presentation/onboarding_flow.dart';
 import 'package:doctor_management_app/features/revenue/presentation/bank_sms_watcher.dart';
+import 'package:doctor_management_app/features/revenue/presentation/collect_due_watcher.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payments_watcher.dart';
 import 'package:doctor_management_app/features/shell/presentation/desktop_shell.dart';
 import 'package:doctor_management_app/features/support/presentation/support_ticket_watcher.dart';
@@ -27,6 +29,7 @@ import 'package:doctor_management_app/features/team/presentation/clinic_invite_w
 import 'package:doctor_management_app/features/tutorial/domain/tutorial_step.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_gate.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/features/therapy/data/home_report_sync.dart';
 
 /// Picks between the phone [MobileShell] and [DesktopShell] by device type
 /// ([usesDesktopLayout]): phones get the phone layout, tablets (any
@@ -88,7 +91,16 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                 // Bank SMS kept while the collect screen was closed.
                 child: BankSmsWatcher(
                   // New GitHub releases are offered on Windows and Android.
-                  child: UpdateLauncher(child: _content(context)),
+                  // A file that gives up uploading is said once.
+                  child: UploadFailureNotice(
+                    child: UpdateLauncher(
+                      // A finished visit still to be paid for is followed up.
+                      child: CollectDueWatcher(
+                        // What patients marked on their exercise page.
+                        child: HomeReportWatcher(child: _content(context)),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

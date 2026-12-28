@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -64,7 +65,6 @@ class GoalsCard extends ConsumerWidget {
         children: [
           PhysioCardHead(
             icon: const CruIconData.glyph(PhosphorIconsRegular.target),
-            tone: PhysioTone.story,
             title: 'Goals',
             line: subtitle,
             lineColor: overdue.isNotEmpty ? c.amberText : null,
@@ -168,7 +168,7 @@ Future<void> showGoalSheet(
   WidgetRef ref,
   Patient patient, {
   PhysioGoal? existing,
-}) => showModalBottomSheet<void>(
+}) => showCruSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,

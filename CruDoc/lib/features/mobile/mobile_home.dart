@@ -277,21 +277,18 @@ class _NowCard extends ConsumerWidget {
           MobileSheetAction(
             label: 'Open patient',
             icon: CruIcons.user,
-            tone: MobileTone.blue,
             onTap: () => openMobilePatient(context, p),
           ),
         if (p != null && p.phone.trim().isNotEmpty)
           MobileSheetAction(
             label: 'Call',
             icon: CruIcons.phone,
-            tone: MobileTone.green,
             onTap: () => PatientActions.call(context, p),
           ),
         MobileSheetAction(
           label: 'Not here yet',
           detail: 'Moves them out of the line; bring them back from Schedule',
           icon: CruIcons.clock,
-          tone: MobileTone.amber,
           onTap: () => DashboardActions.skip(context, ref, u),
         ),
         MobileSheetAction(
@@ -379,7 +376,6 @@ class _NowCard extends ConsumerWidget {
                 children: [
                   MobileIconTile(
                     icon: serving != null ? CruIcons.user : CruIcons.clock,
-                    tone: MobileTone.blue,
                   ),
                   const SizedBox(width: CruSpace.s12),
                   Expanded(
@@ -678,14 +674,12 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
       MobileSheetAction(
         label: 'Open patient',
         icon: CruIcons.user,
-        tone: MobileTone.blue,
         onTap: () => openMobilePatient(context, p),
       ),
       if (p.phone.trim().isNotEmpty)
         MobileSheetAction(
           label: 'Call',
           icon: CruIcons.phone,
-          tone: MobileTone.green,
           onTap: () => PatientActions.call(context, p),
         ),
     ],

@@ -45,6 +45,26 @@ function collect(ws: WebSocket): {messages: Record<string, unknown>[]; closed: P
   return {messages, closed};
 }
 
+test("stream: dictation is written the way the doctor chose", async () => {
+  const sarvam = await fakeSarvam();
+  const gw = await startGateway(sarvam.url);
+  try {
+    const ws = new WebSocket(gw.url, {headers: {authorization: `Bearer ${OWNER}`}});
+    const out = collect(ws);
+    await new Promise((r) => ws.once("open", r));
+    ws.send(JSON.stringify({hints: "", mode: "dictation", style: "translit"}));
+    ws.send(tone(1));
+    await sleep(100);
+    ws.send(JSON.stringify({event: "end"}));
+    assert.equal(await out.closed, 1000);
+    const q = new URLSearchParams(sarvam.seen.url.split("?")[1]);
+    assert.deepEqual([q.get("language_code"), q.get("mode")], ["auto", "translit"]);
+  } finally {
+    await gw.app.close();
+    sarvam.wss.close();
+  }
+});
+
 test("stream: one utterance relayed to Sarvam with the PC voice server's protocol", async () => {
   const sarvam = await fakeSarvam();
   const gw = await startGateway(sarvam.url);
@@ -71,6 +91,8 @@ test("stream: one utterance relayed to Sarvam with the PC voice server's protoco
     const q = new URLSearchParams(sarvam.seen.url.split("?")[1]);
     assert.equal(q.get("endpointing"), "manual");
     assert.equal(q.get("stream_type"), "fast");
+    // A command: any language, English words in English letters.
+    assert.deepEqual([q.get("language_code"), q.get("mode")], ["auto", "codemix"]);
     assert.ok(JSON.parse(q.get("keyterms") ?? "[]").includes("Ramesh"));
     assert.equal(sarvam.seen.audioBytes, audio.length);
     assert.equal(sarvam.seen.events[0], "speech_start");

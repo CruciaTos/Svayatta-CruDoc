@@ -17,6 +17,7 @@ import 'package:doctor_management_app/features/therapy/data/special_tests.dart';
 import 'package:doctor_management_app/features/therapy/data/treatment_safety.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_assess_models.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
+import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 
 class _Repo extends DentalRecordsRepository {
   final rows = <String, DentalRecord>{};
@@ -136,6 +137,18 @@ A finding adds its points; a test done and negative takes one away. A pattern is
       '| ${[for (final c in p.clues) '${c.text} (${c.weight})'].join('; ')} '
       '| ${p.refer ?? ''} |',
     );
+  }
+  b.write('''
+
+## What a posture photo points out
+
+The physiotherapist checks every point before saving, and nothing is measured from a point that is only a guess. A photo shows how someone stood at that moment. In the table above it adds one point at most to a pattern, and not seeing something is never counted against one.
+
+| Measured | Photo | From | Pointed out |
+|---|---|---|---|
+''');
+  for (final k in PostureMeasureKind.values) {
+    b.writeln('| ${k.label} | ${k.views} | ${k.from} | ${k.rule} |');
   }
   return b.toString();
 }
@@ -382,6 +395,9 @@ void main() {
             );
           }
           if (c is TestClue) expect(specialTestById(c.id), isNotNull);
+          if (c is PostureClue) {
+            expect(kPostureFindings, contains(c.finding), reason: p.id);
+          }
         }
       }
       expect(

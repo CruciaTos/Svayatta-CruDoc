@@ -1,0 +1,9 @@
+front.webp, back.webp and side.webp are pictures of the physio 3D body in
+assets/body_viewer/, posed and drawn in grey.
+
+Z-Anatomy, https://www.z-anatomy.com, CC BY-SA 4.0
+BodyParts3D, The Database Center for Life Science, CC BY-SA 2.1 Japan
+Modified. These pictures are shared under CC BY-SA 4.0:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+The full notice is in assets/body_viewer/LICENSE-model.txt.

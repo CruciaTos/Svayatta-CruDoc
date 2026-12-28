@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { h } from './dom.js';
 import { CONDITIONS, TREATMENTS } from '../data/treatments.js';
+import { effectiveTooth } from '../treatments/effective.js';
 
 // Floating labels on the 3D teeth, in the style of the physio body: a small
 // card beside the model, a thin line and a dot on the exact spot. One card per
@@ -10,6 +11,19 @@ const COND = Object.fromEntries(CONDITIONS.map((c) => [c.id, c.label.replace(' (
 const TREAT = Object.fromEntries(TREATMENTS.map((t) => [t.id, t.label.replace(/^(Cap|Removal|Cleaning) \((\w)(\w+)\)$/, (_, a, b, c) => b.toUpperCase() + c)]));
 const CURES = { filling: ['caries'], crown: ['caries', 'fracture', 'attrition', 'discolored'], rct: ['abscess'], bonding: ['fracture'], veneer: ['fracture', 'discolored'] };
 const NARROW = 560;
+
+// What the gum around a tooth shows, in words.
+export function gumWords(t) {
+  const mm = (v) => Math.round(v * 10) / 10, out = [];
+  if (t.loose > 0) out.push(t.loose >= 2 ? 'Loose tooth' : 'Slightly loose');
+  if (t.pus) out.push('Pus from the gum');
+  if (t.pocket >= 4) out.push(`Gum pocket ${mm(t.pocket)} mm`);
+  if (t.furcation > 0) out.push('Bone loss between roots');
+  if (t.bleeding > 0) out.push('Bleeding gum');
+  if (t.recession > 0 && !(t.conditions || []).some((c) => c?.type === 'recession')) out.push(`Gum pulled back ${mm(t.recession)} mm`);
+  if (t.boneLoss > 0) out.push(`Bone loss ${mm(t.boneLoss)} mm`);
+  return out;
+}
 
 // What to say about a tooth, and where on the tooth it is.
 function describe(s, fdi) {
@@ -29,7 +43,9 @@ function describe(s, fdi) {
     if (!c || !COND[c.type] || cured.has(c.type) || replaced) continue;
     flag(COND[c.type], c.type === 'caries' || c.type === 'fracture' ? (c.surfaces?.[0] || 'O') : c.type === 'abscess' ? 'apex' : ['calculus', 'recession', 'inflammation'].includes(c.type) ? 'neck' : 'B');
   }
-  if (t.boneLoss > 0) flag(`Bone loss ${t.boneLoss} mm`, 'neck');
+  // the gums as they are at the visit shown, so the card says what the picture shows
+  const g = effectiveTooth(s, fdi);
+  for (const w of gumWords(g)) flag(w, 'neck');
   if (!t.present && !replaced) flag('Missing', 'gap');
   if (planned.length) { if (!words.length) tone = 'mid'; for (const tr of planned) words.push(`${TREAT[tr.type]} planned`); }
   for (const tr of done) words.push(`${TREAT[tr.type]} done`);
@@ -39,7 +55,7 @@ function describe(s, fdi) {
   return { fdi, tone, spot: spot || (done.some((x) => x.type === 'extraction') ? 'gap' : 'B'), text, brief: words[0] + (words.length > 1 ? ` +${words.length - 1}` : '') };
 }
 
-export function createMarkers({ stage, registry, store, actions, player, dock }) {
+export function createMarkers({ stage, registry, store, actions, player }) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'mk-lines'); svg.setAttribute('aria-hidden', 'true');
   const box = h('div', { class: 'mk-tags' });
@@ -110,12 +126,13 @@ export function createMarkers({ stage, registry, store, actions, player, dock })
 
   function layout() {
     const s = store.get();
-    if (player?.isPlaying || s.preview) { el.classList.add('off'); return; }
+    if (player?.isPlaying || s.preview || s.mouth.on) { el.classList.add('off'); return; }
     el.classList.remove('off');
     if (dirty) rebuild();
     if (!items.length) { svg.replaceChildren(); return; }
-    const { w, h: H } = stage.size, wide = w >= NARROW, edge = 10;
-    const bottom = Math.max(60, dock ? H - dock.offsetTop + 6 : 60);
+    // the labels keep to the part no panel covers
+    const { l, t, r, b } = stage.goal, { w, h: H } = stage.size, wide = w >= NARROW;
+    const edge = t + 10, bottom = b + 10, left = l + 10, right = w - r - 10, mid = (l + w - r) / 2;
     const selFdi = s.selectedId ? registry.parts.get(s.selectedId)?.fdi : null;
     const shown = [];
     for (const it of items) {
@@ -126,7 +143,7 @@ export function createMarkers({ stage, registry, store, actions, player, dock })
       const world = P.clone();
       P.project(stage.camera);
       const x = (P.x + 1) / 2 * w, y = (1 - P.y) / 2 * H;
-      const off = !arch || P.z > 1 || x < 0 || x > w || y < 4 || y > H - bottom + 30;
+      const off = !arch || P.z > 1 || x < l || x > w - r || y < t || y > H - b;
       it.on = !off;
       it.el.classList.toggle('on', it.fdi === selFdi && !it.isPart);
       if (off) { it.el.style.visibility = 'hidden'; continue; }
@@ -136,13 +153,14 @@ export function createMarkers({ stage, registry, store, actions, player, dock })
     // two columns beside the model; the picked tooth first, then what faces the viewer
     // one tooth picked: only its cards stay, the others keep their dot
     const cards = selFdi ? shown.filter((o) => o.fdi === selFdi) : shown;
-    const inner = Math.min(w * 0.5, H * 0.62); // half the room the jaw takes
+    const inner = Math.min((w - l - r) * 0.5, (H - t - b) * 0.62); // half the room the jaw takes
     const rank = (o) => (o.fdi === selFdi ? -2 : 0) + (o.behind ? 1 : 0) + (o.tone === 'ok' ? 0.5 : 0);
     let lines = '';
     for (const side of [0, 1]) {
-      const L = cards.filter((o) => (selFdi ? (o.isPart ? 1 : 0) : o.x < w / 2 ? 0 : 1) === side).sort((a, b) => rank(a) - rank(b));
+      const L = cards.filter((o) => (selFdi ? (o.isPart ? 1 : 0) : o.x < mid ? 0 : 1) === side).sort((a, b) => rank(a) - rank(b));
       let room = H - bottom - edge, fit = [];
-      for (const o of L) { if (room >= o.h) { fit.push(o); room -= o.h + 8; } else o.el.style.visibility = 'hidden'; }
+      // a phone has room for three beside each half of the jaw; the rest keep their dot, and tapping the tooth opens them
+      for (const o of L) { if (room >= o.h && (wide || fit.length < 3)) { fit.push(o); room -= o.h + 8; } else o.el.style.visibility = 'hidden'; }
       for (const o of L) if (!fit.includes(o)) lines += `<circle class="${o.tone}${o.behind ? ' far' : ''}" cx="${o.x | 0}" cy="${o.y | 0}" r="4"/>`;
       fit.sort((a, b) => a.y - b.y);
       // place from the top, then push back up from the bottom so none is lost
@@ -152,7 +170,7 @@ export function createMarkers({ stage, registry, store, actions, player, dock })
       for (const o of [...fit].reverse()) { o.ty = Math.min(o.ty, y - o.h); y = o.ty - 8; }
       // cards of a column share one edge, just outside the jaw
       const wmax = Math.max(0, ...fit.map((o) => o.w));
-      const line = side ? Math.min(w - edge - wmax, Math.max(w / 2 + inner * 0.8, ...fit.map((o) => o.x + 26))) : Math.max(edge + wmax, Math.min(w / 2 - inner * 0.8, ...fit.map((o) => o.x - 26)));
+      const line = side ? Math.min(right - wmax, Math.max(mid + inner * 0.8, ...fit.map((o) => o.x + 26))) : Math.max(left + wmax, Math.min(mid - inner * 0.8, ...fit.map((o) => o.x - 26)));
       for (const o of fit) {
         const tx = side ? line : line - o.w;
         o.el.style.visibility = '';

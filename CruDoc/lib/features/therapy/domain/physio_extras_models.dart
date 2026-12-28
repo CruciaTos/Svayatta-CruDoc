@@ -90,7 +90,9 @@ class SessionPackage {
   /// A copy with [at] added to the usage list.
   Map<String, dynamic> dataWithUse(DateTime at) => {
     ...record.data,
-    'used': [for (final u in [...used, at]) u.millisecondsSinceEpoch],
+    'used': [
+      for (final u in [...used, at]) u.millisecondsSinceEpoch,
+    ],
   };
 
   /// A copy of the record data with one usage removed.
@@ -164,9 +166,11 @@ class PhysioGoal {
   bool overdue(DateTime now) {
     final t = target;
     if (!isOpen || t == null) return false;
-    return DateTime(t.year, t.month, t.day).isBefore(
-      DateTime(now.year, now.month, now.day),
-    );
+    return DateTime(
+      t.year,
+      t.month,
+      t.day,
+    ).isBefore(DateTime(now.year, now.month, now.day));
   }
 
   /// Days until the target, negative once it has passed. Null without one.
@@ -198,16 +202,21 @@ class PhysioGoal {
 /// is already done.
 List<PhysioGoal> physioGoals(Iterable<DentalRecord> recs) {
   final all = [for (final r in recs) PhysioGoal.fromRecord(r)];
-  final open = [for (final g in all) if (g.isOpen) g]
-    ..sort((a, b) {
-      final at = a.target, bt = b.target;
-      if (at == null && bt == null) return b.setOn.compareTo(a.setOn);
-      if (at == null) return 1;
-      if (bt == null) return -1;
-      return at.compareTo(bt);
-    });
-  final done = [for (final g in all) if (!g.isOpen) g]
-    ..sort((a, b) => b.setOn.compareTo(a.setOn));
+  final open =
+      [
+        for (final g in all)
+          if (g.isOpen) g,
+      ]..sort((a, b) {
+        final at = a.target, bt = b.target;
+        if (at == null && bt == null) return b.setOn.compareTo(a.setOn);
+        if (at == null) return 1;
+        if (bt == null) return -1;
+        return at.compareTo(bt);
+      });
+  final done = [
+    for (final g in all)
+      if (!g.isOpen) g,
+  ]..sort((a, b) => b.setOn.compareTo(a.setOn));
   return [...open, ...done];
 }
 
@@ -306,8 +315,11 @@ class PhysioScreening {
 
   bool get started => asked > 0;
 
-  /// Flags nobody has asked about yet.
-  int get unanswered => kPhysioFlags.length - asked;
+  /// The flags among [flags] nobody has asked about yet.
+  Set<String> unaskedOf(Iterable<PhysioFlag> flags) => {
+    for (final f in flags)
+      if (answerFor(f.id) == FlagAnswer.notAsked) f.id,
+  };
 
   static Map<String, dynamic> toData({
     required Map<String, FlagAnswer> answers,

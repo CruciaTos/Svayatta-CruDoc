@@ -418,7 +418,7 @@ class _FindingTiles extends StatelessWidget {
               ),
           ]
         : [
-            for (final o in const [null, ...ToothTreatment.values])
+            for (final o in const [null, ...ToothTreatment.perTooth])
               _Tile(
                 spec: spec,
                 picture: ToothPictures.card(spec, treatment: o),

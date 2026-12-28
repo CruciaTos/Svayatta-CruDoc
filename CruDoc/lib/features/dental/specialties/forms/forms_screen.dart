@@ -404,7 +404,7 @@ class _TemplateRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const CruIconTile(icon: RecIcons.checklist, tone: CruTileTone.accent),
+          const CruIconTile(icon: RecIcons.checklist),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(

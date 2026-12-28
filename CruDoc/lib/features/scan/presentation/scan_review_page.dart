@@ -197,6 +197,10 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
   bool _busy = false;
   bool _cropping = false;
 
+  /// Each patient's sessions, read as soon as they get a photo, so the
+  /// picker does not wait for them.
+  final Map<String, Future<List<Visit>?>> _sessions = {};
+
   /// What is suggested for each photo. Nothing is applied until tapped.
   late final ScanSuggestionController _suggest;
 
@@ -205,6 +209,8 @@ class _ScanReviewPageState extends ConsumerState<ScanReviewPage> {
   @override
   void initState() {
     super.initState();
+    final opened = widget.patient;
+    if (opened != null) _loadSessions(opened);
     _suggest = ScanSuggestionController(
       reader: ref.read(scanReadQueueProvider),
       sarvam: () => ref.read(scanSarvamReaderProvider),

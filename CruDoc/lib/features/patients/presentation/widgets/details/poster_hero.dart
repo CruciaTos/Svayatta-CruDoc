@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_builder.dart';
 import 'package:doctor_management_app/features/patients/domain/patients_models.dart';
@@ -127,8 +129,18 @@ class _PosterMeltLayerState extends State<_PosterMeltLayer> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _resolve();
+    if (_arrived) return _resolve();
+    unawaited(
+      screenArrived(context).then((_) {
+        _arrived = true;
+        if (mounted) _resolve();
+      }),
+    );
   }
+
+  /// The page is still sliding in: softening the photo waits until it is
+  /// there.
+  bool _arrived = false;
 
   @override
   void didUpdateWidget(_PosterMeltLayer old) {
@@ -139,8 +151,10 @@ class _PosterMeltLayerState extends State<_PosterMeltLayer> {
   }
 
   void _resolve({bool again = false}) {
+    if (!_arrived) return;
+    final photo = widget.photo;
     final next = ResizeImage(
-      widget.photo,
+      photo is ResizeImage ? photo.imageProvider : photo,
       width: _width,
     ).resolve(createLocalImageConfiguration(context));
     if (!again && next.key == _stream?.key) return;
@@ -258,10 +272,16 @@ class _PosterMeltLayerState extends State<_PosterMeltLayer> {
         fit: StackFit.expand,
         children: [
           if (_soft case final soft?)
-            RawImage(
-              image: soft,
-              fit: BoxFit.fill,
-              filterQuality: FilterQuality.medium,
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: CruMotion.of(context),
+              curve: CruMotion.curve,
+              builder: (context, shown, _) => RawImage(
+                image: soft,
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.medium,
+                opacity: AlwaysStoppedAnimation(shown),
+              ),
             ),
           TweenAnimationBuilder<double>(
             tween: Tween(end: _dark),
@@ -462,16 +482,14 @@ class PatientPosterHero extends StatelessWidget {
     }
 
     final metaParts = <Widget>[
-      metaItem('${p.age}', onEditAge, 'age'),
-      if (sexWord != null) ...[
-        Text(' · ', style: metaStyle),
-        metaItem(sexWord, onEditSex, 'sex'),
-      ],
-      if (hasPhone) ...[
-        Text(' · ', style: metaStyle),
+      if (p.age != null) metaItem('${p.age}', onEditAge, 'age'),
+      if (sexWord != null) metaItem(sexWord, onEditSex, 'sex'),
+      if (hasPhone)
         metaItem(PatientFormat.phone(p.phone), onEditPhone, 'phone'),
-      ],
     ];
+    for (var i = metaParts.length - 1; i > 0; i--) {
+      metaParts.insert(i, Text(' · ', style: metaStyle));
+    }
 
     // The photo takes the top half; the note card has the rest.
     final posterH = heightFor(MediaQuery.sizeOf(context).height);

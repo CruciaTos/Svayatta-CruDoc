@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:doctor_management_app/core/providers/storage_sync_providers.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_controller.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_row.dart';
+import 'package:doctor_management_app/features/shell/components/sync_status_line.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/auth_service.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
@@ -77,11 +81,7 @@ void openMobilePatient(BuildContext context, Patient patient) => pushMobile(
 void openMobileInvoices(BuildContext context, {String backLabel = 'Revenue'}) =>
     pushMobile(
       context,
-      MobileHostPage(
-        backLabel: backLabel,
-        tone: TileTone.treat,
-        child: const MobileInvoicesScreen(),
-      ),
+      MobileHostPage(backLabel: backLabel, child: const MobileInvoicesScreen()),
     );
 
 /// One Settings section on its own page.
@@ -111,24 +111,8 @@ void openMobileDestination(
 }) {
   final screen = mobileDestinationScreen(tab);
   if (screen == null) return;
-  pushMobile(
-    context,
-    MobileHostPage(backLabel: backLabel, tone: toneOfTab(tab), child: screen),
-  );
+  pushMobile(context, MobileHostPage(backLabel: backLabel, child: screen));
 }
-
-/// A place's own colour, for the tiles on its page.
-TileTone toneOfTab(int tab) => switch (tab) {
-  DesktopTab.inventory || DesktopTab.sterilization => TileTone.range,
-  DesktopTab.campaigns || DesktopTab.emergency => TileTone.safety,
-  DesktopTab.scribe => TileTone.ai,
-  DesktopTab.treatmentPlans || DesktopTab.recalls => TileTone.treat,
-  DesktopTab.procedures || DesktopTab.oralMedForms => TileTone.opinion,
-  DesktopTab.perioPatients || DesktopTab.referrers => TileTone.health,
-  DesktopTab.labCases || DesktopTab.files => TileTone.nerves,
-  DesktopTab.documents => TileTone.opinion,
-  _ => TileTone.story,
-};
 
 Widget? mobileDestinationScreen(int tab) => switch (tab) {
   DesktopTab.inventory => const InventoryScreen(),
@@ -169,7 +153,8 @@ CruIconData _iconFor(int tab) => switch (tab) {
   DesktopTab.oralMedLesions => RecIcons.pain,
   DesktopTab.oralMedForms => RecIcons.checklist,
   DesktopTab.labCases => CruIcons.box,
-  DesktopTab.biopsies || DesktopTab.sedationCases => CruIcons.flask,
+  DesktopTab.biopsies => CruIcons.flask,
+  DesktopTab.sedationCases => RecIcons.sedation,
   DesktopTab.healthCamps => CruIcons.megaphone,
   DesktopTab.implants => DentalIcons.tooth,
   DesktopTab.emergency => CruIcons.warning,
@@ -444,7 +429,7 @@ class _MoreTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            ToneTile(icon: icon, tone: TileTone.story, size: _iconTile),
+            ToneTile(icon: icon, size: _iconTile),
             const SizedBox(height: CruSpace.s8),
             // Two lines at most; the box (and its row-mate) grows with
             // larger system text instead of clipping.
@@ -622,35 +607,30 @@ Future<void> showMobileGestureGuide(BuildContext context) =>
           label: 'Swipe left or right',
           detail: 'Move between Home, Schedule, Patients, Tasks, More',
           icon: CruIcons.importExport,
-          tone: MobileTone.blue,
           onTap: () {},
         ),
         MobileSheetAction(
           label: 'Drag along the tab bar',
           detail: 'Slide your thumb to any tab',
           icon: CruIcons.dashboard,
-          tone: MobileTone.blue,
           onTap: () {},
         ),
         MobileSheetAction(
           label: 'Swipe a Schedule row right',
           detail: "Today's next step: check in, call in, done",
           icon: CruIcons.userCheck,
-          tone: MobileTone.amber,
           onTap: () {},
         ),
         MobileSheetAction(
           label: 'Hold any person',
           detail: 'Call, WhatsApp, book, pay, reschedule',
           icon: CruIcons.more,
-          tone: MobileTone.green,
           onTap: () {},
         ),
         MobileSheetAction(
           label: 'Tap the black pill at the top',
           detail: "Who's next and the live queue",
           icon: CruIcons.mic,
-          tone: MobileTone.violet,
           onTap: () {},
         ),
       ],
@@ -675,21 +655,18 @@ void _showTourChooser(BuildContext context, WidgetRef ref) {
         label: 'Walk around the app',
         detail: 'Home, Curo, Schedule, Patients and the gestures',
         icon: const CruIconData.glyph(PhosphorIconsRegular.compass),
-        tone: MobileTone.blue,
         onTap: () => start(TutorialTour.app),
       ),
       MobileSheetAction(
         label: 'Voice',
         detail: 'Talk to CruDoc to add patients and book visits',
         icon: CruIcons.mic,
-        tone: MobileTone.violet,
         onTap: () => start(TutorialTour.voice),
       ),
       MobileSheetAction(
         label: 'Shortcuts',
         detail: 'Every swipe and hold, on one page',
         icon: const CruIconData.glyph(PhosphorIconsRegular.handPointing),
-        tone: MobileTone.slate,
         onTap: () => showMobileGestureGuide(context),
       ),
     ],
@@ -713,6 +690,9 @@ class _MobileSettingsList extends ConsumerWidget {
       ref.watch(doctorProfileProvider).value,
     );
     final specialty = ref.watch(activeDoctorSpecialtyProvider).value?.label;
+
+    final waiting = ref.watch(pendingUploadCountProvider).value ?? 0;
+    final failed = ref.watch(failedUploadCountProvider).value ?? 0;
 
     Widget? section(SettingsSection s) => !showSettingsSection(ref, s)
         ? null
@@ -804,7 +784,18 @@ class _MobileSettingsList extends ConsumerWidget {
         group('This phone', [
           const _AppearanceRow(),
           const _LowEndRow(),
+          if (AppLockController.active != null) const AppLockRow(),
           section(SettingsSection.storage),
+          if (waiting > 0 || failed > 0)
+            SettingsRow(
+              title: 'Uploads',
+              value: [
+                if (waiting > 0) '$waiting waiting',
+                if (failed > 0) '$failed failed',
+              ].join(' · '),
+              chevron: failed > 0,
+              onTap: failed > 0 ? () => showSyncIssuesDialog(context) : null,
+            ),
         ]),
         const _PlantGroup(),
         group('Help', [

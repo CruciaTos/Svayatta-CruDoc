@@ -11,6 +11,8 @@ import * as admin from "firebase-admin";
  *   receiptsEnabled           payment receipts on/off (absent = off)
  *   visitUpdatesEnabled       booked, moved, cancelled and on-the-way
  *                             messages on/off (absent = off)
+ *   paymentRemindersEnabled   WhatsApp reminder for an unpaid visit
+ *                             (absent = on)
  *   reminderChannelOrder      ["whatsapp", "email"] in the clinic's order
  *   reminderTemplates         { reminder: {emailSubject, emailBody},
  *                               recall:   {emailSubject, emailBody},
@@ -24,7 +26,8 @@ import * as admin from "firebase-admin";
 export type WordedKind = "reminder" | "recall" | "receipt";
 /** News about one visit, in CruDoc's own words. See visit_updates.ts. */
 export type VisitKind = "booked" | "moved" | "cancelled" | "on_the_way";
-export type ReminderKind = WordedKind | VisitKind;
+/** An unpaid visit, by WhatsApp only. See payment_due.ts. */
+export type ReminderKind = WordedKind | VisitKind | "payment_due";
 export type Channel = "whatsapp" | "email";
 
 export interface EmailTemplate {
@@ -37,6 +40,7 @@ export interface ReminderSettings {
   recallsEnabled: boolean;
   receiptsEnabled: boolean;
   visitUpdatesEnabled: boolean;
+  paymentRemindersEnabled: boolean;
   channelOrder: Channel[];
   email: Record<WordedKind, EmailTemplate>;
 }
@@ -147,6 +151,7 @@ export function readSettings(
     // Off for the same reason: the first booking after an update would
     // otherwise mail a patient nobody meant to mail.
     visitUpdatesEnabled: d.visitUpdatesEnabled === true,
+    paymentRemindersEnabled: d.paymentRemindersEnabled !== false,
     channelOrder: order,
     email,
   };

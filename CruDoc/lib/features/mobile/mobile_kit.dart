@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
@@ -7,7 +8,6 @@ import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:doctor_management_app/core/ui/ios_style.dart';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -406,12 +406,12 @@ abstract final class MobileHaptics {
   static void commit() => HapticFeedback.mediumImpact();
 }
 
-/// Pushes [page] over the whole phone screen. Cupertino routes slide in
+/// Pushes [page] over the whole phone screen. It slides in
 /// and can be swiped back from the left edge on every phone.
 Future<T?> pushMobile<T>(BuildContext context, Widget page) => Navigator.of(
   context,
   rootNavigator: true,
-).push<T>(CupertinoPageRoute<T>(builder: (_) => page));
+).push<T>(CruPageRoute<T>(builder: (_) => page));
 
 /// The root navigator's context: dialogs and sheets open from there.
 BuildContext mobileRoot(BuildContext context) =>
@@ -902,22 +902,24 @@ class MobilePatientPhotoCircle extends ConsumerWidget {
   }
 }
 
-/// A white glyph on a tile in its tone's colour.
+/// A glyph in its own colour, or its state's, on a white tile.
 class MobileIconTile extends StatelessWidget {
   const MobileIconTile({
     super.key,
     required this.icon,
-    required this.tone,
+    this.tone,
     this.size = CruSize.iconTile,
   });
 
   final CruIconData icon;
-  final MobileTone tone;
+
+  /// Only to say a state; left out, the icon's own colour.
+  final MobileTone? tone;
   final double size;
 
   @override
   Widget build(BuildContext context) =>
-      ToneTile(icon: icon, tone: tone.tile, size: size);
+      ToneTile(icon: icon, tone: tone?.tile, size: size);
 }
 
 /// A small status pill in a [MobileTone]. [large] is for a card's
@@ -1468,8 +1470,8 @@ class MobileSheetAction {
   const MobileSheetAction({
     required this.label,
     required this.icon,
+    this.tone,
     required this.onTap,
-    this.tone = MobileTone.slate,
     this.destructive = false,
     this.detail,
   });
@@ -1477,7 +1479,10 @@ class MobileSheetAction {
   final String label;
   final String? detail;
   final CruIconData icon;
-  final MobileTone tone;
+
+  /// Only to say a state, or which one is picked; left out, the icon's own
+  /// colour.
+  final MobileTone? tone;
 
   /// Cancels or removes something: set apart below a separator.
   final bool destructive;
@@ -1510,7 +1515,7 @@ Future<void> showMobileActionSheet(
       ],
     );
   }
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: root,
     useRootNavigator: true,
     isScrollControlled: true,
@@ -1607,11 +1612,11 @@ Future<void> showMobileActionSheet(
                             ),
                             child: Row(
                               children: [
-                                MobileIconTile(
+                                ToneTile(
                                   icon: a.icon,
                                   tone: a.destructive
-                                      ? MobileTone.pink
-                                      : a.tone,
+                                      ? TileTone.allergy
+                                      : a.tone?.tile,
                                 ),
                                 const SizedBox(width: CruSpace.s14),
                                 Expanded(
@@ -1662,7 +1667,6 @@ class MobileHostPage extends StatelessWidget {
     required this.child,
     this.backLabel = 'Back',
     this.wash,
-    this.tone,
   });
 
   final Widget child;
@@ -1674,17 +1678,12 @@ class MobileHostPage extends StatelessWidget {
   /// background.
   final TileTone? wash;
 
-  /// The colour of the page's own tiles, on the usual background.
-  final TileTone? tone;
-
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final wash = this.wash;
     Widget lit(Widget page) => wash == null
-        ? MobileBackdropPage(
-            child: PageTone(tone: tone ?? TileTone.story, child: page),
-          )
+        ? MobileBackdropPage(child: page)
         : ToneWashPage(tone: wash, child: page);
     return Scaffold(
       backgroundColor: Colors.transparent,

@@ -423,7 +423,8 @@ Future<Uint8List> buildProgressReportPdf({
         ),
         pw.SizedBox(height: 4),
         pw.Text(
-          '${patient.fullName}  |  Age ${patient.age}  |  '
+          '${patient.fullName}  |  '
+          '${patient.age == null ? '' : 'Age ${patient.age}  |  '}'
           '${DentalFormat.date(DateTime.now())}'
           '${doctorName != null && doctorName.trim().isNotEmpty ? '  |  $doctorName' : ''}'
           '${documentNumber != null && documentNumber.trim().isNotEmpty ? '  |  $documentNumber' : ''}',

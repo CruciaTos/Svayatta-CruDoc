@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart' hide Dialog;
 import 'package:flutter/material.dart' as material show Dialog;
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
+
 /// Drop-in replacement for Material's `showDialog`: every pop-up and form
 /// rises from the bottom edge of the screen instead of fading in.
 Future<T?> showDialog<T>({
@@ -19,7 +21,7 @@ Future<T?> showDialog<T>({
     to: Navigator.of(context, rootNavigator: useRootNavigator).context,
   );
   return Navigator.of(context, rootNavigator: useRootNavigator).push<T>(
-    RawDialogRoute<T>(
+    _FromBelowRoute<T>(
       pageBuilder: (ctx, _, _) {
         final size = MediaQuery.sizeOf(ctx);
         final wide = size.width >= 700;
@@ -58,25 +60,33 @@ Future<T?> showDialog<T>({
       barrierLabel:
           barrierLabel ??
           MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      transitionDuration: const Duration(milliseconds: 320),
-      transitionBuilder: (ctx, anim, _, child) {
-        final curved = CurvedAnimation(
-          parent: anim,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 1),
-            end: Offset.zero,
-          ).animate(curved),
-          child: FadeTransition(opacity: curved, child: child),
-        );
-      },
+      transitionDuration: const Duration(milliseconds: 280),
+      // Only moves: fading a whole form as well is what a slow phone drops
+      // frames on.
+      transitionBuilder: (_, anim, _, child) =>
+          SlideTransition(position: anim.drive(_rise), child: child),
       settings: routeSettings,
       anchorPoint: anchorPoint,
     ),
   );
+}
+
+final _rise = Tween<Offset>(
+  begin: const Offset(0, 1),
+  end: Offset.zero,
+).chain(CurveTween(curve: Curves.easeOutCubic));
+
+class _FromBelowRoute<T> extends RawDialogRoute<T> with PacedRoute<T> {
+  _FromBelowRoute({
+    required super.pageBuilder,
+    super.barrierDismissible,
+    super.barrierColor,
+    super.barrierLabel,
+    super.transitionDuration,
+    super.transitionBuilder,
+    super.settings,
+    super.anchorPoint,
+  });
 }
 
 /// Drop-in for Material's `Dialog` that always sits on the bottom edge as a

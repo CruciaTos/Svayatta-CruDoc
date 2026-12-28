@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_send.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_repository.dart';
@@ -356,8 +357,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
       final ok = await confirmDental(
         context,
         title: 'Replace existing landmarks?',
-        body:
-            'The AI will place its own points. Undo (Ctrl+Z) brings yours back.',
+        body: 'The AI will place its own points. Undo (Ctrl+Z) brings yours back.',
         action: 'Replace',
       );
       if (!ok || !mounted) return;
@@ -365,8 +365,31 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     setState(() => _aiBusy = true);
     String? error;
     try {
-      if (!await AiConsent.granted) throw const AiConsentRequired();
-      final found = await cephAutoPlace(image);
+      final toSend = await prepareXrayToSend(
+        context,
+        ref,
+        patientId: _study?.patientId ?? '',
+        image: image,
+      );
+      if (toSend == null) {
+        if (mounted) setState(() => _aiBusy = false);
+        return;
+      }
+      final List<CephAiPoint> found;
+      try {
+        final sx = image.width / toSend.width,
+            sy = image.height / toSend.height;
+        found = [
+          for (final f in await cephAutoPlace(toSend))
+            CephAiPoint(
+              f.id,
+              Offset(f.point.dx * sx, f.point.dy * sy),
+              f.confidence,
+            ),
+        ];
+      } finally {
+        toSend.dispose();
+      }
       if (!mounted) return;
       _snapshot();
       _points.clear();
@@ -380,6 +403,8 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
       _changed();
     } on AiConsentRequired catch (e) {
       error = '$e';
+    } on XrayNotSent catch (e) {
+      error = e.message;
     } on FormatException {
       error = "The AI's answer couldn't be read. Place the landmarks by hand.";
     } catch (_) {
@@ -390,9 +415,8 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     if (!mounted) return;
     setState(() => _aiBusy = false);
     if (error != null) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(error)));
     }
   }
 

@@ -25,6 +25,7 @@ import 'package:doctor_management_app/features/patients/data/providers/patient_p
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_dialogs.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/stage_page.dart';
 
 // ───────────────────────────── Create / Edit Lab Case Dialog ─────────────────────────────
 
@@ -289,7 +290,12 @@ class _LabCaseEditDialogState extends ConsumerState<LabCaseEditDialog> {
                   Expanded(
                     child: Text(
                       _patient != null
-                          ? '${_patient!.fullName} (${_patient!.age}y, ${_patient!.gender.toUpperCase()})'
+                          ? [
+                              _patient!.fullName,
+                              if (_patient!.age != null) '${_patient!.age}y',
+                              if (_patient!.gender.isNotEmpty)
+                                _patient!.gender.toUpperCase(),
+                            ].join(', ')
                           : 'No patient selected',
                       style: CruType.body.tint(
                         _patient != null ? c.label : c.label3,
@@ -640,7 +646,7 @@ class _LabCaseEditDialogState extends ConsumerState<LabCaseEditDialog> {
                                   onPressed: () {
                                     if (f.is3dScan) {
                                       Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
+                                        StageRoute<void>(
                                           builder: (_) => ScanViewerScreen(
                                             filePath: f.path,
                                             fileName: f.name,
@@ -703,7 +709,7 @@ class PatientLabCasesDialog extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Lab cases: ${patient.fullName}',
       subtitle: '${cases.length} cases prescribed',
-      leading: const CruIconTile(icon: CruIcons.box, tone: CruTileTone.neutral),
+      leading: const CruIconTile(icon: CruIcons.box),
       width: 560,
       footer: CruButton(
         label: 'New lab case',
@@ -745,10 +751,7 @@ class PatientLabCasesDialog extends ConsumerWidget {
                     ),
                     child: Row(
                       children: [
-                        CruIconTile(
-                          icon: CruIcons.box,
-                          tone: CruTileTone.neutral,
-                        ),
+                        CruIconTile(icon: CruIcons.box),
                         const SizedBox(width: CruSpace.s12),
                         Expanded(
                           child: Column(

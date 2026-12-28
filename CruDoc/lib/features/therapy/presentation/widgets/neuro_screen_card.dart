@@ -84,7 +84,7 @@ Future<void> pickNeuroRegion(
         ]),
       ),
     ),
-    tone: PhysioTone.nerves,
+    tone: PhysioTone.body,
   );
   if (region == null || !context.mounted) return;
   await showNeuroScreenSheet(context, ref, patient, region, null);
@@ -100,7 +100,7 @@ Future<void> showNeuroScreenSheet(
 ) => showPhysioForm<void>(
   context,
   _NeuroSheet(patient: patient, region: region, existing: existing),
-  tone: PhysioTone.nerves,
+  tone: PhysioTone.body,
 );
 
 class _NeuroSheet extends ConsumerStatefulWidget {

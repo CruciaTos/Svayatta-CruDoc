@@ -1,6 +1,8 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,6 +41,7 @@ import 'package:doctor_management_app/features/todos/presentation/mobile_todos.d
 import 'package:doctor_management_app/features/todos/presentation/todo_dialog.dart';
 import 'package:doctor_management_app/features/todos/presentation/todo_icons.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 import 'package:doctor_management_app/shared/widgets/swipe_pages.dart';
 
 /// Rebuilt Tasks tab for the mobile shell: one unified to-do list with
@@ -111,32 +114,27 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
       MobileSheetAction(
         label: 'Task or reminder',
         icon: TodoIcons.check,
-        tone: MobileTone.blue,
         onTap: newTodo,
       ),
       if (radiology) ...[
         MobileSheetAction(
           label: 'Import scans',
           icon: RadIcons.worklist,
-          tone: MobileTone.indigo,
           onTap: () => runRadImport(context, ref),
         ),
         MobileSheetAction(
           label: 'Capture RVG',
           icon: CruIcons.plus,
-          tone: MobileTone.teal,
           onTap: () => showRvgCaptureDialog(mobileRoot(context)),
         ),
         MobileSheetAction(
           label: 'New template',
           icon: RadIcons.template,
-          tone: MobileTone.sky,
           onTap: () => showRadTemplateManager(mobileRoot(context)),
         ),
         MobileSheetAction(
           label: 'New phrase',
           icon: RadIcons.phrase,
-          tone: MobileTone.slate,
           onTap: () => showRadPhraseLibrary(mobileRoot(context)),
         ),
       ],
@@ -144,7 +142,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
         MobileSheetAction(
           label: 'New treatment plan',
           icon: DentalIcons.plan,
-          tone: MobileTone.blue,
           onTap: () async {
             final patient = await showPatientPickerDialog(
               mobileRoot(context),
@@ -169,7 +166,7 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
     final statusOptions = statusFiltersFor(source);
     final root = mobileRoot(context);
 
-    showModalBottomSheet<void>(
+    showCruSheet<void>(
       context: root,
       useRootNavigator: true,
       isScrollControlled: true,
@@ -490,7 +487,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
           MobileSheetAction(
             label: 'View scans',
             icon: RadIcons.worklist,
-            tone: MobileTone.indigo,
             onTap: () => openRadStudy(context, ref, study),
           ),
         );
@@ -498,7 +494,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
           MobileSheetAction(
             label: 'Write report',
             icon: RadIcons.report,
-            tone: MobileTone.teal,
             onTap: () => openRadReport(context, study),
           ),
         );
@@ -507,7 +502,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             MobileSheetAction(
               label: 'Send to PACS',
               icon: CruIcons.arrowUp,
-              tone: MobileTone.sky,
               onTap: () => sendRadStudyToPacs(context, ref, study),
             ),
           );
@@ -516,7 +510,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
           MobileSheetAction(
             label: 'Set priority',
             icon: CruIcons.settings,
-            tone: MobileTone.slate,
             onTap: () => _openPrioritySheet(context, study),
           ),
         );
@@ -528,7 +521,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             MobileSheetAction(
               label: 'Invoice',
               icon: CruIcons.wallet,
-              tone: MobileTone.green,
               onTap: () => invoiceRadStudy(context, ref, study),
             ),
           );
@@ -540,7 +532,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
         MobileSheetAction(
           label: 'Open lab case',
           icon: CruIcons.box,
-          tone: MobileTone.sky,
           onTap: () => _openLabCase(context, lc),
         ),
       );
@@ -550,7 +541,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
           MobileSheetAction(
             label: 'Open plan',
             icon: DentalIcons.plan,
-            tone: MobileTone.blue,
             onTap: () async {
               await showTreatmentPlanDialog(
                 mobileRoot(context),
@@ -566,7 +556,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
           MobileSheetAction(
             label: 'Mark accepted',
             icon: CruIcons.check,
-            tone: MobileTone.green,
             onTap: () async {
               final messenger = ScaffoldMessenger.maybeOf(context);
               final repo = ref.read(dentalRepositoryProvider);
@@ -587,7 +576,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
           MobileSheetAction(
             label: 'Mark declined',
             icon: CruIcons.close,
-            tone: MobileTone.slate,
             destructive: true,
             onTap: () async {
               final confirmed = await _confirmDecline(context, t.patientName);
@@ -615,7 +603,6 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
         MobileSheetAction(
           label: 'Open patient',
           icon: CruIcons.user,
-          tone: MobileTone.blue,
           onTap: () => openMobilePatient(context, t.patient!),
         ),
       );
@@ -657,26 +644,19 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
     return '${mo}mo ago';
   }
 
-  Widget _buildTaskRow(BuildContext context, TaskItem t, DateTime now) {
+  Widget _buildTaskRow(
+    BuildContext context,
+    WidgetRef ref,
+    TaskItem t,
+    DateTime now,
+  ) {
     final c = context.cru;
 
     final leading = switch (t.source) {
-      TaskSource.scan => const MobileIconTile(
-        icon: RadIcons.worklist,
-        tone: MobileTone.indigo,
-      ),
-      TaskSource.report => const MobileIconTile(
-        icon: RadIcons.report,
-        tone: MobileTone.teal,
-      ),
-      TaskSource.plan => const MobileIconTile(
-        icon: DentalIcons.plan,
-        tone: MobileTone.blue,
-      ),
-      TaskSource.lab => const MobileIconTile(
-        icon: CruIcons.box,
-        tone: MobileTone.sky,
-      ),
+      TaskSource.scan => const MobileIconTile(icon: RadIcons.worklist),
+      TaskSource.report => const MobileIconTile(icon: RadIcons.report),
+      TaskSource.plan => const MobileIconTile(icon: DentalIcons.plan),
+      TaskSource.lab => const MobileIconTile(icon: CruIcons.box),
     };
 
     final urgency = t.critical
@@ -965,8 +945,24 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             )
           else
             MobileRowGroup(
+              // Rows and their separators take turns, so only the rows
+              // near the screen are built.
               children: [
-                for (final t in filtered) _buildTaskRow(context, t, now),
+                LazyRows(
+                  count: math.max(0, filtered.length * 2 - 1),
+                  first: 23,
+                  builder: (_, i) => i.isOdd
+                      ? const CruSeparator(indent: 64)
+                      // Its own ref: the row can be built after this page.
+                      : Consumer(
+                          builder: (_, ref, _) => _buildTaskRow(
+                            context,
+                            ref,
+                            filtered[i ~/ 2],
+                            now,
+                          ),
+                        ),
+                ),
               ],
             ),
         ],
@@ -1013,10 +1009,7 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             MobileRowGroup(
               children: [
                 MobileRow(
-                  leading: const MobileIconTile(
-                    icon: RadIcons.import,
-                    tone: MobileTone.blue,
-                  ),
+                  leading: const MobileIconTile(icon: RadIcons.import),
                   title: '${RadFormat.images(received.length)} received',
                   subtitle: lastFrom.isEmpty
                       ? 'From scanners'
@@ -1076,10 +1069,7 @@ class _MobileTasksScreenState extends ConsumerState<MobileTasksScreen> {
             MobileRowGroup(
               children: [
                 MobileRow(
-                  leading: const MobileIconTile(
-                    icon: RadIcons.import,
-                    tone: MobileTone.blue,
-                  ),
+                  leading: const MobileIconTile(icon: RadIcons.import),
                   title: '${RadFormat.images(received.length)} received',
                   subtitle: lastFrom.isEmpty
                       ? 'From scanners'

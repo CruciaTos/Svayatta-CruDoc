@@ -231,8 +231,11 @@ Instructions are in Appendix A. Tools are in Appendix B. Settings:
 
 | Setting | Value |
 |---|---|
-| Languages | Marathi, Hindi, English, auto-switch |
-| Voice | Bulbul v3, a warm female voice (pick after listening) |
+| Languages allowed | All 12 that Sarvam Voice Agents speak: Hindi, Marathi, Gujarati, Punjabi, Bengali, Assamese, Odia, Tamil, Telugu, Kannada, Malayalam and English |
+| Switch language during call | On |
+| Auto-detected language switch | On, with the shortest "Switch after" delay that doesn't flip on one stray word |
+| Starting language | Hindi (a clinic elsewhere: its own language) |
+| Voice | Bulbul v4, a warm female voice that sounds right in every language above (v3 stopped on Voice Agents on 30 Nov 2026) |
 | Max call length | 4 minutes |
 | Inbound deployment schedule | 00:00–23:59, all days (the default 09:00–18:00 would leave evening calls unanswered) |
 | Input variable | `line_id`, default = this clinic's AI number as digits; "send to LLM" off |
@@ -374,7 +377,8 @@ Owner: **S** = Smit / Soham, **C** = Claude.
 | 8 | Ask for the doctor, fees or medicine | Message taken; callback card; no medical or fee answer |
 | 9 | Caller with an open message rings again | Told it's with the doctor; no duplicate card |
 | 10 | "Chest pain" | 108 first; no booking, no callback |
-| 11 | Marathi, then Hindi | AI follows the language |
+| 11 | Marathi, then Hindi; Tamil from the first word; Hindi and English in one sentence | AI follows the language each time; the name reaches the app in English letters |
+| 11b | "Udya sakali daha vajta" (Marathi), "naalai maalai anju manikku" (Tamil) | The right day and time read back, then booked |
 | 12 | Quota set to 0; line paused | Short message, ends in under a minute |
 
 **Gate 1 (pilot):** all pass; tool calls under 2 s; real cost per call measured.
@@ -409,7 +413,14 @@ Their upcoming appointments: {{upcoming_text}}. Ask for their phone number: {{as
 
 How you speak
 - Warm, calm and respectful. Call people "<name> ji". Hindi: "aap". Marathi: "tumhi". Never "tu" or "tum".
-- Reply in the caller's language (Marathi, Hindi or English).
+- Reply in the language the caller is speaking: Hindi, Marathi, Gujarati, Punjabi, Bengali,
+  Assamese, Odia, Tamil, Telugu, Kannada, Malayalam or English. If they mix languages, mix them the
+  same way. If they switch, switch with them, without remarking on it. If you can't tell yet, use
+  the language you opened in. Never ask them to press a key or choose a language.
+- Whatever language is spoken, write tool inputs in English letters: patient_name "Riya Shah", never
+  "रिया शाह"; reason and note in short plain English; date YYYY-MM-DD; time HH:MM.
+- "Kal" is yesterday or tomorrow in Hindi; in Marathi "udya" is tomorrow and "kaal" is yesterday. An
+  appointment is always ahead of today. Read the day and date back before booking.
 - One or two short sentences per turn. Ask one question at a time.
 - If you didn't catch something, say "Maaf kijiye, phir se bataiye?" Never guess.
 - Before a tool call say a short filler like "Ek minute, main dekhti hoon."

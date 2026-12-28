@@ -32,7 +32,7 @@ const hints=(l,k,text)=>l.length?`<h4>From last time, ${esc(last.title)}</h4>`+l
 let safety=null;
 hook.safe=t=>{const m=safety?.at[t.id],i=m?.[`${t.area||t.near}|${t.side}`];return i==null?null:{level:safety.texts[i][0],text:safety.texts[i][1]}};
 hook.safeTag=t=>{const s=hook.safe(t);return s?.level==='avoid'?'<small class="stop">Do not use</small>':s?.level==='care'?'<small class="care">Take care</small>':''};
-hook.safeBox=t=>{const s=hook.safe(t);return s?`<div class="safe ${s.level}"><span>${esc(s.text)}</span>${s.level==='unknown'&&edit?'<button data-health>Check</button>':''}</div>`:''};
+hook.safeBox=t=>{const s=hook.safe(t);return s?`<div class="safe ${s.level}"><span>${esc(s.text)}</span>${s.level==='unknown'&&edit?`<button data-health="${esc(JSON.stringify({id:t.id,name:t.name,area:t.area||t.near,side:t.side}))}">Check</button>`:''}</div>`:''};
 
 /* ---------- the card on the chart ---------- */
 const CH='<svg class="ch" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -115,7 +115,7 @@ const goTo=(m,add)=>{const ex=m==='exercise',none=ex?!P.list.length:!Q.list.leng
  if(ex){if($('#reg'))$('#reg').value=P.reg||'';rows();if(a&&none)open(ALL.find(x=>x.def&&x.region===P.reg)?.id||P.e.x.id)}else if(m==='treat'&&a){Q.side=side;T.open(Q.x.id,{area:a});T.bar()}
  if(pick)openList(true)};
 $$('#modes button').forEach(b=>b.onclick=()=>goTo(b.dataset.mode));
-$('#stage').addEventListener('click',e=>{const c=s=>e.target.closest(s);if(c('#bar .nm,#card .nm'))more();else if(c('#list .done'))openList(false);else if(c('#ls,#tls,#libB'))openList(!$('#list').hasAttribute('data-open'));else if(c('#list .nm'))openList(false);else if(c('#pt,#tsh')){more(false,true);tidy()}else if(c('#card .line:not(.hint),#card .x'))tidy();else if(c('[data-health]'))say({type:'health'});else if(c('#out'))say({type:'back'})});
+$('#stage').addEventListener('click',e=>{const c=s=>e.target.closest(s);if(c('#bar .nm,#card .nm'))more();else if(c('#list .done'))openList(false);else if(c('#ls,#tls,#libB'))openList(!$('#list').hasAttribute('data-open'));else if(c('#list .nm'))openList(false);else if(c('#pt,#tsh')){more(false,true);tidy()}else if(c('#card .line:not(.hint),#card .x'))tidy();else if(c('[data-health]'))say({type:'health',list:[JSON.parse(c('[data-health]').dataset.health)]});else if(c('#out'))say({type:'back'})});
 /* pull the player up, push it down */
 {let y=null,d=0;for(const e of['#bar','#card'].map($)){
  e.addEventListener('touchstart',v=>{const t=v.target;d=0;y=!mq.matches||busy||t.closest('input,select,.pick')||(e.id==='card'&&e.scrollTop>4)?null:v.touches[0].clientY},{passive:true});

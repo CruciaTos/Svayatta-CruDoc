@@ -45,7 +45,9 @@ List<String> toothChartCounts(ToothChartData data) => [
 bool defaultMilkTeeth(ToothChartData data, Patient p) {
   if (data.hasPrimary && !data.hasPermanent) return true;
   if (data.hasPermanent) return false;
-  final age = DateTime.now().difference(p.dateOfBirth).inDays / 365.25;
+  final born = p.knownDateOfBirth;
+  if (born == null) return false;
+  final age = DateTime.now().difference(born).inDays / 365.25;
   return age > 0 && age < 6;
 }
 
@@ -196,26 +198,20 @@ class _ToothChartCardState extends ConsumerState<ToothChartCard> {
   bool? _child;
   String? _selected;
 
+  /// The full screen is open, or on its way back.
+  bool _away = false;
+  final _cardKey = GlobalKey();
+
   Patient get p => widget.patient;
 
   // One 3D page at a time: the card's own view is closed while the full
-  // screen is open and comes back (with the new state) afterwards.
+  // screen is open and comes back (with the new state) once it has gone. Its
+  // box stays, so the card is where the full screen left it.
   Future<void> openFullScreen() async {
-    final was = _threeD;
-    setState(() => _threeD = false);
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Theme(
-          data: Theme.of(context),
-          child: Dental3dScreen(
-            patientId: p.id,
-            patientName: p.fullName,
-            onToothTapped: (fdi) => _open(fdi.toString()),
-          ),
-        ),
-      ),
-    );
-    if (mounted && was) setState(() => _threeD = true);
+    if (_away) return;
+    setState(() => _away = true);
+    await openDental3d(context, patient: p, cardKey: _cardKey);
+    if (mounted) setState(() => _away = false);
   }
 
   Future<void> _open(String tooth) async {
@@ -247,22 +243,6 @@ class _ToothChartCardState extends ConsumerState<ToothChartCard> {
         : _layer;
 
     final counts = toothChartCounts(data);
-
-    // One 3D page at a time: the card's own view is closed while the full
-    // screen is open and comes back (with the new state) afterwards.
-    Future<void> openFullScreen() async {
-      final was = _threeD;
-      setState(() => _threeD = false);
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => Theme(
-            data: Theme.of(context),
-            child: Dental3dScreen(patientId: p.id, patientName: p.fullName),
-          ),
-        ),
-      );
-      if (mounted && was) setState(() => _threeD = true);
-    }
 
     final header = widget.fullScreen
         ? const SizedBox.shrink()
@@ -373,7 +353,7 @@ class _ToothChartCardState extends ConsumerState<ToothChartCard> {
         ? null
         : 'Perio exam ${DentalFormat.date(data.perioExam!.recordedAt)}';
 
-    final showMilkToggle = !phone || (p.age < 16 || data.hasPrimary);
+    final showMilkToggle = !phone || ((p.age ?? 0) < 16 || data.hasPrimary);
 
     // Phones: thinner sides so the teeth get the width.
     final teeth = CruSegmentedControl<bool>(
@@ -429,6 +409,7 @@ class _ToothChartCardState extends ConsumerState<ToothChartCard> {
       behavior: HitTestBehavior.translucent,
       onTap: onDeselect,
       child: CruCard(
+        key: _cardKey,
         semanticLabel: 'Tooth chart',
         padding: phone
             ? const EdgeInsets.fromLTRB(12, 20, 12, 16)
@@ -478,24 +459,27 @@ class _ToothChartCardState extends ConsumerState<ToothChartCard> {
                                 380.0,
                                 widget.fullScreen ? 760.0 : 540.0,
                               ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  CruRadius.panel,
-                                ),
-                                child: Dental3dView(
-                                  patientId: p.id,
-                                  patientName: p.fullName,
-                                  showPlan: layer == ChartLayer.plan,
-                                  compact: true,
-                                  selectedFdi: _selected != null
-                                      ? int.tryParse(_selected!)
-                                      : null,
-                                  onToothSelected: (fdi) => setState(
-                                    () => _selected = fdi?.toString(),
-                                  ),
-                                  onToothTapped: (fdi) => _open(fdi.toString()),
-                                ),
-                              ),
+                              child: _away
+                                  ? null
+                                  : ClipRRect(
+                                      borderRadius: BorderRadius.circular(
+                                        CruRadius.panel,
+                                      ),
+                                      child: Dental3dView(
+                                        patientId: p.id,
+                                        patientName: p.fullName,
+                                        showPlan: layer == ChartLayer.plan,
+                                        compact: true,
+                                        selectedFdi: _selected != null
+                                            ? int.tryParse(_selected!)
+                                            : null,
+                                        onToothSelected: (fdi) => setState(
+                                          () => _selected = fdi?.toString(),
+                                        ),
+                                        onToothTapped: (fdi) =>
+                                            _open(fdi.toString()),
+                                      ),
+                                    ),
                             )
                           : chartView == ToothChartView.arches
                           ? (odontoStyle == OdontogramStyle.model3d
@@ -639,10 +623,7 @@ class _PeekPlaceholder extends StatelessWidget {
       ),
       decoration: ShapeDecoration(
         color: c.inset,
-        shape: cruShape(
-          CruRadius.control,
-          side: BorderSide(color: c.hairline),
-        ),
+        shape: cruShape(CruRadius.control, side: BorderSide(color: c.hairline)),
       ),
       child: Row(
         children: [
@@ -939,7 +920,7 @@ class NoPlanCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
       child: Row(
         children: [
-          const CruIconTile(icon: DentalIcons.plan, tone: CruTileTone.accent),
+          const CruIconTile(icon: DentalIcons.plan),
           const SizedBox(width: CruSpace.s14),
           Expanded(
             child: Column(

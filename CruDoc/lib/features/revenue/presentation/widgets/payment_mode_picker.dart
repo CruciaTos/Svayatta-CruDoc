@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -16,10 +17,17 @@ abstract final class PaymentModeMemory {
     return 'last_payment_mode_$uid';
   }
 
+  /// Last read or saved, so a sheet doesn't wait on the disk again.
+  static final _last = <String, PaymentMode>{};
+
   static Future<PaymentMode> load() async {
+    final key = _key;
+    final kept = _last[key];
+    if (kept != null) return kept;
     try {
       final prefs = await SharedPreferences.getInstance();
-      return PaymentMode.fromValue(prefs.getString(_key)) ?? PaymentMode.cash;
+      return _last[key] ??=
+          PaymentMode.fromValue(prefs.getString(key)) ?? PaymentMode.cash;
     } catch (_) {
       return PaymentMode.cash;
     }
@@ -27,9 +35,11 @@ abstract final class PaymentModeMemory {
 
   /// Never fails: the money is already recorded by the time this runs.
   static Future<void> save(PaymentMode mode) async {
+    final key = _key;
+    _last[key] = mode;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_key, mode.value);
+      await prefs.setString(key, mode.value);
     } catch (_) {}
   }
 }
@@ -84,7 +94,7 @@ Future<PaymentMode?> showPaymentModeSheet(
   required PaymentMode selected,
   bool moneyOut = false,
 }) {
-  return showModalBottomSheet<PaymentMode>(
+  return showCruSheet<PaymentMode>(
     context: mobileRoot(context),
     useRootNavigator: true,
     isScrollControlled: true,

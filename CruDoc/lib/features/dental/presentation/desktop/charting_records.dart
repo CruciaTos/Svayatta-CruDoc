@@ -3,6 +3,7 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/features/dental/explain3d/mouth_parts.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/clinical_forms.dart';
@@ -105,7 +106,7 @@ List<RecordCluster> chartRecords(
       const <String, List<DentalRecord>>{};
   List<DentalRecord> of(String kind) => byKind[kind] ?? const [];
   String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
-  final child = p.age < 16;
+  final child = (p.age ?? 99) < 16;
 
   final perio = of(RecKind.perio);
   final srp = srpTileLine(of(RecKind.srp));
@@ -265,7 +266,7 @@ List<RecordCluster> chartRecords(
           id: 'sedation',
           label: 'Sedation',
           title: 'Sedation and pre-op',
-          icon: CruIcons.moon,
+          icon: RecIcons.sedation,
           detail: 'Pre-op check, fitness and the sedation plan.',
           status: sedation.isEmpty
               ? null
@@ -894,27 +895,8 @@ class _RecordCard extends StatelessWidget {
   }
 }
 
-/// Each kind of record keeps its own colour, so the dock is found by eye.
-TileTone _recordTone(CruIconData icon) {
-  if (icon == RecIcons.perio) return TileTone.health;
-  if (icon == RecIcons.endo) return TileTone.nerves;
-  if (icon == RecIcons.pain) return TileTone.safety;
-  if (icon == RecIcons.camera) return TileTone.range;
-  if (icon == RecIcons.srp) return TileTone.treat;
-  if (icon == RecIcons.checklist) return TileTone.tests;
-  if (icon == RecIcons.consent) return TileTone.story;
-  if (icon == RecIcons.form) return TileTone.opinion;
-  if (icon == RecIcons.frankl) return TileTone.nerves;
-  if (icon == CruIcons.moon) return TileTone.opinion;
-  if (icon == CruIcons.flask) return TileTone.safety;
-  if (icon == CruIcons.box) return TileTone.nerves;
-  if (icon == CruIcons.arrowUpRight) return TileTone.health;
-  if (icon == CruIcons.scan) return TileTone.range;
-  return TileTone.story;
-}
-
 /// One tool tile for phone and tablet, as Home's Quick actions: a rounded
-/// square in the record's colour with a white glyph, the name and then the
+/// white square with a glyph in the record's colour, the name and then the
 /// status under it on the background, and an amber dot when the
 /// record is waiting. With [dock] the short [ChartRecord.dockLabel] is the name and an
 /// empty record reads "New".
@@ -949,11 +931,7 @@ class RecordIconCell extends StatelessWidget {
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    ToneTile(
-                      icon: r.icon,
-                      tone: _recordTone(r.icon),
-                      size: side,
-                    ),
+                    ToneTile(icon: r.icon, size: side),
                     if (r.tone == RecordTone.warn && r.status != null)
                       Positioned(
                         top: 0,
@@ -1114,11 +1092,12 @@ class RecentRecords extends ConsumerWidget {
   /// this list does not know never reaches the screen under a made-up name.
   static const _known = <String, (String, CruIconData)>{
     RecKind.perio: ('Perio exam', RecIcons.perio),
+    RecKind.mouthExam: ('Mouth', RecIcons.frankl),
     RecKind.srp: ('Root planing', RecIcons.srp),
     RecKind.endo: ('Endo', RecIcons.endo),
     RecKind.consent: ('Consent', RecIcons.consent),
     RecKind.checklist: ('Checklist', RecIcons.checklist),
-    RecKind.sedationCase: ('Sedation', CruIcons.moon),
+    RecKind.sedationCase: ('Sedation', RecIcons.sedation),
     RecKind.pain: ('Pain score', RecIcons.pain),
     RecKind.tmd: ('TMD screen', RecIcons.pain),
     RecKind.frankl: ('Behaviour', RecIcons.frankl),
@@ -1139,7 +1118,12 @@ class RecentRecords extends ConsumerWidget {
         const <String, List<DentalRecord>>{};
     final items = <DentalRecord>[
       for (final e in byKind.entries)
-        if (_known.containsKey(e.key)) ...e.value,
+        if (_known.containsKey(e.key))
+          for (final r in e.value)
+            // A mouth with everything cleared has nothing to say.
+            if (e.key != RecKind.mouthExam ||
+                mouthFindings(r.data['findings']).isNotEmpty)
+              r,
     ]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
     if (items.isEmpty) return const SizedBox.shrink();
 
@@ -1169,16 +1153,31 @@ class RecentRecords extends ConsumerWidget {
                   builder: (context) {
                     final r = shown[i];
                     final (name, icon) = _known[r.kind]!;
+                    final found = r.kind == RecKind.mouthExam
+                        ? mouthFindingsText(mouthFindings(r.data['findings']))
+                        : null;
                     return Row(
                       children: [
-                        CruIconTile(icon: icon, tone: CruTileTone.neutral),
+                        CruIconTile(icon: icon),
                         const SizedBox(width: CruSpace.s12),
                         Expanded(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: CruType.callout.tint(c.label),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: CruType.callout.tint(c.label),
+                              ),
+                              if (found != null)
+                                Text(
+                                  found,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: CruType.note.tint(c.label2),
+                                ),
+                            ],
                           ),
                         ),
                         const SizedBox(width: CruSpace.s8),

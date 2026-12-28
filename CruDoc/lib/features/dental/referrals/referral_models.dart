@@ -35,6 +35,14 @@ enum ReferralUrgency {
       values.firstWhere((u) => u.name == n, orElse: () => routine);
 }
 
+/// What a new referral starts with.
+typedef ReferralDraft = ({
+  String reason,
+  String findings,
+  String question,
+  ReferralUrgency urgency,
+});
+
 /// Referral lifecycle status.
 enum ReferralStatus {
   draft('Draft'),
@@ -364,21 +372,29 @@ final referralContactsProvider = Provider<List<ReferralContact>>((ref) {
       const <DentalRecord>[];
   final contacts = records.map(ReferralContact.fromRecord).toList();
 
-  final members = ref.watch(clinicMembersProvider).value ?? const <ClinicMember>[];
+  final members =
+      ref.watch(clinicMembersProvider).value ?? const <ClinicMember>[];
   final user = ref.watch(authStateProvider).value;
   final myUid = user?.uid ?? ClinicSession.instance.access?.uid;
   final clinic = ref.watch(activeClinicProvider).value;
 
-  final existingUids = {for (final c in contacts) if (c.crudocUid.isNotEmpty) c.crudocUid};
+  final existingUids = {
+    for (final c in contacts)
+      if (c.crudocUid.isNotEmpty) c.crudocUid,
+  };
   final existingNames = {for (final c in contacts) c.name.trim().toLowerCase()};
 
   for (final m in members) {
-    if (!m.active || (myUid != null && myUid.isNotEmpty && m.uid == myUid)) continue;
-    if (existingUids.contains(m.uid) || existingNames.contains(m.name.trim().toLowerCase())) {
+    if (!m.active || (myUid != null && myUid.isNotEmpty && m.uid == myUid)) {
+      continue;
+    }
+    if (existingUids.contains(m.uid) ||
+        existingNames.contains(m.name.trim().toLowerCase())) {
       continue;
     }
     String cleanName = m.name.trim();
-    if (m.kind == MemberKind.doctor && !cleanName.toLowerCase().startsWith('dr')) {
+    if (m.kind == MemberKind.doctor &&
+        !cleanName.toLowerCase().startsWith('dr')) {
       cleanName = 'Dr. $cleanName';
     }
     contacts.add(
@@ -386,7 +402,9 @@ final referralContactsProvider = Provider<List<ReferralContact>>((ref) {
         id: 'colleague_${m.uid}',
         name: cleanName,
         clinic: clinic?.name ?? '',
-        specialty: m.specialty.isNotEmpty ? m.specialty : (m.roleName.isNotEmpty ? m.roleName : 'Dentist'),
+        specialty: m.specialty.isNotEmpty
+            ? m.specialty
+            : (m.roleName.isNotEmpty ? m.roleName : 'Dentist'),
         phone: m.phone,
         email: m.email,
         city: '',

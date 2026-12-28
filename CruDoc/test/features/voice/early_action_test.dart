@@ -581,32 +581,26 @@ void main() {
     });
   });
 
-  test(
-    'a lookalike name on the list blocks the quick lane',
-    () {
-      final people = [
-        _p('neha', 'Neha', 'Gupta'),
-        _p('sneha', 'Sneha', 'Gupta'),
-      ];
-      EarlyActionPolicy mk() => EarlyActionPolicy(
-        people,
-        onPhone: true,
-        visible: _visible,
-        clock: () => DateTime(2026, 10, 15, 10),
-      );
-      final quick = mk();
-      final d = [
-        for (var i = 0; i < 3; i++)
-          quick.onTranscript(
-            'book niha gupta tomorrow at 3',
-            source: 'fast',
-            isFinal: false,
-            settled: i == 2,
-          ),
-      ];
-      expect(d.every((e) => !e.acts), isTrue, reason: '$d');
-    },
-  );
+  test('a lookalike name on the list blocks the quick lane', () {
+    final people = [_p('neha', 'Neha', 'Gupta'), _p('sneha', 'Sneha', 'Gupta')];
+    EarlyActionPolicy mk() => EarlyActionPolicy(
+      people,
+      onPhone: true,
+      visible: _visible,
+      clock: () => DateTime(2026, 10, 15, 10),
+    );
+    final quick = mk();
+    final d = [
+      for (var i = 0; i < 3; i++)
+        quick.onTranscript(
+          'book niha gupta tomorrow at 3',
+          source: 'fast',
+          isFinal: false,
+          settled: i == 2,
+        ),
+    ];
+    expect(d.every((e) => !e.acts), isTrue, reason: '$d');
+  });
 
   test('PartialStability counts per lane', () {
     final s = PartialStability();
@@ -620,39 +614,5 @@ void main() {
     // The quick lane never confirms the accurate one.
     expect(s.confirm('c', fast: true), isFalse);
     expect(s.confirm('c', fast: false), isFalse);
-  });
-
-  group('patientHotwords', () {
-    test('upper-case letters and spaces, 3+ characters, newest first', () {
-      final words = patientHotwords([
-        _p('1', 'Old', 'Timer', day: 1),
-        _p('2', "D'Souza", 'Anne-Marie', day: 9),
-        _p('3', 'Al', '', day: 5),
-        _p('4', 'राहुल', 'शाह', day: 8),
-      ]);
-      expect(words, ['D SOUZA ANNE MARIE', 'OLD TIMER']);
-    });
-
-    test('capped at the most recently touched', () {
-      final many = [
-        for (var i = 0; i < 350; i++)
-          Patient(
-            id: '$i',
-            firstName: 'Name${String.fromCharCode(65 + i % 26)}',
-            lastName:
-                'Last${String.fromCharCode(65 + i ~/ 26)}${String.fromCharCode(97 + i % 7)}',
-            phone: '',
-            gender: '',
-            dateOfBirth: DateTime(1990),
-            diagnosis: const [],
-            packageBalance: 0,
-            isArchived: false,
-            createdAt: DateTime(2026),
-            updatedAt: DateTime(2026, 1, 1).add(Duration(hours: i)),
-          ),
-      ];
-      expect(patientHotwords(many).length, 300);
-      expect(patientHotwords(many, cap: 5).length, 5);
-    });
   });
 }

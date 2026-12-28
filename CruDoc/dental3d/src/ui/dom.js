@@ -11,6 +11,10 @@ export function h(tag, attrs, ...kids) {
   return el;
 }
 
+// The filled part of a slider.
+export const fill = (q) => q.style.setProperty('--v', `${((q.value - q.min) / (q.max - q.min)) * 100}%`);
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 const P = {
   sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   layers: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',

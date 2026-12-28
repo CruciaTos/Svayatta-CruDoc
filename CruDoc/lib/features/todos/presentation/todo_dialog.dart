@@ -194,7 +194,6 @@ class _TodoDialogState extends ConsumerState<_TodoDialog> {
       subtitle: due == null ? null : 'Due ${todoWhen(due, now)}',
       leading: const CruIconTile(
         icon: TodoIcons.check,
-        tone: CruTileTone.accent,
       ),
       submitLabel: e == null ? 'Add task' : 'Save changes',
       onSubmit: () => _save(people),

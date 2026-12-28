@@ -330,7 +330,7 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
       ),
       child: Row(
         children: [
-          CruIconTile(icon: icon, tone: CruTileTone.neutral),
+          CruIconTile(icon: icon),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(
@@ -379,10 +379,7 @@ class _ShareDialogState extends ConsumerState<_ShareDialog> {
         if (widget.report.sharedAt != null)
           'Last sent ${RadFormat.dateTime(widget.report.sharedAt!)} by ${widget.report.sharedVia}',
       ].join(' · '),
-      leading: const CruIconTile(
-        icon: RadIcons.share,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.share),
       width: CruSize.formDialog - 120,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

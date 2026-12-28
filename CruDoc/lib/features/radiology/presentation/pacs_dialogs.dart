@@ -194,10 +194,7 @@ class _PacsQueryDialogState extends ConsumerState<_PacsQueryDialog> {
       subtitle: server == null
           ? 'No PACS added yet'
           : '${server.name} · ${server.baseUrl}',
-      leading: const CruIconTile(
-        icon: RadIcons.server,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.server),
       width: CruSize.formDialog,
       body: Padding(
         padding: const EdgeInsets.symmetric(
@@ -465,10 +462,7 @@ class _PacsServersDialog extends ConsumerWidget {
         ref.watch(radPacsServersProvider).value ?? const <RadPacsServer>[];
     return DentalPanelDialog(
       title: 'PACS servers',
-      leading: const CruIconTile(
-        icon: RadIcons.server,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: RadIcons.server),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -486,10 +480,7 @@ class _PacsServersDialog extends ConsumerWidget {
               onTap: () => showRadPacsServerDialog(context, existing: s),
               child: Row(
                 children: [
-                  const CruIconTile(
-                    icon: RadIcons.server,
-                    tone: CruTileTone.neutral,
-                  ),
+                  const CruIconTile(icon: RadIcons.server),
                   const SizedBox(width: CruSpace.s12),
                   Expanded(
                     child: Column(
@@ -680,10 +671,7 @@ class _PacsServerDialogState extends ConsumerState<_PacsServerDialog> {
   Widget build(BuildContext context) {
     return CruFormDialog(
       title: widget.existing == null ? 'Add PACS' : 'Edit PACS',
-      leading: const CruIconTile(
-        icon: RadIcons.server,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.server),
       submitLabel: widget.existing == null ? 'Add PACS' : 'Save changes',
       onSubmit: _save,
       dirty: _dirty,
@@ -924,10 +912,7 @@ class _ReceiverDialogState extends ConsumerState<_ReceiverDialog> {
     return DentalPanelDialog(
       title: 'Receive from scanners',
       subtitle: 'Scanners and PACS "Send to CruDoc" (DICOM C-STORE)',
-      leading: const CruIconTile(
-        icon: RadIcons.cube,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: RadIcons.cube),
       body: s == null
           ? const SizedBox(height: 120)
           : Padding(

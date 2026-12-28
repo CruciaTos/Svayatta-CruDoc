@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,7 @@ import 'package:doctor_management_app/features/campaigns/data/services/campaign_
 import 'package:doctor_management_app/features/campaigns/data/services/campaign_tokens.dart';
 import 'package:doctor_management_app/features/campaigns/presentation/campaign_message_field.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/whatsapp_campaign_service.dart';
+import 'package:doctor_management_app/shared/widgets/keyboard_inset.dart';
 
 /// Touch-friendly Campaign composer bottom sheet modal.
 /// Fully respects CruColors day/evening (light/dark) theme.
@@ -38,14 +40,17 @@ class MobilePostCampaignSheet extends ConsumerStatefulWidget {
     CampaignCategory? initialCategory,
     VoidCallback? onCampaignPublished,
   }) {
-    return showModalBottomSheet<bool>(
+    // One instance: without a safe area the route rebuilds on every keyboard
+    // frame, and a fresh widget each time would rebuild the whole form.
+    final sheet = MobilePostCampaignSheet(
+      initialCategory: initialCategory,
+      onCampaignPublished: onCampaignPublished,
+    );
+    return showCruSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => MobilePostCampaignSheet(
-        initialCategory: initialCategory,
-        onCampaignPublished: onCampaignPublished,
-      ),
+      builder: (_) => sheet,
     );
   }
 
@@ -198,58 +203,58 @@ class _MobilePostCampaignSheetState
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final c = _c;
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.90,
-      ),
-      margin: EdgeInsets.only(bottom: bottomInset),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(CruRadius.card),
+    return KeyboardInset(
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.90,
         ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Drag Handle
-          Center(
-            child: Container(
-              width: CruSpace.s32 + CruSpace.s8,
-              height: CruSpace.s4,
-              margin: const EdgeInsets.only(
-                top: CruSpace.s12,
-                bottom: CruSpace.s8,
-              ),
-              decoration: BoxDecoration(
-                color: c.separator,
-                borderRadius: BorderRadius.circular(CruRadius.full),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(CruRadius.card),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Drag Handle
+            Center(
+              child: Container(
+                width: CruSpace.s32 + CruSpace.s8,
+                height: CruSpace.s4,
+                margin: const EdgeInsets.only(
+                  top: CruSpace.s12,
+                  bottom: CruSpace.s8,
+                ),
+                decoration: BoxDecoration(
+                  color: c.separator,
+                  borderRadius: BorderRadius.circular(CruRadius.full),
+                ),
               ),
             ),
-          ),
 
-          // Header
-          _buildSheetHeader(c),
-          const CruSeparator(),
+            // Header
+            _buildSheetHeader(c),
+            const CruSeparator(),
 
-          // Body Step
-          Flexible(
-            child: _isLoadingPatients
-                ? Padding(
-                    padding: const EdgeInsets.all(CruSpace.s32),
-                    child: Center(
-                      child: CircularProgressIndicator(color: c.accent),
-                    ),
-                  )
-                : _buildStepBody(c),
-          ),
+            // Body Step
+            Flexible(
+              child: _isLoadingPatients
+                  ? Padding(
+                      padding: const EdgeInsets.all(CruSpace.s32),
+                      child: Center(
+                        child: CircularProgressIndicator(color: c.accent),
+                      ),
+                    )
+                  : _buildStepBody(c),
+            ),
 
-          // Footer Actions
-          _buildFooter(c),
-        ],
+            // Footer Actions
+            _buildFooter(c),
+          ],
+        ),
       ),
     );
   }

@@ -11,6 +11,7 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/services/callable_client.dart';
 import 'package:doctor_management_app/core/services/storage_sync_queue.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/features/patients/data/repo/digilocker_repository.dart';
@@ -171,7 +172,7 @@ Future<DigiLockerProfile?> _showDigiLockerSheet(
       ),
     );
   }
-  return showModalBottomSheet<DigiLockerProfile>(
+  return showCruSheet<DigiLockerProfile>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

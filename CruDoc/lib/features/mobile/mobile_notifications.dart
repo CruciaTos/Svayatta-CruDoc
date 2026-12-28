@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/shell/components/sync_status_line.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_icon.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
@@ -126,7 +127,7 @@ class _MobileNotificationsScreenState
                   icon: adviceIcon(a.kind),
                   tone: a.urgency == AdviceUrgency.now
                       ? MobileTone.amber
-                      : MobileTone.blue,
+                      : null,
                 ),
                 title: a.title,
                 titleStyle: _sentence,
@@ -408,6 +409,8 @@ class _MobileNotificationsScreenState
 
   void _openAttention(AttentionItem a) {
     switch (a.kind) {
+      case AttentionKind.failedUploads:
+        showSyncIssuesDialog(context);
       case AttentionKind.lowStock:
       case AttentionKind.expiring:
         openMobileDestination(
@@ -430,6 +433,7 @@ class _MobileNotificationsScreenState
   }
 
   static CruIconData _attentionIcon(AttentionKind k) => switch (k) {
+    AttentionKind.failedUploads => CruIcons.warning,
     AttentionKind.lowStock => CruIcons.box,
     AttentionKind.expiring => CruIcons.warning,
     AttentionKind.unpaid => CruIcons.rupee,
@@ -437,25 +441,25 @@ class _MobileNotificationsScreenState
     AttentionKind.overdueStudies => CruIcons.clock,
   };
 
-  static (CruIconData, MobileTone) _look(ActivityKind k) => switch (k) {
-    ActivityKind.patientAdded => (CruIcons.userPlus, MobileTone.blue),
-    ActivityKind.fileAdded => (CruIcons.fileText, MobileTone.violet),
+  static (CruIconData, MobileTone?) _look(ActivityKind k) => switch (k) {
+    ActivityKind.patientAdded => (CruIcons.userPlus, null),
+    ActivityKind.fileAdded => (CruIcons.fileText, null),
     ActivityKind.consultDone => (CruIcons.check, MobileTone.green),
-    ActivityKind.booked => (CruIcons.calendar, MobileTone.indigo),
-    ActivityKind.cancelled => (CruIcons.close, MobileTone.slate),
+    ActivityKind.booked => (CruIcons.calendar, null),
+    ActivityKind.cancelled => (CruIcons.close, null),
     ActivityKind.missed => (CruIcons.warning, MobileTone.amber),
     ActivityKind.homeVisitDone => (CruIcons.home, MobileTone.green),
-    ActivityKind.paid => (CruIcons.rupee, MobileTone.green),
+    ActivityKind.paid => (CruIcons.rupee, null),
     ActivityKind.expense => (CruIcons.wallet, MobileTone.slate),
     ActivityKind.unpaid => (CruIcons.rupee, MobileTone.amber),
-    ActivityKind.restocked => (CruIcons.box, MobileTone.sky),
-    ActivityKind.noteSaved => (CruIcons.mic, MobileTone.violet),
-    ActivityKind.memberJoined => (CruIcons.user, MobileTone.blue),
-    ActivityKind.radStudy => (CruIcons.scan, MobileTone.indigo),
+    ActivityKind.restocked => (CruIcons.box, null),
+    ActivityKind.noteSaved => (CruIcons.mic, null),
+    ActivityKind.memberJoined => (CruIcons.user, null),
+    ActivityKind.radStudy => (CruIcons.scan, null),
     ActivityKind.radSigned => (CruIcons.pen, MobileTone.green),
     ActivityKind.reminderFailed => (CruIcons.warning, MobileTone.amber),
-    ActivityKind.replied => (CruIcons.whatsapp, MobileTone.green),
-    ActivityKind.optedOut => (CruIcons.whatsapp, MobileTone.slate),
-    ActivityKind.optedIn => (CruIcons.whatsapp, MobileTone.teal),
+    ActivityKind.replied => (CruIcons.whatsapp, null),
+    ActivityKind.optedOut => (CruIcons.whatsapp, null),
+    ActivityKind.optedIn => (CruIcons.whatsapp, null),
   };
 }

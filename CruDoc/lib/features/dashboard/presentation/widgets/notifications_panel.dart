@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/shell/components/sync_status_line.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
@@ -189,7 +190,7 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
                   icon: CruIcons.clock,
                   tone: a.urgency == AdviceUrgency.now
                       ? CruTileTone.amber
-                      : CruTileTone.accent,
+                      : null,
                 ),
                 title: a.title,
                 subtitle: a.reason,
@@ -266,6 +267,9 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
                 title: a.title,
                 subtitle: a.detail,
                 onTap: switch (a.kind) {
+                  AttentionKind.failedUploads => () => showSyncIssuesDialog(
+                    context,
+                  ),
                   AttentionKind.lowStock ||
                   AttentionKind.expiring => () => _go(DesktopTab.inventory),
                   AttentionKind.overdueStudies => () => _go(
@@ -474,6 +478,7 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
   }
 
   static CruIconData _attentionIcon(AttentionKind k) => switch (k) {
+    AttentionKind.failedUploads => CruIcons.warning,
     AttentionKind.lowStock => CruIcons.box,
     AttentionKind.expiring => CruIcons.warning,
     AttentionKind.unpaid => CruIcons.rupee,
@@ -483,26 +488,26 @@ class _NotificationsPanelState extends ConsumerState<_NotificationsPanel> {
 
   /// Icon and tile tint per kind: green is done, amber is waiting or
   /// needs a look, teal is stock and files; the rest stay neutral.
-  static (CruIconData, CruTileTone) _look(ActivityKind k) => switch (k) {
-    ActivityKind.patientAdded => (CruIcons.userPlus, CruTileTone.neutral),
-    ActivityKind.fileAdded => (CruIcons.fileText, CruTileTone.teal),
+  static (CruIconData, CruTileTone?) _look(ActivityKind k) => switch (k) {
+    ActivityKind.patientAdded => (CruIcons.userPlus, null),
+    ActivityKind.fileAdded => (CruIcons.fileText, null),
     ActivityKind.consultDone => (CruIcons.check, CruTileTone.green),
-    ActivityKind.booked => (CruIcons.calendar, CruTileTone.neutral),
-    ActivityKind.cancelled => (CruIcons.close, CruTileTone.neutral),
+    ActivityKind.booked => (CruIcons.calendar, null),
+    ActivityKind.cancelled => (CruIcons.close, null),
     ActivityKind.missed => (CruIcons.warning, CruTileTone.amber),
     ActivityKind.homeVisitDone => (CruIcons.home, CruTileTone.green),
-    ActivityKind.paid => (CruIcons.rupee, CruTileTone.green),
+    ActivityKind.paid => (CruIcons.rupee, null),
     ActivityKind.expense => (CruIcons.wallet, CruTileTone.neutral),
     ActivityKind.unpaid => (CruIcons.rupee, CruTileTone.amber),
-    ActivityKind.restocked => (CruIcons.box, CruTileTone.teal),
-    ActivityKind.noteSaved => (CruIcons.mic, CruTileTone.neutral),
-    ActivityKind.memberJoined => (CruIcons.user, CruTileTone.neutral),
-    ActivityKind.radStudy => (CruIcons.scan, CruTileTone.neutral),
+    ActivityKind.restocked => (CruIcons.box, null),
+    ActivityKind.noteSaved => (CruIcons.mic, null),
+    ActivityKind.memberJoined => (CruIcons.user, null),
+    ActivityKind.radStudy => (CruIcons.scan, null),
     ActivityKind.radSigned => (CruIcons.pen, CruTileTone.green),
     ActivityKind.reminderFailed => (CruIcons.warning, CruTileTone.amber),
-    ActivityKind.replied => (CruIcons.whatsapp, CruTileTone.neutral),
-    ActivityKind.optedOut => (CruIcons.whatsapp, CruTileTone.neutral),
-    ActivityKind.optedIn => (CruIcons.whatsapp, CruTileTone.neutral),
+    ActivityKind.replied => (CruIcons.whatsapp, null),
+    ActivityKind.optedOut => (CruIcons.whatsapp, null),
+    ActivityKind.optedIn => (CruIcons.whatsapp, null),
   };
 }
 

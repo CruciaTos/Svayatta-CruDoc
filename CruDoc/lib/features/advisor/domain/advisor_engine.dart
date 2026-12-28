@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/advisor/domain/learned_durations.
 import 'package:doctor_management_app/features/advisor/domain/reschedule_planner.dart';
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/dental/domain/untreated.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/domain/call_order.dart';
 import 'package:intl/intl.dart';
@@ -195,6 +196,12 @@ class _Advisor {
       if (v.status == VisitStatus.completed) v.patientId: v.scheduledStart,
   };
 
+  /// Who each patient last saw.
+  late final Map<String, String> lastDoctor = {
+    for (final v in visits)
+      if (v.status == VisitStatus.completed) v.patientId: v.attendingDoctorUid,
+  };
+
   /// Overdue follow-ups and due recalls with nothing booked, newest first.
   late final Map<String, _Due> overdue = () {
     final found = <(String, DateTime, String)>[];
@@ -232,12 +239,19 @@ class _Advisor {
       if (!upcoming.contains(f.patientId)) f.patientId: f,
   };
 
-  /// Agreed treatment with nothing booked, one per patient.
-  late final Map<String, AdvisorFact> agreed = {
-    for (final f in s.acceptedTreatments)
-      if (!upcoming.contains(f.patientId) &&
-          (f.date == null || _dayOf(f.date!).isBefore(_plus(today, -3))))
-        f.patientId: f,
+  /// Untreated work from the last year, the most serious first.
+  late final Map<String, UntreatedPatient> undone = {
+    for (final u in s.untreated)
+      if (u.recent case final recent? when _active(u.patientId))
+        u.patientId: recent,
+  };
+
+  /// Agreed or suggested treatment with nothing booked.
+  late final Map<String, UntreatedPatient> agreed = {
+    for (final u in undone.values)
+      if (u.planned case final planned?
+          when u.nextVisit == null && !upcoming.contains(u.patientId))
+        u.patientId: planned,
   };
 
   /// Multi-sitting treatment that went quiet, one per patient.
@@ -261,9 +275,11 @@ class _Advisor {
             label: v.treatmentType!.trim(),
             date: v.scheduledStart,
           ),
+      // One logged sitting finishes a filling, but not a root canal.
       for (final a in s.acceptedTreatments)
         for (final p in s.completedProcedures)
-          if (p.patientId == a.patientId &&
+          if (_multiSitting.hasMatch(a.label) &&
+              p.patientId == a.patientId &&
               p.date != null &&
               p.label.trim().toLowerCase() == a.label.trim().toLowerCase())
             AdvisorFact(patientId: a.patientId, label: a.label, date: p.date),
@@ -312,6 +328,7 @@ class _Advisor {
     _noPhone();
     _followUpOverdue();
     _treatmentNotBooked();
+    _findingNoPlan();
     _stalledPackage();
     final expiring = _packageExpiring();
     _requestsWaiting();
@@ -320,6 +337,8 @@ class _Advisor {
     _remindersOff();
     _oftenMissedSlot();
     _treatmentStopped();
+    _homePainUp();
+    _homeExerciseStopped();
     _referralSilent();
     _painNotImproving();
     _packageUsedUp();

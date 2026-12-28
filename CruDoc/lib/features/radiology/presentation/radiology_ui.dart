@@ -288,7 +288,7 @@ class RadNotConnected extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ToneTile(icon: icon, tone: TileTone.tests, size: 32),
+          ToneTile(icon: icon, size: 32),
           const SizedBox(width: CruSpace.s10),
           Expanded(
             child: Column(

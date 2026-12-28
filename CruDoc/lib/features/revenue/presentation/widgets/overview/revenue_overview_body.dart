@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/revenue/presentation/online_payments_entries.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
@@ -37,7 +38,7 @@ class RevenueOverviewBody extends ConsumerWidget {
 
     void openEntry(RevenueEntry entry) {
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
+        CruPageRoute<void>(
           builder: (_) => TransactionDetailsPage(entry: entry),
         ),
       );

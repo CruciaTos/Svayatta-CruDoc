@@ -24,7 +24,8 @@ copy .env.example .env   # then set SARVAM_API_KEY
 | `STT_ENGINE` | `sarvam` | `whisper` switches back to local Whisper (below) |
 | `SARVAM_API_KEY` | — | Required for `sarvam` |
 | `SARVAM_STT_MODEL` | `saaras:v4` | |
-| `SARVAM_LANGUAGE` | `en-IN` | `hi-IN`, `mr-IN`, … or `unknown` to auto-detect |
+| `SARVAM_LANGUAGE` | `en-IN` | For dictation: `hi-IN`, `mr-IN`, … or `unknown` to auto-detect |
+| `SARVAM_COMMAND_LANGUAGE` | `unknown` | For spoken commands: any language, or a mix |
 
 With Sarvam, the GPU and the Whisper model download (steps 1 and 3) aren't needed, but the venv is
 (it still runs `/intent`). Failed Sarvam calls are printed in the server log (status and error

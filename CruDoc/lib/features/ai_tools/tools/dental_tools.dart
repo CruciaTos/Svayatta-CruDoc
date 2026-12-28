@@ -548,7 +548,7 @@ List<AiTool> dentalTools() => [
       // A completed procedure shows on the tooth chart, as in the app.
       final chartIds = <String>[];
       final t = DentalChart.treatmentForProcedure(cat.code, cat.name);
-      if (t != null && tooth != null) {
+      if (t != null && !t.isOrtho && tooth != null) {
         final entry = ToothChartEntryModel(
           id: _uuid.v4(),
           doctorId: doctorId,

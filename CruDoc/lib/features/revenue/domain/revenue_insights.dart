@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/data/models/revenue_entry.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_builder.dart';
 import 'package:doctor_management_app/features/revenue/domain/revenue_models.dart';
+import 'package:doctor_management_app/features/revenue/domain/revenue_tags.dart';
 
 /// Pure figures behind the phone Revenue "Insights" cards. Every function
 /// returns null (or an empty list) when the data cannot support an honest
@@ -12,20 +15,119 @@ abstract final class RevenueInsights {
   // Collection rate
   // ---------------------------------------------------------------------
 
-  /// Billed (non-cancelled invoices dated in [span]) against [collected].
+  /// How much of the bills dated in [span] has been paid so far.
+  ///
+  /// Only money received on those same bills counts. Everything collected in
+  /// the period also holds payments with no bill and payments on older
+  /// bills, so dividing that by the billed amount can pass 100%.
   static CollectionRate? collectionRate(
     Iterable<InvoiceModel> invoices,
     DateSpan span,
-    double collected,
   ) {
     var billed = 0.0;
+    var received = 0.0;
     for (final i in invoices) {
-      if (i.isCancelled || !span.contains(i.date)) continue;
-      billed += i.amount;
+      if (i.isCancelled || i.amount <= 0 || !span.contains(i.date)) continue;
+      final (paid, refunded) = _paidOn(i);
+      billed += i.amount - refunded;
+      received += paid - refunded;
     }
     if (billed <= 0) return null;
-    return CollectionRate(billed: billed, collected: collected);
+    return CollectionRate(billed: billed, received: received);
   }
+
+  /// Rupees paid on [invoice] and given back since; neither is ever more
+  /// than the bill. Bills from before a paid figure was stored count in full
+  /// once Paid. A refund comes off the bill too: it is not owed again.
+  static (double paid, double refunded) _paidOn(InvoiceModel invoice) {
+    final bill = invoice.bill;
+    final paid = bill.paidPaise > 0
+        ? math.min(bill.paidPaise / 100.0, invoice.amount)
+        : (invoice.isPaid ? invoice.amount : 0.0);
+    return (paid, math.min(bill.refundedPaise / 100.0, paid));
+  }
+
+  // ---------------------------------------------------------------------
+  // Shape of the period
+  // ---------------------------------------------------------------------
+
+  /// Collections adding up day by day (month by month on Year), beside the
+  /// whole of the last period. Null on Today, which has one day.
+  static RunningTotal? runningTotal(
+    List<RevenueEntry> entries,
+    PeriodWindow w,
+  ) {
+    final before = previousFull(w);
+    if (before == null) return null;
+    final year = w.period == RevenuePeriod.year;
+    int at(DateTime t, DateSpan s) => year
+        ? t.month - 1
+        : RevenueBuilder.daysBetween(s.start, t);
+    int length(DateSpan s) =>
+        year ? 12 : RevenueBuilder.daysBetween(s.start, s.end);
+
+    // [span] is what counts, measured from the start of [whole].
+    List<double> add(DateSpan span, DateSpan whole, int n) {
+      final out = List<double>.filled(n, 0);
+      for (final e in incomeIn(entries, span)) {
+        out[at(RevenueBuilder.when(e), whole)] += e.amount;
+      }
+      for (var i = 1; i < n; i++) {
+        out[i] += out[i - 1];
+      }
+      return out;
+    }
+
+    final last = add(before, before, length(before));
+    return RunningTotal(
+      current: add(w.toDate, w.full, at(w.today, w.full) + 1),
+      previous: last.last <= 0 ? null : last,
+      dates: [
+        for (var i = 0; i < length(w.full); i++)
+          year
+              ? DateTime(w.full.start.year, i + 1)
+              : RevenueBuilder.addDays(w.full.start, i),
+      ],
+      slots: math.max(length(w.full), length(before)),
+      previousLabel: switch (w.period) {
+        RevenuePeriod.week => 'last week',
+        RevenuePeriod.year => 'last year',
+        _ => 'last month',
+      },
+    );
+  }
+
+  /// Money in on each weekday over [span], Monday first. Null until two
+  /// different weekdays have some: one alone says nothing.
+  static List<double>? byWeekday(List<RevenueEntry> entries, DateSpan span) {
+    final out = List<double>.filled(7, 0);
+    for (final e in incomeIn(entries, span)) {
+      out[RevenueBuilder.when(e).weekday - 1] += e.amount;
+    }
+    return out.where((v) => v > 0).length < 2 ? null : out;
+  }
+
+  // ---------------------------------------------------------------------
+  // Payments
+  // ---------------------------------------------------------------------
+
+  /// Money in over [span], newest first.
+  static List<RevenueEntry> incomeIn(
+    List<RevenueEntry> entries,
+    DateSpan span,
+  ) => [
+    for (final e in RevenueBuilder.inSpan(entries, span))
+      if (e.kind == TransactionKind.income) e,
+  ];
+
+  /// Money in over [span] with no payment method saved, newest first.
+  static List<RevenueEntry> withoutMode(
+    List<RevenueEntry> entries,
+    DateSpan span,
+  ) => [
+    for (final e in incomeIn(entries, span))
+      if (PaymentMode.fromValue(e.paymentMode) == null) e,
+  ];
 
   // ---------------------------------------------------------------------
   // Projection
@@ -144,6 +246,7 @@ abstract final class RevenueInsights {
             name: names[e.key]!,
             amount: e.value,
             share: e.value / keyedTotal,
+            patientId: e.key.startsWith('id:') ? e.key.substring(3) : null,
           ),
     ];
     if (top.isEmpty) return null;
@@ -284,16 +387,57 @@ abstract final class RevenueInsights {
   }
 }
 
-class CollectionRate {
-  const CollectionRate({required this.billed, required this.collected});
+/// See [RevenueInsights.runningTotal].
+class RunningTotal {
+  const RunningTotal({
+    required this.current,
+    required this.previous,
+    required this.dates,
+    required this.slots,
+    required this.previousLabel,
+  });
 
+  /// Up to today.
+  final List<double> current;
+
+  /// The whole last period; null when nothing came in then.
+  final List<double>? previous;
+
+  /// The day (or month) of each point of this period.
+  final List<DateTime> dates;
+
+  /// Points along the bottom: the longer of the two periods.
+  final int slots;
+
+  /// "last month".
+  final String previousLabel;
+
+  /// The most either line reaches.
+  double get high => math.max(
+    current.isEmpty ? 0.0 : current.last,
+    previous == null ? 0.0 : previous!.last,
+  );
+}
+
+class CollectionRate {
+  const CollectionRate({required this.billed, required this.received});
+
+  /// Net of refunds, like [received].
   final double billed;
-  final double collected;
+
+  /// Paid so far on the bills in [billed].
+  final double received;
+
+  double get due => (billed - received).clamp(0.0, billed).toDouble();
+
+  /// Nothing worth a rupee is left to pay.
+  bool get settled => due < 0.5;
 
   /// 0 to 1, for the ring.
-  double get fraction => (collected / billed).clamp(0.0, 1.0);
+  double get fraction => (received / billed).clamp(0.0, 1.0).toDouble();
 
-  int get percent => (collected / billed * 100).round();
+  /// Rounded down, so 100% means every bill is paid.
+  int get percent => settled ? 100 : (fraction * 100).floor().clamp(0, 99);
 }
 
 class Projection {
@@ -326,6 +470,7 @@ class PayerShare {
     required this.name,
     required this.amount,
     required this.share,
+    this.patientId,
   });
 
   final String name;
@@ -333,6 +478,9 @@ class PayerShare {
 
   /// 0 to 1 of the period's collections from known payers.
   final double share;
+
+  /// Null when the payment names a payer but no patient record.
+  final String? patientId;
 }
 
 class PayerSummary {

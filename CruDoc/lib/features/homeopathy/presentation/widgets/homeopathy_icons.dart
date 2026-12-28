@@ -28,7 +28,10 @@ abstract final class HomeopathyIcons {
   static const person = CruIconData.glyph(PhosphorIconsRegular.user);
 
   /// H. Dreams & sleep.
-  static const moon = CruIconData.glyph(PhosphorIconsRegular.moon);
+  static const moon = CruIconData.glyph(
+    PhosphorIconsRegular.moon,
+    subject: TileTone.body, // sleep
+  );
 
   /// Childhood history; Children questionnaire.
   static const child = CruIconData.glyph(PhosphorIconsRegular.smiley);

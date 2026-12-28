@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/abdm/data/abdm_api.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_flow_dialog.dart';
@@ -134,7 +135,7 @@ Future<void> _addAbha(BuildContext context, Patient p) async {
     );
     if (openExisting == true && context.mounted) {
       Navigator.of(context).push(
-        MaterialPageRoute(
+        CruPageRoute(
           builder: (_) =>
               PatientDetailsScreen(patientId: res.existingPatientId!),
         ),
@@ -148,11 +149,13 @@ Future<void> _addAbha(BuildContext context, Patient p) async {
   final nameDiffers =
       abhaName.isNotEmpty &&
       abhaName.toLowerCase() != p.fullName.trim().toLowerCase();
+  final cruDob = p.knownDateOfBirth;
   final dobDiffers =
       abhaDob != null &&
-      (abhaDob.year != p.dateOfBirth.year ||
-          abhaDob.month != p.dateOfBirth.month ||
-          abhaDob.day != p.dateOfBirth.day);
+      cruDob != null &&
+      (abhaDob.year != cruDob.year ||
+          abhaDob.month != cruDob.month ||
+          abhaDob.day != cruDob.day);
 
   var overwriteDemographics = false;
   if (nameDiffers || dobDiffers) {
@@ -193,7 +196,7 @@ Future<void> _addAbha(BuildContext context, Patient p) async {
                   const SizedBox(height: CruSpace.s4),
                   Text(p.fullName.trim(), style: CruType.text),
                   Text(
-                    fmt.format(p.dateOfBirth),
+                    cruDob == null ? 'Not known' : fmt.format(cruDob),
                     style: CruType.caption.tint(dCtx.cru.label2),
                   ),
                 ],
@@ -228,6 +231,8 @@ Future<void> _addAbha(BuildContext context, Patient p) async {
       'abhaAddress': res.profile.abhaAddress,
       'abhaVerifiedAt': DateTime.now(),
     };
+    // A date the record lacks is filled in without asking.
+    if (cruDob == null && abhaDob != null) updates['dateOfBirth'] = abhaDob;
     if (overwriteDemographics) {
       if (nameDiffers) {
         final parts = abhaName.split(RegExp(r'\s+'));

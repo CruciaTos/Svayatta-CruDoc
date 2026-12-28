@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -71,7 +72,7 @@ Future<PickedContact?> pickContactToInvite(
   }
   if (!context.mounted) return null;
   return Navigator.of(context).push<PickedContact>(
-    MaterialPageRoute(
+    CruPageRoute(
       fullscreenDialog: true,
       builder: (_) => ContactInvitePicker(clinicId: clinicId),
     ),

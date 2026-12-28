@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
 import 'package:doctor_management_app/features/homeopathy/data/repertory/repertory_registry.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_form_helpers.dart';
@@ -16,7 +17,7 @@ Future<List<String>?> showRepertorySuggestSheet(
   required List<String> patientNames,
   required Set<String> alreadyAdded,
 }) {
-  return showModalBottomSheet<List<String>>(
+  return showCruSheet<List<String>>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

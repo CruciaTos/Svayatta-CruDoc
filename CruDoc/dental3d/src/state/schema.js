@@ -19,7 +19,13 @@
  * @property {number} inflammation        0..1 gum redness/swelling next to this tooth
  * @property {number} calculus            0..1 tartar near the gum line
  * @property {number} boneLoss            mm of bone lost below the normal crest
+ * @property {number} pocket              mm, deepest space between gum and tooth in the gum chart (0 = none measured)
+ * @property {number} bleeding            0..1 share of the measured points that bleed
+ * @property {boolean} pus                pus seen at a pocket
+ * @property {number} loose               0..3 how loose the tooth is
+ * @property {number} furcation           0..4 bone loss between the roots
  * @property {Array<{type:string, surfaces?:string[]}>} conditions   ids from CONDITIONS; surfaces from SURFACES
+ * @property {{condition:string|null, surfaces:string[]}|null} chart   what the app's tooth chart says about it, in the app's own words
  */
 
 /**
@@ -28,6 +34,7 @@
  * @property {string} type                id from TREATMENTS
  * @property {number[]} teeth             FDI numbers ([] for arch-wide: scaling, whitening, braces)
  * @property {('upper'|'lower')[]} [arches]  for arch-wide treatments
+ * @property {string} [site]              for the soft parts and jaw joints: id from MOUTH_PARTS (data/mouth.js)
  * @property {string[]} [surfaces]        for fillings
  * @property {string} [material]          key of MATERIALS
  * @property {'planned'|'inProgress'|'completed'} status
@@ -38,8 +45,9 @@
 /**
  * @typedef {Object} Snapshot
  * @property {1} schema
- * @property {{baseShade:string, archWidth:number, archDepth:number}} profile   arch multipliers (1 = average)
+ * @property {{baseShade:string, archWidth:number, archDepth:number}} profile   arch multipliers (1 = average); gumExam = date of the gum chart shown
  * @property {Object<string, Partial<ToothState>>} teeth   keyed by FDI number
+ * @property {Object<string, string[]>} mouth   what was found in the soft parts and jaw joints: MOUTH_PARTS id -> MOUTH_ISSUES ids
  * @property {Treatment[]} treatments
  * @property {Array<{id:number, label:string, date?:string, note?:string}>} visits
  * @property {number} currentVisit        0 = today (before any treatment) … visits.length = final result
@@ -48,13 +56,14 @@
 export const defaultToothState = () => ({
   present: true, status: 'normal', statusColor: null, shade: null, stain: 0,
   shift: { md: 0, bl: 0, v: 0 }, rotate: { tip: 0, torque: 0, spin: 0 }, scale: { w: 1, h: 1 },
-  wear: 0, chip: 0, recession: 0, inflammation: 0, calculus: 0, boneLoss: 0, conditions: [],
+  wear: 0, chip: 0, recession: 0, inflammation: 0, calculus: 0, boneLoss: 0,
+  pocket: 0, bleeding: 0, pus: false, loose: 0, furcation: 0, conditions: [], chart: null,
 });
 
 export const defaultSnapshot = () => ({
   schema: 1,
   profile: { baseShade: 'A2', archWidth: 1, archDepth: 1 },
-  teeth: {}, treatments: [], visits: [], currentVisit: 0,
+  teeth: {}, mouth: {}, treatments: [], visits: [], currentVisit: 0,
 });
 
 export const ALL_FDI = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28, 48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];

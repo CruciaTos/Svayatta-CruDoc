@@ -1,4 +1,5 @@
 import 'package:doctor_management_app/core/services/row_undo.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
@@ -39,7 +40,7 @@ abstract final class InventoryActions {
     // does not have.
     if (ScanCapture.hasCamera) return _scanBillOnPhone(context, ref);
     final imagePicker = ImagePicker();
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await showCruSheet<ImageSource>(
       context: context,
       backgroundColor: context.cru.surface,
       shape: const RoundedRectangleBorder(
@@ -89,10 +90,7 @@ abstract final class InventoryActions {
                     ),
                     leading: Semantics(
                       label: 'Camera',
-                      child: const ToneTile(
-                        icon: InventoryIcons.camera,
-                        tone: TileTone.story,
-                      ),
+                      child: const ToneTile(icon: InventoryIcons.camera),
                     ),
                     title: Text(
                       'Take a photo',
@@ -116,8 +114,7 @@ abstract final class InventoryActions {
                   leading: Semantics(
                     label: 'Gallery',
                     child: const ToneTile(
-                      icon: CruIcons.box,
-                      tone: TileTone.range,
+                      icon: CruIconData.glyph(PhosphorIconsRegular.image),
                     ),
                   ),
                   title: Text(
@@ -237,7 +234,7 @@ abstract final class InventoryActions {
   /// The existing item details screen (Enter).
   static Future<void> openDetails(BuildContext context, MedicineModel m) =>
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
+        CruPageRoute<void>(
           builder: (_) => MedicineDetailScreen(medicine: m),
         ),
       );

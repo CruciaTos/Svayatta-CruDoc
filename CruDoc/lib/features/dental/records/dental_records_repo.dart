@@ -1,5 +1,6 @@
 import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -28,6 +29,11 @@ abstract final class RecKind {
   static const checklist = 'checklist';
   static const meta = 'meta';
 
+  /// What the 3D view found on the tongue, cheeks, lips, palate and jaw
+  /// joints `{visitId, findings: {partId: [issueId]}}` (patientId = patient,
+  /// one per visit, updated in place, holding everything known by then).
+  static const mouthExam = 'mouthExam';
+
   /// Oral medicine history (one per patient, updated in place).
   static const omHistory = 'omHistory';
 
@@ -48,6 +54,16 @@ abstract final class RecKind {
 
   /// Prosthodontic lab cases (patientId = patient).
   static const labCase = 'labCase';
+
+  /// Untreated work someone closed by hand `{keys: [UntreatedItem.key],
+  /// outcome: watching|elsewhere|notInterested, until?}` (patientId =
+  /// patient, one per closing).
+  static const untreatedClosed = 'untreatedClosed';
+
+  /// What the patient said about a cloud AI seeing their X-rays `{use, agreed,
+  /// guardian, version, text, askedBy}` (patientId = patient, one per answer;
+  /// the newest counts).
+  static const aiConsent = 'aiConsent';
 
   /// Orthodontic photo series (patientId = patient).
   static const photoSet = 'photoSet';
@@ -93,6 +109,11 @@ abstract final class RecKind {
   /// Physiotherapy home exercise program (patientId = patient).
   static const physioHep = 'physioHep';
 
+  /// What the patient marked on their exercise page, as they reported it
+  /// `{stopAt, days: {yyyy-MM-dd: {done, pain, feel}}}` (patientId = patient,
+  /// one per patient, updated in place).
+  static const physioHomeReport = 'physioHomeReport';
+
   /// One physiotherapy goal with a target date
   /// `{text, target, status, note}` (patientId = patient).
   static const physioGoal = 'physioGoal';
@@ -107,6 +128,17 @@ abstract final class RecKind {
   /// confirmedAt}` (patientId = patient, one per patient, updated in place).
   /// Cancer, steroids and fever are answered in `physioScreening`.
   static const physioHealth = 'physioHealth';
+
+  /// The health questions a dentist asked, the same shape as `physioHealth`
+  /// with every answer in `answers` (patientId = patient, one per patient,
+  /// updated in place). Apart from `physioHealth`, so asking one does not
+  /// make a dental patient a physio patient.
+  static const dentalHealth = 'dentalHealth';
+
+  /// Health questions sent to the patient's own page, and what they sent back
+  /// `{askedAt, at, answers: {itemId: bool}, medicines, allergies}`
+  /// (patientId = patient, one per patient, updated in place).
+  static const healthForm = 'healthForm';
 
   /// Physiotherapy first assessment, one per problem the patient came with
   /// `{problem, places, onset, since, feels, timing, worse, better, past,
@@ -598,6 +630,7 @@ abstract final class RecIcons {
   // Kept drawn: no Phosphor match.
   static const endo = CruIconData(
     'M8 3.5h8M9 3.5c0 5 1 10 3 17 2-7 3-12 3-17M12 6v10',
+    subject: TileTone.treatment,
   );
 
   /// Consent: a page with a signature.
@@ -607,7 +640,16 @@ abstract final class RecIcons {
   static const recall = CruIconData.glyph(PhosphorIconsRegular.bell);
 
   /// Pain: a pulse line.
-  static const pain = CruIconData.glyph(PhosphorIconsRegular.pulse);
+  static const pain = CruIconData.glyph(
+    PhosphorIconsRegular.pulse,
+    subject: TileTone.attention,
+  );
+
+  /// Sedation: sleep.
+  static const sedation = CruIconData.glyph(
+    PhosphorIconsRegular.moon,
+    subject: TileTone.treatment,
+  );
 
   /// Behaviour: a face.
   static const frankl = CruIconData.glyph(PhosphorIconsRegular.smiley);
@@ -619,6 +661,7 @@ abstract final class RecIcons {
   // Kept drawn: no Phosphor match.
   static const srp = CruIconData(
     'M4.5 19.5l9.5-9.5M14 10c-1-2-.5-4 1.3-5.2 1.6-1.1 3.7-.6 4.2 1',
+    subject: TileTone.treatment,
   );
 
   /// Photo series: a camera.

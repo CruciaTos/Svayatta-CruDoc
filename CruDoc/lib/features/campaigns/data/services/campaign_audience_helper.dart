@@ -64,6 +64,8 @@ class CampaignAudienceHelper {
 
         return activePatients.where((p) {
           final age = p.age;
+          // Unknown age matches only when the filter allows every age.
+          if (age == null) return minAge <= 0 && maxAge >= 150;
           return age >= minAge && age <= maxAge;
         }).toList();
 

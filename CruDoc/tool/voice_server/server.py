@@ -16,7 +16,8 @@ Settings come from the environment or tool/voice_server/.env:
     STT_ENGINE        sarvam (default) | whisper
     SARVAM_API_KEY    required for sarvam
     SARVAM_STT_MODEL  default saaras:v4
-    SARVAM_LANGUAGE   default en-IN; "unknown" to auto-detect
+    SARVAM_LANGUAGE   dictation; default en-IN, "unknown" to auto-detect
+    SARVAM_COMMAND_LANGUAGE  spoken commands; default unknown (any language)
 
 To run by hand:
     .venv\\Scripts\\python server.py
@@ -25,6 +26,7 @@ POST /transcribe   body: 16 kHz mono PCM16 little-endian
                    header X-Hints: URL-encoded patient names, comma separated
                    header X-Model: fast | short | accurate (default; Whisper only)
                    header X-Mode: dictation for a consultation
+                   header X-Style: translit | translate (Sarvam only)
                    header X-Context: the end of the dictation so far (Whisper only)
                    -> {"text": "...", "ms": 123}
 POST /intent       body: {"text": "...", "options": [{"id": "...", "phrases": [...]}]}
@@ -82,6 +84,7 @@ SARVAM_WS = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 SARVAM_KEY = os.environ.get("SARVAM_API_KEY", "").strip()
 SARVAM_MODEL = os.environ.get("SARVAM_STT_MODEL", "saaras:v4").strip()
 SARVAM_LANGUAGE = os.environ.get("SARVAM_LANGUAGE", "en-IN").strip()
+SARVAM_COMMAND_LANGUAGE = os.environ.get("SARVAM_COMMAND_LANGUAGE", "unknown").strip()
 if ENGINE == "sarvam" and not SARVAM_KEY:
     sys.exit("SARVAM_API_KEY is not set: add it to tool/voice_server/.env")
 
@@ -259,8 +262,23 @@ def _multipart(fields: dict, wav: bytes) -> tuple:
     return out, f"multipart/form-data; boundary={boundary}"
 
 
-def _sarvam(pcm: bytes, hints: str, mode: str) -> str:
-    fields = {"model": SARVAM_MODEL, "language_code": SARVAM_LANGUAGE}
+def _speech(mode: str, style: str = "") -> dict:
+    """Language, and how to write it. Commands come in any language, with the
+    English words in English letters ("dashboard दिखाओ"): the app matches on
+    those. Dictation keeps its own setting. The doctor's chosen [style]
+    ("translit" or "translate") wins, in any language."""
+    if style in ("translit", "translate") and SARVAM_MODEL.startswith("saaras:v4"):
+        return {"language_code": "unknown", "mode": style}
+    if mode == "dictation":
+        return {"language_code": SARVAM_LANGUAGE}
+    fields = {"language_code": SARVAM_COMMAND_LANGUAGE}
+    if SARVAM_MODEL.startswith("saaras:v4"):
+        fields["mode"] = "codemix"
+    return fields
+
+
+def _sarvam(pcm: bytes, hints: str, mode: str, style: str = "") -> str:
+    fields = {"model": SARVAM_MODEL, **_speech(mode, style)}
     terms = _keyterms(hints, mode)
     if terms and SARVAM_MODEL.startswith("saaras:v4"):
         fields["keyterms"] = json.dumps(terms)
@@ -309,13 +327,14 @@ def _prompt(hints: str, mode: str, context: str) -> str:
 
 
 def transcribe(
-    pcm: bytes, hints: str, which: str, mode: str = "", context: str = ""
+    pcm: bytes, hints: str, which: str, mode: str = "", context: str = "",
+    style: str = "",
 ) -> str:
     audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
     if audio.size == 0 or float(np.sqrt(np.mean(audio * audio))) < SILENCE_RMS:
         return ""
     if ENGINE == "sarvam":
-        return _sarvam(pcm, hints, mode)
+        return _sarvam(pcm, hints, mode, style)
     which = which if which in models else "accurate"
     prompt = _prompt(hints, mode, context)
     with locks[which]:
@@ -347,9 +366,12 @@ async def _relay(client):
     except Exception:
         return
     hints, mode = cfg.get("hints", ""), cfg.get("mode", "")
+    speech = _speech(mode, cfg.get("style", ""))
+    if speech["language_code"] == "unknown":
+        speech["language_code"] = "auto"
     query = {
         "model": SARVAM_MODEL,
-        "language_code": "auto" if SARVAM_LANGUAGE == "unknown" else SARVAM_LANGUAGE,
+        **speech,
         # The app decides when an utterance starts and ends (talk key,
         # pauses), so Sarvam's own VAD stays off.
         "endpointing": "manual",
@@ -486,7 +508,8 @@ class Handler(BaseHTTPRequestHandler):
         mode = self.headers.get("X-Mode", "")
         context = unquote(self.headers.get("X-Context", ""))
         t0 = time.perf_counter()
-        text = transcribe(pcm, hints, which, mode, context) if pcm else ""
+        style = self.headers.get("X-Style", "")
+        text = transcribe(pcm, hints, which, mode, context, style) if pcm else ""
         ms = int((time.perf_counter() - t0) * 1000)
         if DEBUG:
             audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_screen.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_snapshot.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
@@ -26,6 +27,7 @@ import 'package:doctor_management_app/features/radiology/dicom/dicom_file.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/stage_page.dart';
 
 /// The CBCT 3D viewer: Axial, 3D, Coronal and Sagittal panels with linked
 /// crosshairs (the web page in `assets/cbct_viewer/`, built from
@@ -47,6 +49,9 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
   String? _token;
   String? _error;
   bool _started = false;
+
+  /// The 3D page waits for the screen to arrive: starting it holds the app up.
+  late final Future<bool> _arrived;
   bool _opening = false;
   bool _shown = false;
   CbctStatus _status = const CbctStatus.missing();
@@ -160,7 +165,11 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
       final reduced = MediaQuery.disableAnimationsOf(context);
       final badge = await _badge(study, dir);
       final fit = await _fitParams(study);
-      if (!mounted) return;
+      await _arrived;
+      if (!mounted) {
+        CbctServer.instance.revoke(opened.token);
+        return;
+      }
       setState(() {
         _token = opened.token;
         _packDir = dir;
@@ -233,7 +242,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
     setState(() => _web = null);
     final theme = Theme.of(context);
     final refused = await Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<String>(
+      StageRoute<String>(
         builder: (_) => Theme(
           data: theme,
           child: Dental3dScreen(
@@ -366,6 +375,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
     }
     if (!_started) {
       _started = true;
+      _arrived = screenArrived(context);
       unawaited(_load());
     }
     final error = _error;
@@ -495,7 +505,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
                     onPressed: study == null
                         ? null
                         : () => Navigator.of(context).pushReplacement(
-                            MaterialPageRoute<void>(
+                            CruPageRoute<void>(
                               builder: (_) => Theme(
                                 data: Theme.of(context),
                                 child: RadViewerScreen(

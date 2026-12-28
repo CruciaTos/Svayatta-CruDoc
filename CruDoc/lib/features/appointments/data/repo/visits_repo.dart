@@ -23,7 +23,6 @@ import 'package:doctor_management_app/features/messaging/data/repo/messaging_rep
 import 'package:doctor_management_app/core/services/maps_key.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
-import 'package:doctor_management_app/core/services/api_gateway.dart';
 
 /// Standard fee recorded when an appointment ([VisitType.clinic]) is
 /// marked [VisitStatus.completed] — see [VisitRepository.updateStatus].
@@ -767,6 +766,13 @@ class VisitRepository {
 
   static final Map<String, Future<void>> _statusChains = {};
 
+  static final _finished = StreamController<Visit>.broadcast();
+
+  /// Every visit finished on this device and left unpaid, however it was
+  /// finished (a screen, voice or Curo). The one place what follows a finish
+  /// hangs from: CollectDueWatcher asks for the money and sets the reminders.
+  static Stream<Visit> get finishedUnpaid => _finished.stream;
+
   Future<void> _applyStatus(String visitId, VisitStatus status) async {
     final before = await _localService.getVisit(visitId);
 
@@ -776,7 +782,12 @@ class VisitRepository {
     if (status != VisitStatus.completed) return;
     if (before == null) return;
     if (before.isPaid) return;
-    // Manual by default: the clinic records what it was actually paid.
+    // Manual by default: the clinic records what it was actually paid. With
+    // automatic money a clinic visit is booked below; a home one stays due.
+    if (before.status != VisitStatus.completed &&
+        (!autoMoneyTracking || before.visitType == VisitType.home)) {
+      _finished.add(before);
+    }
     if (!autoMoneyTracking) return;
 
     if (before.visitType == VisitType.clinic) {
@@ -1374,7 +1385,7 @@ class VisitRepository {
     final trimmed = address.trim();
     late final Map<String, dynamic> body;
     final apiKey = await MapsKey.load();
-    if (apiKey.isEmpty && !ApiGateway.enabled) {
+    if (apiKey.isEmpty) {
       throw const GeocodingException('No Google Maps key is set up.');
     }
     final uri = Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
@@ -1384,7 +1395,7 @@ class VisitRepository {
 
     final http.Response response;
     try {
-      response = await ApiGateway.get(uri);
+      response = await http.get(uri);
     } catch (_) {
       throw const GeocodingException(
         'Could not reach the geocoding service. Check your connection '

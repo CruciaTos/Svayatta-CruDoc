@@ -17,7 +17,6 @@ import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/files/presentation/widgets/note_editing.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
-import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'package:doctor_management_app/features/scan/data/ocr/ocr_engine_factory.dart';
 import 'package:doctor_management_app/features/scan/data/ocr/ocr_models.dart';
 import 'package:doctor_management_app/features/scan/data/sarvam/sarvam_scan_reader.dart';
@@ -196,17 +195,10 @@ class ScanPatientHint {
 /// patients apart. What the record doesn't say is left out.
 String scanCandidateDetail(PatientCandidate candidate) {
   final p = candidate.patient;
-  final born = p.dateOfBirth;
-  // Quick-added patients are given 1 January, thirty years back.
-  final quick =
-      p.notes.contains('Added quickly') &&
-      born.month == 1 &&
-      born.day == 1 &&
-      born.year == p.createdAt.year - 30;
   final gender = p.gender.trim();
   final digits = p.phone.replaceAll(RegExp(r'\D'), '');
   final facts = [
-    if (!quick && !dobIsPlaceholder(p) && p.age > 0) '${p.age} yrs',
+    if ((p.age ?? 0) > 0) '${p.age} yrs',
     if (gender.isNotEmpty && gender.toLowerCase() != 'unknown') gender,
     if (digits.length >= 4) '••••${digits.substring(digits.length - 4)}',
   ];

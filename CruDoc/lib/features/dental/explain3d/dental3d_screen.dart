@@ -7,13 +7,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/services/low_end_mode.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
+import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
+import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
+import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
+import 'package:doctor_management_app/features/dental/explain3d/dental3d_records.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_server.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_snapshot.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/tooth_detail_view.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/chart_session_providers.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
+import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
+import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/stage_page.dart';
 
 /// Interactive 3D dental view (the web app in `assets/dental3d/`).
 /// Embedded directly in cards or used inside [Dental3dScreen].
@@ -29,6 +45,12 @@ class Dental3dView extends ConsumerStatefulWidget {
     this.selectedFdi,
     this.fitRequest,
     this.onFitRefused,
+    this.frame,
+    this.onPageMessage,
+    this.onReadyChanged,
+    this.settled,
+    this.onShown,
+    this.start = true,
   });
 
   final String patientId;
@@ -46,6 +68,29 @@ class Dental3dView extends ConsumerStatefulWidget {
   /// when they do not make a mouth.
   final Map<String, dynamic>? fitRequest;
   final ValueChanged<String>? onFitRefused;
+
+  /// What the page needs to know about the screen around it (setFrame).
+  final Map<String, Object>? frame;
+
+  /// What the full-screen page asks the app to do.
+  final void Function(String type, Map<dynamic, dynamic> payload)?
+  onPageMessage;
+
+  /// Whether the page is up and draws its own controls.
+  final ValueChanged<bool>? onReadyChanged;
+
+  /// Waited for before the chart is read again, so the page is not shown a
+  /// change half saved.
+  final Future<void> Function()? settled;
+
+  /// Whether this patient's own chart is on the page's screen (or the reason
+  /// it cannot be). With this, the host covers the wait, so the view shows no
+  /// progress of its own.
+  final ValueChanged<bool>? onShown;
+
+  /// False while the screen is still arriving: the chart is read, but the 3D
+  /// page, which holds the app up as it starts, waits.
+  final bool start;
 
   @override
   ConsumerState<Dental3dView> createState() => _Dental3dViewState();
@@ -96,7 +141,25 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     if (widget.selectedFdi != oldWidget.selectedFdi) {
       _selectToothInWeb(widget.selectedFdi);
     }
+    if (!mapEquals(widget.frame, oldWidget.frame)) _sendFrame();
   }
+
+  void _sendFrame() {
+    final frame = widget.frame;
+    if (!_ready || frame == null) return;
+    unawaited(
+      _callWeb('window.App3DBridge.setFrame(frame);', {'frame': frame}),
+    );
+  }
+
+  void _setReady(bool ready) {
+    _ready = ready;
+    widget.onReadyChanged?.call(ready);
+    if (!ready) widget.onShown?.call(false);
+  }
+
+  /// Sends the page the records as they are now.
+  void refresh() => _scheduleRefresh();
 
   /// Another patient: save the old one's view, drop the page and start over.
   void _restart(String oldPatientId) {
@@ -122,8 +185,11 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
   void _sendTheme() {
     if (!_ready) return;
     final c = context.cru;
-    String hex(Color v) =>
-        '#${(v.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    String hex(Color v) {
+      final solid = Color.alphaBlend(v, c.surface);
+      return '#${(solid.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    }
+
     unawaited(
       _callWeb('window.App3DBridge.setTheme(theme);', {
         'theme': {
@@ -132,8 +198,14 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
           'panel': hex(c.surface),
           'inset': hex(c.inset),
           'line': hex(c.track),
+          'sel': hex(c.segmentSelected),
+          'accent': hex(c.accent),
+          'accentText': hex(c.accentText),
+          'tint': hex(c.accentTint),
           'bad': hex(c.amberText),
+          'mid': hex(c.amberText),
           'ok': hex(c.greenText),
+          'stop': hex(c.redText),
           'top': hex(c.inset),
           'bottom': hex(Color.lerp(c.inset, c.track, 0.6)!),
         },
@@ -163,11 +235,23 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     }
   }
 
-  /// The chart (and plan, when shown) as the page's snapshot, plus the saved view.
+  RecKey get _perioKey => (patientId: widget.patientId, kind: RecKind.perio);
+
+  RecKey get _mouthKey =>
+      (patientId: widget.patientId, kind: RecKind.mouthExam);
+
+  /// The newest exam of [key] from before [cutoff] (null: the newest of all).
+  Future<DentalRecord?> _exam(RecKey key, DateTime? cutoff) async {
+    final exams = await ref.read(patientRecordsProvider(key).future);
+    return exams
+        .where((e) => cutoff == null || e.recordedAt.isBefore(cutoff))
+        .firstOrNull;
+  }
+
+  /// The chart (and plan, when shown) as the page's snapshot, plus the saved
+  /// view. The chart is as the visit loaded in Charting shows it.
   Future<Map<String, dynamic>> _buildSnapshot() async {
-    final entries = await ref.read(
-      patientToothChartProvider(widget.patientId).future,
-    );
+    await ref.read(patientToothChartProvider(widget.patientId).future);
     var plan = const <TreatmentPlanLineItemModel>[];
     if (widget.showPlan) {
       try {
@@ -177,6 +261,16 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       } on Object {
         // The chart alone is still worth showing.
       }
+    }
+    final timeline = ref.read(chartTimelineProvider(widget.patientId));
+    final loaded = ref.read(chartSessionProvider(widget.patientId));
+    final session = timeline.isSession(loaded) ? loaded : null;
+    DentalRecord? perio, mouth;
+    try {
+      perio = await _exam(_perioKey, timeline.cutoff(session));
+      mouth = await _exam(_mouthKey, timeline.cutoff(session));
+    } on Object {
+      // The chart alone is still worth showing.
     }
     var saved = _pendingPersist != null
         ? jsonEncode(_pendingPersist)
@@ -191,7 +285,14 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       }
     }
     _savedJson = saved;
-    return buildDental3dSnapshot(entries, plan: plan, savedJson: saved);
+    return buildDental3dSnapshot(
+      timeline.visibleAt(session),
+      latest: timeline.latestAt(session),
+      plan: plan,
+      savedJson: saved,
+      perioExam: perio,
+      mouthExam: mouth,
+    );
   }
 
   /// Chart or plan changed (layer switch, a finding added): feed the page the
@@ -199,6 +300,8 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
   Future<void> _updateSnapshot() async {
     final patientId = widget.patientId;
     try {
+      await widget.settled?.call();
+      if (!mounted) return;
       final snapshot = await _buildSnapshot();
       if (!mounted || patientId != widget.patientId) return;
       _snapshot = snapshot;
@@ -249,6 +352,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       debugPrint('[dental3d] open failed: $e');
       if (mounted && patientId == widget.patientId) {
         setState(() => _error = 'The 3D view could not be opened.');
+        widget.onShown?.call(true);
       }
     }
   }
@@ -275,6 +379,29 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       await _callWeb('window.App3DBridge.applyStateSnapshot(snapshot);', {
         'snapshot': snapshot,
       });
+    }
+    if (widget.onShown case final shown? when mounted) {
+      // The page's own loader goes at once: the stage is still in front. Then
+      // two quick frames in a row mean the chart is drawn, not still on its
+      // way (or a second at most).
+      await _callWeb('''
+const loader = document.querySelector('.overlay.gone');
+if (loader) loader.style.display = 'none';
+await new Promise((done) => {
+  const began = performance.now();
+  let last = began, quick = -1;
+  const frame = () => {
+    const now = performance.now();
+    quick = now - last < 60 ? quick + 1 : 0;
+    last = now;
+    if (quick >= 2 || now - began > 1000) done();
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+});
+''', const {});
+      if (!mounted) return;
+      shown(true);
     }
     final request = widget.fitRequest;
     final web = _web;
@@ -307,8 +434,9 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
         : const {};
     switch (msg['type']) {
       case 'READY':
-        _ready = true;
+        _setReady(true);
         _sendTheme();
+        _sendFrame();
         unawaited(_startPage());
         if (widget.selectedFdi != null) {
           _selectToothInWeb(widget.selectedFdi);
@@ -326,6 +454,18 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
         final payload = msg['payload'];
         final fdi = payload is Map ? (payload['fdi'] as num?)?.toInt() : null;
         if (fdi != null) widget.onToothTapped?.call(fdi);
+      case 'BACK' ||
+          'SESSIONS' ||
+          'OPEN_TOOTH' ||
+          'CHART_TOOTH' ||
+          'CHART_MOUTH' ||
+          'PLAN_ADD' ||
+          'PLAN_REMOVE':
+        final payload = msg['payload'];
+        widget.onPageMessage?.call(
+          '${msg['type']}',
+          payload is Map ? payload : const {},
+        );
       case 'STATE_UPDATED':
         final payload = msg['payload'];
         if (payload is Map && payload['persist'] != null) {
@@ -347,9 +487,22 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       _started = true;
       unawaited(_load());
     }
-    // A finding added or a plan item changed elsewhere: update the page in place.
+    // A finding, visit, plan item, perio or mouth exam changed, or another visit was
+    // loaded: update in place.
     ref.listen(
-      patientToothChartProvider(widget.patientId),
+      chartTimelineProvider(widget.patientId),
+      (previous, next) => _scheduleRefresh(),
+    );
+    ref.listen(
+      chartSessionProvider(widget.patientId),
+      (previous, next) => _scheduleRefresh(),
+    );
+    ref.listen(
+      patientRecordsProvider(_perioKey),
+      (previous, next) => _scheduleRefresh(),
+    );
+    ref.listen(
+      patientRecordsProvider(_mouthKey),
       (previous, next) => _scheduleRefresh(),
     );
     if (widget.showPlan) {
@@ -363,7 +516,8 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
     if (error != null) {
       return Center(child: Text(error, style: CruType.callout.tint(c.label2)));
     }
-    if (url == null) {
+    if (url == null || !widget.start) {
+      if (widget.onShown != null) return const SizedBox.expand();
       return Center(
         child: SizedBox(
           width: 240,
@@ -396,11 +550,11 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       // A phone can drop the page's process under memory pressure (216k
       // triangles): reload, and the READY packet feeds it the snapshot again.
       onWebContentProcessDidTerminate: (controller) {
-        _ready = false;
+        _setReady(false);
         controller.reload();
       },
       onRenderProcessGone: (controller, detail) {
-        _ready = false;
+        _setReady(false);
         controller.reload();
       },
       // Keep drags and the wheel inside the viewer instead of scrolling.
@@ -422,106 +576,530 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
   }
 }
 
-/// "Show the patient": the patient's teeth as an interactive 3D model (the
-/// web page in `assets/dental3d/`) in a full-screen WebView, served over
-/// loopback. [peekBuilder], when given, shows the picked tooth and the way
-/// into it under the model (the card's picked-tooth panel).
-class Dental3dScreen extends StatefulWidget {
+/// How long the card takes to grow into the full screen.
+const _growTime = Duration(milliseconds: 500);
+
+/// The same curve as the physio 3D body.
+const _growCurve = Cubic(0.32, 0.72, 0, 1);
+
+/// The bar over the 3D teeth on a PC or tablet.
+const double _barHeight = 52;
+
+/// The page's own phone layout starts at the same sizes (its stylesheet).
+bool _phoneStage(Size size) => size.width <= 820 || size.height <= 500;
+
+/// "Today, 25 Dec", or the date of an older visit; with the time when that
+/// day has more than one.
+String _visitLabel(Visit v, List<Visit> all, DateTime now) {
+  final d = v.scheduledStart;
+  final text = DateUtils.isSameDay(d, now)
+      ? 'Today, ${DateFormat('d MMM').format(d)}'
+      : DateFormat(d.year == now.year ? 'EEE d MMM' : 'd MMM yyyy').format(d);
+  final several =
+      all.where((o) => DateUtils.isSameDay(o.scheduledStart, d)).length > 1;
+  return several ? '$text, ${DateFormat('h:mm a').format(d)}' : text;
+}
+
+const _latestLabel = 'Latest chart';
+
+/// Opens the full-screen 3D teeth and returns once it has gone from the
+/// screen. On a phone the empty stage fades in and the teeth appear on it. On
+/// a computer or tablet, with [cardKey], that card grows into it and goes back
+/// into itself.
+Future<void> openDental3d(
+  BuildContext context, {
+  required Patient patient,
+  GlobalKey? cardKey,
+}) async {
+  final theme = Theme.of(context);
+  final box = cardKey?.currentContext?.findRenderObject() as RenderBox?;
+  final grows =
+      box != null && box.hasSize && !_phoneStage(MediaQuery.sizeOf(context));
+  final page = Theme(
+    data: theme,
+    child: Dental3dScreen(
+      patientId: patient.id,
+      patientName: patient.fullName,
+      patient: patient,
+      cardKey: grows ? cardKey : null,
+    ),
+  );
+  final TransitionRoute<void> route = grows
+      ? _Dental3dGrowRoute(time: CruMotion.of(context, _growTime), page: page)
+      : StageRoute<void>(builder: (_) => page);
+  unawaited(Navigator.of(context).push(route));
+  await route.completed;
+}
+
+/// The patient's page stays behind until the card has grown over it.
+class _Dental3dGrowRoute extends ModalRoute<void> with PacedRoute<void> {
+  _Dental3dGrowRoute({required this.time, required this.page});
+
+  final Duration time;
+  final Widget page;
+
+  @override
+  bool get opaque => true;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Duration get transitionDuration => time;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => page;
+}
+
+/// The patient's teeth as an interactive 3D model (the web page in
+/// `assets/dental3d/`) on the whole screen, served over loopback. The dentist
+/// charts what is wrong and plans the work there; every change saves at once.
+class Dental3dScreen extends ConsumerStatefulWidget {
   const Dental3dScreen({
     super.key,
     required this.patientId,
     this.patientName,
+    this.patient,
     this.showPlan = true,
-    this.peekBuilder,
-    this.onToothTapped,
     this.fitRequest,
+    this.cardKey,
   });
 
   final String patientId;
   final String? patientName;
+
+  /// For the tooth's full record; without it the page cannot open one.
+  final Patient? patient;
   final bool showPlan;
 
   /// See [Dental3dView.fitRequest]. When refused, the screen closes and
   /// returns the reason (a String).
   final Map<String, dynamic>? fitRequest;
 
-  /// A tap (not a drag) on a tooth: the host opens that tooth's form.
-  final ValueChanged<int>? onToothTapped;
-  final Widget Function(int fdi)? peekBuilder;
+  /// The card this screen grows out of.
+  final GlobalKey? cardKey;
 
   @override
-  State<Dental3dScreen> createState() => _Dental3dScreenState();
+  ConsumerState<Dental3dScreen> createState() => _Dental3dScreenState();
 }
 
-class _Dental3dScreenState extends State<Dental3dScreen> {
-  int? _selected;
+class _Dental3dScreenState extends ConsumerState<Dental3dScreen> {
+  final _view = GlobalKey<_Dental3dViewState>();
+  late final _records = Dental3dRecords(
+    repo: ref.read(dentalRepositoryProvider),
+    records: ref.read(dentalRecordsRepoProvider),
+    doctorId: ref.read(dentalDoctorIdProvider),
+    patientId: widget.patientId,
+  );
+  bool _shown3d = false;
+  bool _picking = false;
+  bool _toothOpen = false;
+
+  /// 0 in the card, 1 in the full screen.
+  Animation<double> _grow = kAlwaysCompleteAnimation;
+  Animation<double>? _route;
+  Rect? _from, _shown;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context)?.animation;
+    if (widget.cardKey == null || route == null || route == _route) return;
+    _route = route;
+    if (_grow case final CurvedAnimation g) g.dispose();
+    _grow = CurvedAnimation(
+      parent: route,
+      curve: _growCurve,
+      reverseCurve: _growCurve.flipped,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (_grow case final CurvedAnimation g) g.dispose();
+    super.dispose();
+  }
+
+  void _onPageMessage(String type, Map<dynamic, dynamic> payload) {
+    switch (type) {
+      case 'BACK':
+        unawaited(Navigator.of(context).maybePop());
+      case 'SESSIONS':
+        unawaited(_pickOnPhone());
+      case 'OPEN_TOOTH':
+        unawaited(_openTooth((payload['fdi'] as num?)?.toInt()));
+      default:
+        unawaited(_edit(type, payload));
+    }
+  }
+
+  Future<void> _openTooth(int? fdi) async {
+    final patient = widget.patient;
+    if (patient == null ||
+        fdi == null ||
+        !DentalChart.isValid('$fdi') ||
+        _toothOpen) {
+      return;
+    }
+    _toothOpen = true;
+    await showToothDetail(context, patient: patient, tooth: '$fdi');
+    _toothOpen = false;
+  }
+
+  Future<void> _edit(String type, Map<dynamic, dynamic> payload) async {
+    if (!ref.read(clinicCanProvider(ClinicPermission.clinicalEdit))) return;
+    final id = widget.patientId;
+    try {
+      await _records.apply(
+        type,
+        payload,
+        visit: chartWriteVisit(ref, id),
+        visits:
+            ref.read(patientSummaryProvider(id)).value?.visits ??
+            const <Visit>[],
+        numbering: ref.read(toothNumberingProvider).value ?? ToothNumbering.fdi,
+        messenger: ScaffoldMessenger.maybeOf(context),
+      );
+    } on Object catch (e) {
+      debugPrint('[dental3d] save failed: $e');
+      if (mounted) {
+        recToast(context, 'Could not save. Try again.');
+        // The page already shows the change: put the truth back.
+        _view.currentState?.refresh();
+      }
+    } finally {
+      if (mounted) refreshDentalPatient(ref, id);
+    }
+  }
+
+  void _load(String? visitId) =>
+      ref.read(chartSessionProvider(widget.patientId).notifier).state = visitId;
+
+  Future<void> _pickOnPhone() async {
+    if (_picking) return;
+    _picking = true;
+    final timeline = ref.read(chartTimelineProvider(widget.patientId));
+    final current = timeline
+        .sessionOf(ref.read(chartSessionProvider(widget.patientId)))
+        ?.id;
+    final now = DateTime.now();
+    final picked = await showCruSheet<({String? id})>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: context.cru.surface,
+      builder: (ctx) {
+        Widget tile(String? id, String label) => ListTile(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CruRadius.control),
+          ),
+          title: Text(label, style: CruType.text.w600.tint(ctx.cru.label)),
+          trailing: id == current
+              ? CruIcon(CruIcons.check, size: 18, color: ctx.cru.accentText)
+              : null,
+          onTap: () => Navigator.pop(ctx, (id: id)),
+        );
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.6,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(
+                CruSpace.s8,
+                0,
+                CruSpace.s8,
+                CruSpace.s16,
+              ),
+              children: [
+                tile(null, _latestLabel),
+                for (final v in timeline.sessions.reversed)
+                  tile(v.id, _visitLabel(v, timeline.sessions, now)),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    _picking = false;
+    if (picked != null && mounted) _load(picked.id);
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final name = widget.patientName?.trim() ?? '';
-    final peek = _selected;
-    final peekBuilder = widget.peekBuilder;
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                CruSpace.s8,
-                CruSpace.s4,
-                CruSpace.s16,
-                CruSpace.s4,
-              ),
-              child: Row(
-                children: [
-                  CruIconButton(
-                    icon: CruIcons.chevronLeft,
-                    semanticLabel: 'Back',
-                    tooltip: 'Back',
-                    onPressed: () => Navigator.of(context).maybePop(),
+    final id = widget.patientId;
+    final timeline = ref.watch(chartTimelineProvider(id));
+    final loaded = timeline.sessionOf(ref.watch(chartSessionProvider(id)));
+    final canEdit = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
+    final write = chartWriteVisit(ref, id);
+    final now = DateTime.now();
+    final phone = _phoneStage(MediaQuery.sizeOf(context));
+    final pad = MediaQuery.paddingOf(context);
+
+    Widget view(BuildContext context, bool start) => Dental3dView(
+      key: _view,
+      patientId: id,
+      patientName: widget.patientName,
+      showPlan: widget.showPlan,
+      fitRequest: widget.fitRequest,
+      onFitRefused: (reason) => Navigator.of(context).pop(reason),
+      frame: {
+        'own': phone,
+        'top': phone ? pad.top : 0,
+        'bottom': phone ? pad.bottom : 0,
+        'edit': canEdit,
+        'title': write == null
+            ? 'Tooth chart'
+            : _visitLabel(write, timeline.sessions, now),
+        'choose': phone && timeline.sessions.isNotEmpty,
+        'lite': LowEndMode.enabled.value,
+      },
+      onPageMessage: _onPageMessage,
+      onShown: (shown) {
+        if (mounted && shown != _shown3d) setState(() => _shown3d = shown);
+      },
+      start: start,
+      settled: () => _records.idle,
+    );
+    final stage = StagePage(
+      ready: _shown3d,
+      label: 'Preparing 3D view',
+      // On a phone the page draws the way back, once it is there.
+      back: phone ? _back(context) : null,
+      // A card takes the view with it as it shrinks.
+      closes: widget.cardKey == null,
+      builder: view,
+    );
+
+    final Widget screen;
+    if (phone) {
+      screen = Scaffold(
+        backgroundColor: c.inset,
+        // The page keeps its size when the keyboard opens.
+        resizeToAvoidBottomInset: false,
+        body: stage,
+      );
+    } else {
+      final name = widget.patientName?.trim() ?? '';
+      screen = Scaffold(
+        backgroundColor: c.canvas,
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: _barHeight,
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    left: CruSpace.s8,
+                    right: CruSpace.s16,
                   ),
-                  const SizedBox(width: CruSpace.s8),
-                  Expanded(
-                    child: Text(
-                      name.isEmpty ? '3D view' : '3D view · $name',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: CruType.headline.tint(c.label),
+                  child: Row(
+                    children: [
+                      _back(context),
+                      const SizedBox(width: CruSpace.s8),
+                      Expanded(
+                        child: Text(
+                          name.isEmpty ? '3D teeth' : '3D teeth · $name',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CruType.headline.tint(c.label),
+                        ),
+                      ),
+                      if (timeline.sessions.isNotEmpty)
+                        _VisitMenu(
+                          visits: timeline.sessions,
+                          selected: loaded,
+                          now: now,
+                          onSelected: _load,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(child: stage),
+            ],
+          ),
+        ),
+      );
+    }
+    return widget.cardKey == null ? screen : _growing(context, screen);
+  }
+
+  Widget _back(BuildContext context) => CruIconButton(
+    icon: CruIcons.chevronLeft,
+    semanticLabel: 'Back',
+    tooltip: 'Back',
+    onPressed: () => Navigator.of(context).maybePop(),
+  );
+
+  /// The card's box grows from where it is to the whole screen. The screen
+  /// inside has its final size from the start, so the 3D page is not resized
+  /// on the way; it moves with the box's corner and fades in.
+  Widget _growing(BuildContext context, Widget screen) {
+    final c = context.cru;
+    return Material(
+      type: MaterialType.transparency,
+      child: LayoutBuilder(
+        builder: (context, space) => AnimatedBuilder(
+          animation: _grow,
+          child: screen,
+          builder: (context, child) {
+            final stage = Offset.zero & space.biggest;
+            final k = _grow.value;
+            if (k < 1) _findCard();
+            final from = _from ?? stage, shown = _shown ?? stage;
+            final corner = Offset.lerp(from.topLeft, stage.topLeft, k)!;
+            final box = Rect.lerp(shown, stage, k)!;
+            final shape = RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(CruRadius.card * (1 - k)),
+            );
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fromRect(
+                  rect: box,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(color: c.surface, shape: shape),
+                    child: ClipPath(
+                      clipper: ShapeBorderClipper(shape: shape),
+                      clipBehavior: k < 1 ? Clip.antiAlias : Clip.none,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned.fromRect(
+                            rect: (corner - box.topLeft) & stage.size,
+                            child: IgnorePointer(
+                              ignoring: k < 1,
+                              child: Opacity(
+                                opacity: (k / 0.6).clamp(0.0, 1.0),
+                                child: child,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Dental3dView(
-                patientId: widget.patientId,
-                patientName: widget.patientName,
-                showPlan: widget.showPlan,
-                compact: false,
-                fitRequest: widget.fitRequest,
-                onFitRefused: (reason) => Navigator.of(context).pop(reason),
-                selectedFdi: _selected,
-                onToothTapped: widget.onToothTapped,
-                onToothSelected: peekBuilder == null
-                    ? null
-                    : (fdi) => setState(() => _selected = fdi),
-              ),
-            ),
-            if (peekBuilder != null && peek != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  CruSpace.s16,
-                  CruSpace.s8,
-                  CruSpace.s16,
-                  CruSpace.s8,
                 ),
-                child: peekBuilder(peek),
-              ),
-          ],
+              ],
+            );
+          },
         ),
+      ),
+    );
+  }
+
+  /// Where the card is now, and how much of it the page behind shows.
+  void _findCard() {
+    final at = widget.cardKey?.currentContext;
+    final box = at?.findRenderObject() as RenderBox?;
+    final space =
+        Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+    if (at == null ||
+        box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        space == null) {
+      return;
+    }
+    Rect rect(RenderBox b) => MatrixUtils.transformRect(
+      b.getTransformTo(space),
+      Offset.zero & b.size,
+    );
+    final from = rect(box);
+    final page =
+        Scrollable.maybeOf(at)?.context.findRenderObject() as RenderBox?;
+    final seen = page != null && page.hasSize
+        ? from.intersect(rect(page))
+        : from;
+    _from = from;
+    _shown = seen.isEmpty ? from : seen;
+  }
+}
+
+/// Which visit's chart is shown, in the bar on a PC or tablet.
+class _VisitMenu extends StatelessWidget {
+  const _VisitMenu({
+    required this.visits,
+    required this.selected,
+    required this.now,
+    required this.onSelected,
+  });
+
+  final List<Visit> visits;
+
+  /// Null shows the latest chart.
+  final Visit? selected;
+  final DateTime now;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final chosen = selected;
+    final label = chosen == null
+        ? _latestLabel
+        : _visitLabel(chosen, visits, now);
+    Widget item(String? id, String text) => MenuItemButton(
+      style: ButtonStyle(
+        overlayColor: WidgetStatePropertyAll(c.hoverFill),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: CruSpace.s14, vertical: CruSpace.s8),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CruRadius.keycap),
+          ),
+        ),
+      ),
+      onPressed: () => onSelected(id),
+      trailingIcon: id == chosen?.id
+          ? CruIcon(CruIcons.check, size: 16, color: c.accentText)
+          : null,
+      child: Text(text, style: CruType.text.w600.tint(c.label)),
+    );
+    return MenuAnchor(
+      // The 3D page is a web view: taps on it do not reach Flutter's menu.
+      consumeOutsideTap: true,
+      alignmentOffset: const Offset(0, CruSpace.s6),
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(c.surface),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        maximumSize: const WidgetStatePropertyAll(Size(320, 420)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(CruSpace.s6)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CruRadius.control),
+            side: BorderSide(color: c.cardBorder),
+          ),
+        ),
+      ),
+      menuChildren: [
+        item(null, _latestLabel),
+        for (final v in visits.reversed)
+          item(v.id, _visitLabel(v, visits, now)),
+      ],
+      builder: (context, menu, _) => CruCapsuleButton(
+        label: label,
+        semanticLabel: 'Visit: $label. Change visit',
+        icon: CruIcons.chevronDown,
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
       ),
     );
   }

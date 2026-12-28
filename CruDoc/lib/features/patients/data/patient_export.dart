@@ -42,7 +42,7 @@ List<List<String>> patientExportRows(List<Patient> patients) {
         p.lastName,
         p.phone,
         p.gender,
-        date.format(p.dateOfBirth),
+        p.knownDateOfBirth == null ? '' : date.format(p.dateOfBirth),
         p.email,
         p.address,
         p.diagnosis.join(', '),
@@ -60,8 +60,7 @@ Uint8List encodeRows(List<List<String>> rows, ExportFormat format) =>
 String exportFileName(DateTime now, ExportFormat format) =>
     'CruDoc patients ${DateFormat('yyyy-MM-dd').format(now)}.${format.extension}';
 
-bool get _isPhone =>
-    !kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS);
+bool get _isPhone => !kIsWeb && (io.Platform.isAndroid || io.Platform.isIOS);
 
 /// Hands a finished file to the person: the share sheet on a phone, a save
 /// dialog on a computer or the web. Returns false when they backed out.
@@ -78,7 +77,9 @@ Future<bool> deliverFile(String fileName, Uint8List bytes) async {
     final file = io.File('${dir.path}${io.Platform.pathSeparator}$fileName');
     await file.writeAsBytes(bytes, flush: true);
     await SharePlus.instance.share(
-      ShareParams(files: [XFile(file.path, mimeType: mime, name: fileName)]),
+      ShareParams(
+        files: [XFile(file.path, mimeType: mime, name: fileName)],
+      ),
     );
     return true;
   }

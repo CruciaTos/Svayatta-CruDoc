@@ -96,7 +96,7 @@ class _Row extends StatelessWidget {
       minHeight: 60,
       child: Row(
         children: [
-          CruIconTile(icon: icon, tone: CruTileTone.accent),
+          CruIconTile(icon: icon),
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: Column(

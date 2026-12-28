@@ -93,7 +93,7 @@ A finding adds its points; a test done and negative takes one away. A pattern is
 | Could fit | Where | Speaks for it (points) | Refer |
 |---|---|---|---|
 | Neck pain with nerve root irritation | Neck, Shoulder, Elbow, Forearm, Wrist or hand | Spurling's test (2); Cervical distraction test (2); nerve root signs (3); shooting or tingling (1); worse turning the neck (1) |  |
-| Mechanical neck pain | Neck | worse turning the neck (1); worse sitting (1); aching or stiff (1); long hours sitting (1); stiff neck rotation (1) |  |
+| Mechanical neck pain | Neck | worse turning the neck (1); worse sitting (1); aching or stiff (1); long hours sitting (1); stiff neck rotation (1); head carried forward on the photo (1) |  |
 | Rotator cuff related shoulder pain | Shoulder | Neer impingement test (2); Hawkins-Kennedy test (2); Empty can (Jobe) test (2); worse reaching up (1); worse lying on it (1) |  |
 | Rotator cuff tear | Shoulder | Drop arm test (3); External rotation lag sign (3); Lift-off test (2); Belly press test (2); Empty can (Jobe) test (1); age 60 or over (1); started suddenly or after an injury (1) | Consider an ultrasound or MRI, and a shoulder opinion. |
 | Frozen shoulder | Shoulder | little external rotation (3); little abduction (2); came on slowly (1); worse at night (1); age 40 to 65 (1); diabetes (1) |  |
@@ -104,11 +104,11 @@ A finding adds its points; a test done and negative takes one away. A pattern is
 | Bony injury of the elbow | Elbow | Elbow extension test (3); after an injury (2) | Get an X-ray before treating. |
 | Carpal tunnel syndrome | Wrist or hand, Forearm | Phalen's test (2); Tinel's sign (wrist) (2); Carpal compression test (2); tingling or numb (1); worse at night (1) |  |
 | De Quervain’s tendon pain | Wrist or hand, Forearm | Finkelstein test (3); worse gripping or lifting (1) |  |
-| Low back pain with nerve root irritation | Low back, Hip or buttock, Thigh, Lower leg, Heel or foot | Straight leg raise (SLR) (2); Crossed straight leg raise (3); Slump test (2); nerve root signs (3); shooting or tingling (1); worse coughing or sneezing (1); worse sitting or bending (1) |  |
+| Low back pain with nerve root irritation | Low back, Hip or buttock, Thigh, Lower leg, Heel or foot | Straight leg raise (SLR) (2); Crossed straight leg raise (3); Slump test (2); nerve root signs (3); shooting or tingling (1); worse coughing or sneezing (1); worse sitting or bending (1); leaning to one side on the photo (1) |  |
 | Narrowing of the lower spine (stenosis) | Low back, Hip or buttock, Thigh, Lower leg | age 60 or over (1); worse walking or standing (1); eased by sitting or bending (2); tingling or shooting (1) | If walking keeps getting shorter, ask for a spine opinion. |
-| Mechanical low back pain | Low back | worse bending or lifting (1); worse staying in one position (1); eased by moving or lying down (1); aching or stiff (1); Prone instability test (1) |  |
+| Mechanical low back pain | Low back | worse bending or lifting (1); worse staying in one position (1); eased by moving or lying down (1); aching or stiff (1); Prone instability test (1); hips not level on the photo (1) |  |
 | Inflammatory back pain | Low back, Hip or buttock, Upper back | stiff over 30 minutes in the morning (2); eased by moving (1); worse resting (1); came on slowly (1); over 3 months (1); age under 45 (1) | Ask for a rheumatology opinion. |
-| Sacroiliac joint pain | Low back, Hip or buttock | Sacroiliac compression test (2); Gaenslen's test (2); FABER (Patrick) test (1); worse on stairs or standing (1) |  |
+| Sacroiliac joint pain | Low back, Hip or buttock | Sacroiliac compression test (2); Gaenslen's test (2); FABER (Patrick) test (1); worse on stairs or standing (1); hips not level on the photo (1) |  |
 | Hip osteoarthritis | Hip or buttock, Thigh | little internal rotation (2); Hip scour (quadrant) test (2); Log roll test (1); age 50 or over (1); short stiffness after rest (1); worse walking or on stairs (1) |  |
 | Hip impingement or labral pain | Hip or buttock | FADIR (anterior hip impingement) (2); FABER (Patrick) test (1); sharp or catching (1); worse sitting or squatting (1); age under 50 (1) |  |
 | Pain at the side of the hip (gluteal tendons) | Hip or buttock, Thigh | Trendelenburg test (2); worse lying on it (2); worse on stairs or standing (1) |  |
@@ -117,11 +117,26 @@ A finding adds its points; a test done and negative takes one away. A pattern is
 | Inner side ligament injury of the knee | Knee | Valgus stress (knee) (3); after an injury (1); giving way (1) |  |
 | Outer side ligament injury of the knee | Knee | Varus stress (knee) (3); after an injury (1); giving way (1) |  |
 | Meniscal problem | Knee | McMurray test (2); Thessaly test (2); Apley's compression test (2); catching or locking (1); worse squatting (1) | If the knee is locked and will not straighten, refer now. |
-| Pain behind the kneecap (patellofemoral) | Knee | Clarke's sign (patellar grind) (2); worse on stairs or squatting (2); worse sitting long or running (1); age under 46 (1) |  |
-| Knee osteoarthritis | Knee | age 50 or over (1); short stiffness after rest (1); worse walking or on stairs (1); came on slowly (1); little knee bend (1) |  |
+| Pain behind the kneecap (patellofemoral) | Knee | Clarke's sign (patellar grind) (2); worse on stairs or squatting (2); worse sitting long or running (1); age under 46 (1); knee inwards on the photo (1) |  |
+| Knee osteoarthritis | Knee | age 50 or over (1); short stiffness after rest (1); worse walking or on stairs (1); came on slowly (1); little knee bend (1); knee outwards on the photo (1) |  |
 | Iliotibial band pain | Knee, Thigh | Noble compression test (2); Ober's test (1); worse running (1) |  |
 | Outer ankle sprain | Ankle, Heel or foot | Anterior drawer (ankle) (2); Talar tilt (2); started suddenly or after an injury (1); giving way (1) | If they cannot take four steps, get an X-ray first. |
 | High ankle sprain | Ankle, Lower leg | Fibular squeeze test (2); Kleiger external rotation test (2); started suddenly or after an injury (1) | Get an X-ray, and an opinion before loading it. |
 | Achilles tendon rupture | Lower leg, Ankle, Heel or foot | Thompson test (4); started suddenly or after an injury (1) | Refer today: it may need an operation or a boot. |
 | Plantar heel pain | Heel or foot | Windlass test (2); worst with the first steps (2); worse standing or walking (1) |  |
 | Stress fracture of the heel | Heel or foot | Calcaneal squeeze test (3); worse running or walking (1); osteoporosis (1) | Get it imaged before loading it. |
+
+## What a posture photo points out
+
+The physiotherapist checks every point before saving, and nothing is measured from a point that is only a guess. A photo shows how someone stood at that moment. In the table above it adds one point at most to a pattern, and not seeing something is never counted against one.
+
+| Measured | Photo | From | Pointed out |
+|---|---|---|---|
+| Head tilt | Front, back | the line between the ears | 4° or more |
+| Shoulder level | Front, back | the line between the shoulders | 3° or more |
+| Hip level | Front, back | the line between the hips | 3° or more |
+| Trunk lean | Front, back | the middle of the shoulders over the middle of the hips | 3° or more |
+| Knee line | Front, back | hip, knee and ankle | 6° or more |
+| Head forward angle | Side | the base of the neck (C7) to the ear, against level | below 46° |
+| Trunk forward or back | Side | the shoulder over the hip | 6° or more |
+| Knee from the side | Side | hip, knee and ankle, bending backwards | 6° or more |

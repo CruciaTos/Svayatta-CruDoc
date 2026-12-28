@@ -49,10 +49,7 @@ class AccountsEntry extends ConsumerWidget {
           padding: const EdgeInsets.all(CruSpace.s16),
           child: Row(
             children: [
-              const CruIconTile(
-                icon: CruIcons.wallet,
-                tone: CruTileTone.neutral,
-              ),
+              const CruIconTile(icon: CruIcons.wallet),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Text(title, style: CruType.headline.tint(c.label)),

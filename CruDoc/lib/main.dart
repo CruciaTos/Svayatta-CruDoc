@@ -1,4 +1,5 @@
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
@@ -25,6 +26,8 @@ import 'package:doctor_management_app/features/dental/dental_features.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
 import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_gate.dart';
+import 'package:doctor_management_app/core/services/auth_service.dart';
 import 'package:doctor_management_app/core/services/home_widget_channel.dart';
 import 'package:doctor_management_app/core/services/account_server_check.dart';
 import 'package:doctor_management_app/core/services/app_check_setup.dart';
@@ -50,8 +53,6 @@ import 'package:doctor_management_app/features/scribe/data/services/scribe_audio
 import 'package:doctor_management_app/features/scribe/presentation/consultation_scribe_launcher.dart';
 import 'package:doctor_management_app/core/theme/cru_theme.dart';
 import 'package:doctor_management_app/features/calendar_sync/calendar_sync_providers.dart';
-import 'package:doctor_management_app/core/ui/ios_style.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
 import 'package:doctor_management_app/features/voice/presentation/voice_overlay.dart';
 import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor_overlay.dart';
@@ -66,7 +67,8 @@ import 'package:doctor_management_app/features/files/lan/lan_startup.dart';
 import 'package:doctor_management_app/features/files/data/incoming_open_in.dart';
 import 'package:doctor_management_app/features/files/lan/offline_offer_queue.dart';
 import 'package:doctor_management_app/features/files/data/wifi_offers.dart';
-import 'package:doctor_management_app/features/files/presentation/incoming_card.dart' show markOfferHandled;
+import 'package:doctor_management_app/features/files/presentation/incoming_card.dart'
+    show markOfferHandled;
 
 const bool _useFirebaseEmulators = bool.fromEnvironment(
   'USE_FIREBASE_EMULATORS',
@@ -281,11 +283,7 @@ void _wireDoctorScopedStartup() {
       final migration = InitialFirestoreMigrationService.instance;
       if (await migration.hasWorkToDo()) {
         unawaited(
-          _migrateThenSync(
-            migration,
-            clinicId: access.clinicId,
-            uid: user.uid,
-          ),
+          _migrateThenSync(migration, clinicId: access.clinicId, uid: user.uid),
         );
       } else {
         // Not while the opening splash is still fading away: starting sync
@@ -508,7 +506,9 @@ void _followClinic({
       // A sign-in saved on this device is confirmed with the server, so a
       // deleted or suspended account doesn't keep working until its token
       // expires.
-      unawaited(AccountServerCheck.check(onSignedOut: _showForcedLogoutSnackBar));
+      unawaited(
+        AccountServerCheck.check(onSignedOut: _showForcedLogoutSnackBar),
+      );
 
       DeviceSessionService.instance.startSessionMonitoring(
         user.uid,
@@ -577,13 +577,17 @@ Future<void> _copyMemberProfile(User user) async {
   }
 }
 
-ThemeData _withIos(ThemeData t) => iosStyle
-    ? t.copyWith(
-        pageTransitionsTheme: const PageTransitionsTheme(
-          builders: {TargetPlatform.iOS: CupertinoPageTransitionsBuilder()},
-        ),
-      )
-    : t;
+Future<void> _signOutFromLock() async {
+  try {
+    await AuthService().signOut();
+  } catch (e) {
+    debugPrint('Sign out from the lock screen failed: $e');
+  }
+  appRouter.go('/auth');
+}
+
+ThemeData _withPageMotion(ThemeData t) =>
+    t.copyWith(pageTransitionsTheme: CruPageMotion.theme);
 
 class MoodyDashboardApp extends ConsumerWidget {
   const MoodyDashboardApp({super.key});
@@ -601,8 +605,8 @@ class MoodyDashboardApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       title: 'CruDoc',
       // Starts in Calm Clinical Night (Evening) theme by default, fully toggleable across the app
-      theme: _withIos(CruTheme.day()),
-      darkTheme: _withIos(CruTheme.evening()),
+      theme: _withPageMotion(CruTheme.day()),
+      darkTheme: _withPageMotion(CruTheme.evening()),
       themeMode: isEvening ? ThemeMode.dark : ThemeMode.light,
       routerConfig: appRouter,
       builder: (context, child) {
@@ -629,11 +633,16 @@ class MoodyDashboardApp extends ConsumerWidget {
               textScaler: TextScaler.linear(systemScale * textSize.scale),
               disableAnimations: lowEnd || mediaQuery.disableAnimations,
             ),
-            // Tablets and PCs get the PC layout; narrower than 1024 it is
-            // scaled down, routes, dialogs and sheets included.
-            child: usesDesktopLayout(context)
-                ? ScaleToMinWidth(child: app)
-                : app,
+            // App lock sits over everything, the tour, voice and cursor
+            // included.
+            child: AppLockGate(
+              onSignOut: _signOutFromLock,
+              // Tablets and PCs get the PC layout; narrower than 1024 it is
+              // scaled down, routes, dialogs and sheets included.
+              child: usesDesktopLayout(context)
+                  ? ScaleToMinWidth(child: app)
+                  : app,
+            ),
           ),
         );
       },

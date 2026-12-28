@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:doctor_management_app/features/therapy/domain/heard_flags.dart';
+
 /// SOAP section a physiotherapy field belongs to. Drives both the review
 /// form's grouping and the order of the saved visit summary.
 enum SoapSection {
@@ -94,6 +96,7 @@ class PhysioFindings {
     this.text = const {},
     this.lists = const {},
     this.tables = const {},
+    this.heard = const [],
   });
 
   static const empty = PhysioFindings();
@@ -101,6 +104,10 @@ class PhysioFindings {
   final Map<String, String> text;
   final Map<String, List<String>> lists;
   final Map<String, List<Map<String, String>>> tables;
+
+  /// Possible red flags the Scribe heard, with the physio's answers. Not a
+  /// finding: only a yes counts, and that is kept in the screening.
+  final List<HeardFlag> heard;
 
   static const textSpecs = <PhysioTextSpec>[
     // Subjective
@@ -443,8 +450,16 @@ class PhysioFindings {
       if (rows.isNotEmpty) tables[spec.key] = rows;
     }
 
-    return PhysioFindings(text: text, lists: lists, tables: tables);
+    return PhysioFindings(
+      text: text,
+      lists: lists,
+      tables: tables,
+      heard: HeardFlag.listFrom(raw['heard']),
+    );
   }
+
+  PhysioFindings withHeard(List<HeardFlag> heard) =>
+      PhysioFindings(text: text, lists: lists, tables: tables, heard: heard);
 
   Map<String, dynamic> toJson() => {
     for (final e in text.entries)
@@ -454,6 +469,7 @@ class PhysioFindings {
     for (final e in tables.entries)
       if (e.value.isNotEmpty && _tableSpecsByKey.containsKey(e.key))
         e.key: e.value,
+    if (heard.isNotEmpty) 'heard': [for (final h in heard) h.toJson()],
   };
 
   String toStored() => jsonEncode(toJson());

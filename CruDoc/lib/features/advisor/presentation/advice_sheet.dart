@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/todos/data/todo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/config/money_tracking.dart';
@@ -27,6 +28,7 @@ import 'package:doctor_management_app/features/curo/presentation/curo_chat_panel
 import 'package:doctor_management_app/features/curo/presentation/curo_controller.dart';
 import 'package:doctor_management_app/features/curo/presentation/curo_launcher.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/dental/presentation/providers/untreated_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_schedule.dart';
@@ -35,6 +37,9 @@ import 'package:doctor_management_app/features/patients/data/providers/patient_p
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/patients/presentation/widgets/patient_dialogs.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
+import 'package:doctor_management_app/features/revenue/data/collect_later.dart';
+import 'package:doctor_management_app/features/revenue/domain/collect_due.dart';
+import 'package:doctor_management_app/features/revenue/presentation/session_collect_screen.dart';
 import 'package:doctor_management_app/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -75,7 +80,7 @@ Future<void> showAdvisorPanel(BuildContext context, Widget child) {
       ),
     );
   }
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
@@ -438,6 +443,7 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       AdviceDo.reschedule,
       AdviceDo.editPatient,
       AdviceDo.askCuro,
+      AdviceDo.collect,
     }.contains(solution);
     if (needsPatient && patient == null) {
       setState(() => _notice = "Couldn't find this patient.");
@@ -564,6 +570,14 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
                 desktop,
                 DesktopTab.sterilization,
               );
+            case AdviceTarget.untreated:
+              container.read(openUntreatedProvider.notifier).state = true;
+              _openDesktopOrMobileTab(
+                root,
+                container,
+                desktop,
+                DesktopTab.treatmentPlans,
+              );
             case AdviceTarget.inventory:
               _openDesktopOrMobileTab(
                 root,
@@ -611,6 +625,37 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
         });
       case AdviceDo.markDone:
         await _markDone(i, patient);
+      case AdviceDo.collect:
+        final visit = await ref
+            .read(visitRepositoryProvider)
+            .getVisit(row.visitId ?? '');
+        if (!mounted) return;
+        if (visit == null || !stillCollectable(visit)) {
+          setState(() => _notice = '${row.title}: nothing left to collect.');
+          return;
+        }
+        await feedback.recordActed(widget.advice.kind);
+        if (!mounted) return;
+        await openSessionCollect(
+          context,
+          patientName: patient!.fullName,
+          visits: [visit],
+        );
+        final after = await ref
+            .read(visitRepositoryProvider)
+            .getVisit(visit.id);
+        if (mounted && (after?.isPaid ?? false)) {
+          setState(() => _solved[i] = 'Collected');
+        }
+      case AdviceDo.noCharge:
+        final repo = ref.read(visitRepositoryProvider);
+        final visit = await repo.getVisit(row.visitId ?? '');
+        if (!mounted) return;
+        if (visit == null || !stillCollectable(visit)) {
+          setState(() => _notice = '${row.title}: nothing left to collect.');
+          return;
+        }
+        await _solve(i, 'No charge', () => noChargeVisit(repo, visit));
       case AdviceDo.reschedule:
         await _reschedule(i, patient!);
       case AdviceDo.editPatient:
@@ -825,6 +870,7 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
       label: label,
       onPressed: _busy ? null : () => _act(i, solution),
     );
+    final canCollect = ref.read(clinicCanProvider(ClinicPermission.revenue));
     final solved = _solved[i];
     if (solved != null) return [done(solved)];
 
@@ -884,6 +930,10 @@ class _AdviceBodyState extends ConsumerState<_AdviceBody> {
           if (canSchedule) out.add(button('Call again', solution));
         case AdviceDo.finishTask:
           out.add(button('Mark as done', solution));
+        case AdviceDo.collect:
+          if (canCollect) out.add(button('Collect', solution));
+        case AdviceDo.noCharge:
+          if (canCollect) out.add(button('No charge', solution));
       }
     }
     return out;

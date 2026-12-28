@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/therapy/domain/hep_models.dart';
@@ -12,7 +13,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// protocols CruDoc ships, this one offers what the clinic itself has built
 /// and kept. Returns the chosen template, or null.
 Future<HepTemplate?> pickHepTemplate(BuildContext context) =>
-    showModalBottomSheet<HepTemplate>(
+    showCruSheet<HepTemplate>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

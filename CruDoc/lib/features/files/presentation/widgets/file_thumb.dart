@@ -127,7 +127,7 @@ class _IconBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (width == CruSize.iconTile && height == CruSize.iconTile) {
-      return ToneTile(icon: fileKindIcon(kind), tone: fileKindTone(kind));
+      return ToneTile(icon: fileKindIcon(kind));
     }
     final c = context.cru;
     return Container(
@@ -135,12 +135,11 @@ class _IconBox extends StatelessWidget {
       height: height,
       alignment: Alignment.center,
       decoration: ShapeDecoration(
-        color: fileKindTone(kind).wash(c),
+        color: fileKindIcon(kind).tone.wash(c),
         shape: cruShape(radius),
       ),
       child: ToneTile(
         icon: fileKindIcon(kind),
-        tone: fileKindTone(kind),
         size: (height * 0.44).clamp(CruSize.iconTile, 52),
       ),
     );
@@ -159,7 +158,7 @@ class FolderTile extends StatelessWidget {
   final double size;
 
   static TileTone toneOf(bool shared) =>
-      shared ? TileTone.range : TileTone.nerves;
+      shared ? TileTone.people : TileTone.files;
 
   @override
   Widget build(BuildContext context) =>

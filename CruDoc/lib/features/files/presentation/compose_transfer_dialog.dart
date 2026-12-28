@@ -173,10 +173,7 @@ class _ComposeDialogState extends ConsumerState<_ComposeDialog> {
               padding: const EdgeInsets.only(bottom: CruSpace.s8),
               child: Row(
                 children: [
-                  CruIconTile(
-                    icon: fileKindIcon(f.kind),
-                    tone: CruTileTone.neutral,
-                  ),
+                  CruIconTile(icon: fileKindIcon(f.kind)),
                   const SizedBox(width: CruSpace.s12),
                   Expanded(
                     child: Text(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
@@ -12,7 +13,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// Opens the detail page of one special test for [patient].
 void openSpecialTest(BuildContext context, Patient patient, SpecialTest t) =>
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
+      CruPageRoute<void>(
         builder: (_) => SpecialTestDetailScreen(patient: patient, test: t),
       ),
     );
@@ -61,7 +62,7 @@ class _SpecialTestsScreenState extends ConsumerState<SpecialTestsScreen> {
     ];
 
     return PhysioPageFrame(
-      tone: PhysioTone.tests,
+      tone: PhysioTone.body,
       title: 'Special tests',
       pinned: Column(
         children: [
@@ -147,7 +148,7 @@ class SpecialTestDetailScreen extends ConsumerWidget {
     final data = await showPhysioForm<Map<String, dynamic>>(
       context,
       _ResultSheet(test: test),
-      tone: PhysioTone.tests,
+      tone: PhysioTone.body,
     );
     if (data == null) return;
     await saveDentalRecord(
@@ -190,7 +191,7 @@ class SpecialTestDetailScreen extends ConsumerWidget {
     );
 
     return PhysioPageFrame(
-      tone: PhysioTone.tests,
+      tone: PhysioTone.body,
       title: test.name,
       line: test.region.label,
       action: 'Record result',

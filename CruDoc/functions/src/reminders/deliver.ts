@@ -57,6 +57,7 @@ const OUTBOX_KIND: Record<ReminderKind, OutboxKind> = {
   moved: "reschedule",
   cancelled: "cancellation",
   on_the_way: "travel",
+  payment_due: "payment",
 };
 
 export interface GmailSender {
@@ -104,7 +105,8 @@ export interface Rendered {
      */
     direct?: () => Promise<"sent" | "already">;
   } | null;
-  email: EmailTemplate;
+  /** Null for a message that never goes by email. */
+  email: EmailTemplate | null;
 }
 
 export interface DeliverResult {
@@ -369,7 +371,8 @@ export async function deliver(
         };
       }
     } else {
-      if (!ctx.gmail || ctx.gmail.dead || !isPlausibleEmail(patient.email)) {
+      if (!rendered.email || !ctx.gmail || ctx.gmail.dead ||
+          !isPlausibleEmail(patient.email)) {
         continue;
       }
       try {

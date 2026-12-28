@@ -12,7 +12,7 @@ class SettingsCard extends StatelessWidget {
     super.key,
     required this.title,
     this.icon,
-    this.tone = TileTone.story,
+    this.tone,
     this.description,
     this.trailing,
     this.child,
@@ -20,7 +20,7 @@ class SettingsCard extends StatelessWidget {
 
   final String title;
   final CruIconData? icon;
-  final TileTone tone;
+  final TileTone? tone;
   final String? description;
   final Widget? trailing;
   final Widget? child;
@@ -52,14 +52,14 @@ class SettingsHead extends StatelessWidget {
     super.key,
     required this.title,
     this.icon,
-    this.tone = TileTone.story,
+    this.tone,
     this.line,
     this.trailing,
   });
 
   final String title;
   final CruIconData? icon;
-  final TileTone tone;
+  final TileTone? tone;
   final String? line;
   final Widget? trailing;
 
@@ -162,7 +162,7 @@ class SettingsRow extends StatelessWidget {
     super.key,
     required this.title,
     this.icon,
-    this.tone = TileTone.story,
+    this.tone,
     this.detail,
     this.value,
     this.trailing,
@@ -174,7 +174,7 @@ class SettingsRow extends StatelessWidget {
 
   final String title;
   final CruIconData? icon;
-  final TileTone tone;
+  final TileTone? tone;
 
   /// Under the title.
   final String? detail;
@@ -266,7 +266,7 @@ class SettingsChoice<T> extends StatelessWidget {
     super.key,
     required this.title,
     this.icon,
-    this.tone = TileTone.story,
+    this.tone,
     required this.values,
     required this.labelOf,
     required this.selected,
@@ -275,7 +275,7 @@ class SettingsChoice<T> extends StatelessWidget {
 
   final String title;
   final CruIconData? icon;
-  final TileTone tone;
+  final TileTone? tone;
   final List<T> values;
   final String Function(T) labelOf;
   final T selected;

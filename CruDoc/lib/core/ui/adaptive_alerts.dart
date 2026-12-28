@@ -1,4 +1,5 @@
 ﻿import 'package:doctor_management_app/core/ui/ios_style.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart' as pop;
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:flutter/cupertino.dart';
@@ -134,7 +135,7 @@ Future<void> showCruActions(
     );
   }
 
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,

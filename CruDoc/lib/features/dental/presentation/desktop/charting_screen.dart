@@ -4,10 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
+import 'package:doctor_management_app/features/dental/presentation/procedure_health.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/files/presentation/patient_files_card.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -72,7 +75,7 @@ Future<void> openCharting(
       ? ChartingTab.records
       : tab;
   return Navigator.of(context, rootNavigator: true).push<void>(
-    MaterialPageRoute(
+    CruPageRoute(
       builder: (_) => Theme(
         data: Theme.of(context),
         child: ChartingScreen(patient: patient, initialTab: initialTab),
@@ -258,7 +261,8 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
               .value ??
           const [],
     );
-    final allergies = KnownAllergies.parse(omAllergyText(omHistory));
+    final health = watchHealthCheck(ref, p, dentist: true);
+    final allergies = KnownAllergies.parse(health.allergyText);
     final entries =
         ref.watch(patientToothChartProvider(p.id)).value ??
         const <ToothChartEntryModel>[];
@@ -317,7 +321,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
         ),
       if (entries.isNotEmpty)
         _Chip(
-          text: p.age < 16 && dmft.primaryTotal > 0
+          text: (p.age ?? 99) < 16 && dmft.primaryTotal > 0
               ? 'dmft ${dmft.primaryTotal} · DMFT ${dmft.total}'
               : 'DMFT ${dmft.total}',
         ),
@@ -403,6 +407,10 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
             label: 'Medical history',
             onPressed: () =>
                 showOmHistoryDialog(context, p, existing: omHistory),
+          ),
+          (
+            label: 'Health questions',
+            onPressed: () => showHealthCheck(context, ref, p, dentist: true),
           ),
           if (widget.picker != null)
             (
@@ -514,7 +522,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
       data.teeth.where((t) => t.state == ToothState.needsCare),
     );
     final kids =
-        p.age < 16 ||
+        (p.age ?? 99) < 16 ||
         findRecord(records, 'ortho')?.status != null ||
         findRecord(records, 'eruption')?.status != null;
     final tabs = width >= _studio
@@ -554,7 +562,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
 
     // ---- The panels.
     // The plan lives on the Plan tab; only what needs care sits here.
-    final dmftLabel = p.age < 16 && dmft.primaryTotal > 0
+    final dmftLabel = (p.age ?? 99) < 16 && dmft.primaryTotal > 0
         ? 'dmft ${dmft.primaryTotal} · DMFT ${dmft.total}'
         : 'DMFT ${dmft.total}';
     final needsCareCard = _ToothListCard(
@@ -583,6 +591,12 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
       line: omHistory == null ? null : omCardLine(omHistory),
       allergies: allergies,
       onEdit: () => showOmHistoryDialog(context, p, existing: omHistory),
+      health: health.toReview
+          ? 'Health questions filled in, not checked yet'
+          : health.present.isNotEmpty
+          ? dentalHealthLine(health)
+          : 'Health questions',
+      onHealth: () => showHealthCheck(context, ref, p, dentist: true),
     );
 
     DoctorLetterheadConfig letterhead() =>
@@ -590,7 +604,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
           ref.read(doctorProfileProvider).value,
           FirebaseAuth.instance.currentUser,
         );
-    void sheet(Widget child) => showModalBottomSheet<void>(
+    void sheet(Widget child) => showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -602,7 +616,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
     ];
 
     // Phone: the teeth that need care, one tap from the quiet pill.
-    void openNeedsCare() => showModalBottomSheet<void>(
+    void openNeedsCare() => showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1323,11 +1337,17 @@ class _HistoryCard extends StatelessWidget {
     required this.line,
     required this.allergies,
     required this.onEdit,
+    required this.health,
+    required this.onHealth,
   });
 
   final String? line;
   final KnownAllergies? allergies;
   final VoidCallback onEdit;
+
+  /// Where the health questions stand; opens them.
+  final String health;
+  final VoidCallback onHealth;
 
   @override
   Widget build(BuildContext context) {
@@ -1361,6 +1381,11 @@ class _HistoryCard extends StatelessWidget {
             const SizedBox(height: CruSpace.s4),
             Text(line!, style: CruType.subhead.tint(c.label)),
           ],
+          const SizedBox(height: CruSpace.s4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: CruLink(label: health, onPressed: onHealth),
+          ),
         ],
       ),
     );
@@ -1742,7 +1767,7 @@ class ChartPhoneMenu extends StatelessWidget {
 /// Bottom sheet to switch patients from a phone chart screen.
 Future<void> showChartSwitchPatientSheet(BuildContext context, Widget picker) {
   final c = context.cru;
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -2010,12 +2035,7 @@ class _FollowUpRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              ToneTile(
-                icon: icon,
-                // Referral or lab case.
-                tone: icon == CruIcons.box ? TileTone.range : TileTone.opinion,
-                size: 38,
-              ),
+              ToneTile(icon: icon, size: 38),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

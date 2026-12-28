@@ -855,26 +855,3 @@ class EarlyActionPolicy {
     );
   }
 }
-
-/// The names the phone's quick recognizer should favour: patients' full
-/// names, upper-case, letters and spaces only, at least 3 characters, the
-/// [cap] most recently touched first (archived ones last). Stays on the
-/// device.
-List<String> patientHotwords(List<Patient> patients, {int cap = 300}) {
-  final sorted = [...patients]
-    ..sort((a, b) {
-      if (a.isArchived != b.isArchived) return a.isArchived ? 1 : -1;
-      return b.updatedAt.compareTo(a.updatedAt);
-    });
-  final out = <String>{};
-  for (final p in sorted) {
-    if (out.length >= cap) break;
-    final w = p.fullName
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z ]'), ' ')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ');
-    if (w.length >= 3) out.add(w);
-  }
-  return out.toList();
-}

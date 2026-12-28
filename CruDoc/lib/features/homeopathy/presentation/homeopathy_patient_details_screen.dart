@@ -1,4 +1,5 @@
 import 'package:doctor_management_app/core/services/row_undo.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -58,7 +59,7 @@ class _HomeopathyPatientDetailsScreenState
   Future<void> _openNoteEditor() async {
     final controller = TextEditingController(text: _note);
     final c = context.cru;
-    final result = await showModalBottomSheet<String>(
+    final result = await showCruSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -153,10 +154,7 @@ class _HomeopathyPatientDetailsScreenState
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Delete ${currentPatient.fullName}?',
-        leading: const CruIconTile(
-          icon: CruIcons.warning,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: CruIcons.warning),
         submitLabel: 'Delete',
         onSubmit: () => Navigator.of(ctx).pop(true),
         body: Padding(
@@ -527,7 +525,10 @@ class _PatientHeaderCard extends StatelessWidget {
                 Text(patient.fullName, style: CruType.headline.tint(c.label)),
                 const SizedBox(height: CruSpace.s2),
                 Text(
-                  '${patient.age} years · ${patient.gender}',
+                  [
+                    if (patient.age != null) '${patient.age} years',
+                    if (patient.gender.isNotEmpty) patient.gender,
+                  ].join(' · '),
                   style: CruType.caption.tabular.tint(c.label2),
                 ),
                 if (patient.diagnosis.isNotEmpty) ...[
@@ -590,7 +591,7 @@ class _HomeopathyCaseSheetCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CruIconTile(icon: CruIcons.fileText, tone: CruTileTone.neutral),
+              CruIconTile(icon: CruIcons.fileText),
               const SizedBox(width: CruSpace.s10),
               Expanded(
                 child: Text(
@@ -765,7 +766,7 @@ class _VisitItemCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            CruIconTile(icon: CruIcons.calendar, tone: CruTileTone.neutral),
+            CruIconTile(icon: CruIcons.calendar),
             const SizedBox(width: CruSpace.s12),
             Expanded(
               child: Column(

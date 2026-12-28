@@ -1,4 +1,7 @@
+import 'package:doctor_management_app/features/app_lock/app_lock_controller.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_row.dart';
 import 'package:doctor_management_app/core/config/money_tracking.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -68,55 +71,55 @@ import 'package:doctor_management_app/features/queue/data/provider/queue_provide
 /// The Settings sections, in sidebar order. Every entry does something
 /// real: nothing here is a placeholder switch.
 enum SettingsSection {
-  profile('Profile', TileTone.story),
-  plan('Plan & billing', TileTone.opinion),
+  profile('Profile', TileTone.people),
+  plan('Plan & billing', TileTone.money),
 
   /// The clinic's own Razorpay account. Owner only.
-  onlinePayments('Online payments', TileTone.treat),
+  onlinePayments('Online payments', TileTone.money),
 
   /// The clinic's UPI ID and bank account, and their QR codes.
-  receiveMoney('Receive money', TileTone.treat),
-  clinic('Clinic & documents', TileTone.nerves),
+  receiveMoney('Receive money', TileTone.money),
+  clinic('Clinic & documents', TileTone.papers),
 
   /// When the clinic sees patients.
-  workingHours('Working hours', TileTone.safety),
+  workingHours('Working hours', TileTone.people),
 
   /// Everyone: their own invites; the clinic's team for those who manage it.
-  team('Team & invites', TileTone.opinion),
+  team('Team & invites', TileTone.people),
 
   /// Someone working in another person's clinic.
-  myFeatures('My features', TileTone.treat),
+  myFeatures('My features', TileTone.papers),
 
-  accounts('Accounts & devices', TileTone.story),
-  appearance('Appearance', TileTone.opinion),
+  accounts('Accounts & devices', TileTone.people),
+  appearance('Appearance', TileTone.papers),
 
   /// The headings offered in the patient note.
-  noteHeadings('Note headings', TileTone.nerves),
+  noteHeadings('Note headings', TileTone.papers),
 
   /// AI assistance features, dictation, intelligence tools & safety.
   aiAssistance('AI assistance', TileTone.ai),
 
   /// Bring patients in from Excel or CSV; take them out as a file.
-  importExport('Import & export', TileTone.range),
+  importExport('Import & export', TileTone.files),
 
   /// Not on the web, which keeps nothing on the device.
-  storage('Storage', TileTone.range),
+  storage('Storage', TileTone.files),
 
   /// Automatic appointment reminders and recalls: what goes out, which
   /// channel goes first, the email wording and what was sent. The server
   /// is the sender, so this is the whole of the clinic-side control.
-  reminders('Reminders & recalls', TileTone.story),
+  reminders('Reminders & recalls', TileTone.messages),
 
   /// Forwards the doctor's number to the clinic's AI receptionist. People
   /// who may use the AI ('ai'), which is also what the line's rules ask.
-  callForwarding('Call forwarding', TileTone.treat),
+  callForwarding('Call forwarding', TileTone.messages),
 
   /// Dentists and dental specialists only.
-  dental('Dental', TileTone.range),
+  dental('Dental', TileTone.body),
 
   /// Oral & Maxillofacial Radiologists only.
-  radiology('Radiology', TileTone.opinion),
-  about('About CruDoc', TileTone.story);
+  radiology('Radiology', TileTone.files),
+  about('About CruDoc', TileTone.papers);
 
   const SettingsSection(this.label, this.tone);
   final String label;
@@ -552,7 +555,6 @@ class _ProfileSectionState extends ConsumerState<_ProfileSection> {
         children: [
           SettingsRow(
             icon: const CruIconData.glyph(PhosphorIconsRegular.stethoscope),
-            tone: TileTone.range,
             title: 'Specialty',
             value: specialty?.label ?? 'Loading…',
           ),
@@ -565,7 +567,6 @@ class _ProfileSectionState extends ConsumerState<_ProfileSection> {
           if (canResetPassword)
             SettingsRow(
               icon: const CruIconData.glyph(PhosphorIconsRegular.key),
-              tone: TileTone.nerves,
               title: 'Reset password',
               detail: 'Sends a link to $email',
               chevron: true,
@@ -573,7 +574,6 @@ class _ProfileSectionState extends ConsumerState<_ProfileSection> {
             ),
           SettingsRow(
             icon: CruIcons.logout,
-            tone: TileTone.tests,
             title: 'Sign out',
             chevron: true,
             onTap: _signOut,
@@ -661,14 +661,12 @@ class _PlanSectionState extends ConsumerState<_PlanSection> {
         children: [
           SettingsRow(
             icon: CruIcons.wallet,
-            tone: TileTone.opinion,
             title: 'Plan',
             value: info.planName,
           ),
           if (info.doctorStatus.isNotEmpty)
             SettingsRow(
               icon: CruIcons.check,
-              tone: TileTone.treat,
               title: 'Status',
               value: isCancelled
                   ? (expiry != null ? 'Cancelled · ends $expiry' : 'Cancelled')
@@ -677,7 +675,6 @@ class _PlanSectionState extends ConsumerState<_PlanSection> {
           if (expiry != null && !isCancelled)
             SettingsRow(
               icon: CruIcons.calendar,
-              tone: TileTone.safety,
               title: 'Expires',
               value: expiry,
             ),
@@ -689,7 +686,7 @@ class _PlanSectionState extends ConsumerState<_PlanSection> {
         expand: true,
         onPressed: () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => const SubscriptionBillingPage()),
+          CruPageRoute(builder: (_) => const SubscriptionBillingPage()),
         ),
       ),
       if (isCancelled || isActive)
@@ -769,7 +766,6 @@ class _AccountsSection extends ConsumerWidget {
         if (cal != null)
           SettingsRow(
             icon: CruIcons.calendar,
-            tone: TileTone.safety,
             title: 'Calendar',
             detail: cal.connected
                 ? (cal.calendarName ?? 'Connected')
@@ -795,6 +791,17 @@ class _AccountsDevicesSection extends StatelessWidget {
       children: [
         const _AccountsSection(),
         const SizedBox(height: CruSpace.cardGap),
+        // Phones have it in the Settings list (mobile_more.dart).
+        if (AppLockController.active != null && !cruIsPhone(context)) ...[
+          const SettingsGroup(
+            children: [
+              AppLockRow(
+                icon: CruIconData.glyph(PhosphorIconsRegular.lockSimple),
+              ),
+            ],
+          ),
+          const SizedBox(height: CruSpace.cardGap),
+        ],
         _DevicesSection(user: user),
       ],
     );
@@ -805,10 +812,37 @@ class _AccountsDevicesSection extends StatelessWidget {
 // DEVICES
 // =============================================================================
 
-class _DevicesSection extends StatelessWidget {
+class _DevicesSection extends StatefulWidget {
   const _DevicesSection({required this.user});
 
   final User? user;
+
+  @override
+  State<_DevicesSection> createState() => _DevicesSectionState();
+}
+
+class _DevicesSectionState extends State<_DevicesSection> {
+  /// Kept so a rebuild doesn't listen all over again.
+  Stream<List<DeviceSession>>? _sessions;
+
+  @override
+  void initState() {
+    super.initState();
+    _listen();
+  }
+
+  @override
+  void didUpdateWidget(_DevicesSection old) {
+    super.didUpdateWidget(old);
+    if (old.user?.uid != widget.user?.uid) _listen();
+  }
+
+  void _listen() {
+    final uid = widget.user?.uid;
+    _sessions = uid == null
+        ? null
+        : DeviceSessionService.instance.watchActiveSessions(uid);
+  }
 
   Future<void> _revoke(BuildContext context, DeviceSession s) async {
     final ok = await _confirm(
@@ -848,12 +882,13 @@ class _DevicesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
-    final uid = user?.uid;
+    final uid = widget.user?.uid;
     if (uid == null) {
       return const SizedBox.shrink();
     }
     return StreamBuilder<List<DeviceSession>>(
-      stream: DeviceSessionService.instance.watchActiveSessions(uid),
+      key: ValueKey(uid),
+      stream: _sessions,
       builder: (context, snapshot) {
         final sessions =
             (snapshot.data ?? const <DeviceSession>[])
@@ -885,7 +920,6 @@ class _DevicesSection extends StatelessWidget {
             if (others > 0)
               SettingsRow(
                 icon: CruIcons.logout,
-                tone: TileTone.tests,
                 title: 'Sign out every other device',
                 chevron: true,
                 onTap: () => _revokeOthers(context, uid),
@@ -1064,7 +1098,6 @@ class _DentalSection extends ConsumerWidget {
             if (tabs.contains(DesktopTab.procedures))
               SettingsRow(
                 icon: CruIcons.rupee,
-                tone: TileTone.treat,
                 title: 'Procedures & fees',
                 chevron: true,
                 onTap: () =>
@@ -1073,7 +1106,6 @@ class _DentalSection extends ConsumerWidget {
             if (tabs.contains(DesktopTab.oralMedForms))
               SettingsRow(
                 icon: CruIcons.fileText,
-                tone: TileTone.nerves,
                 title: 'Form templates',
                 chevron: true,
                 onTap: () =>
@@ -1193,7 +1225,7 @@ class _AboutSectionState extends ConsumerState<_AboutSection> {
             ),
           SettingsRow(
             icon: CruIcons.download,
-            tone: TileTone.treat,
+            tone: TileTone.papers,
             title: 'Updates',
             detail: _status,
             trailing: _release != null
@@ -1216,7 +1248,6 @@ class _AboutSectionState extends ConsumerState<_AboutSection> {
         children: [
           SettingsRow(
             icon: const CruIconData.glyph(PhosphorIconsRegular.compass),
-            tone: TileTone.range,
             title: 'Walk around the app',
             chevron: true,
             // Opens the Dashboard and starts from the first card.
@@ -1226,7 +1257,6 @@ class _AboutSectionState extends ConsumerState<_AboutSection> {
           ),
           SettingsRow(
             icon: CruIcons.mic,
-            tone: TileTone.safety,
             title: 'Learn to use voice',
             chevron: true,
             onTap: () => ref

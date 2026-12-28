@@ -21,7 +21,7 @@ void main() {
     });
 
     test(
-      'patientDetailsPending is true for empty phone and false for "9321559866"',
+      'a quick patient stays pending: sex and date of birth are not known',
       () {
         final pNoPhone = quickPatient('Smit Mhatre');
         expect(patientDetailsPending(pNoPhone), isTrue);
@@ -30,7 +30,7 @@ void main() {
         expect(patientDetailsPending(pWhitespace), isTrue);
 
         final pWithPhone = quickPatient('Smit Mhatre', phone: '9321559866');
-        expect(patientDetailsPending(pWithPhone), isFalse);
+        expect(patientDetailsPending(pWithPhone), isTrue);
       },
     );
   });

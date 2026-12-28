@@ -341,7 +341,6 @@ class _ReferralListRow extends ConsumerWidget {
           // Direction indicator icon
           CruIconTile(
             icon: isOut ? CruIcons.arrowUpRight : CruIcons.chevronLeft,
-            tone: CruTileTone.neutral,
           ),
           const SizedBox(width: CruSpace.s12),
 

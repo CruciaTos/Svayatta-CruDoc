@@ -1,4 +1,4 @@
-import { h, icon } from './dom.js';
+import { h, icon, fill } from './dom.js';
 import { SHADES } from '../data/treatments.js';
 import { defaultToothState } from '../state/schema.js';
 
@@ -16,22 +16,6 @@ export function createMatchPanel({ store, actions, registry }) {
     },
   }, h('span', { class: 'match-toggle-text' }, 'Match this tooth'), icon('chevron', 16));
 
-  // Present / Missing switch
-  const btnPresent = h('button', {
-    type: 'button',
-    class: 'pill-btn on',
-    onclick: () => { if (curFdi) actions.applyStateSnapshot({ teeth: { [curFdi]: { present: true } } }); },
-  }, 'Present');
-  const btnMissing = h('button', {
-    type: 'button',
-    class: 'pill-btn',
-    onclick: () => { if (curFdi) actions.applyStateSnapshot({ teeth: { [curFdi]: { present: false } } }); },
-  }, 'Missing');
-  const presentSwitch = h('div', { class: 'match-switch-row' },
-    h('span', { class: 'match-lbl' }, 'Tooth presence'),
-    h('div', { class: 'seg match-seg' }, btnPresent, btnMissing)
-  );
-
   // Helper for sliders
   const sliders = {};
   function makeSlider(key, label, min, max, step, getVal, updateVal) {
@@ -45,6 +29,7 @@ export function createMatchPanel({ store, actions, registry }) {
     input.addEventListener('input', () => {
       const v = parseFloat(input.value);
       valText.textContent = v.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0);
+      fill(input);
       if (curFdi) {
         updateVal(v);
       }
@@ -58,6 +43,7 @@ export function createMatchPanel({ store, actions, registry }) {
         if (document.activeElement !== input) {
           input.value = val;
           valText.textContent = Number(val || 0).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0);
+          fill(input);
         }
       },
     };
@@ -139,19 +125,20 @@ export function createMatchPanel({ store, actions, registry }) {
     class: 'pill-btn wide match-reset-btn',
     onclick: () => {
       if (!curFdi) return;
-      actions.applyStateSnapshot({ teeth: { [curFdi]: defaultToothState() } });
+      // only its shape and look: what is charted stays
+      const { present, status, statusColor, conditions, chart, ...shape } = defaultToothState();
+      actions.applyStateSnapshot({ teeth: { [curFdi]: shape } });
     },
-  }, 'Reset tooth');
+  }, 'Reset this tooth');
 
   const body = h('div', { class: 'match-panel-body' },
-    presentSwitch,
-    h('div', { class: 'match-section-title' }, 'Position & Alignment'),
+    h('div', { class: 'match-section-title' }, 'Position'),
     slMoveSideways, slMoveInOut, slMoveUpDown,
     slTiltSideways, slTiltInOut, slTurn,
     slWidth, slLength,
     h('div', { class: 'match-section-title' }, 'Shade'),
     shadeRow,
-    h('div', { class: 'match-section-title' }, 'Wear & Gum Health'),
+    h('div', { class: 'match-section-title' }, 'Wear and gum'),
     slStain, slWear, slChip,
     slRecession, slInflammation, slCalculus, slBoneLoss,
     resetBtn
@@ -178,9 +165,6 @@ export function createMatchPanel({ store, actions, registry }) {
     }
 
     const t = s.teeth[curFdi] || defaultToothState();
-    btnPresent.classList.toggle('on', t.present !== false);
-    btnMissing.classList.toggle('on', t.present === false);
-
     sliders['shift.md'].set(t.shift?.md ?? 0);
     sliders['shift.bl'].set(t.shift?.bl ?? 0);
     sliders['shift.v'].set(t.shift?.v ?? 0);

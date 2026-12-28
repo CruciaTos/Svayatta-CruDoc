@@ -14,6 +14,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_notice_handler.dart';
+import 'package:doctor_management_app/features/app_lock/app_lock_controller.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_notice_actions.dart';
 
 /// Opens what a tapped notification is about. Gets the message data; its
@@ -103,7 +104,9 @@ class PushNotifications {
       final pendingType = pending['type'];
       if (type == null || (pendingType is String && pendingType == type)) {
         _pendingLaunchData = null;
-        scheduleMicrotask(() => open(pending));
+        scheduleMicrotask(
+          () => AppLockController.runWhenUnlocked(() => open(pending)),
+        );
       }
     }
   }
@@ -121,7 +124,9 @@ class PushNotifications {
   void _open(Map<String, dynamic> data) {
     final type = data['type'];
     final route = (type is String ? _routes[type] : null) ?? _fallbackRoute;
-    route?.call(data);
+    if (route == null) return;
+    // A tapped notification opens its target once the app is unlocked.
+    AppLockController.runWhenUnlocked(() => route(data));
   }
 
   /// A local notification's payload (its data as JSON) back as data.
@@ -235,7 +240,9 @@ class PushNotifications {
           final route =
               (type is String ? _routes[type] : null) ?? _fallbackRoute;
           if (route != null) {
-            scheduleMicrotask(() => route(data));
+            scheduleMicrotask(
+              () => AppLockController.runWhenUnlocked(() => route(data)),
+            );
           } else {
             _pendingLaunchData = data;
           }
@@ -281,7 +288,7 @@ class PushNotifications {
     final channel = switch (data['type']) {
       'file_offer' => filesChannel,
       'support_ticket' => supportChannel,
-      'todo' => tasksChannel,
+      'todo' || 'collect' => tasksChannel,
       'advisor' => advisorChannel,
       _ => referralChannel,
     };
@@ -422,9 +429,13 @@ class PushNotifications {
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid == null) return;
-      final token = await FirebaseMessaging.instance.getToken();
-      if (token != null) await _tokenRef(uid, token).delete();
-      await FirebaseMessaging.instance.deleteToken();
+      // Offline none of these finish; signing out must not wait for them.
+      const limit = Duration(seconds: 4);
+      final token = await FirebaseMessaging.instance.getToken().timeout(limit);
+      if (token != null) {
+        await _tokenRef(uid, token).delete().timeout(limit, onTimeout: () {});
+      }
+      await FirebaseMessaging.instance.deleteToken().timeout(limit);
     } catch (e) {
       debugPrint('[PushNotifications] forget failed: $e');
     }

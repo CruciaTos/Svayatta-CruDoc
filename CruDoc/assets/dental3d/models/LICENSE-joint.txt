@@ -1,0 +1,6 @@
+joint.glb: jaw joint (lower jaw branch, disc and the socket in the skull)
+
+Made from Z-Anatomy (https://www.z-anatomy.com), which is based on BodyParts3D, (c) The Database Center for Life Science.
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International: https://creativecommons.org/licenses/by-sa/4.0/
+Changes: only these parts were kept, cut, simplified, and scaled and moved to fit CruDoc's own teeth (blender/export_joint.py).
+This file is shared under the same licence. It does not apply to the teeth, gums, tongue and other mouth parts, which are CruDoc's own.

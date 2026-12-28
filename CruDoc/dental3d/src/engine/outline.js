@@ -88,7 +88,7 @@ export function createOutline(stage, registry, store) {
         // in x-ray they are ghosted, so they stay out
         const ghosted = xray && (kind === 'gum' || kind === 'bone');
         const ownerKind = o.userData.ownerId && registry.parts.get(o.userData.ownerId)?.kind;
-        if (selSet.has(o) || ghosted || ownerKind === 'pulp' || o.name === 'contact_shadow' || !o.material || (o.material.isShaderMaterial && o.material === ghostMat)) hide(o);
+        if (selSet.has(o) || ghosted || o.userData.isTray || ownerKind === 'pulp' || o.name === 'contact_shadow' || !o.material || (o.material.isShaderMaterial && o.material === ghostMat)) hide(o);
       }
       scene.overrideMaterial = black;
       renderer.render(scene, camera);

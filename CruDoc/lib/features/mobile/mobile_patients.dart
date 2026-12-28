@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -23,6 +26,7 @@ import 'package:doctor_management_app/features/therapy/presentation/physio_icons
 import 'package:doctor_management_app/features/therapy/presentation/physio_screen.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
 
 /// Patients: search, the same filters as the desktop, and one row per
 /// patient. On a row:
@@ -102,13 +106,11 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
           MobileSheetAction(
             label: 'Call',
             icon: CruIcons.phone,
-            tone: MobileTone.green,
             onTap: () => PatientActions.call(context, p),
           ),
           MobileSheetAction(
             label: 'WhatsApp',
             icon: CruIcons.whatsapp,
-            tone: MobileTone.teal,
             onTap: () => PatientActions.whatsApp(context, p),
           ),
         ],
@@ -117,7 +119,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             label: 'Send payment reminder',
             detail: '${PatientFormat.rupees(s.balance)} due',
             icon: CruIcons.megaphone,
-            tone: MobileTone.amber,
             onTap: () =>
                 PatientActions.paymentReminder(context, s, clinicName: clinic),
           ),
@@ -125,7 +126,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
           MobileSheetAction(
             label: 'Send follow-up reminder',
             icon: CruIcons.megaphone,
-            tone: MobileTone.amber,
             onTap: () => PatientActions.whatsApp(
               context,
               p,
@@ -139,7 +139,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
           MobileSheetAction(
             label: 'Book a visit',
             icon: CruIcons.calendar,
-            tone: MobileTone.blue,
             onTap: () => PatientActions.newVisit(mobileRoot(context), ref, p),
           ),
         if (canBill && s.hasBalance)
@@ -147,7 +146,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             label: 'Record payment',
             detail: '${PatientFormat.rupees(s.balance)} due',
             icon: CruIcons.rupee,
-            tone: MobileTone.green,
             onTap: () =>
                 PatientActions.recordPayment(mobileRoot(context), ref, s),
           ),
@@ -156,20 +154,17 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             label: 'Dictate a note',
             detail: "For today's visit",
             icon: CruIcons.mic,
-            tone: MobileTone.violet,
             onTap: () => PatientActions.dictate(mobileRoot(context), s, now),
           ),
         if (_can(ClinicPermission.clinicalView))
           MobileSheetAction(
             label: ref.read(isPhysiotherapyProvider) ? 'Body chart' : 'Physio',
             icon: PhysioIcons.physio,
-            tone: MobileTone.teal,
             onTap: () => openPhysio(mobileRoot(context), p),
           ),
         MobileSheetAction(
           label: 'Open record',
           icon: CruIcons.fileText,
-          tone: MobileTone.sky,
           onTap: () => openMobilePatient(context, p),
         ),
         if (canEdit) ...[
@@ -177,7 +172,6 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
             label: 'Edit details',
             detail: hasPhone ? null : 'No phone number yet',
             icon: CruIcons.pen,
-            tone: MobileTone.slate,
             onTap: () => PatientActions.edit(mobileRoot(context), ref, p),
           ),
           MobileSheetAction(
@@ -240,7 +234,7 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
 
   void _openFilterSheet(PatientsListState state, PatientsListView? view) {
     final root = mobileRoot(context);
-    showModalBottomSheet<void>(
+    showCruSheet<void>(
       context: root,
       useRootNavigator: true,
       isScrollControlled: true,
@@ -647,27 +641,38 @@ class _MobilePatientsScreenState extends ConsumerState<MobilePatientsScreen> {
                       SliverToBoxAdapter(
                         child: MobileRowGroup(
                           title: g.title,
+                          // Rows and their separators take turns, so only the
+                          // rows near the screen are built.
                           children: [
-                            for (final s in g.rows)
-                              MobileSwipeRow(
-                                key: ValueKey(s.id),
-                                action: _rightSwipe(
-                                  s,
-                                  toothChart: canChart,
-                                  physio: canPhysioSwipe,
-                                ),
-                                leftAction: _bookSwipe(s, canBook: canBook),
-                                // Only the outer fifths swipe the row; the middle
-                                // 60% changes tabs as usual.
-                                edgeFraction: 0.2,
-                                child: _PatientRow(
-                                  summary: s,
-                                  now: now,
-                                  onTap: () =>
-                                      openMobilePatient(context, s.patient),
-                                  onLongPress: () => _actionsSheet(s),
-                                ),
-                              ),
+                            LazyRows(
+                              count: math.max(0, g.rows.length * 2 - 1),
+                              first: 23,
+                              builder: (_, i) {
+                                if (i.isOdd) {
+                                  return const CruSeparator(indent: 64);
+                                }
+                                final s = g.rows[i ~/ 2];
+                                return MobileSwipeRow(
+                                  key: ValueKey(s.id),
+                                  action: _rightSwipe(
+                                    s,
+                                    toothChart: canChart,
+                                    physio: canPhysioSwipe,
+                                  ),
+                                  leftAction: _bookSwipe(s, canBook: canBook),
+                                  // Only the outer fifths swipe the row; the
+                                  // middle 60% changes tabs as usual.
+                                  edgeFraction: 0.2,
+                                  child: _PatientRow(
+                                    summary: s,
+                                    now: now,
+                                    onTap: () =>
+                                        openMobilePatient(context, s.patient),
+                                    onLongPress: () => _actionsSheet(s),
+                                  ),
+                                );
+                              },
+                            ),
                           ],
                         ),
                       ),

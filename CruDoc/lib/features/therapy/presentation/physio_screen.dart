@@ -7,6 +7,7 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
@@ -16,7 +17,6 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/chart
 import 'package:doctor_management_app/features/dental/presentation/desktop/charting_screen.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
-import 'package:doctor_management_app/features/dental/specialties/oralmed/oralmed_history.dart';
 import 'package:doctor_management_app/features/files/presentation/patient_files_card.dart';
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
@@ -39,6 +39,7 @@ import 'package:doctor_management_app/features/scribe/presentation/prescription_
 import 'package:doctor_management_app/features/therapy/presentation/exercise_library_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_icons.dart';
 import 'package:doctor_management_app/features/therapy/presentation/physio_photos_dialog.dart';
+import 'package:doctor_management_app/features/therapy/presentation/posture_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/progress_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/rom_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/special_tests_screen.dart';
@@ -91,7 +92,7 @@ Future<void> openPhysio(
   Patient patient, {
   PhysioTab tab = PhysioTab.assess,
 }) => Navigator.of(context, rootNavigator: true).push<void>(
-  MaterialPageRoute(
+  CruPageRoute(
     builder: (_) => Theme(
       data: Theme.of(context),
       child: PhysioScreen(patient: patient, initialTab: tab),
@@ -163,25 +164,10 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
     final caseSheet = isHomeopath
         ? ref.watch(homeopathyCaseSheetProvider(p.id)).value
         : null;
-    final omHistory = isDentist
-        ? omHistoryOf(
-            ref
-                    .watch(
-                      patientRecordsProvider((
-                        patientId: p.id,
-                        kind: RecKind.omHistory,
-                      )),
-                    )
-                    .value ??
-                const [],
-          )
-        : null;
     final allergies = KnownAllergies.parse(
       isHomeopath
           ? caseSheet?.medicalHistory.allergies
-          // Whoever asked: the dentist's history, else the physio's check.
-          : (isDentist ? omAllergyText(omHistory) : null) ??
-                watchHealthCheck(ref, p).allergyText,
+          : watchHealthCheck(ref, p, dentist: isDentist).allergyText,
     );
 
     final allergyPill = allergies == null
@@ -332,7 +318,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
           ref.read(doctorProfileProvider).value,
           FirebaseAuth.instance.currentUser,
         );
-    void sheet(Widget child) => showModalBottomSheet<void>(
+    void sheet(Widget child) => showCruSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -355,6 +341,12 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             ),
           ).asRecord(),
           ActionTile(
+            'Posture',
+            PhysioIcons.physio,
+            'Measure how they stand from a photo.',
+            () => openPosture(context, p),
+          ).asRecord(),
+          ActionTile(
             'ROM',
             CruIcons.queue,
             'Joint range and muscle grades.',
@@ -371,7 +363,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             CruIcons.check,
             'Orthopaedic special tests.',
             () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute<void>(
+              CruPageRoute<void>(
                 builder: (_) => SpecialTestsScreen(patient: p),
               ),
             ),
@@ -387,9 +379,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             CruIcons.search,
             'Browse exercise library.',
             () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const ExerciseLibraryScreen(),
-              ),
+              CruPageRoute<void>(builder: (_) => const ExerciseLibraryScreen()),
             ),
           ).asRecord(),
           ActionTile(
@@ -450,9 +440,7 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
             CruIcons.arrowUpRight,
             'Pain and daily function over time.',
             () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ProgressScreen(patient: p),
-              ),
+              CruPageRoute<void>(builder: (_) => ProgressScreen(patient: p)),
             ),
           ).asRecord(),
         ];

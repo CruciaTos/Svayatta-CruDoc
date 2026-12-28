@@ -379,7 +379,6 @@ class _SetRecallDialogState extends ConsumerState<_SetRecallDialog> {
       subtitle: _patient?.fullName,
       leading: const CruIconTile(
         icon: RecIcons.recall,
-        tone: CruTileTone.accent,
       ),
       submitLabel: 'Save recall',
       onSubmit: _save,
@@ -487,7 +486,6 @@ class _RulesDialog extends ConsumerWidget {
       title: 'Recall rules',
       leading: const CruIconTile(
         icon: RecIcons.recall,
-        tone: CruTileTone.neutral,
       ),
       width: CruSize.formDialog,
       body: Column(
@@ -619,7 +617,6 @@ class _RuleEditorState extends ConsumerState<_RuleEditor> {
       title: widget.rule == null ? 'New recall rule' : 'Edit recall rule',
       leading: const CruIconTile(
         icon: RecIcons.recall,
-        tone: CruTileTone.accent,
       ),
       submitLabel: 'Save rule',
       onSubmit: _save,

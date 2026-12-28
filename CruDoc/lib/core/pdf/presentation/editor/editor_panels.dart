@@ -607,7 +607,7 @@ class EditorPropertiesPanel extends StatelessWidget {
         // Which element, with duplicate and remove
         Row(
           children: [
-            CruIconTile(icon: editorBlockIcon(b), tone: CruTileTone.neutral),
+            CruIconTile(icon: editorBlockIcon(b)),
             const SizedBox(width: CruSpace.s12),
             Expanded(
               child: Column(

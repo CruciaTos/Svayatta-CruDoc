@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,7 +56,7 @@ class RepertoryScreen extends ConsumerStatefulWidget {
     required String patientId,
     required String patientName,
   }) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    CruPageRoute<void>(
       builder: (_) =>
           RepertoryScreen(patientId: patientId, patientName: patientName),
     ),
@@ -205,10 +206,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
       context: context,
       builder: (ctx) => CruFormDialog(
         title: 'Delete this repertorization?',
-        leading: const CruIconTile(
-          icon: CruIcons.warning,
-          tone: CruTileTone.neutral,
-        ),
+        leading: const CruIconTile(icon: CruIcons.warning),
         submitLabel: 'Delete',
         onSubmit: () => Navigator.of(ctx).pop(true),
         body: Padding(
@@ -259,10 +257,7 @@ class _RepertoryScreenState extends ConsumerState<RepertoryScreen> {
         context: context,
         builder: (ctx) => CruFormDialog(
           title: 'Set $name as the prescribed remedy?',
-          leading: const CruIconTile(
-            icon: CruIcons.check,
-            tone: CruTileTone.neutral,
-          ),
+          leading: const CruIconTile(icon: CruIcons.check),
           submitLabel: 'Set remedy',
           onSubmit: () => Navigator.of(ctx).pop(true),
           body: Padding(

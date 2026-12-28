@@ -3,6 +3,7 @@ library;
 
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/dental/domain/untreated.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 
 /// The few patient facts the rules need.
@@ -69,6 +70,9 @@ class AdvisorSnapshot {
     this.stalledPackages = const [],
     this.pendingLabCases = const [],
     this.acceptedTreatments = const [],
+    this.untreated = const [],
+    this.homeStopped = const [],
+    this.homePain = const [],
     this.dues = const {},
     this.unbilledVisitIds = const [],
     this.consentPatientIds,
@@ -120,8 +124,20 @@ class AdvisorSnapshot {
   /// Lab work not yet received back.
   final List<AdvisorFact> pendingLabCases;
 
-  /// Treatment the patient agreed to and that is not yet done.
+  /// Treatment the patient agreed to and that is not yet invoiced. Some of it
+  /// may be done: see [untreated].
   final List<AdvisorFact> acceptedTreatments;
+
+  /// Dental work agreed, suggested or found and never done, the most serious
+  /// first.
+  final List<UntreatedPatient> untreated;
+
+  /// Patients who did their home exercises and stopped, labelled with how it
+  /// went (`value` = days since).
+  final List<AdvisorFact> homeStopped;
+
+  /// Patients whose reported pain is climbing or high (`value` = the last).
+  final List<AdvisorFact> homePain;
 
   /// Unpaid balance per patient.
   final Map<String, double> dues;
@@ -225,17 +241,19 @@ class AdvisorSnapshot {
       hours: hours,
       visits: doctorVisits,
       queue: doctorQueue,
-      patients: {
-        for (final id in ownPatientIds) id: ?patients[id],
-      },
-      doctorNames: {
-        doctorUid: ?doctorNames[doctorUid],
-      },
+      patients: {for (final id in ownPatientIds) id: ?patients[id]},
+      doctorNames: {doctorUid: ?doctorNames[doctorUid]},
       followUps: ownFacts(followUps),
       recalls: ownFacts(recalls),
       stalledPackages: ownFacts(stalledPackages),
       pendingLabCases: ownFacts(pendingLabCases),
       acceptedTreatments: ownFacts(acceptedTreatments),
+      untreated: [
+        for (final u in untreated)
+          if (ownPatientIds.contains(u.patientId)) u,
+      ],
+      homeStopped: ownFacts(homeStopped),
+      homePain: ownFacts(homePain),
       dues: {
         for (final e in dues.entries)
           if (ownPatientIds.contains(e.key)) e.key: e.value,
@@ -293,9 +311,12 @@ enum AdviceKind {
   noPhone,
   followUpOverdue,
   treatmentNotBooked,
+  findingNoPlan,
   stalledPackage,
   packageExpiring,
   treatmentStopped,
+  homePainUp,
+  homeExerciseStopped,
   referralSilent,
   painNotImproving,
   packageUsedUp,
@@ -365,8 +386,14 @@ enum AdviceDo {
   /// Go to [AdviceRow.target].
   openTab,
 
+  /// Take the money for [AdviceRow.visitId].
+  collect,
+
   // Second solutions, offered next to the row's own action.
   openQueue,
+
+  /// Mark [AdviceRow.visitId] as nothing to pay.
+  noCharge,
   markDone,
   reschedule,
   editPatient,
@@ -392,6 +419,9 @@ enum AdviceTarget {
   todos,
   subscription,
   documents,
+
+  /// Treatment plans, on "Not done yet".
+  untreated,
 }
 
 class AdviceRow {

@@ -67,30 +67,30 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
 
   /// Icon and quiet tint for each module. AI modules take violet, the one
   /// colour the rules reserve for AI.
-  (CruIconData, MobileTone) _glyph(String iconName) {
+  CruIconData _glyph(String iconName) {
     switch (iconName) {
       case 'dashboard':
-        return (CruIcons.dashboard, MobileTone.slate);
+        return CruIcons.dashboard;
       case 'groups':
-        return (CruIcons.patients, MobileTone.slate);
+        return CruIcons.patients;
       case 'calendar':
-        return (CruIcons.calendar, MobileTone.slate);
+        return CruIcons.calendar;
       case 'inventory':
-        return (CruIcons.box, MobileTone.slate);
+        return CruIcons.box;
       case 'payments':
-        return (CruIcons.wallet, MobileTone.indigo);
+        return CruIcons.wallet;
       case 'home':
-        return (CruIcons.home, MobileTone.teal);
+        return CruIcons.home;
       case 'chat':
-        return (CruIcons.whatsapp, MobileTone.sky);
+        return CruIcons.whatsapp;
       case 'smart_toy':
-        return (CruIcons.sparkle, MobileTone.violet);
+        return CruIcons.sparkle;
       case 'phone':
-        return (CruIcons.phone, MobileTone.violet);
+        return CruIcons.phone;
       case 'devices':
-        return (CruIcons.userPlus, MobileTone.indigo);
+        return CruIcons.userPlus;
       default:
-        return (CruIcons.sparkle, MobileTone.slate);
+        return CruIcons.sparkle;
     }
   }
 
@@ -279,10 +279,8 @@ class _SubscriptionBillingPageState extends State<SubscriptionBillingPage> {
   Widget _moduleRow(FeaturePricingItem item) {
     final c = context.cru;
     final selected = _selected.contains(item.moduleKey);
-    final (icon, tone) = _glyph(item.iconName);
-
     return MobileRow(
-      leading: MobileIconTile(icon: icon, tone: tone),
+      leading: MobileIconTile(icon: _glyph(item.iconName)),
       title: item.title,
       subtitle: item.description,
       trailing: Row(

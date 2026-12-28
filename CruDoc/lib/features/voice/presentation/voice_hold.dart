@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -32,6 +33,7 @@ abstract final class VoiceHold {
 
   static VoidCallback? _start;
   static VoidCallback? _stop;
+  static VoidCallback? _prepare;
   static ValueListenable<double>? _level;
   static final ValueNotifier<double> _silent = ValueNotifier(0);
 
@@ -49,17 +51,20 @@ abstract final class VoiceHold {
   static void attach({
     required VoidCallback start,
     required VoidCallback stop,
+    VoidCallback? prepare,
     required ValueListenable<double> level,
   }) {
     if (!voiceInputSupported) return;
     _start = start;
     _stop = stop;
+    _prepare = prepare;
     _level = level;
   }
 
   static void detach() {
     _start = null;
     _stop = null;
+    _prepare = null;
     _level = null;
   }
 
@@ -121,7 +126,7 @@ abstract final class VoiceHold {
 /// A hold on a bottom bar. Quicker than the system's long press, so it
 /// wins over a button's tooltip.
 class _BarHold extends LongPressGestureRecognizer {
-  _BarHold() : super(duration: const Duration(milliseconds: 420));
+  _BarHold() : super(duration: const Duration(milliseconds: 300));
 
   /// The view the finger is on.
   int viewId = 0;
@@ -130,6 +135,26 @@ class _BarHold extends LongPressGestureRecognizer {
   void addAllowedPointer(PointerDownEvent event) {
     viewId = event.viewId;
     super.addAllowedPointer(event);
+    // Longer than a tap on a tab: probably a hold, so connect already.
+    _likely?.cancel();
+    _likely = Timer(
+      const Duration(milliseconds: 130),
+      () => VoiceHold._prepare?.call(),
+    );
+  }
+
+  Timer? _likely;
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _likely?.cancel();
+    super.didStopTrackingLastPointer(pointer);
+  }
+
+  @override
+  void dispose() {
+    _likely?.cancel();
+    super.dispose();
   }
 
   @override

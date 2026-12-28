@@ -9,7 +9,6 @@ import 'package:doctor_management_app/core/clinic/clinic_access.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/utils/search_normalisation.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
-import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'package:doctor_management_app/features/scan/data/ocr/ocr_models.dart';
 import 'package:doctor_management_app/features/scan/data/suggest/name_text.dart';
 import 'package:doctor_management_app/features/scan/data/suggest/page_facts.dart';
@@ -94,19 +93,14 @@ class _Entry {
   final PageGender? gender;
 
   static int? _knownAge(Patient p, DateTime now) {
-    final born = p.dateOfBirth;
+    final born = p.knownDateOfBirth;
+    if (born == null) return null;
     var years = now.year - born.year;
     if (now.month < born.month ||
         (now.month == born.month && now.day < born.day)) {
       years--;
     }
-    // Quick-added patients are given 1 January, thirty years back.
-    final quick =
-        p.notes.contains('Added quickly') &&
-        born.month == 1 &&
-        born.day == 1 &&
-        born.year == p.createdAt.year - 30;
-    return years < 1 || quick || dobIsPlaceholder(p) ? null : years;
+    return years < 1 ? null : years;
   }
 }
 

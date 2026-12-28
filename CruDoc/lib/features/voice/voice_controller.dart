@@ -53,6 +53,7 @@ import 'package:doctor_management_app/features/therapy/data/supplies_used.dart';
 import 'package:doctor_management_app/features/voice/domain/early_action.dart';
 import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
+import 'package:doctor_management_app/features/voice/domain/spoken_words.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_navigation.dart';
 import 'package:doctor_management_app/features/voice/forms/voice_form_filler.dart';
@@ -267,10 +268,9 @@ class VoiceController {
   VoiceTranscript? _earlyFor;
   EarlyDecision _early = const EarlyDecision(EarlyKind.none);
 
-  /// Quick-lane partials only arrive when the text changes, so a keyword
-  /// said last never gets a second one. 250 ms with nothing newer counts as
-  /// the same words, settled (phone only; the end of the utterance sends the
-  /// same).
+  /// Partials only arrive when the text changes, so a keyword said last never
+  /// gets a second one. 450 ms with nothing newer counts as the same words,
+  /// settled (phone only), so "schedule" opens without waiting for the final.
   Timer? _settle;
 
   /// The accurate final words came: the quick lane has nothing more to say.
@@ -311,8 +311,10 @@ class VoiceController {
   /// Tabs visited by voice, for "go back".
   final _history = <int>[];
 
-  String _gateKey = '';
-  List<String>? _screenHotwords;
+  String? _gateKey;
+
+  /// [_patients] for [plainSpeech], built when a sentence first needs it.
+  Map<String, String>? _nameSounds;
   final _usage = <String, int>{};
   bool _usageLoaded = false;
 
@@ -337,14 +339,14 @@ class VoiceController {
   void _armSettle(VoiceTranscript t) {
     _settle?.cancel();
     if (!SpeechEngine.onPhone || t.settled || t.isFinal) return;
-    _settle = Timer(const Duration(milliseconds: 250), () {
+    _settle = Timer(const Duration(milliseconds: 450), () {
       if (_utteranceDone) return;
       unawaited(
         onTranscript(
           VoiceTranscript(
             t.text,
             isFinal: false,
-            source: 'fast',
+            source: t.source,
             settled: true,
           ),
         ),
@@ -386,6 +388,7 @@ class VoiceController {
     } catch (_) {
       _patients = _ref.read(patientsStreamProvider).value ?? const [];
     }
+    _nameSounds = null;
     _policy.patients = _patients;
     SpeechEngine.instance.hints = [
       for (final p in _patients) p.fullName.trim(),
@@ -418,6 +421,12 @@ class VoiceController {
     VoiceTiming.transcript(t);
     // A consultation the scribe is writing down, not a command.
     if (t.dictation || VoiceBus.perioListening.value) return;
+    // Hindi, Tamil, Marathi… or a mix: from here on in the parsers' words.
+    final said = plainSpeech(
+      t.text,
+      names: () => _nameSounds ??= nameSounds(_patients.map((p) => p.fullName)),
+    );
+    if (said != t.text) t = t.withText(said);
     // An inventory item, payment or invoice form: everything said goes
     // into it, read once the doctor stops.
     final form = _fieldsForm;
@@ -434,6 +443,9 @@ class VoiceController {
       if (t.isFinal) {
         _utteranceDone = true;
         _settle?.cancel();
+      } else {
+        if (_utteranceDone) return;
+        _armSettle(t);
       }
       await _onAccurateTranscript(t);
     }

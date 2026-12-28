@@ -203,10 +203,7 @@ class _CheckInDialogState extends ConsumerState<CheckInDialog> {
                   ),
                   child: Row(
                     children: [
-                      CruIconTile(
-                        icon: CruIcons.userCheck,
-                        tone: CruTileTone.accent,
-                      ),
+                      CruIconTile(icon: CruIcons.userCheck),
                       const SizedBox(width: CruSpace.s12),
                       Expanded(
                         child: Text(

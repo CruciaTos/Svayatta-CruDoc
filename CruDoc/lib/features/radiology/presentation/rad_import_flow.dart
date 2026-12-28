@@ -121,10 +121,7 @@ class _SourceDialog extends StatelessWidget {
     return DentalPanelDialog(
       title: 'Import scans',
       subtitle: 'Or drop files and folders anywhere on the worklist',
-      leading: const CruIconTile(
-        icon: RadIcons.import,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.import),
       width: CruSize.dialog + 180,
       body: Padding(
         padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
@@ -201,7 +198,7 @@ class _SourceTile extends StatelessWidget {
       minHeight: 64,
       child: Row(
         children: [
-          CruIconTile(icon: icon, tone: CruTileTone.neutral),
+          CruIconTile(icon: icon),
           const SizedBox(width: CruSpace.s14),
           Expanded(
             child: Column(
@@ -449,7 +446,8 @@ class _RadStudyFormDialogState extends ConsumerState<RadStudyFormDialog> {
                 lastName: parts.length > 1 ? parts.sublist(1).join(' ') : '',
                 phone: '',
                 gender: _sex,
-                dateOfBirth: _dob ?? DateTime(now.year - 30, 1, 1),
+                // Unknown: the registration day is the placeholder.
+                dateOfBirth: _dob ?? now,
                 diagnosis: const [],
                 notes: 'Added from a radiology referral',
                 packageBalance: 0,
@@ -609,7 +607,6 @@ class _RadStudyFormDialogState extends ConsumerState<RadStudyFormDialog> {
       subtitle: [?widget.stepLabel, files].join(' · '),
       leading: CruIconTile(
         icon: _modality.isVolume ? RadIcons.cube : RadIcons.xray,
-        tone: CruTileTone.accent,
       ),
       submitLabel: _isImport ? 'Add to worklist' : 'Save changes',
       onSubmit: _save,
@@ -705,7 +702,9 @@ class _RadStudyFormDialogState extends ConsumerState<RadStudyFormDialog> {
                     children: [
                       for (final m in matches)
                         DentalChoiceChip(
-                          label: '${m.fullName} · ${m.age} y',
+                          label: m.age == null
+                              ? m.fullName
+                              : '${m.fullName} · ${m.age} y',
                           selected:
                               _link == _PatientLink.existing &&
                               _patient?.id == m.id,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/inventory/data/models/medicine_model.dart';
 import 'package:doctor_management_app/features/inventory/data/models/stock_transaction_model.dart';
 import 'package:doctor_management_app/features/inventory/data/providers/inventory_providers.dart';
@@ -141,7 +142,7 @@ class _ScanBillPageState extends ConsumerState<ScanBillPage> {
   }
 
   Future<void> _edit(_Line line) async {
-    final changed = await showModalBottomSheet<bool>(
+    final changed = await showCruSheet<bool>(
       context: mobileRoot(context),
       useRootNavigator: true,
       isScrollControlled: true,

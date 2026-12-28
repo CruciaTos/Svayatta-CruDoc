@@ -175,7 +175,6 @@ class WrapUpCard extends ConsumerWidget {
             if (data.draftNames.isNotEmpty)
               ActionRow(
                 icon: CruIcons.pen,
-                tone: CruTileTone.accent,
                 title:
                     '${DashFormat.plural(data.draftNames.length, 'scribe note')}'
                     ' to review',
@@ -186,8 +185,6 @@ class WrapUpCard extends ConsumerWidget {
             if (data.tomorrowCount > 0)
               ActionRow(
                 icon: CruIcons.calendar,
-                // Teal is reserved for lab results, so this stays neutral.
-                tone: CruTileTone.neutral,
                 title: 'Tomorrow · ${data.tomorrowCount} booked',
                 subtitle: 'First at ${DashFormat.time(data.tomorrowFirst!)}',
                 actionLabel: 'View',

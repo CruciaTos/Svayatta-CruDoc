@@ -25,7 +25,8 @@
  *   APP_CHECK_MODE                   off | monitor (default) | enforce
  *   GATEWAY_CORS_ORIGINS             comma-separated browser origins
  *   SARVAM_STT_MODEL                 default saaras:v4
- *   SARVAM_LANGUAGE                  default en-IN ("unknown" auto-detects)
+ *   SARVAM_LANGUAGE                  dictation; default en-IN ("unknown" auto-detects)
+ *   SARVAM_COMMAND_LANGUAGE          spoken commands; default unknown (any language)
  *   GEMINI_MODELS                    comma-separated allowlist
  *   PORT                             set by Cloud Run
  */
@@ -154,6 +155,7 @@ async function main(): Promise<void> {
       apiKey: (process.env.SARVAM_API_KEY ?? "").trim(),
       model: (process.env.SARVAM_STT_MODEL ?? "saaras:v4").trim(),
       language: (process.env.SARVAM_LANGUAGE ?? "en-IN").trim(),
+      commandLanguage: (process.env.SARVAM_COMMAND_LANGUAGE ?? "unknown").trim(),
       restUrl: "https://api.sarvam.ai/speech-to-text",
       wsUrl: "wss://api.sarvam.ai/speech-to-text-realtime/ws",
       connect: (url, headers) => new WebSocket(url, {headers, handshakeTimeout: 8_000}),

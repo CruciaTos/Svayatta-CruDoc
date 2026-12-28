@@ -338,7 +338,7 @@ class CruPill extends StatelessWidget {
   }
 }
 
-/// Category colour for [CruIconTile].
+/// A state to show on a [CruIconTile] in place of the icon's own colour.
 enum CruTileTone {
   teal(TileTone.range),
   amber(TileTone.safety),
@@ -351,15 +351,15 @@ enum CruTileTone {
   final TileTone tile;
 }
 
-/// 36 px icon tile (radius 10) coloured by category.
+/// 36 px icon tile (radius 10) in the icon's own colour, or in its state's.
 class CruIconTile extends StatelessWidget {
-  const CruIconTile({super.key, required this.icon, required this.tone});
+  const CruIconTile({super.key, required this.icon, this.tone});
 
   final CruIconData icon;
-  final CruTileTone tone;
+  final CruTileTone? tone;
 
   @override
-  Widget build(BuildContext context) => ToneTile(icon: icon, tone: tone.tile);
+  Widget build(BuildContext context) => ToneTile(icon: icon, tone: tone?.tile);
 }
 
 /// Progress ring: track + accent arc, round caps, starting at 12 o'clock.

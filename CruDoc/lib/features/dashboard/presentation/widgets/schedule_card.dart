@@ -64,11 +64,7 @@ class _ScheduleCardState extends State<ScheduleCard> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const ToneTile(
-                      icon: CruIcons.calendar,
-                      tone: TileTone.story,
-                      size: 40,
-                    ),
+                    const ToneTile(icon: CruIcons.calendar, size: 40),
                     const SizedBox(width: CruSpace.s12),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

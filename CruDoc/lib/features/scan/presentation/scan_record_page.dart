@@ -1,9 +1,12 @@
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/ui/adaptive_pickers.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
@@ -14,6 +17,7 @@ import 'package:doctor_management_app/features/scan/data/record_pdf.dart';
 import 'package:doctor_management_app/features/scan/data/scan_capture.dart';
 import 'package:doctor_management_app/features/scan/data/scan_reader.dart';
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/report_words_card.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// A paper report, prescription or letter made digital: the AI says what it
@@ -292,6 +296,15 @@ class _ScanRecordPageState extends State<ScanRecordPage> {
                   hint: 'Lab, hospital or doctor',
                 ),
                 const SizedBox(height: CruSpace.s12),
+                Consumer(
+                  builder: (_, ref, _) => ref.watch(isPhysiotherapyProvider)
+                      ? ListenableBuilder(
+                          listenable: _summary,
+                          builder: (_, _) =>
+                              ReportWordsCard(report: _summary.text),
+                        )
+                      : const SizedBox.shrink(),
+                ),
                 ScanTextField(
                   label: 'Summary',
                   controller: _summary,

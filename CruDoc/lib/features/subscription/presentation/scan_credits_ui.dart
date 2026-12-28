@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -67,7 +68,7 @@ Future<void> sayIfCreditsLow(
 /// on iPhone, iPad and Mac, where credits can't be bought in the app yet.
 Future<void> buyScanCredits(BuildContext context) async {
   if (!storePurchasesAllowed) return;
-  final pages = await showModalBottomSheet<int>(
+  final pages = await showCruSheet<int>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

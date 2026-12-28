@@ -44,3 +44,9 @@ export async function loadModel(manifest, onProgress) {
     draco.dispose();
   }
 }
+
+// The jaw joint: a small file of its own, fetched only when it is looked at.
+export async function loadJoint() {
+  const draco = new DRACOLoader().setDecoderPath('./draco/');
+  try { return (await new GLTFLoader().setDRACOLoader(draco).loadAsync('models/joint.glb')).scene; } finally { draco.dispose(); }
+}

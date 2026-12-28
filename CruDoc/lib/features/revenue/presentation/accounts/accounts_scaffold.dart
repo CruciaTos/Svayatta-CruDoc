@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/revenue/domain/accounts.dart';
@@ -12,7 +13,7 @@ void pushAccountsPage(BuildContext context, Widget page) {
   if (cruIsPhone(context)) {
     pushMobile<void>(context, page);
   } else {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    Navigator.of(context).push(CruPageRoute<void>(builder: (_) => page));
   }
 }
 

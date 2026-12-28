@@ -47,7 +47,7 @@ const run = async (mode, width, height) => {
   const tag = `${mode} ${width}px`, snap = async (n) => { if (shots) await page.screenshot({ path: path.join(shots, `panel_${mode}_${width}_${n}.png`) }); };
   const click = (s) => page.$eval(s, (b) => b.click()), text = () => page.$eval('.fit-say', (e) => e.textContent);
   const press = async (x, y) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-  await click('[data-fit]'); await snap('1choose');
+  await click('#fitB'); await snap('1choose');
   await click(`[data-kind="${mode}"]`);
   let tapped = 0, missed = [];
   for (const id of mode === 'scan' ? ['upper', 'lower'] : ['biteUpper', 'biteLower', 'front']) {

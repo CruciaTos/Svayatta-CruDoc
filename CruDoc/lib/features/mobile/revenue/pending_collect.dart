@@ -5,6 +5,7 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_repository.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_settings_models.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/upi_payment.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
@@ -259,7 +260,7 @@ Future<void> showRemindAllSheet(
   required List<PendingGroup> groups,
   required String? clinic,
 }) {
-  return showModalBottomSheet<void>(
+  return showCruSheet<void>(
     context: mobileRoot(context),
     useRootNavigator: true,
     isScrollControlled: true,

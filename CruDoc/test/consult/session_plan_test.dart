@@ -136,22 +136,22 @@ void main() {
     test('a health check from an earlier day is confirmed, not redone', () {
       final h = HealthCheck.of(
         _patient(),
-        health: [
-          DentalRecord.create(
-            'p',
-            RecKind.physioHealth,
-            HealthCheck.toData(
-              answers: {'pacemaker': FlagAnswer.absent},
-              places: const {},
-              medicines: '',
-              surgeries: '',
-              allergies: '',
-              noAllergies: true,
-              confirmedAt: monday,
+        (kind) => [
+          if (kind == RecKind.physioHealth)
+            DentalRecord.create(
+              'p',
+              RecKind.physioHealth,
+              HealthCheck.toData(
+                answers: {'pacemaker': FlagAnswer.absent},
+                places: const {},
+                medicines: '',
+                surgeries: '',
+                allergies: '',
+                noAllergies: true,
+                confirmedAt: monday,
+              ),
             ),
-          ),
         ],
-        screening: const [],
       );
       expect(healthNeedsConfirming(h, friday), isTrue);
       expect(healthNeedsConfirming(h, monday), isFalse);

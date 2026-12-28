@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:doctor_management_app/core/services/voice_transcription_service.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -20,7 +21,7 @@ class HomeopathyVoiceDictationSheet extends StatefulWidget {
     required String fieldName,
     String initialText = '',
   }) {
-    return showModalBottomSheet<String>(
+    return showCruSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -249,7 +250,7 @@ class _HomeopathyVoiceDictationSheetState
           const SizedBox(height: CruSpace.s16),
           Row(
             children: [
-              const ToneTile(icon: CruIcons.mic, tone: TileTone.story),
+              const ToneTile(icon: CruIcons.mic),
               const SizedBox(width: CruSpace.s12),
               Expanded(
                 child: Column(

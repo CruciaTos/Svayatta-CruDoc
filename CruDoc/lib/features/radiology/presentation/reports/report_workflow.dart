@@ -95,10 +95,7 @@ class _SignDialogState extends ConsumerState<_SignDialog> {
     return CruFormDialog(
       title: 'Sign & finalise',
       subtitle: 'The report is locked once signed',
-      leading: const CruIconTile(
-        icon: RadIcons.signature,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadIcons.signature),
       submitLabel: 'Sign & finalise',
       onSubmit: _sign,
       busy: _busy,
@@ -189,10 +186,7 @@ class _AddendumDialogState extends State<_AddendumDialog> {
   Widget build(BuildContext context) {
     return CruFormDialog(
       title: 'Add addendum',
-      leading: const CruIconTile(
-        icon: RadReportIcons.addendum,
-        tone: CruTileTone.accent,
-      ),
+      leading: const CruIconTile(icon: RadReportIcons.addendum),
       submitLabel: 'Add addendum',
       dirty: _dirty,
       width: CruSize.formDialog - 80,
@@ -256,10 +250,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
           ? widget.report.title
           : '${versions.length == 1 ? '1 version' : '${versions.length} versions'} · '
                 'a copy is kept at every status change',
-      leading: const CruIconTile(
-        icon: RadIcons.history,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: RadIcons.history),
       width: CruSize.formDialog - 60,
       body: versions.isEmpty
           ? const DentalEmptyState(

@@ -31,11 +31,15 @@ class ReferralEditDialog extends ConsumerStatefulWidget {
     this.initialReferral,
     this.initialPatient,
     this.initialContact,
+    this.draft,
   });
 
   final DentalReferral? initialReferral;
   final Patient? initialPatient;
   final ReferralContact? initialContact;
+
+  /// What a new referral starts with, to edit before it goes anywhere.
+  final ReferralDraft? draft;
 
   @override
   ConsumerState<ReferralEditDialog> createState() => _ReferralEditDialogState();
@@ -71,14 +75,15 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
   void initState() {
     super.initState();
     final r = widget.initialReferral;
+    final d = widget.draft;
     _direction = r?.direction ?? ReferralDirection.out;
     _patient = widget.initialPatient;
     _selectedContact = widget.initialContact;
-    _reason = TextEditingController(text: r?.reason ?? '');
+    _reason = TextEditingController(text: r?.reason ?? d?.reason ?? '');
     _teeth = TextEditingController(text: r?.teeth.join(', ') ?? '');
-    _findings = TextEditingController(text: r?.findings ?? '');
-    _question = TextEditingController(text: r?.question ?? '');
-    _urgency = r?.urgency ?? ReferralUrgency.routine;
+    _findings = TextEditingController(text: r?.findings ?? d?.findings ?? '');
+    _question = TextEditingController(text: r?.question ?? d?.question ?? '');
+    _urgency = r?.urgency ?? d?.urgency ?? ReferralUrgency.routine;
     _attachments = r != null ? [...r.attachments] : [];
 
     if (r != null && _patient == null) {
@@ -357,7 +362,12 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
           Expanded(
             child: Text(
               _patient != null
-                  ? '${_patient!.fullName} (${_patient!.age}y, ${_patient!.gender.toUpperCase()})'
+                  ? [
+                      _patient!.fullName,
+                      if (_patient!.age != null) '${_patient!.age}y',
+                      if (_patient!.gender.isNotEmpty)
+                        _patient!.gender.toUpperCase(),
+                    ].join(', ')
                   : 'No patient selected',
               style: CruType.body.tint(_patient != null ? c.label : c.label3),
             ),
@@ -1109,10 +1119,7 @@ class _ContactDirectoryDialogState
       title: 'Referral contacts',
       subtitle:
           '${contacts.length} contacts · ${labContacts.length} lab partners',
-      leading: const CruIconTile(
-        icon: CruIcons.userPlus,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.userPlus),
       width: 560,
       footer: Wrap(
         spacing: CruSpace.s8,
@@ -1194,7 +1201,6 @@ class _ContactDirectoryDialogState
                       icon: cnt.specialty.toLowerCase().contains('lab')
                           ? CruIcons.box
                           : CruIcons.user,
-                      tone: CruTileTone.neutral,
                     ),
                     const SizedBox(width: CruSpace.s12),
                     Expanded(
@@ -1336,8 +1342,7 @@ class _WriteReplyDialogState extends ConsumerState<WriteReplyDialog> {
               label: 'Treatment summary & clinical outcome',
               controller: _reply,
               maxLines: 8,
-              hint:
-                  'Summary of procedures performed, findings, post-op instructions, recommendations...',
+              hint: 'Summary of procedures performed, findings, post-op instructions, recommendations...',
               validator: (v) => (v ?? '').trim().isEmpty
                   ? 'Enter the treatment summary.'
                   : null,
@@ -1376,10 +1381,7 @@ class PatientReferralsDialog extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Referrals: ${patient.fullName}',
       subtitle: '${referrals.length} referral records',
-      leading: const CruIconTile(
-        icon: CruIcons.arrowUpRight,
-        tone: CruTileTone.neutral,
-      ),
+      leading: const CruIconTile(icon: CruIcons.arrowUpRight),
       width: 560,
       footer: CruButton(
         label: 'New referral',
@@ -1393,8 +1395,7 @@ class PatientReferralsDialog extends ConsumerWidget {
           ? DentalEmptyState(
               icon: CruIcons.arrowUpRight,
               title: 'No referrals for this patient',
-              body:
-                  'Refer to an external specialist or log an incoming referral.',
+              body: 'Refer to an external specialist or log an incoming referral.',
               actions: [
                 CruButton(
                   label: 'New referral',
@@ -1425,7 +1426,6 @@ class PatientReferralsDialog extends ConsumerWidget {
                           icon: r.direction == ReferralDirection.out
                               ? CruIcons.arrowUpRight
                               : CruIcons.chevronLeft,
-                          tone: CruTileTone.neutral,
                         ),
                         const SizedBox(width: CruSpace.s12),
                         Expanded(

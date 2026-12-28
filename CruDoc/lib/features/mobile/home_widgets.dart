@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/app_lock/app_lock_controller.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/demo_session_service.dart';
@@ -285,6 +286,8 @@ class _HomeWidgetsHostState extends ConsumerState<HomeWidgetsHost> {
   Future<void> _run(String action) async {
     if (!mounted || !_open.add(action)) return;
     try {
+      // A widget tap opens its target (maybe the camera) only once unlocked.
+      if (!await AppLockController.whenUnlocked() || !mounted) return;
       if (action == 'schedule') {
         _goTo(DesktopTab.appointments, () {
           ref.read(mobileTabSwitcherProvider)?.call(MobileTab.schedule);
@@ -300,9 +303,7 @@ class _HomeWidgetsHostState extends ConsumerState<HomeWidgetsHost> {
         }
       } else if (action.startsWith('do:')) {
         final id = action.substring('do:'.length);
-        final found = _actions(
-          _modules(),
-        ).where((a) => a.id == id).firstOrNull;
+        final found = _actions(_modules()).where((a) => a.id == id).firstOrNull;
         await found?.run(context, ref);
       }
     } catch (e) {

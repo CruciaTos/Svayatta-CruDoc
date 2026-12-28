@@ -798,6 +798,7 @@ const _filler = {
   'pm',
   'today',
   'tomorrow',
+  'yesterday',
   'day',
   'days',
   'week',
@@ -1299,6 +1300,11 @@ class _Parser {
       return VoiceIntent.deletePatient;
     }
     if (_has(const {'cancel', 'drop'}) || _seq('call', 'off')) {
+      // "Don't cancel it" is not a request to cancel.
+      final at = t.indexOf('cancel');
+      if (at > 0 && const {'dont', 'not', 'never'}.contains(t[at - 1])) {
+        return VoiceIntent.none;
+      }
       return VoiceIntent.cancelAppointment;
     }
     if (_has(_editVerbs) &&

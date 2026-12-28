@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:doctor_management_app/core/services/gemini_json_client.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/services/scribe_transcript_formatter.dart';
+import 'package:doctor_management_app/features/therapy/data/scribe_red_flags_switch.dart';
+import 'package:doctor_management_app/features/therapy/domain/heard_flags.dart';
 
 /// Writes a session note from the conversation between the doctor and the
 /// patient.
@@ -19,10 +21,16 @@ import 'package:doctor_management_app/features/scribe/services/scribe_transcript
 /// Model name comes from Remote Config (key: `scribe_gemini_model`), see
 /// [GeminiJsonClient.modelName].
 class ScribeProcessingService {
-  ScribeProcessingService({GeminiJsonClient? client})
-    : _client = client ?? GeminiJsonClient();
+  ScribeProcessingService({
+    GeminiJsonClient? client,
+    Future<bool> Function()? redFlagsOn,
+  }) : _client = client ?? GeminiJsonClient(),
+       _redFlagsOn = redFlagsOn ?? scribeRedFlagsOn;
 
   final GeminiJsonClient _client;
+
+  /// Whether to also ask for possible red flags, in a physiotherapy session.
+  final Future<bool> Function() _redFlagsOn;
 
   /// Recordings shorter than this are rejected before any API call.
   static const minRecordingDuration = Duration(seconds: 5);
@@ -56,6 +64,31 @@ class ScribeProcessingService {
       ),
     },
     propertyOrdering: const ['notes', 'title', 'confidenceNote'],
+  );
+
+  /// [responseSchema], with the possible red flags asked for too.
+  @visibleForTesting
+  static final Schema redFlagsSchema = Schema.object(
+    properties: {
+      ...?responseSchema.properties,
+      'possibleRedFlags': Schema.array(
+        description: 'Possible signs of a serious illness, or an empty list.',
+        items: Schema.object(
+          properties: {
+            'flag': Schema.enumString(enumValues: kHeardFlagIds),
+            'words': Schema.string(
+              description: "The patient's exact words from the transcript.",
+            ),
+          },
+        ),
+      ),
+    },
+    propertyOrdering: const [
+      'notes',
+      'title',
+      'confidenceNote',
+      'possibleRedFlags',
+    ],
   );
 
   @visibleForTesting
@@ -158,7 +191,10 @@ RULES:
     ConsultationNote session,
     List<String> patientNames, {
     bool strict = false,
-  }) {
+  }) async {
+    final flags =
+        session.specialty == SessionSpecialty.physiotherapy &&
+        await _redFlagsOn();
     final date = session.createdAt.toIso8601String().split('T').first;
     final clinician = switch (session.specialty) {
       SessionSpecialty.physiotherapy => 'a physiotherapist',
@@ -177,9 +213,9 @@ RULES:
     ].join('\n');
 
     return _client.generateJson(
-      systemPrompt: systemPrompt,
+      systemPrompt: flags ? '$systemPrompt$heardFlagsPrompt' : systemPrompt,
       prompt: prompt,
-      schema: responseSchema,
+      schema: flags ? redFlagsSchema : responseSchema,
       maxOutputTokens: 16384,
       timeout: _requestTimeout,
       feature: 'scribe',
@@ -302,6 +338,9 @@ RULES:
       notes: cleanNotes(_cleanString(parsed['notes'])),
       chiefComplaint: _cleanString(parsed['title']),
       confidenceNote: _cleanString(parsed['confidenceNote']),
+      physio: session.physio.withHeard(
+        heardFlagsFrom(parsed['possibleRedFlags'], transcript),
+      ),
     );
   }
 

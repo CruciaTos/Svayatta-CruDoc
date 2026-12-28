@@ -907,7 +907,6 @@ class _CycleDialogState extends ConsumerState<_CycleDialog> {
       subtitle: '${DentalFormat.date(_at)} · ${DentalFormat.time(_at)}',
       leading: const CruIconTile(
         icon: DentalIcons.shield,
-        tone: CruTileTone.accent,
       ),
       submitLabel: _locked
           ? 'Add correction'

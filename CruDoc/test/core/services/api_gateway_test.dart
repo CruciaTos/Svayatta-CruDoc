@@ -60,30 +60,20 @@ void main() {
       expect(r.body, '{"contents":[]}');
     });
 
-    test('Places details and geocode: relay with params, no key', () async {
+    test('Google Maps goes direct, with its own key', () async {
       final (mock, seen) = recorder();
       final c = GatewayHttpClient(mock);
-      await c.get(
-        Uri.parse('https://places.googleapis.com/v1/places/ChIJabc12345'),
-        headers: {'X-Goog-Api-Key': 'ours', 'X-Goog-FieldMask': 'location'},
-      );
-      expect(seen[0].url.path, '/v1/relay/places.details');
-      expect(seen[0].headers['X-Relay-Method'], 'GET');
-      expect(jsonDecode(seen[0].headers['X-Relay-Params']!), {
-        'placeId': 'ChIJabc12345',
-      });
-      expect(seen[0].headers['X-Goog-FieldMask'], 'location');
-      expect(seen[0].headers.containsKey('X-Goog-Api-Key'), isFalse);
-
-      await c.get(
-        Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
-          'latlng': '19.07,72.87',
-          'key': 'ours',
-        }),
-      );
-      expect(jsonDecode(seen[1].headers['X-Relay-Params']!), {
-        'latlng': '19.07,72.87',
-      });
+      for (final url in [
+        'https://places.googleapis.com/v1/places:autocomplete',
+        'https://places.googleapis.com/v1/places/ChIJabc12345',
+        'https://routes.googleapis.com/directions/v2:computeRoutes',
+        'https://maps.googleapis.com/maps/api/geocode/json?latlng=19.07%2C72.87&key=ours',
+      ]) {
+        await c.post(Uri.parse(url), headers: {'X-Goog-Api-Key': 'ours'});
+        expect(seen.last.url.toString(), url);
+        expect(seen.last.headers['X-Goog-Api-Key'], 'ours');
+        expect(seen.last.headers.containsKey('Authorization'), isFalse);
+      }
     });
 
     test('Google sign-in: our client secret is removed', () async {
@@ -115,15 +105,35 @@ void main() {
       expect(seen.single.headers['Authorization'], 'Bearer firebase-id-token');
     });
 
-    test('GitHub latest release, and an unknown host goes direct', () async {
+    test('Google sign-in while signed out goes direct, as built', () async {
+      final signedIn = ApiGateway.idToken;
+      ApiGateway.idToken = () async => throw http.ClientException('signed out');
+      addTearDown(() => ApiGateway.idToken = signedIn);
+      final (mock, seen) = recorder();
+      final c = GatewayHttpClient(mock);
+      await c.post(
+        Uri.parse('https://oauth2.googleapis.com/token'),
+        body: {'client_id': 'id', 'client_secret': 'ours', 'code': 'abc'},
+      );
+      expect(seen.single.url.host, 'oauth2.googleapis.com');
+      expect(seen.single.body, contains('client_secret=ours'));
+      // Everything else still needs someone signed in.
+      await expectLater(
+        c.post(Uri.parse(
+          'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+        )),
+        throwsA(isA<http.ClientException>()),
+      );
+    });
+
+    test('update checks and unknown hosts go direct', () async {
       final (mock, seen) = recorder();
       final c = GatewayHttpClient(mock);
       await c.get(
         Uri.parse('https://api.github.com/repos/svayatta/crudoc/releases/latest'),
       );
-      expect(jsonDecode(seen[0].headers['X-Relay-Params']!), {
-        'repo': 'svayatta/crudoc',
-      });
+      expect(seen[0].url.host, 'api.github.com');
+      expect(seen[0].headers.containsKey('Authorization'), isFalse);
       await c.get(Uri.parse('https://example.org/x'));
       expect(seen[1].url.toString(), 'https://example.org/x');
     });

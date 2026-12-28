@@ -47,16 +47,24 @@ const Map<AdviceKind, Set<AdvisorRole>> adviceKindRoles = {
     AdvisorRole.accountant,
   },
   AdviceKind.invoicesUnpaid: {AdvisorRole.accountant},
-  AdviceKind.unbilled: {AdvisorRole.receptionist, AdvisorRole.accountant},
+  AdviceKind.unbilled: {
+    // The doctor who finished the visit takes the money too.
+    AdvisorRole.doctor,
+    AdvisorRole.receptionist,
+    AdvisorRole.accountant,
+  },
   AdviceKind.unclosed: {AdvisorRole.receptionist},
   AdviceKind.notesUnfinished: {AdvisorRole.doctor},
   AdviceKind.consentMissing: {AdvisorRole.assistant},
   AdviceKind.noPhone: {AdvisorRole.receptionist},
   AdviceKind.followUpOverdue: {AdvisorRole.receptionist},
   AdviceKind.treatmentNotBooked: {AdvisorRole.receptionist},
+  AdviceKind.findingNoPlan: {AdvisorRole.doctor},
   AdviceKind.stalledPackage: {AdvisorRole.receptionist},
   AdviceKind.packageExpiring: {AdvisorRole.receptionist},
   AdviceKind.treatmentStopped: {AdvisorRole.doctor},
+  AdviceKind.homePainUp: {AdvisorRole.doctor},
+  AdviceKind.homeExerciseStopped: {AdvisorRole.doctor},
   AdviceKind.referralSilent: {AdvisorRole.doctor},
   AdviceKind.painNotImproving: {AdvisorRole.doctor},
   AdviceKind.packageUsedUp: {AdvisorRole.receptionist},
@@ -114,10 +122,7 @@ class AdvisorViewer {
     roles: AdvisorRole.values.toSet(),
   );
 
-  static const AdvisorViewer none = AdvisorViewer(
-    isOwner: false,
-    roles: {},
-  );
+  static const AdvisorViewer none = AdvisorViewer(isOwner: false, roles: {});
 
   AdvisorViewer withOwnPatients(Set<String> patientIds) => AdvisorViewer(
     isOwner: isOwner,

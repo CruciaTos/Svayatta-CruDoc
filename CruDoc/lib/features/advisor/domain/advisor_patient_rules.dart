@@ -157,25 +157,102 @@ extension _AdvisorPatientRules on _Advisor {
     );
   }
 
+  /// As many as the card shows, then one row for the whole list.
+  List<AdviceRow> _withRest(List<AdviceRow> rows) => rows.length <= _maxRows
+      ? rows
+      : [
+          ...rows.take(_maxRows - 1),
+          AdviceRow(
+            title: 'See all ${rows.length}',
+            subtitle: 'Treatment plans, Not done yet',
+            action: AdviceDo.openTab,
+            target: AdviceTarget.untreated,
+          ),
+        ];
+
   void _treatmentNotBooked() {
-    final found = agreed;
+    final planned = [for (final u in undone.values) ?u.planned];
+    // Those with a visit coming need no call, so they come last.
+    final found = [
+      for (final u in planned)
+        if (u.nextVisit == null) u,
+      for (final u in planned)
+        if (u.nextVisit != null) u,
+    ];
+    AdviceRow row(UntreatedPatient u) {
+      final next = u.nextVisit;
+      if (next != null) {
+        return AdviceRow(
+          title: _name(u.patientId),
+          subtitle:
+              '${u.line()}. Coming ${_dayWord(_dayOf(next))}: raise it then',
+          action: AdviceDo.openPatient,
+          patientId: u.patientId,
+        );
+      }
+      final reachable =
+          s.patients[u.patientId]?.phone.trim().isNotEmpty ?? false;
+      return AdviceRow(
+        title: _name(u.patientId),
+        subtitle: '${u.line()}. ${u.items.first.group.label}',
+        action: reachable ? AdviceDo.message : AdviceDo.book,
+        patientId: u.patientId,
+        message: reachable
+            ? untreatedMessage(
+                name: _name(u.patientId),
+                doctor: s.doctorNames[lastDoctor[u.patientId] ?? ''],
+              )
+            : null,
+      );
+    }
+
     _add(
       AdviceKind.treatmentNotBooked,
       AdviceUrgency.later,
-      facts: [for (final f in found.values) '${f.patientId}/${f.label}'],
-      title: 'Book agreed treatment',
-      reason:
-          '${_count(found.length, 'patient')} agreed to treatment but '
-          '${found.length == 1 ? 'has' : 'have'} no visit booked.',
-      rows: [
-        for (final f in found.values)
-          AdviceRow(
-            title: _name(f.patientId),
-            subtitle: f.label,
-            action: AdviceDo.book,
-            patientId: f.patientId,
-          ),
+      facts: [
+        for (final u in found)
+          '${u.patientId}/${[for (final i in u.items) i.key].join('+')}',
       ],
+      title: 'Treatment not done yet',
+      reason:
+          '${_count(found.length, 'patient')} '
+          '${found.length == 1 ? 'has' : 'have'} agreed or suggested '
+          'treatment that was not done.',
+      rows: _withRest([for (final u in found) row(u)]),
+    );
+  }
+
+  void _findingNoPlan() {
+    final found = [
+      for (final u in undone.values)
+        // Someone with planned work is already on the card above.
+        if (u.planned == null) ?u.found,
+    ];
+    _add(
+      AdviceKind.findingNoPlan,
+      AdviceUrgency.later,
+      facts: [
+        for (final u in found)
+          '${u.patientId}/${[for (final i in u.items) i.key].join('+')}',
+      ],
+      title: 'Findings with no plan',
+      reason:
+          '${_count(found.length, 'patient')} '
+          '${found.length == 1 ? 'has' : 'have'} a tooth that needs care on '
+          'the chart and no treatment planned for it.',
+      rows: _withRest([
+        for (final u in found)
+          AdviceRow(
+            title: _name(u.patientId),
+            subtitle: [
+              '${u.line()}, since ${_dayFormat.format(u.items.first.since)}',
+              if (u.nextVisit case final next?)
+                'coming ${_dayWord(_dayOf(next))}',
+            ].join(', '),
+            action: AdviceDo.openPatient,
+            patientId: u.patientId,
+          ),
+      ]),
     );
   }
 
@@ -254,6 +331,58 @@ extension _AdvisorPatientRules on _Advisor {
                 '${_capital(f.label)}, last sitting '
                 '${_dayFormat.format(f.date!)}',
             action: AdviceDo.book,
+            patientId: f.patientId,
+          ),
+      ],
+    );
+  }
+
+  void _homePainUp() {
+    final found = [
+      for (final f in s.homePain)
+        if (_active(f.patientId)) f,
+    ]..sort((a, b) => (b.value ?? 0).compareTo(a.value ?? 0));
+    _add(
+      AdviceKind.homePainUp,
+      AdviceUrgency.soon,
+      facts: [for (final f in found) '${f.patientId}/${f.value}'],
+      title: 'Pain is going up at home',
+      reason:
+          '${_count(found.length, 'patient')} reported more pain with '
+          'their home exercises.',
+      rows: [
+        for (final f in found)
+          AdviceRow(
+            title: _name(f.patientId),
+            subtitle: f.label,
+            action: AdviceDo.openPatient,
+            patientId: f.patientId,
+          ),
+      ],
+    );
+  }
+
+  void _homeExerciseStopped() {
+    final painful = {for (final f in s.homePain) f.patientId};
+    final found = [
+      for (final f in s.homeStopped)
+        // Someone in more pain is already on the card above.
+        if (_active(f.patientId) && !painful.contains(f.patientId)) f,
+    ]..sort((a, b) => (a.value ?? 0).compareTo(b.value ?? 0));
+    _add(
+      AdviceKind.homeExerciseStopped,
+      AdviceUrgency.later,
+      facts: [for (final f in found) f.patientId],
+      title: 'Home exercises stopped',
+      reason:
+          '${_count(found.length, 'patient')} stopped marking their home '
+          'exercises as done.',
+      rows: [
+        for (final f in found)
+          AdviceRow(
+            title: _name(f.patientId),
+            subtitle: 'Nothing for ${f.value} days. ${f.label}',
+            action: AdviceDo.openPatient,
             patientId: f.patientId,
           ),
       ],
@@ -549,7 +678,9 @@ extension _AdvisorPatientRules on _Advisor {
             _daysAgo(v.scheduledStart) >= 2 &&
             _daysAgo(v.scheduledStart) <= 30 &&
             !notedVisits.contains(v.id) &&
-            !notedDays.contains('${v.patientId}@${queueDateKeyFor(v.scheduledStart)}'))
+            !notedDays.contains(
+              '${v.patientId}@${queueDateKeyFor(v.scheduledStart)}',
+            ))
           v,
     ]..sort((a, b) => b.scheduledStart.compareTo(a.scheduledStart));
 

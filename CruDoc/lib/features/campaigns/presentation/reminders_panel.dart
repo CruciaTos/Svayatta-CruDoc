@@ -60,7 +60,6 @@ class _SwitchesCard extends ConsumerWidget {
         ),
         SettingsRow(
           icon: const CruIconData.glyph(PhosphorIconsRegular.bellRinging),
-          tone: TileTone.chat,
           title: 'Visit updates',
           detail:
               'When a visit is booked, moved or cancelled, and when you set '
@@ -70,8 +69,10 @@ class _SwitchesCard extends ConsumerWidget {
               setVisitUpdatesEnabled(!ref.read(visitUpdatesEnabledProvider)),
         ),
         SettingsRow(
-          icon: const CruIconData.glyph(PhosphorIconsRegular.arrowsClockwise),
-          tone: TileTone.range,
+          icon: const CruIconData.glyph(
+            PhosphorIconsRegular.arrowsClockwise,
+            subject: TileTone.messages,
+          ),
           title: 'Recalls',
           detail:
               "At 10:00 am on the day a patient's recall is due, "
@@ -81,11 +82,21 @@ class _SwitchesCard extends ConsumerWidget {
         ),
         SettingsRow(
           icon: CruIcons.rupee,
-          tone: TileTone.treat,
           title: 'Payment receipts',
           detail: 'As soon as an invoice is fully paid. Email only for now.',
           on: ref.watch(receiptsEnabledProvider),
           onTap: () => setReceiptsEnabled(!ref.read(receiptsEnabledProvider)),
+        ),
+        SettingsRow(
+          icon: CruIcons.rupee,
+          title: 'Payment reminders',
+          detail:
+              'WhatsApp, 30 minutes after a visit that is still unpaid. Never '
+              'between 9 pm and 8 am.',
+          on: ref.watch(paymentRemindersEnabledProvider),
+          onTap: () => setPaymentRemindersEnabled(
+            !ref.read(paymentRemindersEnabledProvider),
+          ),
         ),
       ],
     );

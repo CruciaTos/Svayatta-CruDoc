@@ -114,7 +114,7 @@ class _EndoList extends ConsumerWidget {
     return DentalPanelDialog(
       title: 'Endodontics',
       subtitle: patient.fullName,
-      leading: const CruIconTile(icon: RecIcons.endo, tone: CruTileTone.accent),
+      leading: const CruIconTile(icon: RecIcons.endo),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -366,7 +366,7 @@ class _EndoDialogState extends ConsumerState<_EndoDialog> {
     return CruFormDialog(
       title: widget.existing == null ? 'Endo record' : 'Tooth ${_tooth.text}',
       subtitle: widget.patient.fullName,
-      leading: const CruIconTile(icon: RecIcons.endo, tone: CruTileTone.accent),
+      leading: const CruIconTile(icon: RecIcons.endo),
       submitLabel: 'Save',
       onSubmit: _save,
       busy: _saving,

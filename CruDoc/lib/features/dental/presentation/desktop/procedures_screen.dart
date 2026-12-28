@@ -757,7 +757,6 @@ class _CatalogDialogState extends ConsumerState<_CatalogDialog> {
       subtitle: e == null ? null : categoryLabel(e.category),
       leading: const CruIconTile(
         icon: DentalIcons.procedures,
-        tone: CruTileTone.accent,
       ),
       submitLabel: e == null ? 'Add procedure' : 'Save changes',
       onSubmit: _save,

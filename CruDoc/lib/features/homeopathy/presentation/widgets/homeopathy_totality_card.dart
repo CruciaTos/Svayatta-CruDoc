@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_totality.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/homeopathy_totality_screen.dart';
@@ -19,7 +20,7 @@ class HomeopathyTotalityCard extends ConsumerWidget {
   final String patientName;
 
   void _open(BuildContext context) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    CruPageRoute<void>(
       builder: (_) => HomeopathyTotalityScreen(
         patientId: patientId,
         patientName: patientName,

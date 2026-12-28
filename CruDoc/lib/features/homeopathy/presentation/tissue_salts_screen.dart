@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/homeopathy/data/tissue_salts.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -21,7 +22,7 @@ class TissueSaltsScreen extends StatefulWidget {
   static Future<void> open(BuildContext context) => Navigator.of(
     context,
     rootNavigator: true,
-  ).push(MaterialPageRoute<void>(builder: (_) => const TissueSaltsScreen()));
+  ).push(CruPageRoute<void>(builder: (_) => const TissueSaltsScreen()));
 
   @override
   State<TissueSaltsScreen> createState() => _TissueSaltsScreenState();

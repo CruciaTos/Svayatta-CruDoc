@@ -66,8 +66,11 @@ export const EXTRACT_SCHEMA = {
     document_date: text("The date of the document."),
     clinical_lines: {
       type: "array",
-      description: `Every line of diagnosis, complaints, medicines, results and advice, verbatim. ${COPY_RULE}`,
-      items: text("One clinical line, verbatim."),
+      description: `Every line of diagnosis, complaints, medicines, results and advice. ${COPY_RULE} ` +
+        "One exception: write a line in Hindi, Marathi or any other language in English by its medical " +
+        "meaning, not word for word ('गार पाणी लागते' -> Sensitivity to cold water), keeping negatives, " +
+        "doubts and numbers.",
+      items: {type: "string", description: "One clinical line, in English."},
     },
     page_text: text(
       "The full transcript of the page, line by line, including handwriting. " +
@@ -115,6 +118,9 @@ export const SESSION_NOTE_SCHEMA = {
     ),
     complaints: list(
       "Each symptom or complaint in plain words, shorthand expanded (c/o fever x 3d -> Fever for 3 days). " +
+      "Include complaints written in Hindi, Marathi or any other language, each as its own item, " +
+      "even without a heading such as c/o. Write these in English by their medical meaning, not word for word " +
+      "(Marathi 'गार पाणी लागते' or Hindi 'ठंडा पानी लगता है' -> Sensitivity to cold water). " +
       "Keep negatives (no vomiting -> No vomiting). Add nothing not written.",
     ),
     examination: list("Each examination finding (O/E) in plain words, shorthand expanded. Add nothing not written."),

@@ -55,12 +55,35 @@ def mirrored(b):
     return np.stack([1 - b[:, 2], b[:, 1], 1 - b[:, 0], b[:, 3]], 1)
 
 
-def hits(pred, true):
+LEVEL = 0.07  # about half a tooth's height
+
+
+def same_gap(a, b):
+    """How much two boxes share the same stretch of the same jaw, whatever their height.
+    MOPG-7 marks an empty site with a thin strip, drawn anywhere between gum and bite."""
+    shared = np.clip(np.minimum(a[:, None, 2], b[None, :, 2]) - np.maximum(a[:, None, 0], b[None, :, 0]), 0, None)
+    wide = (a[:, 2] - a[:, 0])[:, None] + (b[:, 2] - b[:, 0])[None] - shared
+    level = np.abs((a[:, 1] + a[:, 3])[:, None] - (b[:, 1] + b[:, 3])[None]) / 2 <= LEVEL
+    return level * shared / np.clip(wide, 1e-12, None)
+
+
+def points(a, b):
+    """1 where the middle of box a lies in box b."""
+    x, y = (a[:, 0] + a[:, 2])[:, None] / 2, (a[:, 1] + a[:, 3])[:, None] / 2
+    return ((x >= b[None, :, 0]) & (x <= b[None, :, 2]) & (y >= b[None, :, 1]) & (y <= b[None, :, 3])).astype(float)
+
+
+RULES = {"box": iou, "gap": same_gap, "point": points}
+
+
+def hits(pred, true, rule="box"):
     """[(score, right)] for one class over all pictures. pred: [(boxes, scores)], true: [boxes].
-    A box is right when it covers at least half of a mark (IoU 0.5) that no better box took."""
+    A box is right when it covers at least half of a mark (IoU 0.5) that no better box took.
+    Other rules: "gap", the same stretch of the same jaw; "point", its middle lies in the mark,
+    and more boxes in that mark count neither way (we mark each root, others the whole tooth)."""
     out = []
     for (b, s), t in zip(pred, true):
-        used, ov = set(), iou(b, t) if len(b) and len(t) else None
+        used, ov = set(), RULES[rule](b, t) if len(b) and len(t) else None
         for r in np.argsort(-s, kind="stable"):
             j = -1
             if ov is not None:
@@ -68,6 +91,8 @@ def hits(pred, true):
                 if q not in used and ov[r, q] >= 0.5:
                     j = q
                     used.add(j)
+                elif rule == "point" and ov[r].max() > 0:
+                    continue
             out.append((float(s[r]), j >= 0))
     return out
 

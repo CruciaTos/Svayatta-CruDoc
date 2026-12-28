@@ -237,8 +237,8 @@ class BothSets(unittest.TestCase):
         sum(torch.nn.functional.softplus(o["pred_logits"]).sum() for o in (out, *out["aux_outputs"], out["enc_outputs"])).backward()
         taught = x.grad.abs().sum(1) > 0
         k = MORE.index
-        self.assertEqual([n for n in range(len(MORE)) if not taught[0, n]], [k("missingTooth")])
-        self.assertEqual([n for n in range(len(MORE)) if not taught[1, n]], [k("missing"), k("crown")])
+        self.assertEqual([n for n in range(len(MORE)) if not taught[0, n]], list(range(len(KINDS), len(MORE))))
+        self.assertEqual([n for n in range(len(MORE)) if not taught[1, n]], [n for n in range(len(KINDS)) if n != k("impacted")])
 
     def test_a_system_comes_back_from_its_file(self):
         true, one = world(1)
@@ -256,6 +256,33 @@ class BothSets(unittest.TestCase):
         table = s.choose(sets, true)
         self.assertLessEqual(max(map(len, table.values())), 21)
         self.assertTrue(all("a+b+c+d+e+f" in row for row in table.values()))
+
+
+class ByPlace(unittest.TestCase):
+    strip = np.array([[0.2, 0.60, 0.3, 0.62]], np.float32)
+
+    def test_a_strip_is_judged_by_its_gap(self):
+        near, jaw, side = self.strip + [0, 0.04, 0, 0.04], self.strip - [0, 0.2, 0, 0.2], self.strip + [0.08, 0, 0.08, 0]
+        one = np.array([0.9])
+        got = lambda b, rule: hits([(b.astype(np.float32), one)], [self.strip], rule)[0][1]
+        self.assertFalse(got(near, "box"))
+        self.assertTrue(got(near, "gap"))
+        self.assertFalse(got(jaw, "gap"))
+        self.assertFalse(got(side, "gap"))
+
+    def test_strips_of_one_gap_are_joined(self):
+        parts = [(self.strip, np.array([0.8]), 1.0), (self.strip + np.float32([0, 0.04, 0, 0.04]), np.array([0.6]), 1.0)]
+        self.assertEqual(len(join.fuse(parts)[0]), 2)
+        b, s = join.fuse(parts, rule="gap")
+        self.assertEqual(len(b), 1)
+        self.assertAlmostEqual(float(s[0]), 0.7, places=5)
+        twice = np.concatenate([self.strip, self.strip + np.float32([0, 0.04, 0, 0.04])])
+        self.assertEqual(len(join.fuse([(twice, np.array([0.8, 0.5]), 1.0)], rule="gap")[0]), 1)
+
+    def test_each_root_of_one_tooth_is_one_hit(self):
+        tooth = np.array([[0.2, 0.2, 0.3, 0.4]])
+        roots = np.array([[0.21, 0.3, 0.23, 0.39], [0.26, 0.3, 0.28, 0.39], [0.6, 0.3, 0.62, 0.39]], np.float32)
+        self.assertEqual([r for _, r in hits([(roots, np.array([0.9, 0.8, 0.7]))], [tooth], "point")], [True, False])
 
 
 if __name__ == "__main__":

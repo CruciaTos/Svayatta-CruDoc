@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from .common import KINDS, letterbox, mirrored, save, truth
-from .other import MORE, UNMARKED
+from .other import MORE, OWN, UNMARKED
 
 # X-rays, not photos: small turns and shifts, a flip, light and noise. Nothing that shrinks first.
 AUGMENT = {
@@ -34,7 +34,9 @@ def make(a):
         images, notes = [], []
         rows = list(enumerate(truth(a.data, split)[:a.few or None]))
         if a.also and split == "train":
-            rows += [(OTHER + i, (f, b[k != 0], k[k != 0])) for i, (f, b, k) in enumerate(truth(a.also, split, len(MORE))[:a.few or None])]
+            say = [n for n, k in enumerate(MORE) if k not in UNMARKED]
+            rows += [(OTHER + i, (f, b[np.isin(k, say)], k[np.isin(k, say)]))
+                     for i, (f, b, k) in enumerate(truth(a.also, split, len(MORE))[:a.few or None])]
         for i, (f, boxes, kinds) in rows:
             with Image.open(f) as im:
                 letterbox(im, tuple(a.size)).convert("RGB").save(to / f"{i}.png", compress_level=1)
@@ -61,7 +63,7 @@ def silence(outputs, targets):
     logits = outputs["pred_logits"]
     quiet = logits.new_zeros((logits.shape[0], 1, logits.shape[2]), dtype=torch.bool)
     for n, t in enumerate(targets):
-        for k in (UNMARKED if int(t["image_id"]) >= OTHER else ["missingTooth"]):
+        for k in (UNMARKED if int(t["image_id"]) >= OTHER else OWN.values()):
             quiet[n, 0, MORE.index(k)] = True
     hush = lambda o: {**o, "pred_logits": o["pred_logits"].masked_fill(quiet, -20.0)}
     out = hush(outputs)

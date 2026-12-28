@@ -3,9 +3,12 @@ doi.org/10.17632/2w8ppb94s4.1) in the folders and the six findings of MOPG-7.
 
   python -m best.other --from <unpacked PanoraDent> --to <new folder>
 
-It marks each missing tooth; MOPG-7 marks each empty site. Both are kept: neighbours
-joined as "missing", and tooth by tooth as "missingTooth". Crowns are not marked in it at
-all: never score crowns here, and never teach from it that a crown is nothing."""
+The two sets draw differently. MOPG-7: a root canal is the filling in one root, a missing
+tooth a thin strip along the empty site, broken teeth and caries are tight. PanoraDent: a root
+canal is the whole tooth, a missing tooth the whole space of one tooth, the rest is wide. So
+its marks are taught under names of their own (OWN), all but impacted teeth, which both draw
+alike. Crowns are not marked in it at all: never score them here, and never teach from it that
+a crown is nothing."""
 import argparse, json, pathlib, shutil
 
 import numpy as np
@@ -14,8 +17,9 @@ from PIL import Image
 from .common import KINDS
 
 FROM = {2: "caries", 3: "rootCanal", 4: "impacted", 5: "missing", 9: "fractured", 10: "fractured"}
-MORE = [*KINDS, "missingTooth"]
-UNMARKED = ["crown", "missing"]  # not taught from here: not marked, or marked in another way
+OWN = {"missing": "missingTooth", "rootCanal": "rootCanalTooth", "caries": "cariesWide", "fractured": "fracturedWide"}
+MORE = [*KINDS, *OWN.values()]
+UNMARKED = [k for k in KINDS if k != "impacted"]  # not taught from here: not marked, or marked in another way
 # Two look like children's X-rays (the set is meant to hold adults only) and one is upside down.
 LEFT_OUT = {"OPG_0634", "OPG_0741", "OPG_0489"}
 SPLITS = {"train": "train", "valid": "val", "test": "test"}
@@ -50,7 +54,8 @@ def read(file, w, h):
             x, y, bw, bh = (float(z) for z in v)
             b = [(x - bw / 2) * w, (y - bh / 2) * h, (x + bw / 2) * w, (y + bh / 2) * h]
             got[FROM[int(c)]].append(b)
-    got["missingTooth"] = got["missing"]
+    for k, name in OWN.items():
+        got[name] = got[k]
     got["missing"] = sites(got["missing"]).tolist()
     return got
 

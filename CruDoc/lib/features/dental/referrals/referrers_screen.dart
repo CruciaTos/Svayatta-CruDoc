@@ -295,6 +295,25 @@ class _ReferrersScreenState extends ConsumerState<ReferrersScreen> {
         : null;
 
     Widget buildSearchAndList({required bool compact}) {
+      _ReferrerRow rowFor(ReferrerEntry e) => _ReferrerRow(
+        entry: e,
+        link: e.contact == null
+            ? ReferrerLink.saved
+            : referrerLinkOf(e.contact!, links),
+        request: links[e.contact?.crudocUid],
+        chat: myUid.isNotEmpty && (e.contact?.crudocUid.isNotEmpty ?? false)
+            ? chats[referrerChatId(myUid, e.contact!.crudocUid)]
+            : null,
+        myUid: myUid,
+        patients: patients,
+        now: now,
+        isBlocked:
+            (e.contact?.crudocUid.isNotEmpty ?? false) &&
+            blockedUids.contains(e.contact!.crudocUid),
+        selected: selected?.key == e.key,
+        onTap: () => _openThread(context, e),
+      );
+
       return ListView(
         padding: phone
             ? const EdgeInsets.fromLTRB(16, 16, 16, 24)
@@ -370,28 +389,23 @@ class _ReferrersScreenState extends ConsumerState<ReferrersScreen> {
                         'way.'
                   : 'Try another name, clinic or CruDoc ID.',
             )
-          else
-            for (final e in shown)
-              _ReferrerRow(
-                entry: e,
-                link: e.contact == null
-                    ? ReferrerLink.saved
-                    : referrerLinkOf(e.contact!, links),
-                request: links[e.contact?.crudocUid],
-                chat:
-                    myUid.isNotEmpty &&
-                        (e.contact?.crudocUid.isNotEmpty ?? false)
-                    ? chats[referrerChatId(myUid, e.contact!.crudocUid)]
-                    : null,
-                myUid: myUid,
-                patients: patients,
-                now: now,
-                isBlocked:
-                    (e.contact?.crudocUid.isNotEmpty ?? false) &&
-                    blockedUids.contains(e.contact!.crudocUid),
-                selected: selected?.key == e.key,
-                onTap: () => _openThread(context, e),
+          // A phone stands them in one card, a tile each, the way the
+          // patient list reads. A desktop keeps the plain rows, which
+          // sit in a narrow column beside the open thread.
+          else if (phone)
+            MobileCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, e) in shown.indexed) ...[
+                    if (i > 0) const CruSeparator(indent: 64),
+                    rowFor(e),
+                  ],
+                ],
               ),
+            )
+          else
+            for (final e in shown) rowFor(e),
         ],
       );
     }
@@ -539,6 +553,155 @@ class _ReferrerRow extends StatelessWidget {
     return (text: text, at: lastItem.at, isMyMessage: false, isRead: false);
   }
 
+  /// Where this referrer stands, as a pill: nothing while all is well.
+  ({String text, Color background, Color foreground})? _status(CruColors c) {
+    if (isBlocked) {
+      return (text: 'Blocked', background: c.track, foreground: c.label2);
+    }
+    return switch (link) {
+      ReferrerLink.pending => (
+        text: 'Waiting to accept',
+        background: c.amberTint,
+        foreground: c.amberText,
+      ),
+      ReferrerLink.declined => (
+        text: declinedRequestText(request),
+        background: c.redTint,
+        foreground: c.redText,
+      ),
+      _ => null,
+    };
+  }
+
+  /// A phone reads this as a tile in the list's card, in the shape the
+  /// patient list uses: ringed monogram, name, what last passed between
+  /// you, and when. The standing pill goes under the line it qualifies.
+  Widget _phoneTile(
+    BuildContext context,
+    CruColors c, {
+    required ({String text, DateTime? at, bool isMyMessage, bool isRead})
+    preview,
+    required bool hasUnread,
+    required int waitingCount,
+  }) {
+    final status = _status(c);
+    final badges = waitingCount > 0 || hasUnread;
+    return Material(
+      color: c.surface,
+      child: InkWell(
+        onTap: onTap,
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: c.hoverFill,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: CruSpace.s16,
+            vertical: CruSpace.s14,
+          ),
+          child: Row(
+            // With a pill under the lines the row grows tall, so the
+            // monogram and the time hang off the name rather than
+            // floating in the middle of it.
+            crossAxisAlignment: status == null
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+            children: [
+              MobileAvatar(name: entry.name, size: 34),
+              const SizedBox(width: CruSpace.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      entry.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MobileType.row.tint(c.label),
+                    ),
+                    const SizedBox(height: CruSpace.s2),
+                    Row(
+                      children: [
+                        if (preview.isMyMessage) ...[
+                          CruIcon(
+                            preview.isRead
+                                ? CruIcons.checkDouble
+                                : CruIcons.check,
+                            size: 13,
+                            color: preview.isRead ? c.greenText : c.label3,
+                          ),
+                          const SizedBox(width: CruSpace.s4),
+                        ],
+                        Expanded(
+                          child: Text(
+                            preview.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: hasUnread
+                                ? MobileType.caption.w600.tint(c.label)
+                                : MobileType.caption.tint(c.label2),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (status != null) ...[
+                      const SizedBox(height: CruSpace.s6),
+                      CruPill(
+                        text: status.text,
+                        background: status.background,
+                        foreground: status.foreground,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (preview.at != null || badges) ...[
+                const SizedBox(width: CruSpace.s10),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (preview.at != null)
+                      Text(
+                        RadFormat.ago(preview.at!, now),
+                        style: MobileType.caption.tabular.tint(
+                          hasUnread ? c.amberText : c.label3,
+                        ),
+                      ),
+                    if (badges) ...[
+                      const SizedBox(height: CruSpace.s4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (waitingCount > 0)
+                            CruPill(
+                              text: '$waitingCount',
+                              background: c.amberTint,
+                              foreground: c.amberText,
+                            ),
+                          if (waitingCount > 0 && hasUnread)
+                            const SizedBox(width: CruSpace.s4),
+                          if (hasUnread)
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: c.amber,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
@@ -568,6 +731,16 @@ class _ReferrerRow extends StatelessWidget {
         chat!.lastAt != null &&
         chat!.lastAt!.millisecondsSinceEpoch > myReadAt;
     final preview = _preview();
+
+    if (cruIsPhone(context)) {
+      return _phoneTile(
+        context,
+        c,
+        preview: preview,
+        hasUnread: hasUnread,
+        waitingCount: waitingCount,
+      );
+    }
 
     final row = DentalListRow(
       semanticLabel: e.name,

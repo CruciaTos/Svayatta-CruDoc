@@ -47,6 +47,7 @@ class CruFormDialog extends StatelessWidget {
     this.subtitle,
     this.leading,
     this.cancelLabel = 'Cancel',
+    this.onCancel,
     this.busy = false,
     this.dirty = false,
     this.notice,
@@ -63,6 +64,10 @@ class CruFormDialog extends StatelessWidget {
   final Widget body;
   final String submitLabel;
   final String cancelLabel;
+
+  /// What the footer's secondary button does. Null: it closes the dialog.
+  /// A stepped form passes its "Back".
+  final VoidCallback? onCancel;
   final VoidCallback onSubmit;
 
   /// Saving: the action reads "Saving…" and both buttons are disabled.
@@ -109,6 +114,7 @@ class CruFormDialog extends StatelessWidget {
     final maxHeight = MediaQuery.sizeOf(context).height - inset.vertical;
     final side = phone ? CruSpace.s16 : CruSpace.s24;
     final submit = busy ? null : onSubmit;
+    final cancel = busy ? null : (onCancel ?? () => _close(context));
     return PopScope(
       canPop: !dirty && !busy,
       onPopInvokedWithResult: (didPop, _) {
@@ -171,17 +177,16 @@ class CruFormDialog extends StatelessWidget {
                       ? Row(
                           children: [
                             // "Cancel" only repeats the header's close
-                            // button; any other label is its own action.
-                            if (cancelLabel != 'Cancel') ...[
+                            // button; any other label, or its own action,
+                            // earns a button.
+                            if (cancelLabel != 'Cancel' || onCancel != null) ...[
                               Expanded(
                                 child: CruButton(
                                   label: cancelLabel,
                                   kind: CruButtonKind.secondary,
                                   large: true,
                                   expand: true,
-                                  onPressed: busy
-                                      ? null
-                                      : () => _close(context),
+                                  onPressed: cancel,
                                 ),
                               ),
                               const SizedBox(width: CruSpace.s10),
@@ -214,7 +219,7 @@ class CruFormDialog extends StatelessWidget {
                             CruButton(
                               label: cancelLabel,
                               kind: CruButtonKind.secondary,
-                              onPressed: busy ? null : () => _close(context),
+                              onPressed: cancel,
                             ),
                             const SizedBox(width: CruSpace.s10),
                             CruButton(
@@ -582,6 +587,10 @@ class CruFieldFrame extends StatelessWidget {
 
   /// Where the label is a question of its own; quiet and grey otherwise.
   final TextStyle? labelStyle;
+
+  /// Empty [label] with nothing beside it: the field stands on its own,
+  /// where a heading above already names it (a stepped form).
+  bool get _hasLabel => label.isNotEmpty || optional || trailing != null;
   final Widget child;
   final bool optional;
   final Widget? trailing;
@@ -595,30 +604,33 @@ class CruFieldFrame extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: labelStyle ?? CruType.subhead.w500.tint(c.label2),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+        if (_hasLabel) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        label,
+                        style:
+                            labelStyle ?? CruType.subhead.w500.tint(c.label2),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  if (optional) ...[
-                    const SizedBox(width: CruSpace.s6),
-                    Text('Optional', style: CruType.caption.tint(c.label3)),
+                    if (optional) ...[
+                      const SizedBox(width: CruSpace.s6),
+                      Text('Optional', style: CruType.caption.tint(c.label3)),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            ?trailing,
-          ],
-        ),
-        const SizedBox(height: CruSpace.s6),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: CruSpace.s6),
+        ],
         child,
         if (error != null)
           CruFieldError(error!)

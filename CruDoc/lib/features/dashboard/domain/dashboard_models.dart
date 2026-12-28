@@ -45,6 +45,7 @@ class ScheduleItem {
     this.mapsUrl,
     this.homeVisit,
     this.travelStartedAt,
+    this.members = const [],
   });
 
   final String id;
@@ -83,6 +84,9 @@ class ScheduleItem {
 
   /// When the doctor set off for a home visit they have not reached yet.
   final DateTime? travelStartedAt;
+
+  /// Everyone in this row when patients are seen together; empty for one.
+  final List<ScheduleItem> members;
 }
 
 class GlanceData {

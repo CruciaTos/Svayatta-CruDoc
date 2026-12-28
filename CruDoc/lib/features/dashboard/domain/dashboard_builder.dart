@@ -531,6 +531,7 @@ void _groupSchedule(List<ScheduleItem> items, Map<String, String> groupOf) {
         mapsUrl: i.mapsUrl,
         homeVisit: i.homeVisit,
         travelStartedAt: i.travelStartedAt,
+        members: group,
       ),
     );
   }

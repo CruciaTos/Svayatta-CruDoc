@@ -15,6 +15,7 @@ import 'package:doctor_management_app/features/appointments/presentation/home_vi
 import 'package:doctor_management_app/features/consult/presentation/consult_screen.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
+import 'package:doctor_management_app/features/dashboard/data/providers/morning_huddle_provider.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
@@ -24,6 +25,7 @@ import 'package:doctor_management_app/features/mobile/grow_card.dart';
 import 'package:doctor_management_app/features/mobile/home_desk_scene.dart';
 import 'package:doctor_management_app/features/mobile/home_quick_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_entrance.dart';
+import 'package:doctor_management_app/features/mobile/mobile_huddle.dart';
 import 'package:doctor_management_app/features/mobile/mobile_ink.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
@@ -109,6 +111,12 @@ class _MobileHomeScreenState extends ConsumerState<MobileHomeScreen> {
             child: MobileEntranceItem(order: 4, child: _NowCard(data: data)),
           ),
         ),
+        if (ref.watch(
+          morningHuddleProvider.select((h) => h?.patients.isNotEmpty ?? false),
+        )) ...[
+          const SizedBox(height: CruSpace.s16),
+          const MobileEntranceItem(order: 5, child: MobileHuddleRow()),
+        ],
         if (ref.watch(adviceProvider.select((a) => a.isNotEmpty))) ...[
           const SizedBox(height: CruSpace.s16),
           const MobileEntranceItem(order: 5, child: SuggestionsBox()),

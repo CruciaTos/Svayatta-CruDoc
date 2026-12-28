@@ -37,6 +37,11 @@ use tooth numbers yet.
 teeth from tooth numbers, and all of it joined with our own finders. The server
 does not use it yet.
 
+`kaggle/more.ipynb` is the second round (`best/other.py`, `best/final2.py`): both
+public sets are taught together, and what a set does not mark (crowns in
+PanoraDent) is never taught from it. PanoraDent's checking and test pictures
+teach nothing: they show how the models do on X-rays from other hospitals.
+
 Test once, on the test pictures, for the final numbers:
 
     python train.py --data ../../dental_ai_data/mopg7/data --test
@@ -139,6 +144,9 @@ Nothing is deployed, and no Docker image has been written or built.
   Talukder J., Parvin C. A., Hasan Md Z., Bijoy Md H. I., Samad Md A. (2026).
   *MOPG-7: A Multi-Clinic Dental Panoramic Radiograph Dataset with Expert YOLO
   Labels*, version 1. Mendeley Data. https://doi.org/10.17632/24wytrvtcz.1
+- **PanoraDent** (`best/other.py`): Kohinoor, Mohsin, Rahman, Hossain and Sayem
+  (2026), CC BY 4.0, doi.org/10.17632/2w8ppb94s4.1. We join neighbouring missing
+  teeth into gaps and leave out three pictures. Credit it wherever we use it.
 - **RF-DETR Large** (`best/`): Roboflow, Apache 2.0, code and weights,
   github.com/roboflow/rf-detr. Only the Nano to Large sizes: XL and 2XL have
   another licence. Keep its notice with the app.

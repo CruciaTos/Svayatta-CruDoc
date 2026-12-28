@@ -31,7 +31,7 @@ def python(words, log, card=None):
         for line in p.stdout:
             f.write(line)
             tail = [*tail[-25:], line.rstrip()]
-            if line.startswith(("round ", "stopped", "out of memory", "train:", "valid:", "our ", "missing", "wide", "large")):
+            if line.startswith(("round ", "stopped", "out of memory", "train:", "valid:", "our ", "missing", "wide", "large", "val:", "test:")):
                 say(f"[{log.stem}] {line.rstrip()}")
     code = p.wait()
     if code not in (0, 3):
@@ -47,7 +47,7 @@ def ours(inputs):
                      "'CruDoc X-ray training from zero' (version 2). Then run again.")
 
 
-def plan(name, size, sets, tmp, logs, card, hours, pictures):
+def plan(name, size, sets, tmp, logs, card, hours, pictures, most=MOST):
     """Finds a batch that fits the card, times it, and says how many rounds fit in the hours."""
     for batch, thrifty in ((4, False), (2, False), (2, True), (1, True)):
         note = tmp / f"probe_{name}.json"
@@ -61,7 +61,7 @@ def plan(name, size, sets, tmp, logs, card, hours, pictures):
             if p["memory"] > 14.2:  # of about 15: a crowded X-ray would tip it over
                 continue
             a_round = pictures / batch * p["step"] + 192 / 6 / batch * p["check"] + 25
-            rounds = max(LEAST, min(MOST, int(hours * 3600 / a_round)))
+            rounds = max(LEAST, min(most, int(hours * 3600 / a_round)))
             say(f"{name}: batch {batch}{' (thrifty)' if thrifty else ''}, {p['step']:.2f}s a step, {p['memory']:.1f} GB, "
                 f"{a_round / 60:.1f} min a round, so {rounds} rounds, about {rounds * a_round / 3600:.1f} h")
             return batch, thrifty, rounds

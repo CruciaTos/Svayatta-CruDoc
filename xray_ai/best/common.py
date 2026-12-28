@@ -24,8 +24,8 @@ def letterbox(im, size):
     return out
 
 
-def truth(data, split):
-    """[(file, boxes N x 4 in 0..1, classes N)] for a split of MOPG-7."""
+def truth(data, split, kinds=len(KINDS)):
+    """[(file, boxes N x 4 in 0..1, classes N)] for a split of MOPG-7, or of a set put in its folders."""
     data = pathlib.Path(data)
     j = json.loads((data / "annotations" / f"instances_{split}.json").read_text(encoding="utf-8"))
     rows, at = [], {}
@@ -35,7 +35,7 @@ def truth(data, split):
             at[i["id"]] = (len(rows), fit(im.width, im.height, (2000, 1000)))
         rows.append((f, [], []))
     for a in j["annotations"]:
-        if a["category_id"] >= len(KINDS):
+        if a["category_id"] >= kinds:
             continue  # "No Target Findings" is about the whole picture
         n, (k, left, top) = at[a["image_id"]]
         x, y, w, h = a["bbox"]

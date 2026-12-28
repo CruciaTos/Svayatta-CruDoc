@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from .common import KINDS, letterbox, mirrored, save, truth
+from .other import MORE, UNMARKED
 
 # X-rays, not photos: small turns and shifts, a flip, light and noise. Nothing that shrinks first.
 AUGMENT = {
@@ -21,12 +22,20 @@ AUGMENT = {
 }
 
 
+OTHER = 100000  # pictures of the other set are numbered from here
+
+
 def make(a):
+    """With --also, the other set (best/other.py) joins the training pictures, never the checking ones."""
+    kinds_of = MORE if a.also or a.more else KINDS
     for split, name in (("train", "train"), ("val", "valid")):
         to = pathlib.Path(a.to) / name
         to.mkdir(parents=True, exist_ok=True)
         images, notes = [], []
-        for i, (f, boxes, kinds) in enumerate(truth(a.data, split)[:a.few or None]):
+        rows = list(enumerate(truth(a.data, split)[:a.few or None]))
+        if a.also and split == "train":
+            rows += [(OTHER + i, (f, b[k != 0], k[k != 0])) for i, (f, b, k) in enumerate(truth(a.also, split, len(MORE))[:a.few or None])]
+        for i, (f, boxes, kinds) in rows:
             with Image.open(f) as im:
                 letterbox(im, tuple(a.size)).convert("RGB").save(to / f"{i}.png", compress_level=1)
             images.append(dict(id=i, file_name=f"{i}.png", width=a.size[0], height=a.size[1]))
@@ -36,13 +45,38 @@ def make(a):
                                   bbox=[float(b[0]), float(b[1]), w, h]))
         with open(to / "_annotations.coco.json", "w") as f:
             json.dump(dict(images=images, annotations=notes,
-                           categories=[dict(id=n, name=k, supercategory="none") for n, k in enumerate(KINDS)]), f)
+                           categories=[dict(id=n, name=k, supercategory="none") for n, k in enumerate(kinds_of)]), f)
         print(f"{name}: {len(images)} pictures, {len(notes)} marks", flush=True)
 
 
 def big_model(size, **more):
     from rfdetr import RFDETRLarge
     return RFDETRLarge(resolution=(size[1], size[0]), **more)
+
+
+def silence(outputs, targets):
+    """Neither set marks everything. Where a finding is not marked in a picture's set, the
+    model must not be told "nothing here": its answer for that finding gets no lesson."""
+    import torch
+    logits = outputs["pred_logits"]
+    quiet = logits.new_zeros((logits.shape[0], 1, logits.shape[2]), dtype=torch.bool)
+    for n, t in enumerate(targets):
+        for k in (UNMARKED if int(t["image_id"]) >= OTHER else ["missingTooth"]):
+            quiet[n, 0, MORE.index(k)] = True
+    hush = lambda o: {**o, "pred_logits": o["pred_logits"].masked_fill(quiet, -20.0)}
+    out = hush(outputs)
+    if out.get("aux_outputs"):
+        out["aux_outputs"] = [hush(o) for o in out["aux_outputs"]]
+    if "enc_outputs" in out:
+        out["enc_outputs"] = hush(out["enc_outputs"])
+    return out
+
+
+
+def two_sets(folder):
+    """True if the training folder is made for a model of both sets."""
+    with open(pathlib.Path(folder) / "train" / "_annotations.coco.json") as f:
+        return len(json.load(f)["categories"]) == len(MORE)
 
 
 def train(a):
@@ -91,14 +125,18 @@ def train(a):
         return build(*args, **kw)
 
     stack.build_trainer = with_watch
-    more = dict(pretrain_weights=None) if a.blank else {}
+    if two_sets(a.set):
+        from rfdetr.models.criterion import SetCriterion
+        judge = SetCriterion.forward
+        SetCriterion.forward = lambda self, outputs, targets, *w, **kw: judge(self, silence(outputs, targets), targets, *w, **kw)
+    more = dict(pretrain_weights=a.start) if a.start else dict(pretrain_weights=None) if a.blank else {}
     if a.device:
         more["device"] = a.device
     model = big_model(a.size, gradient_checkpointing=a.thrifty, **more)
     model.train(
         dataset_dir=a.set, output_dir=a.out, epochs=1 if a.probe else a.epochs, batch_size=a.batch,
         grad_accum_steps=max(1, 8 // a.batch), eval_batch_size=max(1, a.batch), num_workers=a.workers,
-        lr=1e-4, lr_encoder=1.5e-4, lr_scheduler="cosine", lr_scheduler_kwargs=dict(min_factor=0.05), warmup_epochs=1.0 if a.epochs > 3 else 0.0,
+        lr=1e-4 * a.speed, lr_encoder=1.5e-4 * a.speed, lr_scheduler="cosine", lr_scheduler_kwargs=dict(min_factor=0.05), warmup_epochs=1.0 if a.epochs > 3 else 0.0,
         drop_path=0.1, multi_scale=False, scale_jitter=False, aug_config=AUGMENT, use_ema=True,
         early_stopping=not a.probe, early_stopping_patience=10, early_stopping_use_ema=True,
         checkpoint_interval=1000, tensorboard=False, run_test=False, seed=a.seed, progress_bar=None,
@@ -114,7 +152,7 @@ def boxes_of(d, size):
 def predict(a):
     from rfdetr import RFDETRLarge
     model = RFDETRLarge.from_checkpoint(a.weights, resolution=(a.size[1], a.size[0]), **(dict(device=a.device) if a.device else {}))
-    for split in ("val", "test"):
+    for split in a.splits:
         rows = truth(a.data, split)[:a.few or None]
         for tag in ("", "_mirror"):
             out = []
@@ -135,7 +173,7 @@ def predict(a):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("what", choices=["make", "train", "predict"])
-    for w in ("data", "to", "set", "out", "weights", "name", "probe", "device"):
+    for w in ("data", "to", "set", "out", "weights", "name", "probe", "device", "also", "start"):
         p.add_argument("--" + w)
     p.add_argument("--size", type=int, nargs=2, default=[1280, 640], help="width height, multiples of 32")
     p.add_argument("--epochs", type=int, default=30)
@@ -143,7 +181,10 @@ def main():
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--hours", type=float)
+    p.add_argument("--speed", type=float, default=1.0, help="of learning: lower to finish off --start")
+    p.add_argument("--splits", nargs="+", default=["val", "test"])
     p.add_argument("--few", type=int, default=0, help="rehearsal: only so many pictures")
+    p.add_argument("--more", action="store_true", help="make: MOPG-7 alone, for finishing off a model taught with both sets")
     p.add_argument("--blank", action="store_true", help="rehearsal: no downloaded weights")
     p.add_argument("--thrifty", action="store_true", help="less memory, slower")
     a = p.parse_args()

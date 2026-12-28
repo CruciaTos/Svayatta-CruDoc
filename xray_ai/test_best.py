@@ -1,5 +1,5 @@
 """python -m unittest test_best    (no network, no graphics card, no real X-rays)"""
-import json, pathlib, tempfile, unittest
+import json, pathlib, sys, tempfile, unittest
 
 import numpy as np
 import torch
@@ -193,6 +193,69 @@ class Gaps(unittest.TestCase):
         s, b = mouth(gone=(36,))
         r = gaps.by_number([(s, b)], [{i for n, i in gaps.SLOT.items() if n not in (36, 14)}], 0.5)
         self.assertEqual(r, dict(missing=2, found=1, wrong=0, pictures=1))
+
+
+class Other(unittest.TestCase):
+    def test_missing_neighbours_are_one_site(self):
+        from best.other import sites
+        row = [[100, 500, 150, 600], [155, 505, 205, 605], [212, 498, 262, 598]]
+        alone, above = [400, 500, 450, 600], [150, 300, 200, 400]
+        got = sites([alone, *row, above])
+        self.assertEqual(len(got), 3)
+        self.assertEqual(sorted((round(b[0]), round(b[2])) for b in got), [(100, 262), (150, 200), (400, 450)])
+        self.assertEqual(sites([]).shape, (0, 4))
+
+    def test_it_reads_like_mopg(self):
+        import subprocess
+        from best.common import truth
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            src = t / "in" / "PanoraDent"
+            for d in ("images", "labels", "splits"):
+                (src / d).mkdir(parents=True)
+            (src / "data.yaml").write_text("x")
+            for n, s in enumerate(("train", "valid", "test")):
+                Image.new("L", (400, 200)).save(src / "images" / f"OPG_{n}.jpg")
+                (src / "labels" / f"OPG_{n}.txt").write_text("2 0.5 0.5 0.1 0.2\n9 0.2 0.5 0.1 0.2\n8 0.9 0.5 0.1 0.1\n")
+                (src / "splits" / f"{s}.txt").write_text(f"./images/OPG_{n}.jpg\n")
+            subprocess.run([sys.executable, "-m", "best.other", "--from", t / "in", "--to", t / "out"], check=True,
+                           cwd=pathlib.Path(__file__).parent, stdout=subprocess.DEVNULL)
+            for s in ("train", "val", "test"):
+                (_, b, c), = truth(t / "out", s)
+                self.assertEqual(sorted(c.tolist()), sorted([KINDS.index("caries"), KINDS.index("fractured")]))
+                np.testing.assert_allclose(b[c == KINDS.index("caries")][0], [0.45, 0.4, 0.55, 0.6], atol=1e-3)
+                self.assertEqual(len(b), 2)
+
+
+class BothSets(unittest.TestCase):
+    def test_no_lesson_where_a_set_marks_nothing(self):
+        from best.detr import OTHER, silence
+        from best.other import MORE
+        x = torch.zeros(2, 5, len(MORE) + 1, requires_grad=True)
+        layer = {"pred_logits": x, "pred_boxes": torch.zeros(2, 5, 4)}
+        out = silence({**layer, "aux_outputs": [layer], "enc_outputs": layer}, [{"image_id": torch.tensor([3])}, {"image_id": torch.tensor([OTHER + 3])}])
+        sum(torch.nn.functional.softplus(o["pred_logits"]).sum() for o in (out, *out["aux_outputs"], out["enc_outputs"])).backward()
+        taught = x.grad.abs().sum(1) > 0
+        k = MORE.index
+        self.assertEqual([n for n in range(len(MORE)) if not taught[0, n]], [k("missingTooth")])
+        self.assertEqual([n for n in range(len(MORE)) if not taught[1, n]], [k("missing"), k("crown")])
+
+    def test_a_system_comes_back_from_its_file(self):
+        true, one = world(1)
+        two = world(2)[1]
+        s = join.System({"a": (["a"], 1.0), "b": (["b"], 1.0)})
+        s.choose({"a": one, "b": two}, true)
+        back = join.again(json.loads(json.dumps(s.dump())))
+        x, y = (z.score({"a": one, "b": two}, true, rounds=5, only=["caries"])["caries"]["ap50"] for z in (s, back))
+        self.assertAlmostEqual(x, y, places=2)
+
+    def test_many_models_are_joined_one_at_a_time(self):
+        true, _ = world(1)
+        sets = {n: world(9 + i, miss=0.3)[1] for i, n in enumerate("abcdef")}
+        s = join.System({n: ([n], 1.0) for n in sets})
+        table = s.choose(sets, true)
+        self.assertLessEqual(max(map(len, table.values())), 21)
+        self.assertTrue(all("a+b+c+d+e+f" in row for row in table.values()))
 
 
 if __name__ == "__main__":

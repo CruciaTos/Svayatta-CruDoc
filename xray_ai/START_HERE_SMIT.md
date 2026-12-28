@@ -22,8 +22,8 @@ Unpack `dental_ai_data/mopg7/MOPG-7.zip` into `dental_ai_data/mopg7/data` (it th
 
 Import `xray_ai/kaggle/train.ipynb` at kaggle.com (Create, Notebook, File, Import), keep it **private**, and follow the notes at its top. It trains two models side by side:
 
-- **Findings:** carries on from round 13 of 90.
-- **Tooth numbers:** new. It marks each tooth with its number, so missing teeth can be worked out from the gaps. It learns from 228 of the 250 pictures in `aku_250`; `prepare_teeth.py` lists the other 22, whose numbers a dentist should correct.
+- **Findings:** from zero, 150 rounds. It does not use the weights in `weights/`.
+- **Tooth numbers:** 400 rounds, starting from our new findings model after its 15th round. It marks each tooth with its number, so missing teeth can be worked out from the gaps. It learns from 228 of the 250 pictures in `aku_250`; `prepare_teeth.py` lists the other 22, whose numbers a dentist should correct.
 
 Only public X-rays go there. Never bring a clinic's X-ray to Kaggle.
 

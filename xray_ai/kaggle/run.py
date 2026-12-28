@@ -1,5 +1,8 @@
-"""Everything the Kaggle notebook does: gets the X-rays, carries on training both
-finders, and stops cleanly before Kaggle's time limit.
+"""Everything the Kaggle notebook does: gets the X-rays, trains both finders from
+zero, and stops cleanly before Kaggle's time limit. Run again with its saved output
+as an input, it carries on. No one's earlier weights are used, ours in weights/ included.
+
+Without a graphics card it only checks the X-rays, to find problems before the queue.
 
 Only public data comes here. Never bring a clinic's or patient's X-ray to Kaggle.
 The X-rays stay in the temporary folder; only weights and scores are saved."""
@@ -7,11 +10,13 @@ import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, threading,
 
 CODE = pathlib.Path(__file__).resolve().parent.parent  # xray_ai/
 REPO = "https://github.com/CruciaTos/Svayatta-CruDoc.git"
-MOPG = ("https://data.mendeley.com/public-files/datasets/24wytrvtcz/files/"
-        "76f4d130-4d38-4e46-b250-40d7cadff7e6/file_downloaded",
-        "014a803cc256ae00efd0314c4eb6691d9d4fa58f42d85cf42d140420e7d36daa")
+# MOPG-7 (CC0), from our own copy: its first home, data.mendeley.com, refuses Kaggle.
+MOPG = ("014a803cc256ae00efd0314c4eb6691d9d4fa58f42d85cf42d140420e7d36daa", 1595370013)
+PICTURES = {"train": 1551, "val": 192, "test": 198}
 NUMBERED = ("https://github.com/Niihhaa/Dataset.git", "4ac91db17fa21c9e823d3c144c68723cfb382238")
-EPOCHS = {"findings": 90, "teeth": 400}
+EPOCHS = {"findings": 150, "teeth": 400}
+HEAD_START = 15  # the tooth finder begins from the findings finder after this many rounds
+MARK = "from_zero.txt"  # in the weights folder: these weights began here, from nothing
 
 
 def say(*words):
@@ -38,10 +43,8 @@ def fetch(request, to, sha):
     raise SystemExit(f"Could not download {to.name}. Is Internet switched on in the notebook's settings?")
 
 
-def stored(pointer, to):
-    """A big file of our own repo (Git LFS), from its small pointer file."""
-    lines = dict(l.split(" ", 1) for l in pointer.read_text().splitlines() if " " in l)
-    sha, size = lines["oid"].removeprefix("sha256:"), int(lines["size"])
+def stored(sha, size, to):
+    """A big file of our own repo (Git LFS)."""
     ask = urllib.request.Request(REPO + "/info/lfs/objects/batch", method="POST", headers={
         "Accept": "application/vnd.git-lfs+json", "Content-Type": "application/vnd.git-lfs+json"},
         data=json.dumps(dict(operation="download", transfers=["basic"], objects=[dict(oid=sha, size=size)])).encode())
@@ -50,7 +53,7 @@ def stored(pointer, to):
             got = json.load(r)["objects"][0]["actions"]["download"]
     except (OSError, KeyError) as e:
         raise SystemExit(f"GitHub did not hand over {to.name} ({e}). Its monthly limit for big files may be "
-                         "used up. Upload last.pt and opg.pt as a private Kaggle dataset, add it as an input "
+                         "used up. Upload MOPG-7.zip as a private Kaggle dataset, add it as an input "
                          "and run again.")
     return fetch(urllib.request.Request(got["href"], headers=got.get("header", {})), to, sha)
 
@@ -61,23 +64,22 @@ def round_of(file):
 
 
 def weights(inputs, out):
-    """The furthest weights we have: from an earlier run added as an input, or from the repo."""
+    """Brings over the furthest weights of an earlier run of this notebook, if one was
+    added as an input. Only weights that carry our mark: anything else is left alone."""
     out.mkdir(parents=True, exist_ok=True)
-    for last, others in (("last.pt", ("opg.pt", "scores.json", "release.json")), ("teeth_last.pt", ("teeth.pt", "teeth_scores.json"))):
-        found = sorted(((round_of(f), str(f)) for f in [out / last, *inputs.rglob(last)] if f.exists()), reverse=True)
+    ours = [f.parent for f in inputs.rglob(MARK)]
+    for last, others in (("last.pt", ("opg.pt", "scores.json", "release.json", "findings.log")),
+                         ("teeth_last.pt", ("teeth.pt", "teeth_scores.json", "teeth.log"))):
+        found = sorted((round_of(d / last), str(d)) for d in ours if (d / last).exists())
         if found:
-            at = pathlib.Path(found[0][1])
-            say(f"{last}: carrying on after round {found[0][0] + 1}, from {at.parent}")
-            if at.parent != out:
-                for name in (last, *others):
-                    if (at.parent / name).exists():
-                        shutil.copy(at.parent / name, out / name)
-        elif last == "last.pt":
-            for name in (last, "opg.pt"):
-                say(f"{name}: from our GitHub repo")
-                stored(CODE / "weights" / name, out / name)
-    if not (out / "opg.pt").exists():
-        raise SystemExit("last.pt is here but opg.pt is not. Put both in the input and run again.")
+            at, d = found[-1]
+            say(f"{last}: carrying on after round {at + 1}")
+            for name in (last, *others):
+                if (pathlib.Path(d) / name).exists():
+                    shutil.copy(pathlib.Path(d) / name, out / name)
+        else:
+            say(f"{last}: starting from zero")
+    (out / MARK).write_text("Trained from zero by xray_ai/kaggle/run.py\n")
 
 
 def findings_data(inputs, tmp):
@@ -87,7 +89,7 @@ def findings_data(inputs, tmp):
             if (f.parent.parent / "images" / "train").exists():
                 return f.parent.parent
     say("MOPG-7: downloading 1.6 GB")
-    z = fetch(MOPG[0], tmp / "mopg7.zip", MOPG[1])
+    z = stored(*MOPG, tmp / "mopg7.zip")
     with zipfile.ZipFile(z) as f:
         f.extractall(tmp / "mopg7")
     z.unlink()
@@ -124,7 +126,39 @@ def python(words, log, card=None):
 def train_words(find, data, out, hours, epochs):
     w = ["train.py", "--find", find, "--data", data, "--epochs", epochs, "--batch", 8, "--out", out,
          "--hours", round(hours, 3), "--no-cooling"]
-    return w if find == "findings" else [*w, "--check", 10, "--start", out / "opg.pt"]
+    return w if find == "findings" else [*w, "--check", 10]
+
+
+def head_start(out, tmp, busy, rounds=HEAD_START, nap=20):
+    """Waits for our own findings finder to know X-rays a little, and takes a copy to
+    begin the tooth finder from: 184 pictures are few to learn from nothing. [busy]
+    says whether the findings are still in training. None if there is nothing to take."""
+    copy = tmp / "begin.pt"
+    while True:
+        over = not busy()
+        try:
+            shutil.copy(out / "opg.pt", copy)
+            if round_of(copy) + 1 >= rounds or over:
+                return copy
+        except Exception:  # not there yet, or being written this moment
+            if over:
+                return None
+        time.sleep(nap)
+
+
+def check(data):
+    """Counts the X-rays and their marks, and opens one of each set."""
+    from PIL import Image
+    for find, folder in data.items():
+        for split in ("train", "val", "test"):
+            j = json.loads((folder / "annotations" / f"instances_{split}.json").read_text(encoding="utf-8"))
+            files = [folder / "images" / split / pathlib.Path(i["file_name"]).name for i in j["images"]]
+            gone = [f.name for f in files if not f.exists()]
+            if gone or not files or (find == "findings" and len(files) != PICTURES[split]):
+                raise SystemExit(f"{find} {split}: {len(files)} pictures listed, {len(gone)} of them not there")
+            with Image.open(files[0]) as im:
+                im.load()
+            say(f"{find} {split}: {len(files)} pictures, {len(j['annotations'])} marks")
 
 
 def finish(find, data, out, epochs):
@@ -153,23 +187,35 @@ def main():
     left = lambda: a.hours - (time.time() - began) / 3600 - 0.25  # a quarter hour for the tests
     import torch
     cards = torch.cuda.device_count()
-    if not cards:
-        raise SystemExit("No graphics card. In the notebook: Settings, Accelerator, GPU T4 x2. Then run again.")
-    say(f"{cards} graphics card(s): {torch.cuda.get_device_name(0)}")
-    weights(a.inputs, a.out)
+    say(f"{cards} graphics card(s)" + (f": {torch.cuda.get_device_name(0)}" if cards else ""))
     data = {"findings": findings_data(a.inputs, a.tmp), "teeth": teeth_data(a.tmp)}
+    check(data)
+    if not cards:
+        say("\nThe X-rays are fine. No graphics card, so no training: choose Settings, Accelerator, "
+            "GPU T4 x2, and run again.")
+        return
+    weights(a.inputs, a.out)
     epochs = dict(zip(("findings", "teeth"), a.rounds))
 
-    def work(find, card, hours):
-        python(train_words(find, data[find], a.out, hours, epochs[find]), a.out / f"{find}.log", card)
+    def work(find, card, hours, start=None):
+        words = train_words(find, data[find], a.out, hours, epochs[find])
+        python([*words, "--start", start] if start else words, a.out / f"{find}.log", card)
 
-    if cards > 1:  # one finder on each card, together
-        both = [threading.Thread(target=work, args=(f, n, left())) for n, f in enumerate(epochs)]
-        [t.start() for t in both]
-        [t.join() for t in both]
+    def teeth(card, busy):
+        fresh = not (a.out / "teeth_last.pt").exists()
+        start = head_start(a.out, a.tmp, busy, min(HEAD_START, epochs["findings"])) if fresh else None
+        work("teeth", card, left(), start)
+
+    if cards > 1:  # one finder on each card
+        first = threading.Thread(target=work, args=("findings", 0, left()))
+        second = threading.Thread(target=teeth, args=(1, first.is_alive))
+        first.start()
+        second.start()
+        first.join()
+        second.join()
     else:
         work("findings", 0, left() * 0.7)
-        work("teeth", 0, left())
+        teeth(0, lambda: False)
     done = {f: finish(f, data[f], a.out, epochs[f]) for f in epochs}
 
     say("\n" + "=" * 60)

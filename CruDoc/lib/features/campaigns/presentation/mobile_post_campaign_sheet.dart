@@ -18,6 +18,8 @@ import 'package:doctor_management_app/features/campaigns/data/models/campaign_en
 import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/campaign_audience_helper.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/campaign_dispatch_service.dart';
+import 'package:doctor_management_app/features/campaigns/data/services/campaign_tokens.dart';
+import 'package:doctor_management_app/features/campaigns/presentation/campaign_message_field.dart';
 import 'package:doctor_management_app/features/campaigns/data/services/whatsapp_campaign_service.dart';
 import 'package:doctor_management_app/shared/widgets/keyboard_inset.dart';
 
@@ -74,7 +76,7 @@ class _MobilePostCampaignSheetState
   // Step 1: Content
   final _composeForm = GlobalKey<FormState>();
   final _titleController = TextEditingController();
-  final _messageController = TextEditingController();
+  final _messageController = CampaignMessageController();
   final _mediaUrlController = TextEditingController();
   late CampaignCategory _selectedCategory;
 
@@ -89,6 +91,9 @@ class _MobilePostCampaignSheetState
 
   bool _enableEmail = true;
   bool _enableWhatsApp = kWhatsAppCampaignsEnabled;
+
+  /// Step 3 shows one channel at a time when both are on.
+  bool _previewEmail = true;
 
   // Patient Cache
   List<Patient> _allPatients = [];
@@ -192,23 +197,9 @@ class _MobilePostCampaignSheetState
     );
   }
 
-  void _insertPlaceholder(String token) {
-    final text = _messageController.text;
-    final selection = _messageController.selection;
-    if (selection.start >= 0) {
-      final newText = text.replaceRange(selection.start, selection.end, token);
-      _messageController.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection.collapsed(
-          offset: selection.start + token.length,
-        ),
-      );
-    } else {
-      _messageController.text = '$text $token';
-    }
-    // The field's check reads the new text.
-    setState(() {});
-  }
+  /// What is saved and sent: `[Patient name]` written as `{{patient_name}}`.
+  String get _storedMessage =>
+      campaignMessageForStorage(_messageController.text.trim());
 
   @override
   Widget build(BuildContext context) {
@@ -216,34 +207,47 @@ class _MobilePostCampaignSheetState
 
     return KeyboardInset(
       child: Container(
-        height: MediaQuery.sizeOf(context).height * 0.90,
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+        ),
         decoration: BoxDecoration(
           color: c.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(CruRadius.card),
+          ),
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             // Drag Handle
             Center(
               child: Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                width: CruSpace.s32 + CruSpace.s8,
+                height: CruSpace.s4,
+                margin: const EdgeInsets.only(
+                  top: CruSpace.s12,
+                  bottom: CruSpace.s8,
+                ),
                 decoration: BoxDecoration(
                   color: c.separator,
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(CruRadius.full),
                 ),
               ),
             ),
 
             // Header
             _buildSheetHeader(c),
-            Divider(height: 1, color: c.separator),
+            const CruSeparator(),
 
             // Body Step
-            Expanded(
+            Flexible(
               child: _isLoadingPatients
-                  ? Center(child: CircularProgressIndicator(color: c.accent))
+                  ? Padding(
+                      padding: const EdgeInsets.all(CruSpace.s32),
+                      child: Center(
+                        child: CircularProgressIndicator(color: c.accent),
+                      ),
+                    )
                   : _buildStepBody(c),
             ),
 
@@ -255,25 +259,31 @@ class _MobilePostCampaignSheetState
     );
   }
 
-  Widget _buildSheetHeader(CruColors c) {
-    final stepTitles = [
-      '1. Compose Message',
-      '2. Target Audience',
-      '3. Live Previews',
-      '4. Broadcasting',
-    ];
+  static const List<String> _stepTitles = [
+    'Compose message',
+    'Who gets it',
+    'Preview',
+    'Sending',
+  ];
 
+  Widget _buildSheetHeader(CruColors c) {
+    final step = _currentStep.clamp(0, _stepTitles.length - 1);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 16, 12),
+      padding: const EdgeInsets.fromLTRB(
+        CruSpace.s20,
+        CruSpace.s4,
+        CruSpace.s16,
+        CruSpace.s12,
+      ),
       child: Column(
         children: [
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(CruSpace.s8),
                 decoration: BoxDecoration(
-                  color: c.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(CruRadius.control),
+                  color: c.accentTint,
+                  borderRadius: BorderRadius.circular(CruRadius.iconTile),
                 ),
                 child: Icon(
                   PhosphorIconsRegular.megaphone,
@@ -281,48 +291,36 @@ class _MobilePostCampaignSheetState
                   size: 20,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: CruSpace.s10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      stepTitles[_currentStep.clamp(0, 3)],
-                      style: CruType.body.w700.tint(c.label),
+                      _stepTitles[step],
+                      style: CruType.body.w600.tint(c.label),
                     ),
-                    const SizedBox(height: 1),
+                    const SizedBox(height: CruSpace.s2),
                     Text(
-                      'Step ${_currentStep + 1} of 4',
-                      style: CruType.micro.tint(c.label2),
+                      'Step ${step + 1} of ${_stepTitles.length}',
+                      style: CruType.caption.tint(c.label2),
                     ),
                   ],
                 ),
               ),
-              IconButton(
+              CruIconButton(
+                icon: CruIcons.close,
+                semanticLabel: 'Close',
+                tooltip: 'Close',
+                size: CruSize.control,
                 onPressed: () => Navigator.pop(context),
-                icon: Icon(PhosphorIconsRegular.x, color: c.label2, size: 22),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          // Progress bars
-          Row(
-            children: List.generate(4, (index) {
-              final isDone = index < _currentStep;
-              final isCurrent = index == _currentStep;
-              return Expanded(
-                child: Container(
-                  height: 3.5,
-                  margin: EdgeInsets.only(right: index < 3 ? 6 : 0),
-                  decoration: BoxDecoration(
-                    color: isDone || isCurrent ? c.accent : c.separator,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              );
-            }),
+          const SizedBox(height: CruSpace.s12),
+          CruProgressBar(
+            value: (step + 1) / _stepTitles.length,
+            semanticLabel: 'Step ${step + 1} of ${_stepTitles.length}',
           ),
         ],
       ),
@@ -351,100 +349,54 @@ class _MobilePostCampaignSheetState
     return Form(
       key: _composeForm,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        padding: const EdgeInsets.fromLTRB(
+          CruSpace.s20,
+          CruSpace.s16,
+          CruSpace.s20,
+          CruSpace.s20,
+        ),
         physics: const BouncingScrollPhysics(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Campaign Category',
-              style: CruType.subhead.w700.tint(c.label),
-            ),
-            const SizedBox(height: 8),
+            Text('What is it about', style: CruType.subhead.w600.tint(c.label)),
+            const SizedBox(height: CruSpace.s8),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
               child: Row(
-                children: CampaignCategory.values.map((category) {
-                  final isSelected = _selectedCategory == category;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: GestureDetector(
-                      onTap: () => setState(() => _selectedCategory = category),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected ? c.accentTint : c.surface,
-                          borderRadius: BorderRadius.circular(CruRadius.full),
-                          border: Border.all(
-                            color: isSelected ? Colors.transparent : c.hairline,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              category.icon,
-                              size: 14,
-                              color: isSelected ? c.accentText : c.label2,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              category.label,
-                              style: CruType.caption.w600.tint(
-                                isSelected ? c.accentText : c.label,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
+                children: [
+                  for (final category in CampaignCategory.values) ...[
+                    if (category != CampaignCategory.values.first)
+                      const SizedBox(width: CruSpace.s8),
+                    _buildCategoryChip(c, category),
+                  ],
+                ],
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: CruSpace.s18),
 
             CruTextField(
-              label: 'Campaign Title *',
+              label: 'Title',
               controller: _titleController,
-              hint: 'e.g. Free Diabetes Screening & Checkup Camp',
+              hint: 'e.g. Free diabetes screening camp',
               textInputAction: TextInputAction.done,
               validator: (v) =>
                   (v ?? '').trim().isEmpty ? 'Enter a campaign title.' : null,
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: CruSpace.s18),
 
-            CruTextField(
-              label: 'Message Body *',
+            CampaignMessageField(
               controller: _messageController,
-              maxLines: 5,
-              hint:
-                  'Dear {{patient_name}},\n\nWe are hosting a free health checkup camp at {{clinic_name}} this Sunday.\n\nBest regards,\n{{doctor_name}}',
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Write the message.' : null,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildTagChip(c, '+ Patient', '{{patient_name}}'),
-                  const SizedBox(width: 5),
-                  _buildTagChip(c, '+ Clinic', '{{clinic_name}}'),
-                  const SizedBox(width: 5),
-                  _buildTagChip(c, '+ Doctor', '{{doctor_name}}'),
-                ],
-              ),
+              onInsert: () => setState(() {}),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: CruSpace.s18),
 
             CruTextField(
-              label: 'Banner Image URL',
+              label: 'Banner image link',
               optional: true,
               controller: _mediaUrlController,
-              hint: 'https://example.com/clinic-camp.jpg',
+              hint: 'https://example.com/camp.jpg',
               keyboardType: TextInputType.url,
               textInputAction: TextInputAction.done,
             ),
@@ -454,17 +406,38 @@ class _MobilePostCampaignSheetState
     );
   }
 
-  Widget _buildTagChip(CruColors c, String label, String token) {
-    return InkWell(
-      onTap: () => _insertPlaceholder(token),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
-        decoration: BoxDecoration(
-          color: c.accent.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(8),
+  Widget _buildCategoryChip(CruColors c, CampaignCategory category) {
+    final isSelected = _selectedCategory == category;
+    return CruPressable(
+      onTap: () => setState(() => _selectedCategory = category),
+      builder: (context, _) => AnimatedContainer(
+        duration: CruMotion.of(context, CruMotion.fast),
+        curve: CruMotion.curve,
+        padding: const EdgeInsets.symmetric(
+          horizontal: CruSpace.s12,
+          vertical: CruSpace.s6,
         ),
-        child: Text(label, style: CruType.micro.w700.tint(c.accent)),
+        decoration: BoxDecoration(
+          color: isSelected ? c.accentTint : c.inset,
+          borderRadius: BorderRadius.circular(CruRadius.full),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              category.icon,
+              size: 14,
+              color: isSelected ? c.accentText : c.label2,
+            ),
+            const SizedBox(width: CruSpace.s6),
+            Text(
+              category.label,
+              style: CruType.caption.w600.tint(
+                isSelected ? c.accentText : c.label,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -482,36 +455,31 @@ class _MobilePostCampaignSheetState
         .length;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      padding: const EdgeInsets.fromLTRB(
+        CruSpace.s20,
+        CruSpace.s16,
+        CruSpace.s20,
+        CruSpace.s20,
+      ),
       physics: const BouncingScrollPhysics(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Target Patient Cohort',
-            style: CruType.subhead.w700.tint(c.label),
-          ),
-          const SizedBox(height: 8),
           ...AudienceType.values.map((type) {
             final isSelected = _selectedAudienceType == type;
             return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: InkWell(
+              padding: const EdgeInsets.only(bottom: CruSpace.s8),
+              child: CruPressable(
                 onTap: () => setState(() => _selectedAudienceType = type),
-                borderRadius: BorderRadius.circular(CruRadius.control),
-                child: Container(
+                scaleOnPress: false,
+                builder: (context, _) => Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
+                    horizontal: CruSpace.s14,
+                    vertical: CruSpace.s12,
                   ),
                   decoration: BoxDecoration(
-                    color: isSelected
-                        ? c.accent.withValues(alpha: 0.08)
-                        : c.inset,
+                    color: isSelected ? c.accentTint : c.inset,
                     borderRadius: BorderRadius.circular(CruRadius.control),
-                    border: Border.all(
-                      color: isSelected ? c.accent : Colors.transparent,
-                    ),
                   ),
                   child: Row(
                     children: [
@@ -522,11 +490,11 @@ class _MobilePostCampaignSheetState
                         size: 18,
                         color: isSelected ? c.accent : c.label2,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: CruSpace.s10),
                       Text(
                         type.label,
-                        style: CruType.subhead.w700.tint(
-                          isSelected ? c.accent : c.label,
+                        style: CruType.subhead.w600.tint(
+                          isSelected ? c.accentText : c.label,
                         ),
                       ),
                     ],
@@ -537,42 +505,25 @@ class _MobilePostCampaignSheetState
           }),
 
           if (_selectedAudienceType == AudienceType.byDiagnosis) ...[
-            const SizedBox(height: 4),
-            TextField(
+            const SizedBox(height: CruSpace.s4),
+            CruTextField(
+              label: 'Condition',
               controller: _conditionFilterController,
+              hint: 'e.g. Diabetes',
               onChanged: (_) => setState(() {}),
-              style: CruType.text.tint(c.label),
-              decoration: InputDecoration(
-                hintText: 'Condition filter: Diabetes, Hypertension...',
-                hintStyle: CruType.text.tint(c.label2),
-                filled: true,
-                fillColor: c.inset,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(CruRadius.control),
-                  borderSide: BorderSide(color: c.accent, width: 1.5),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-              ),
             ),
           ],
 
           if (_selectedAudienceType == AudienceType.customSelection) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: CruSpace.s4),
             _buildPatientPicker(c),
           ],
 
-          const SizedBox(height: 16),
+          const SizedBox(height: CruSpace.s16),
 
-          // Audience Summary Badge
+          // What this audience adds up to.
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(CruSpace.s14),
             decoration: BoxDecoration(
               color: c.inset,
               borderRadius: BorderRadius.circular(CruRadius.control),
@@ -580,19 +531,20 @@ class _MobilePostCampaignSheetState
             child: Row(
               children: [
                 CruIcon(CruIcons.patients, color: c.label2),
-                const SizedBox(width: 12),
+                const SizedBox(width: CruSpace.s12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '$count Patients Targeted',
-                        style: CruType.callout.w700.tint(c.label),
+                        count == 1 ? '1 patient' : '$count patients',
+                        style: CruType.callout.w600.tint(c.label),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: CruSpace.s2),
                       Text(
-                        '\u{1F4E7} $emailEligible with Email \u2022 \u{1F4AC} $waEligible with WhatsApp',
-                        style: CruType.micro.tint(c.label2),
+                        '$emailEligible have an email address'
+                        '${kWhatsAppCampaignsEnabled ? ', $waEligible a WhatsApp number' : ''}',
+                        style: CruType.caption.tint(c.label2),
                       ),
                     ],
                   ),
@@ -601,28 +553,16 @@ class _MobilePostCampaignSheetState
             ),
           ),
 
-          const SizedBox(height: 18),
+          const SizedBox(height: CruSpace.s18),
 
-          Text('Broadcast Channels', style: CruType.subhead.w700.tint(c.label)),
-          const SizedBox(height: 6),
-          SwitchListTile(
-            dense: true,
-            activeThumbColor: c.accent,
-            contentPadding: EdgeInsets.zero,
-            value: _enableEmail,
-            title: Text(
-              'Email Broadcast',
-              style: CruType.subhead.w600.tint(c.label),
-            ),
+          Text('How it is sent', style: CruType.subhead.w600.tint(c.label)),
+          const SizedBox(height: CruSpace.s6),
+          CruSwitchRow(
+            title: 'Email',
             subtitle: _connectedGmail != null
-                ? Text(
-                    'Sending from: $_connectedGmail',
-                    style: CruType.micro.tint(c.label2),
-                  )
-                : Text(
-                    'Connect Gmail in Profile to send live emails.',
-                    style: CruType.micro.tint(c.label2),
-                  ),
+                ? 'From $_connectedGmail'
+                : 'Connect Gmail in Profile to send email.',
+            value: _enableEmail,
             onChanged: (v) {
               if (v == false && !_enableWhatsApp) return;
               setState(() => _enableEmail = v);
@@ -630,31 +570,13 @@ class _MobilePostCampaignSheetState
           ),
           // Hidden until WhatsApp campaigns are available.
           if (kWhatsAppCampaignsEnabled)
-            SwitchListTile(
-              dense: true,
-              activeThumbColor: c.accent,
-              contentPadding: EdgeInsets.zero,
+            CruSwitchRow(
+              title: 'WhatsApp',
               value: _enableWhatsApp,
-              title: Text(
-                'WhatsApp Broadcast',
-                style: CruType.subhead.w600.tint(
-                  kWhatsAppCampaignsEnabled ? c.label : c.label3,
-                ),
-              ),
-              // Only says why it is off.
-              subtitle: kWhatsAppCampaignsEnabled
-                  ? null
-                  : Text(
-                      'Available once your clinic connects its own WhatsApp '
-                      'number. Use Email for now.',
-                      style: CruType.micro.tint(c.label2),
-                    ),
-              onChanged: kWhatsAppCampaignsEnabled
-                  ? (v) {
-                      if (v == false && !_enableEmail) return;
-                      setState(() => _enableWhatsApp = v);
-                    }
-                  : null,
+              onChanged: (v) {
+                if (v == false && !_enableEmail) return;
+                setState(() => _enableWhatsApp = v);
+              },
             ),
         ],
       ),
@@ -812,24 +734,23 @@ class _MobilePostCampaignSheetState
   // STEP 3: PREVIEW
   // ===========================================================================
   Widget _buildStep3Preview(CruColors c) {
-    // Preview is personalised against a real recipient. With no audience there
-    // is nothing to preview — show guidance rather than a fabricated patient.
+    // The preview is personalised against a real recipient. With no audience
+    // there is nothing to preview — say so rather than invent a patient.
     if (_filteredAudience.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(CruSpace.s32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(PhosphorIconsRegular.usersThree, size: 40, color: c.label3),
-            const SizedBox(height: 12),
+            const SizedBox(height: CruSpace.s12),
             Text(
-              'No recipients to preview',
-              style: CruType.callout.w700.tint(c.label),
+              'Nobody to send to yet',
+              style: CruType.callout.w600.tint(c.label),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: CruSpace.s6),
             Text(
-              'Choose an audience with at least one patient to see how the '
-              'message will look.',
+              'Go back and pick an audience with at least one patient.',
               textAlign: TextAlign.center,
               style: CruType.caption.tint(c.label2),
             ),
@@ -838,22 +759,138 @@ class _MobilePostCampaignSheetState
       );
     }
 
-    final samplePatient = _filteredAudience.first;
+    final sample = _filteredAudience.first;
+    final stored = _storedMessage;
+    final title = _titleController.text.trim();
 
-    final whatsAppText = CampaignAudienceHelper.buildFormattedWhatsAppText(
-      _messageController.text.trim().isNotEmpty
-          ? _messageController.text.trim()
-          : 'Campaign message content',
-      title: _titleController.text.trim().isNotEmpty
-          ? _titleController.text.trim()
-          : 'Campaign Title',
-      patient: samplePatient,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            CruSpace.s20,
+            CruSpace.s12,
+            CruSpace.s20,
+            CruSpace.s8,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'This is what ${sample.fullName} will get.',
+                style: CruType.caption.tint(c.label2),
+              ),
+              if (_enableEmail && _enableWhatsApp) ...[
+                const SizedBox(height: CruSpace.s10),
+                CruSegmentedControl<bool>(
+                  expand: true,
+                  semanticLabel: 'Preview channel',
+                  segments: const [
+                    CruSegment(true, 'Email'),
+                    CruSegment(false, 'WhatsApp'),
+                  ],
+                  selected: _previewEmail,
+                  onChanged: (v) => setState(() => _previewEmail = v),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              CruSpace.s16,
+              CruSpace.s8,
+              CruSpace.s16,
+              CruSpace.s20,
+            ),
+            physics: const BouncingScrollPhysics(),
+            child: (_enableEmail && (_previewEmail || !_enableWhatsApp))
+                ? _buildEmailPreview(c, sample, stored, title)
+                : _buildWhatsAppPreview(c, sample, stored, title),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmailPreview(
+    CruColors c,
+    Patient sample,
+    String stored,
+    String title,
+  ) {
+    final body = CampaignAudienceHelper.interpolateVariables(
+      stored,
+      patient: sample,
+      clinicName: _clinicName,
+      doctorName: _doctorName,
+    );
+    return Container(
+      padding: const EdgeInsets.all(CruSpace.s18),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(CruRadius.strip),
+        border: Border.all(color: c.separator),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(CruSpace.s6),
+                decoration: BoxDecoration(
+                  color: c.accentTint,
+                  borderRadius: BorderRadius.circular(CruRadius.iconTile),
+                ),
+                child: Icon(
+                  PhosphorIconsRegular.hospital,
+                  size: 16,
+                  color: c.accent,
+                ),
+              ),
+              const SizedBox(width: CruSpace.s8),
+              Text(_clinicName, style: CruType.callout.w600.tint(c.label)),
+            ],
+          ),
+          const SizedBox(height: CruSpace.s12),
+          if (title.isNotEmpty) ...[
+            Text(title, style: CruType.body.w600.tint(c.label)),
+            const SizedBox(height: CruSpace.s8),
+          ],
+          Text(
+            body,
+            style: CruType.subhead.tint(c.label).copyWith(height: 1.5),
+          ),
+          const SizedBox(height: CruSpace.s16),
+          CruSeparator(),
+          const SizedBox(height: CruSpace.s10),
+          Text(
+            'Warm regards,\n$_doctorName \u2022 $_clinicName',
+            style: CruType.caption.w600.tint(c.label2),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWhatsAppPreview(
+    CruColors c,
+    Patient sample,
+    String stored,
+    String title,
+  ) {
+    final text = CampaignAudienceHelper.buildFormattedWhatsAppText(
+      stored,
+      title: title,
+      patient: sample,
       category: _selectedCategory,
       clinicName: _clinicName,
       doctorName: _doctorName,
     );
-
-    // WhatsApp dark-mode aware brand colors
+    // WhatsApp's own colours, so the bubble reads as WhatsApp.
     final waBg = c.isEvening
         ? const Color(0xFF0D1418)
         : const Color(0xFFE5DDD5);
@@ -867,145 +904,43 @@ class _MobilePostCampaignSheetState
         ? const Color(0xFF8696A0)
         : const Color(0xFF667781);
 
-    return DefaultTabController(
-      length: 2,
-      child: Column(
-        children: [
-          TabBar(
-            labelColor: c.accent,
-            unselectedLabelColor: c.label2,
-            indicatorColor: c.accent,
-            labelStyle: CruType.subhead.w700,
-            unselectedLabelStyle: CruType.subhead.w500,
-            tabs: const [
-              Tab(text: 'Email Preview'),
-              Tab(text: 'WhatsApp Preview'),
-            ],
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                // Email Preview
-                SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  physics: const BouncingScrollPhysics(),
-                  child: Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: c.separator),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: c.accent.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Icon(
-                                PhosphorIconsRegular.hospital,
-                                size: 16,
-                                color: c.accent,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              _clinicName,
-                              style: CruType.callout.w700.tint(c.label),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          _titleController.text.isNotEmpty
-                              ? _titleController.text
-                              : 'Campaign Title',
-                          style: CruType.body.w700.tint(c.label),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          CampaignAudienceHelper.interpolateVariables(
-                            _messageController.text.isNotEmpty
-                                ? _messageController.text
-                                : 'Dear {{patient_name}}, message body here...',
-                            patient: samplePatient,
-                            clinicName: _clinicName,
-                            doctorName: _doctorName,
-                          ),
-                          style: CruType.subhead
-                              .tint(c.label)
-                              .copyWith(height: 1.5),
-                        ),
-                        const SizedBox(height: 16),
-                        Divider(height: 1, color: c.separator),
-                        const SizedBox(height: 10),
-                        Text(
-                          'Warm regards,\n$_doctorName \u2022 $_clinicName',
-                          style: CruType.caption.w600.tint(c.label2),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // WhatsApp Preview
-                SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  physics: const BouncingScrollPhysics(),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: waBg,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: waBubble,
-                        borderRadius: BorderRadius.circular(CruRadius.control),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            whatsAppText,
-                            style: CruType.subhead
-                                .tint(waText)
-                                .copyWith(height: 1.45),
-                          ),
-                          const SizedBox(height: 4),
-                          Align(
-                            alignment: Alignment.bottomRight,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Just now',
-                                  style: CruType.micro.tint(waTime),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  PhosphorIconsRegular.checks,
-                                  size: 14,
-                                  color: Color(0xFF53BDEB),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+    return Container(
+      padding: const EdgeInsets.all(CruSpace.s16),
+      decoration: BoxDecoration(
+        color: waBg,
+        borderRadius: BorderRadius.circular(CruRadius.strip),
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(CruSpace.s14),
+        decoration: BoxDecoration(
+          color: waBubble,
+          borderRadius: BorderRadius.circular(CruRadius.control),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              text,
+              style: CruType.subhead.tint(waText).copyWith(height: 1.45),
             ),
-          ),
-        ],
+            const SizedBox(height: CruSpace.s4),
+            Align(
+              alignment: Alignment.bottomRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Just now', style: CruType.micro.tint(waTime)),
+                  const SizedBox(width: CruSpace.s4),
+                  const Icon(
+                    PhosphorIconsRegular.checks,
+                    size: 14,
+                    color: Color(0xFF53BDEB),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1020,31 +955,18 @@ class _MobilePostCampaignSheetState
           : 0.0;
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(32),
+          padding: const EdgeInsets.all(CruSpace.s32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: c.accent),
-              const SizedBox(height: 20),
+              Text('Sending…', style: CruType.headline.w600.tint(c.label)),
+              const SizedBox(height: CruSpace.s6),
               Text(
-                'Broadcasting Campaign...',
-                style: CruType.headline.w700.tint(c.label),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Processed $_dispatchProcessed of $_dispatchTotal patients',
+                '$_dispatchProcessed of $_dispatchTotal patients',
                 style: CruType.subhead.tint(c.label2),
               ),
-              const SizedBox(height: 18),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: percent,
-                  minHeight: 6,
-                  backgroundColor: c.inset,
-                  valueColor: AlwaysStoppedAnimation(c.accent),
-                ),
-              ),
+              const SizedBox(height: CruSpace.s18),
+              CruProgressBar(value: percent, semanticLabel: 'Sending'),
             ],
           ),
         ),
@@ -1054,24 +976,25 @@ class _MobilePostCampaignSheetState
     if (_dispatchError != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(28),
+          padding: const EdgeInsets.all(CruSpace.s24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 PhosphorIconsRegular.warningCircle,
                 color: c.redText,
-                size: 48,
+                size: 40,
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: CruSpace.s14),
               Text(
                 _dispatchError!,
                 style: CruType.subhead.tint(c.redText),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: CruSpace.s20),
               CruButton(
-                label: 'Back to Review',
+                label: 'Back to the preview',
+                large: true,
                 onPressed: () => setState(() => _currentStep = 2),
               ),
             ],
@@ -1080,41 +1003,38 @@ class _MobilePostCampaignSheetState
       );
     }
 
-    // Success state
+    final sent = _dispatchedCampaign?.totalRecipients ?? _dispatchTotal;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(CruSpace.s32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(CruSpace.s16),
               decoration: BoxDecoration(
                 color: c.greenTint,
                 shape: BoxShape.circle,
               ),
-              child: CruIcon(CruIcons.check, color: c.greenText, size: 52),
+              child: CruIcon(CruIcons.check, color: c.greenText, size: 40),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: CruSpace.s16),
+            Text('Campaign sent', style: CruType.headline.w600.tint(c.label)),
+            const SizedBox(height: CruSpace.s6),
             Text(
-              'Campaign Published! \u{1F389}',
-              style: CruType.headline.w700.tint(c.label),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Dispatched to ${_dispatchedCampaign?.totalRecipients ?? _dispatchTotal} patients.',
+              sent == 1 ? 'To 1 patient.' : 'To $sent patients.',
               style: CruType.subhead.tint(c.label2),
               textAlign: TextAlign.center,
             ),
             if (_whatsAppNote != null) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: CruSpace.s6),
               Text(
                 _whatsAppNote!,
                 textAlign: TextAlign.center,
                 style: CruType.caption.tint(c.label2),
               ),
             ],
-            const SizedBox(height: 24),
+            const SizedBox(height: CruSpace.s24),
             CruButton(
               label: 'Done',
               large: true,
@@ -1136,7 +1056,12 @@ class _MobilePostCampaignSheetState
     if (_currentStep == 3) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+      padding: const EdgeInsets.fromLTRB(
+        CruSpace.s20,
+        CruSpace.s10,
+        CruSpace.s20,
+        CruSpace.s16,
+      ),
       child: Row(
         children: [
           if (_currentStep > 0)
@@ -1149,7 +1074,7 @@ class _MobilePostCampaignSheetState
           const Spacer(),
           if (_currentStep < 2)
             CruButton(
-              label: 'Next Step',
+              label: 'Next',
               large: true,
               onPressed: () {
                 // Title and message are both needed; the fields say so. The
@@ -1163,7 +1088,7 @@ class _MobilePostCampaignSheetState
             )
           else
             CruButton(
-              label: 'Publish & Send',
+              label: 'Send campaign',
               icon: const CruIconData.glyph(
                 PhosphorIconsRegular.paperPlaneRight,
               ),
@@ -1181,7 +1106,7 @@ class _MobilePostCampaignSheetState
       ScaffoldMessenger.of(context).showIsland(
         const SnackBar(
           content: Text(
-            'Target audience is empty. Please choose eligible patients.',
+            'Nobody is selected. Pick an audience first.',
           ),
         ),
       );
@@ -1204,7 +1129,7 @@ class _MobilePostCampaignSheetState
       id: campaignId,
       doctorId: doctorId,
       title: _titleController.text.trim(),
-      message: _messageController.text.trim(),
+      message: _storedMessage,
       category: _selectedCategory,
       channels: channel,
       audienceType: _selectedAudienceType,
@@ -1274,7 +1199,7 @@ class _MobilePostCampaignSheetState
     try {
       final result = await _whatsAppService.enqueueCampaign(
         campaignId: campaignId,
-        message: _messageController.text.trim(),
+        message: _storedMessage,
         clinicName: _clinicName,
         clinicPhone: _clinicPhone,
         recipients: [

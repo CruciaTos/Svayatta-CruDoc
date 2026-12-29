@@ -1,16 +1,6 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart'
-    show
-        Canvas,
-        Colors,
-        Offset,
-        TextDirection,
-        TextPainter,
-        TextSpan,
-        TextStyle;
 
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -23,40 +13,7 @@ import 'package:doctor_management_app/core/pdf/models/pdf_document_models.dart';
 import 'package:doctor_management_app/core/pdf/templates/doc_template.dart';
 import 'package:doctor_management_app/core/pdf/render/doc_context.dart';
 import 'package:doctor_management_app/core/pdf/render/pdf_text.dart';
-
-Future<DocScriptImage?> _rasterizeScript(
-  String s, {
-  required double maxWidthPt,
-}) async {
-  try {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: s,
-        style: const TextStyle(fontSize: 10 * 3, color: Colors.black),
-      ),
-      textDirection: TextDirection.ltr,
-    );
-    painter.layout(
-      maxWidth: maxWidthPt.isFinite ? maxWidthPt * 3 : double.infinity,
-    );
-    final widthPx = painter.width.ceil().clamp(1, 10000);
-    final heightPx = painter.height.ceil().clamp(1, 10000);
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    painter.paint(canvas, Offset.zero);
-    final pic = recorder.endRecording();
-    final img = await pic.toImage(widthPx, heightPx);
-    final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
-    if (byteData == null) return null;
-    return DocScriptImage(
-      png: byteData.buffer.asUint8List(),
-      widthPt: painter.width / 3,
-      heightPt: painter.height / 3,
-    );
-  } catch (_) {
-    return null;
-  }
-}
+import 'package:doctor_management_app/core/pdf/render/script_image.dart';
 
 /// The uid to record as signer: the signed-in user, but only when they
 /// are the issuing doctor (and a doctor). Null otherwise.
@@ -447,7 +404,7 @@ Future<DocContext> buildDocContext({
 
   final contentWidthPt = template.paper.contentWidthMm * 72.0 / 25.4;
   for (final cand in candidateStrings) {
-    final img = await _rasterizeScript(
+    final img = await rasterizeScript(
       cand.text,
       maxWidthPt: cand.isParagraph ? contentWidthPt : double.infinity,
     );

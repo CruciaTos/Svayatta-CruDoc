@@ -26,6 +26,7 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/chart
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_dialogs.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/dental/presentation/patient_report_screen.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/tooth_chart_card.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/tooth_detail_screen.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/tooth_detail_view.dart';
@@ -690,6 +691,12 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
             RecIcons.consent,
             'Fitness or leave certificate.',
             () => showCertificateDialog(context, patient: p),
+          ).asRecord(),
+          ActionTile(
+            'Patient report',
+            RecIcons.patientReport,
+            'Findings, treatment and costs in simple words.',
+            () => showPatientReport(context, p),
           ).asRecord(),
           ActionTile(
             'Report',

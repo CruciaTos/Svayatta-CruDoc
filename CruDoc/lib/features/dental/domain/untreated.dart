@@ -150,7 +150,8 @@ class UntreatedPatient {
       _where((i) => i.group != UntreatedGroup.noPlan);
 
   /// Findings, which need the dentist first.
-  UntreatedPatient? get found => _where((i) => i.group == UntreatedGroup.noPlan);
+  UntreatedPatient? get found =>
+      _where((i) => i.group == UntreatedGroup.noPlan);
 
   UntreatedPatient? _where(bool Function(UntreatedItem) test) {
     final kept = items.where(test).toList();
@@ -236,6 +237,10 @@ int _rankOf(ToothCondition? c) => switch (c) {
 
 /// Everyone in [activePatientIds] with something still to do, the most
 /// serious first and the longest waiting before the rest.
+///
+/// With [everything], nothing is left out for being recent, watched or a milk
+/// tooth, and a finding is listed beside the plan that covers it: what the
+/// patient's own report needs.
 List<UntreatedPatient> untreated({
   required Iterable<ToothChartEntryModel> chart,
   required Iterable<TreatmentPlanLineItemModel> plans,
@@ -245,6 +250,7 @@ List<UntreatedPatient> untreated({
   required DateTime now,
   Iterable<UntreatedWork> otherWork = const [],
   Iterable<UntreatedClosing> closings = const [],
+  bool everything = false,
 }) {
   Map<String, List<T>> by<T>(Iterable<T> all, String Function(T) id) {
     final map = <String, List<T>>{};
@@ -285,6 +291,7 @@ List<UntreatedPatient> untreated({
       closings: closed[id] ?? const [],
       visits: own,
       now: now,
+      everything: everything,
     );
     if (found.isEmpty) continue;
     DateTime? next;
@@ -316,6 +323,7 @@ List<UntreatedItem> _ofPatient({
   required List<UntreatedClosing> closings,
   required List<Visit> visits,
   required DateTime now,
+  required bool everything,
 }) {
   final rows = <String, List<ToothChartEntryModel>>{};
   // The same order the chart itself uses, so the list agrees with it.
@@ -439,7 +447,7 @@ List<UntreatedItem> _ofPatient({
     double price = 0,
   }) {
     final days = _daysBetween(since, now);
-    if (days < group.afterDays) return;
+    if (!everything && days < group.afterDays) return;
     // A row closed before the finding last changed says nothing about it.
     if (closings.any(
       (c) => c.keys.contains(key) && c.holds(now) && !c.at.isBefore(changed),
@@ -508,14 +516,16 @@ List<UntreatedItem> _ofPatient({
   }
 
   /// The patient said no to it after it was found.
-  bool declined(DateTime since, bool Function(String type, List<String>) test) =>
-      plans.any(
-        (p) =>
-            TreatmentPlanItemStatus.fromString(p.status) ==
-                TreatmentPlanItemStatus.declined &&
-            !_dayOf(p.updatedAt).isBefore(_dayOf(since)) &&
-            test(_typeOf(p.procedureName), clean(p.toothNumbers)),
-      );
+  bool declined(
+    DateTime since,
+    bool Function(String type, List<String>) test,
+  ) => plans.any(
+    (p) =>
+        TreatmentPlanItemStatus.fromString(p.status) ==
+            TreatmentPlanItemStatus.declined &&
+        !_dayOf(p.updatedAt).isBefore(_dayOf(since)) &&
+        test(_typeOf(p.procedureName), clean(p.toothNumbers)),
+  );
 
   final gums = <({String tooth, DateTime since, DateTime changed})>[];
   for (final MapEntry(key: tooth, value: list) in rows.entries) {
@@ -524,9 +534,9 @@ List<UntreatedItem> _ofPatient({
     if (condition == null ||
         DentalChart.stateOf(current) != ToothState.needsCare ||
         // Many are only watched; a planned one is in the plan.
-        condition == ToothCondition.impacted ||
+        (!everything && condition == ToothCondition.impacted) ||
         // It may have fallen out since.
-        DentalChart.isPrimary(tooth)) {
+        (!everything && DentalChart.isPrimary(tooth))) {
       continue;
     }
     // When it first needed care, and when it became what it is now.
@@ -543,7 +553,7 @@ List<UntreatedItem> _ofPatient({
       gums.add((tooth: tooth, since: since, changed: changed));
       continue;
     }
-    if (covered.contains(tooth)) continue;
+    if (!everything && covered.contains(tooth)) continue;
     // The chart may say "needs care" again after work: then it still does.
     final last = _dayOf(current.recordedAt);
     if (work.any(
@@ -564,7 +574,7 @@ List<UntreatedItem> _ofPatient({
   }
 
   // Bone loss is one treatment, however many teeth show it.
-  if (gums.isNotEmpty && !gumsCovered) {
+  if (gums.isNotEmpty && (everything || !gumsCovered)) {
     gums.sort((a, b) => a.tooth.compareTo(b.tooth));
     var since = gums.first.since, changed = gums.first.changed;
     for (final g in gums) {

@@ -386,7 +386,7 @@ function buildPanel() {
   const actions = h('div', { class: 'chips' }, suggestBtn, seatBtn, moveBtn, delBtn);
   const detail = h('div', { class: 'plan-implant' }, editor, libName, implantNote, siteNote, actions);
   const nerveTools = h('div', { class: 'chips' }, traceBtn, followBtn, undoBtn, clearBtn);
-  const rootTools = h('div', {}, h('div', { class: 'prow' }, h('label', { text: 'Roots' }), rootBtn, rootUndo, rootClear), rootNote);
+  const rootTools = h('div', {}, h('div', { class: 'prow', style: 'flex-wrap:wrap' }, h('label', { text: 'Roots' }), rootBtn, rootUndo, rootClear), rootNote);
 
   // Copy summary: the plan as plain text for the patient record. A WebView may refuse the
   // clipboard: then the text is shown in a box, already selected, to copy by hand.

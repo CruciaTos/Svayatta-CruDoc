@@ -12,7 +12,7 @@ import { createServer } from './serve.mjs';
 const viewerRoot = fileURLToPath(new URL('..', import.meta.url));
 const out = path.resolve(viewerRoot, 'tests/out');
 fs.mkdirSync(out, { recursive: true });
-const server = createServer({ phantom: path.resolve(viewerRoot, 'dev/phantom_sinus') });
+const server = createServer({ phantom: path.resolve(viewerRoot, 'dev/phantom') });
 const { base } = await server.start();
 const options = { headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] };
 let browser;

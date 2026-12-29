@@ -23,6 +23,11 @@ it goes as `fractured` with the label "Broken-down tooth".
 
 ## Run it
 
+The findings model `weights/opg.pt` and the training checkpoint `weights/last.pt`
+are in Git LFS and come down only when asked for:
+
+    git lfs pull --include "xray_ai/weights/*" --exclude ""
+
 All commands are run inside `xray_ai/`, with Python 3.11.
 
 Train (needs the graphics card; runs again from the last epoch):
@@ -186,7 +191,7 @@ Nothing is deployed, and no Docker image has been written or built.
 - `XRAY_AI_FIREBASE_PROJECT` set to the Firebase project id. Without it, or
   without `google-auth`, the server refuses to start.
 - `PORT` if the host sets one (default 8601).
-- `weights/opg.pt` and `weights/release.json` copied up (they are not in git).
+- `weights/opg.pt` (in git, below) and `weights/release.json` (not in git) copied up.
 - One instance per model in memory. Jobs live in one instance, so 3D parts need
   a single instance or sticky routing.
 - Build the app with `--dart-define=XRAY_AI_URL=https://…`.

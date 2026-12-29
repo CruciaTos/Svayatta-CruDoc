@@ -670,6 +670,11 @@ abstract final class RecIcons {
   /// Forms: a page with ticked lines.
   static const form = CruIconData.glyph(PhosphorIconsRegular.listChecks);
 
+  /// The patient's own report: an open page to read.
+  static const patientReport = CruIconData.glyph(
+    PhosphorIconsRegular.bookOpenText,
+  );
+
   /// Checklist: a clipboard with a tick.
   static const checklist = CruIconData.glyph(PhosphorIconsRegular.checkSquare);
 }

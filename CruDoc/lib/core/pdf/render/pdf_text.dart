@@ -1,4 +1,5 @@
 import 'dart:io' as io;
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
@@ -43,6 +44,63 @@ class PdfFonts {
     bold: bold,
     italic: regular,
     boldItalic: bold,
+  );
+}
+
+final _word = RegExp(r'\S+');
+final _digit = RegExp(r'\d');
+
+/// The longest word that is set digit by digit; anything longer must be free
+/// to break across lines.
+const _maxFigures = 24;
+
+/// [text] with every digit as wide as the widest one, so figures line up in a
+/// column. Geist has such digits, but the PDF library cannot switch them on.
+pw.Widget tabularText(String text, pw.TextStyle style) {
+  if (!_digit.hasMatch(text)) return pw.Text(text, style: style);
+  return pw.Builder(
+    builder: (context) {
+      final merged = pw.Theme.of(context).defaultTextStyle.merge(style);
+      final font = merged.font!.getFont(context);
+      final size = merged.fontSize!;
+      double widthOf(String s) => font.stringMetrics(s).advanceWidth * size;
+      final cell = [
+        for (var d = 0; d < 10; d++) widthOf('$d'),
+      ].reduce(math.max);
+
+      pw.Widget figures(String word) => pw.Row(
+        mainAxisSize: pw.MainAxisSize.min,
+        children: [
+          for (final ch in word.split(''))
+            _digit.hasMatch(ch)
+                ? pw.SizedBox(
+                    width: cell,
+                    child: pw.Center(child: pw.Text(ch, style: merged)),
+                  )
+                : pw.Text(ch, style: merged),
+        ],
+      );
+
+      final spans = <pw.InlineSpan>[];
+      var from = 0;
+      for (final m in _word.allMatches(text)) {
+        final word = m[0]!;
+        if (!_digit.hasMatch(word) || word.length > _maxFigures) continue;
+        if (m.start > from) {
+          spans.add(pw.TextSpan(text: text.substring(from, m.start)));
+        }
+        spans.add(
+          pw.WidgetSpan(child: figures(word), baseline: font.descent * size),
+        );
+        from = m.end;
+      }
+      if (from < text.length) {
+        spans.add(pw.TextSpan(text: text.substring(from)));
+      }
+      return pw.RichText(
+        text: pw.TextSpan(style: merged, children: spans),
+      );
+    },
   );
 }
 

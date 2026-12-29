@@ -259,7 +259,7 @@ async function mouthScanJoin(browser) {
   const picked = () => page.evaluate(() => window.__cbct.joinDebug().points.length);
   for (const fx of [0.12, 0.88, 0.5, 0.7]) {
     const had = await picked();
-    for (let fy = 0.3; fy < 0.85 && (await picked()) === had; fy += 0.05) {
+    for (let fy = 0.3; fy < 0.85 && (await picked()) === had; fy += 0.02) {
       await page.mouse.click(sb.x + sb.width * fx, sb.y + sb.height * fy);
       await page.waitForTimeout(100);
     }

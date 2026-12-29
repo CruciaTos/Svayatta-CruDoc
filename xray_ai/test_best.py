@@ -1,12 +1,12 @@
 """python -m unittest test_best    (no network, no graphics card, no real X-rays)"""
-import json, pathlib, sys, tempfile, unittest
+import argparse, json, pathlib, sys, tempfile, unittest
 
 import numpy as np
 import torch
 from PIL import Image
 
 import train
-from best import gaps, join
+from best import both, gaps, join, tips
 from best.common import KINDS, ap50, fit, hits, iou, letterbox, load, mirrored, save, truth
 from model import H, W, mirror
 
@@ -305,6 +305,92 @@ class Review(unittest.TestCase):
         self.assertEqual(r["worst"], (0.9, 0.1))   # one of its two is real, one mark is not, one is open
         self.assertEqual(r["best"], (round(10 / 11, 3), 0.0))
         self.assertEqual(alike(three[:2]), 0.75)
+
+
+class RootTips(unittest.TestCase):
+    """The finder of infection at the root tip (best/tips.py)."""
+
+    def picture(self, r):
+        return Image.fromarray(np.kron(r.integers(20, 230, (16, 32)), np.ones((16, 16))).astype(np.uint8))
+
+    def test_look_alikes_stay_on_one_side(self):
+        r = np.random.default_rng(0)
+        ims = [self.picture(r) for _ in range(80)]
+        noisy = [Image.fromarray(np.clip(np.asarray(i) + r.normal(0, 3, (256, 512)), 0, 255).astype(np.uint8)) for i in ims[:40]]
+        g = tips.families([tips.look(i) for i in ims + noisy])
+        self.assertEqual(g[:40], g[80:])
+        self.assertEqual(len(set(g)), 80)
+        side = tips.split(g)
+        self.assertEqual(side[:40], side[80:])
+        self.assertEqual(set(side), {"train", "val", "test"})
+        self.assertGreater(side.count("train"), 0.7 * len(side))
+
+    def test_ready_made_copies_and_odd_marks_are_left_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            for f in ("Original", "Augmentation", "Annotations"):
+                (d / f).mkdir()
+            r = np.random.default_rng(1)
+            for n, (w, x1) in {"good": (512, 60), "outside": (512, 900), "resized": (1024, 60)}.items():
+                self.picture(r).save(d / "Original" / f"{n}.jpg")
+                self.picture(r).save(d / "Augmentation" / f"{n}_flip.jpg")
+                for e in ("", "_flip"):
+                    (d / "Annotations" / f"{n}{e}.xml").write_text(
+                        f"<annotation><size><width>{w}</width><height>256</height></size><object><name>4</name><bndbox><xmin>20</xmin>"
+                        f"<ymin>30</ymin><xmax>{x1}</xmax><ymax>70</ymax></bndbox></object></annotation>")
+            (f, b), = tips.hanoi(d)
+            self.assertEqual((f.name, b), ("good.jpg", [[20, 30, 60, 70]]))
+
+    def test_cut_off_comes_from_val_alone(self):
+        """Changing the test pictures' marks must not move the cut-off."""
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "annotations").mkdir()
+            r, cuts = np.random.default_rng(2), []
+            for s in ("val", "test", "far_val", "far"):
+                (d / "images" / s).mkdir(parents=True)
+                for i in range(6):
+                    Image.new("L", (200, 100)).save(d / "images" / s / f"{i}.png")
+                for tag in ("", "_mirror"):
+                    b = np.array([[0.2, 0.2, 0.3, 0.4], [0.6, 0.6, 0.7, 0.8]], np.float32)
+                    save(d / f"wide{tag}_{s}.npz", [(b, r.uniform(0.1, 0.9, 2), np.zeros(2, int)) for _ in range(6)])
+            for x in (40, 120):
+                for s in ("val", "test", "far_val", "far"):
+                    at = x if s in ("test", "far") else 40
+                    (d / "annotations" / f"instances_{s}.json").write_text(json.dumps(dict(
+                        images=[dict(id=i, file_name=f"{i}.png") for i in range(6)],
+                        annotations=[dict(image_id=i, category_id=0, bbox=[at, at / 2, 20, 20]) for i in range(6)])))
+                tips.score(argparse.Namespace(data=d, sets=d, names=["wide"], to=d))
+                cuts.append({k: v["cut"] for k, v in json.loads((d / "tips.json").read_text())["cut"].items()})
+            self.assertEqual(*cuts)
+
+
+class SecondHeads(unittest.TestCase):
+    """Joining the answers given in the other hospitals' way (best/both.py)."""
+
+    def test_empty_sites_side_by_side_become_one_strip(self):
+        b = np.array([[0.30, 0.6, 0.35, 0.72], [0.35, 0.6, 0.40, 0.72], [0.70, 0.6, 0.75, 0.72], [0.30, 0.2, 0.35, 0.32]], np.float32)
+        (got, s), = both.strips([(b, np.array([0.8, 0.6, 0.9, 0.05], np.float32))])
+        rows = {round(float(x[0]), 2): (round(float(x[2]), 2), round(float(q), 2)) for x, q in zip(got[:2], s)}
+        self.assertEqual(rows, {0.3: (0.4, 0.7), 0.7: (0.75, 0.9)})
+        self.assertEqual(len(got), 3)  # the unlikely one stays as it is
+
+    def test_agreeing_makes_surer_and_a_new_spot_is_added(self):
+        main = [(np.array([[0.2, 0.2, 0.3, 0.3], [0.6, 0.6, 0.7, 0.7]], np.float32), np.array([0.5, 0.4], np.float32))]
+        own = [(np.array([[0.19, 0.19, 0.32, 0.32], [0.8, 0.2, 0.9, 0.3]], np.float32), np.array([0.8, 0.6], np.float32))]
+        (b, s), = both.merged(main, own, 0.5, "point")
+        np.testing.assert_allclose(s, [1 - 0.5 * 0.6, 0.4, 0.3], atol=1e-6)
+        np.testing.assert_allclose(b[2], own[0][0][1])
+        self.assertIs(both.merged(main, own, 0, "point"), main)
+        np.testing.assert_allclose(main[0][1], [0.5, 0.4])  # what came in is not changed
+
+    def test_nothing_in_one_of_them(self):
+        no = (np.zeros((0, 4), np.float32), np.zeros(0, np.float32))
+        yes = (np.array([[0.2, 0.2, 0.3, 0.3]], np.float32), np.array([0.5], np.float32))
+        for rule in ("point", "gap"):
+            self.assertEqual(len(both.merged([no], [yes], 1, rule)[0][1]), 1)
+            self.assertEqual(len(both.merged([yes], [no], 1, rule)[0][1]), 1)
+        self.assertEqual(len(both.strips([no])[0][1]), 0)
 
 
 if __name__ == "__main__":

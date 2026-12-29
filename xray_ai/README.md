@@ -43,6 +43,11 @@ do not share is taught under two names, and what a set does not mark (crowns in
 PanoraDent) is never taught from it. PanoraDent's checking and test pictures
 teach nothing: they show how the models do on X-rays from other hospitals.
 
+`kaggle/heads.ipynb` (`best/both.py`) teaches nothing: it reads the X-rays again and also uses
+the answers the second round gives in the other hospitals' way, with one cut-off that keeps the
+false alarms within the limit in both places. `kaggle/tips.ipynb` (`best/tips.py`) teaches a
+finder of infection at the root tip, from the Hanoi set and PanoraDent. It has not been run yet.
+
 `best/review.py` makes a page for dentists with every spot where the models and
 the set's own marks disagree, because the marks have gaps too. `best/settle.py`
 counts again with their answers. Send them `review.html`, never `key.json`.

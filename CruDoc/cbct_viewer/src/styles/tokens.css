@@ -74,6 +74,7 @@
   --topbar-h: 44px;
   --statusbar-h: 28px;
   --panel-w: 272px;
+  --panel-scroll-w: 8px;    /* the panel's scrollbar strip */
   --gutter: 1px;
   --radius-chip: 8px;
   --radius-small: 6px;

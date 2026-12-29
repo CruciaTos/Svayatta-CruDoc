@@ -22,6 +22,7 @@ npm run mesh      # browser check of the scan viewer (STL, PLY and OBJ)
 npm run plan      # browser check of the implant plan, automatic help and Copy summary
 npm run phantom-sinus # generate a sample scan that also has an upper jaw and a sinus
 npm run sinus     # browser check of the sinus / nose floor warning for upper implants
+npm run panel     # browser check that nothing in the side panel sits under the scrollbar
 npm run pano      # browser check of the panoramic view and cross-sections
 node tests/look.mjs # benchmark 3D looks render time
 npm run shot -- 0 # capture a screenshot of the viewer

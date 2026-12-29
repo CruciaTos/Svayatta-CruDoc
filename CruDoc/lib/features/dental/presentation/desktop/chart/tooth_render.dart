@@ -648,7 +648,7 @@ void _paintFindings(Canvas canvas, ToothShape p, ToothVisual v, CruColors c) {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.6
-        ..color = c.amberText,
+        ..color = c.impactedOutline,
     );
   }
 }

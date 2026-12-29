@@ -67,6 +67,7 @@ class _ToothColumn extends StatelessWidget {
                   _RailItem(
                     label: toothLabel(teeth[i], numbering),
                     state: data.of(teeth[i]).state,
+                    group: data.of(teeth[i]).group(),
                     selected: teeth[i] == tooth,
                     onTap: () => onTooth(teeth[i]),
                   ),
@@ -110,12 +111,14 @@ class _RailItem extends StatelessWidget {
   const _RailItem({
     required this.label,
     required this.state,
+    required this.group,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
   final ToothState state;
+  final FindingGroup? group;
   final bool selected;
   final VoidCallback onTap;
 
@@ -124,6 +127,8 @@ class _RailItem extends StatelessWidget {
     final c = context.cru;
     final fg = selected
         ? c.onAccent
+        : group != null
+        ? group!.color(c)
         : switch (state) {
             ToothState.needsCare => c.amberText,
             ToothState.treated => c.greenText,

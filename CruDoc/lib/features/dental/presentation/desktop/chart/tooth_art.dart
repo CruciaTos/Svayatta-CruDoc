@@ -2014,7 +2014,7 @@ abstract final class ToothArt {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.4
-          ..color = c.amberText,
+          ..color = c.impactedOutline,
       );
     }
 
@@ -2806,7 +2806,7 @@ abstract final class ToothArt {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.4
-          ..color = c.amberText,
+          ..color = c.impactedOutline,
       );
     }
     if (fade) canvas.restore();

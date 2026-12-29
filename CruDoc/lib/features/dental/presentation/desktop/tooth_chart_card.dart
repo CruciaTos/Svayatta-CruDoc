@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_screen.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/chart_legend.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_2d.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_arches.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_arches_3d.dart';
@@ -707,7 +708,11 @@ class _Peek extends StatelessWidget {
         ),
         child: Row(
           children: [
-            ToothBadge(tooth: tooth, state: visual.state),
+            ToothBadge(
+              tooth: tooth,
+              state: visual.state,
+              group: visual.group(),
+            ),
             const SizedBox(width: CruSpace.s12),
             Expanded(
               child: Column(

@@ -14,6 +14,8 @@ import 'package:doctor_management_app/features/dental/data/models/tooth_chart_en
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_icons.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
@@ -27,15 +29,24 @@ const _uuid = Uuid();
 
 /// A tooth number in a 44 px tile, coloured by its state.
 class ToothBadge extends ConsumerWidget {
-  const ToothBadge({super.key, required this.tooth, required this.state});
+  const ToothBadge({
+    super.key,
+    required this.tooth,
+    required this.state,
+    this.group,
+  });
 
   final String tooth;
   final ToothState state;
+
+  /// The kind of problem found: colours the badge as the chart does.
+  final FindingGroup? group;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
     final colors = toothColors(c, state);
+    final g = group == FindingGroup.treated ? null : group;
     final numbering =
         ref.watch(toothNumberingProvider).value ?? ToothNumbering.fdi;
     return Container(
@@ -43,13 +54,16 @@ class ToothBadge extends ConsumerWidget {
       height: 44,
       alignment: Alignment.center,
       decoration: ShapeDecoration(
-        color: state == ToothState.healthy ? c.inset : colors.fill,
+        color:
+            g?.color(c) ??
+            (state == ToothState.healthy ? c.inset : colors.fill),
         shape: cruShape(CruRadius.iconTile),
       ),
       child: Text(
         toothLabel(tooth, numbering),
         style: CruType.callout.w600.tabular.tint(
-          state == ToothState.healthy ? c.label : colors.text,
+          g?.onColor(c) ??
+              (state == ToothState.healthy ? c.label : colors.text),
         ),
       ),
     );
@@ -200,7 +214,16 @@ class _ToothFindingDialogState extends ConsumerState<_ToothFindingDialog> {
       title: 'Tooth ${toothLabel(widget.tooth, numbering)}',
       subtitle:
           '${DentalChart.name(widget.tooth)} · ${widget.patient.fullName}',
-      leading: ToothBadge(tooth: widget.tooth, state: state),
+      leading: ToothBadge(
+        tooth: widget.tooth,
+        state: state,
+        group: ToothVisual(
+          number: widget.tooth,
+          state: state,
+          condition: _condition,
+          treatment: _treatment,
+        ).group(),
+      ),
       submitLabel: 'Save finding',
       onSubmit: _save,
       busy: _saving,

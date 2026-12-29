@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/odontogram_regions.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_art.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_2d.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_arches_vector.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
@@ -443,11 +444,14 @@ class _PicturePainter extends CustomPainter {
     _label(canvas, 'R', Offset(layout.panel.left + 9, layout.gapY), side);
     _label(canvas, 'L', Offset(layout.panel.right - 9, layout.gapY), side);
 
-    // Findings keep the light palette (solid colours read on both papers).
+    // Finished and planned work keep the light palette (it reads on both
+    // papers); open problems use the theme's colours, to match the legend.
     final f = CruColors.day;
     final texts = <(_Tooth, Color)>[];
+    final others = <(_Tooth, List<FindingGroup>)>[];
     for (final t in layout.teeth) {
-      final look = data.of(t.number).look(layer);
+      final visual = data.of(t.number);
+      final look = visual.look(layer);
       if (look.missing) {
         // Paper over the tooth, then a dashed outline only.
         canvas.drawPath(t.outline, Paint()..color = paper);
@@ -477,12 +481,14 @@ class _PicturePainter extends CustomPainter {
       Color? found;
       var dashed = false;
       var edge = grey;
-      if (look.decay.isNotEmpty) {
-        found = f.caries;
+      final groups = visual.groups(layer);
+      if (groups.isNotEmpty) {
+        // Finished work keeps its pale green, so open problems stand out.
+        found = groups.first == FindingGroup.treated
+            ? f.restoration
+            : groups.first.color(c);
         edge = _darker(found, 0.75);
-      } else if (look.filled.isNotEmpty || look.capped || look.rootCanal) {
-        found = f.restoration;
-        edge = _darker(found, 0.75);
+        if (groups.length > 1) others.add((t, groups.sublist(1)));
       } else if (look.planned.isNotEmpty) {
         found = f.accentTint;
         edge = f.accent;
@@ -567,6 +573,18 @@ class _PicturePainter extends CustomPainter {
         text,
         t.center,
         b.copyWith(fontSize: fs, fontWeight: weight, color: color),
+      );
+    }
+
+    // What else was found on the same tooth: dots under its number.
+    for (final (t, groups) in others) {
+      final fs = (t.radius * 0.62).clamp(7.5, 11.0);
+      findingDots(
+        canvas,
+        t.center + Offset(0, fs * 0.95),
+        groups,
+        c,
+        ring: const Color(0xFFFFFFFF),
       );
     }
   }

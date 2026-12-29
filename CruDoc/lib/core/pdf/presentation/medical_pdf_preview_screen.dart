@@ -58,6 +58,8 @@ class MedicalPdfPreviewScreen extends ConsumerStatefulWidget {
     if (isDesktop) {
       return showDialog<void>(
         context: context,
+        // The page and its settings side by side.
+        maxWidth: 1200,
         barrierDismissible: true,
         builder: (_) => Dialog(
           insetPadding: const EdgeInsets.all(CruSpace.s24),

@@ -17,6 +17,7 @@ import 'package:doctor_management_app/features/dental/data/models/treatment_plan
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/cached_paint.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_anatomy.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -25,6 +26,7 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/chart
 import 'package:doctor_management_app/features/dental/presentation/providers/chart_session_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_dialogs.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/tooth_detail_screen.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
@@ -39,6 +41,9 @@ part 'tooth_detail_cards.dart';
 
 const _uuid = Uuid();
 
+/// The page at its widest: three columns side by side.
+const double _pageWidth = 1280;
+
 /// Opens [tooth] full size (double-click on the chart).
 Future<void> showToothDetail(
   BuildContext context, {
@@ -46,6 +51,7 @@ Future<void> showToothDetail(
   required String tooth,
 }) => showDialog<void>(
   context: context,
+  maxWidth: _pageWidth,
   // Phones: edge to edge (the view pads itself clear of the notch).
   useSafeArea: usesDesktopLayout(context),
   builder: (_) => ToothDetailView(patient: patient, tooth: tooth),
@@ -283,7 +289,6 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final chart = ref.watch(patientToothChartProvider(p.id));
-    final entries = chart.value ?? const <ToothChartEntryModel>[];
     final plan =
         ref.watch(patientTreatmentPlanProvider(p.id)).value ??
         const <TreatmentPlanLineItemModel>[];
@@ -312,7 +317,9 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
     final session = watchChartSession(ref, p.id);
     final visible = timeline.visibleAt(session);
     final latest = timeline.latestAt(session);
-    final data = ToothChartData.from(entries, plan, latest: latest);
+    // The same chart the tooth was opened from, gum exam and root canals
+    // included, so its colours match.
+    final data = watchPatientChart(ref, p.id);
     if (_draftFor != _tooth && chart.hasValue) _load(latest[_tooth]);
 
     final spec = ToothSpec.of(_tooth);
@@ -322,6 +329,7 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
     final perio = exam == null ? null : _perioOf(exam, _tooth);
     final endo = _newest(endoRecords.where((r) => r.str('tooth') == _tooth));
     final entry = latest[_tooth];
+    final found = entry == null ? 'Healthy' : DentalChart.findingText(entry);
 
     final history = <(DateTime, String, String?, Widget?, VoidCallback?)>[
       for (final e in visible)
@@ -358,10 +366,13 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
       numbering: numbering,
       patientName: p.fullName,
       state: onChart.state,
+      group: onChart.group(),
       facts: [
         (
           'On the chart',
-          entry == null ? 'Healthy' : DentalChart.findingText(entry),
+          found == 'Healthy' && onChart.openRecords.isNotEmpty
+              ? onChart.openRecords.join(' · ')
+              : [found, ...onChart.openRecords].join(' · '),
         ),
         ('Recorded', entry == null ? '—' : DentalFormat.date(entry.recordedAt)),
         ('Planned', onChart.isPlanned ? onChart.planned.join(', ') : 'Nothing'),
@@ -393,11 +404,7 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
     // Wide dialogs fit the screen height: History and Plan split what the
     // finding tiles leave, half each, and scroll inside. Matches the
     // three-column breakpoint below (dialog width minus its padding).
-    final screen = MediaQuery.sizeOf(context);
-    final fill =
-        screen.width >= 600 &&
-        (screen.width - CruSpace.s24 * 2).clamp(0, 1280) - CruSpace.s16 * 2 >=
-            1060;
+    final fill = popUpWidth(context, _pageWidth) - CruSpace.s16 * 2 >= 1060;
     final shown = _allHistory || fill ? history : history.take(4).toList();
     // Phones: each entry on two lines instead of a four-column table.
     final narrowHistory = MediaQuery.sizeOf(context).width < 600;
@@ -783,7 +790,7 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: phone ? size.width : 1280,
+              maxWidth: phone ? size.width : _pageWidth,
               maxHeight: phone ? size.height : size.height - CruSpace.s24 * 2,
             ),
             child: phone && !fill

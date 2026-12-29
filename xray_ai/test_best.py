@@ -6,7 +6,7 @@ import torch
 from PIL import Image
 
 import train
-from best import both, gaps, join, tips
+from best import both, gaps, join, reader, release, tips
 from best.common import KINDS, ap50, fit, hits, iou, letterbox, load, mirrored, save, truth
 from model import H, W, mirror
 
@@ -421,6 +421,54 @@ class SecondHeads(unittest.TestCase):
             self.assertEqual(len(both.merged([no], [yes], 1, rule)[0][1]), 1)
             self.assertEqual(len(both.merged([yes], [no], 1, rule)[0][1]), 1)
         self.assertEqual(len(both.strips([no])[0][1]), 0)
+
+
+class Release(unittest.TestCase):
+    """The packed models as the app's server uses them (best/reader.py, best/release.py)."""
+    KIND = {"nets": ["n"], "class": 3, "rule": "point", "scale": {}, "cut": 0.4, "points": [[0.4, 0.5], [0.7, 0.8]], "pass": False}
+
+    def reader(self, found, unproven=True, **kind):
+        """A Reader over one planted net. found: [(box in the 2:1 frame, score, class)]."""
+        row = (np.array([f[0] for f in found], np.float32).reshape(-1, 4), np.array([f[1] for f in found], np.float32), np.array([f[2] for f in found], int))
+        net = lambda pil: {"": row, "_mirror": row}
+        return reader.Reader({"model": "m", "kinds": {"caries": {**self.KIND, **kind}}}, {"n": net}, unproven)
+
+    def test_a_box_comes_back_on_its_spot_in_a_tall_and_a_wide_picture(self):
+        for w, h in ((1000, 800), (3000, 900)):
+            k, left, top = fit(w, h, (2000, 1000))
+            b = [(0.2 * w * k + left) / 2000, (0.3 * h * k + top) / 1000, (0.4 * w * k + left) / 2000, (0.5 * h * k + top) / 1000]
+            got = self.reader([(b, 0.75, 3)]).read(Image.new("L", (w, h)))
+            self.assertEqual(len(got), 1)
+            np.testing.assert_allclose(got[0]["box"], [0.2, 0.3, 0.4, 0.5], atol=1e-3)
+            self.assertEqual((got[0]["kind"], got[0]["confidence"]), ("caries", 0.8))
+
+    def test_below_the_cut_and_in_the_black_bars_nothing_is_said(self):
+        r = self.reader([([0.4, 0.4, 0.5, 0.5], 0.39, 3), ([0.01, 0.4, 0.05, 0.5], 0.9, 3), ([0.4, 0.6, 0.5, 0.7], 0.9, 2)])
+        self.assertEqual(r.read(Image.new("L", (1000, 1000))), [])
+
+    def test_unproven_is_said_and_without_leave_nothing_is_sent(self):
+        spot = [([0.4, 0.4, 0.5, 0.5], 0.9, 3)]
+        self.assertTrue(self.reader(spot).status()["unproven"])
+        self.assertEqual(self.reader(spot, unproven=False).kinds, {})
+        self.assertNotIn("unproven", self.reader(spot, unproven=False, **{"pass": True}).status())
+
+    def test_other_weights_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "n.pth").write_bytes(b"other")
+            for file in ("n.pth", "../n.pth"):
+                (d / reader.NAME).write_text(json.dumps(dict(model="m", kinds={"caries": self.KIND}, nets={"n": dict(file=file, size=[64, 32], classes=6, sha256="0")})))
+                with self.assertRaises(ValueError):
+                    reader.open_reader(d, unproven=True)
+
+    def test_a_pass_needs_two_places(self):
+        rows = [(np.array([[0.4, 0.4, 0.5, 0.5]], np.float32), np.array([0.9], np.float32), np.array([3])) for _ in range(120)]
+        marks, kind = [r[0] for r in rows], {k: self.KIND[k] for k in ("nets", "class", "rule", "scale")}
+        good = [({"n": rows}, marks)] * 2
+        self.assertFalse(release.verdict("caries", kind, {"home": good})["pass"])
+        self.assertTrue(release.verdict("caries", kind, {"home": good, "other": good})["pass"])
+        bad = [({"n": rows}, [m + 0.3 for m in marks])] * 2
+        self.assertFalse(release.verdict("caries", kind, {"home": good, "other": bad})["pass"])
 
 
 if __name__ == "__main__":

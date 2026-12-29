@@ -46,7 +46,23 @@ teach nothing: they show how the models do on X-rays from other hospitals.
 `kaggle/heads.ipynb` (`best/both.py`) teaches nothing: it reads the X-rays again and also uses
 the answers the second round gives in the other hospitals' way, with one cut-off that keeps the
 false alarms within the limit in both places. `kaggle/tips.ipynb` (`best/tips.py`) teaches a
-finder of infection at the root tip, from the Hanoi set and PanoraDent. It has not been run yet.
+finder of infection at the root tip, from the Hanoi set and PanoraDent.
+
+### The best models in the app (test mode)
+
+`kaggle/release.ipynb` (`best/release.py`) packs the best models as `xray_best.zip`: RF-DETR Large at
+two sizes for the six findings, and two more for infection at the root tip, with a cut-off and a verdict
+for each finding. `best/same.py` checks that the packed models say what was scored.
+
+On Windows: put the zip in this folder and start `start_test_server.bat`. By hand: unpack it as
+`weights/xray_best`, then
+
+    pip install -r requirements-best.txt
+    python server.py --local --unproven
+
+When `weights/xray_best` is there, the server uses it instead of `opg.pt`. A finding passes only if it
+meets its mark on the test pictures of two places, so without `--unproven` the server sends nothing until
+one does. That is on purpose: **no patient's treatment may rest on these answers yet** (plan, sections 5 and 10).
 
 `best/review.py` makes a page for dentists with every spot where the models and
 the set's own marks disagree, because the marks have gaps too. `best/settle.py`

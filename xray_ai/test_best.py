@@ -341,6 +341,36 @@ class RootTips(unittest.TestCase):
             (f, b), = tips.hanoi(d)
             self.assertEqual((f.name, b), ("good.jpg", [[20, 30, 60, 70]]))
 
+    def test_the_frame_goes_and_the_marks_stay_on_their_spot(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            pd = d / "pd"
+            for f in ("hanoi/images", "hanoi/marks", "pd/images", "pd/labels", "pd/splits"):
+                (d / f).mkdir(parents=True)
+            r = np.random.default_rng(3)
+            for i in range(30):
+                a = np.array(self.picture(r).resize((1000, 500))) // 2
+                a[:20] = a[-25:] = 255
+                a[200:240, 300:360] = 255
+                Image.fromarray(a).save(d / "hanoi" / "images" / f"{i}.png")
+                (d / "hanoi" / "marks" / f"{i}.xml").write_text("<annotation><size><width>1000</width><height>500</height></size><object><name>4</name>"
+                    "<bndbox><xmin>300</xmin><ymin>200</ymin><xmax>360</xmax><ymax>240</ymax></bndbox></object></annotation>")
+            (pd / "data.yaml").write_text("")
+            for n, s in enumerate(("train", "valid", "test")):
+                self.picture(r).save(pd / "images" / f"p{n}.png")
+                (pd / "splits" / f"{s}.txt").write_text(f"images/p{n}.png")
+                (pd / "labels" / f"p{n}.txt").write_text("7 0.5 0.5 0.1 0.1" if n else "")
+            tips.make(argparse.Namespace(hanoi=d / "hanoi", panoradent=pd, to=d / "set"))
+            for s in ("train", "val", "test"):
+                for f, b, _ in truth(d / "set", s)[:3]:
+                    with Image.open(f) as im:
+                        self.assertEqual(im.size, (950, 455))
+                        x0, y0, x1, y1 = np.round(b[0] * [2000, 1000, 2000, 1000] / fit(950, 455, (2000, 1000))[0]
+                                                  - np.tile(np.array(fit(950, 455, (2000, 1000))[1:]) / fit(950, 455, (2000, 1000))[0], 2)).astype(int)
+                        a = np.asarray(im.convert("L"))
+                        self.assertTrue((a[y0 + 1:y1 - 1, x0 + 1:x1 - 1] == 255).all())
+                        self.assertLess(a.max(initial=0, where=np.pad(np.zeros((y1 - y0 + 2, x1 - x0 + 2), bool), ((y0 - 1, 455 - y1 - 1), (x0 - 1, 950 - x1 - 1)), constant_values=True)), 255)
+
     def test_cut_off_comes_from_val_alone(self):
         """Changing the test pictures' marks must not move the cut-off."""
         with tempfile.TemporaryDirectory() as d:

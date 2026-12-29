@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { STATUS_COLORS, MATERIALS } from '../data/treatments.js';
-import { createToothMaterial, setTint, NEUTRAL_LIGHT } from './toothMaterial.js';
+import { createToothMaterial, setDepth, setTint, NEUTRAL_LIGHT } from './toothMaterial.js';
 import { createGhostMaterial, createGlassMaterial, createPulpMaterial } from './materials.js';
 import { effectiveTooth } from '../treatments/effective.js';
 
 const SELECT = '#3B82F6';
 const HOVER = '#93C5FD';
 export const MODES = ['pbr', 'xray', 'heatmap'];
+// X-ray findings view: the app's colours for each tooth state (a healthy one keeps its own).
+const XRAY_VARS = { needsCare: '--bad', treated: '--ok', missing: '--soft', notErupted: '--soft' };
 
 // Applies mode / selection / hover / status / layer state to materials and
 // visibility. Called from the store subscriber; cheap enough to run in full.
@@ -53,6 +55,7 @@ export function createAppearance(registry, store, stage, gums) {
     registry.nodes.arch_lower.visible = L.lower;
     let ghostActive = false;
     const xray = s.mode === 'xray';
+    const css = s.colour === 'findings' ? getComputedStyle(document.documentElement) : null;
 
     for (const [fdi, obj] of registry.teeth) {
       const t = effectiveTooth(s, fdi) || s.teeth[fdi];
@@ -73,10 +76,21 @@ export function createAppearance(registry, store, stage, gums) {
       // X-ray sees through the gums, never through a tooth: enamel, dentine and
       // roots stay solid in every mode, so their shape reads against the glass
       // gums. Nothing here depends on `xray`.
-      if (s.mode === 'heatmap') {
+      const found = css && XRAY_VARS[t.xray?.state] ? css.getPropertyValue(XRAY_VARS[t.xray.state]).trim() : '';
+      if (found) {
+        setTint(mat, found, hov ? 0.8 : 1);
+      } else if (s.mode === 'heatmap') {
         setTint(mat, heatColor(t, sel, hov), 1);
       } else {
         setTint(mat, HOVER, hov ? 0.3 : 0);
+      }
+      setDepth(mat, s.colour === 'depth' ? t.pd : null);
+      // a crown, veneer or implant tooth lies over the natural one: it takes the same colour
+      for (const c of obj.children) {
+        if (c.userData.role !== 'cap') continue;
+        c.userData.ownColour ??= c.material.color.clone();
+        c.material.color.copy(c.userData.ownColour);
+        if (found) c.material.color.set(found);
       }
       if (wasTransparent !== mat.transparent) mat.needsUpdate = true; // OPAQUE define depends on it
       for (const m of obj.userData.meshes) m.material = mat;

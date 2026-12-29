@@ -9,8 +9,7 @@ import 'package:doctor_management_app/features/dental/records/dental_records_rep
 import 'package:doctor_management_app/features/dental/records/untreated_records.dart';
 
 final _now = DateTime(2026, 12, 26, 9);
-DateTime _ago(int days) =>
-    DateTime(_now.year, _now.month, _now.day - days, 11);
+DateTime _ago(int days) => DateTime(_now.year, _now.month, _now.day - days, 11);
 
 var _n = 0;
 
@@ -95,6 +94,7 @@ List<UntreatedPatient> _all({
   List<Visit> visits = const [],
   List<UntreatedWork> other = const [],
   List<UntreatedClosing> closings = const [],
+  List<XrayFinding> xray = const [],
   Set<String> active = const {'p', 'q'},
   DateTime? now,
 }) => untreated(
@@ -106,6 +106,18 @@ List<UntreatedPatient> _all({
   now: now ?? _now,
   otherWork: other,
   closings: closings,
+  xray: xray,
+);
+
+XrayFinding _film(
+  String tooth,
+  int daysAgo, [
+  ToothCondition condition = ToothCondition.caries,
+]) => XrayFinding(
+  patientId: 'p',
+  tooth: tooth,
+  condition: condition,
+  at: _ago(daysAgo),
 );
 
 /// Each row of the one patient, as "Decay, tooth 36".
@@ -136,10 +148,7 @@ void main() {
       );
       expect(
         {for (final i in all.single.items) i.label: i.group},
-        {
-          'Crown': UntreatedGroup.agreed,
-          'Filling': UntreatedGroup.suggested,
-        },
+        {'Crown': UntreatedGroup.agreed, 'Filling': UntreatedGroup.suggested},
       );
     });
 
@@ -230,19 +239,14 @@ void main() {
       expect(_all(plans: plans), hasLength(1));
       expect(_all(plans: plans, logs: [_log('Scaling', 5)]), isEmpty);
       expect(
-        _all(
-          plans: plans,
-          logs: [_log('Scaling and root planing', 5)],
-        ),
+        _all(plans: plans, logs: [_log('Scaling and root planing', 5)]),
         isEmpty,
       );
     });
 
     test('an extracted tooth needs nothing but its replacement', () {
       final all = _all(
-        chart: [
-          _row('36', 5, condition: 'missing', treatment: 'extraction'),
-        ],
+        chart: [_row('36', 5, condition: 'missing', treatment: 'extraction')],
         plans: [
           _plan('Root canal', 30, teeth: ['36'], status: 'accepted'),
           _plan('Implant', 30, teeth: ['36'], status: 'accepted'),
@@ -332,10 +336,7 @@ void main() {
         _log('Pulpotomy', 5, teeth: ['36']),
       ]) {
         expect(
-          _all(
-            chart: [_found('36', ToothCondition.caries, 60)],
-            logs: [log],
-          ),
+          _all(chart: [_found('36', ToothCondition.caries, 60)], logs: [log]),
           isEmpty,
         );
       }
@@ -444,15 +445,13 @@ void main() {
 
     test('bone loss on several teeth is one row', () {
       final chart = [
-        for (final t in ['31', '32', '41']) _found(t, ToothCondition.boneLoss, 60),
+        for (final t in ['31', '32', '41'])
+          _found(t, ToothCondition.boneLoss, 60),
       ];
       expect(_texts(_all(chart: chart)), ['Gum treatment, teeth 31, 32, 41']);
       expect(_all(chart: chart, logs: [_log('Scaling', 5)]), isEmpty);
       expect(
-        _all(
-          chart: chart,
-          plans: [_plan('Scaling and root planing', 2)],
-        ),
+        _all(chart: chart, plans: [_plan('Scaling and root planing', 2)]),
         isEmpty,
       );
     });
@@ -484,9 +483,7 @@ void main() {
     expect(p.recent!.line(), 'Decay, tooth 26');
     expect(p.line(), 'Decay, tooth 26 and 1 more');
     expect(
-      _all(
-        chart: [_found('36', ToothCondition.caries, 400)],
-      ).single.recent,
+      _all(chart: [_found('36', ToothCondition.caries, 400)]).single.recent,
       isNull,
     );
   });
@@ -536,10 +533,7 @@ void main() {
     test('a watched one comes back on its day', () {
       final c = closing(UntreatedOutcome.watching, 5, until: _ago(-90));
       expect(_all(chart: chart, closings: [c]), isEmpty);
-      expect(
-        _all(chart: chart, closings: [c], now: _ago(-91)),
-        hasLength(1),
-      );
+      expect(_all(chart: chart, closings: [c], now: _ago(-91)), hasLength(1));
     });
 
     test('found again after it was closed, it is new', () {
@@ -592,6 +586,154 @@ void main() {
       ),
       ['Root canal, tooth 46'],
     );
+  });
+
+  group('seen on an X-ray', () {
+    test('listed after 14 days, under found, saying where from', () {
+      expect(_all(xray: [_film('36', 13)]), isEmpty);
+      final item = _all(xray: [_film('36', 14)]).single.items.single;
+      expect(item.text(), 'Decay, tooth 36 (X-ray)');
+      expect(item.group, UntreatedGroup.noPlan);
+      expect(item.key, 'tooth:36:caries');
+      expect(_all(xray: [_film('36', 400)]).single.items.single.older, isTrue);
+    });
+
+    test('two films are one row, from the first', () {
+      final item = _all(
+        xray: [_film('36', 20), _film('36', 60)],
+      ).single.items.single;
+      expect(item.since, _ago(60));
+    });
+
+    test('already charted is one row, from the film', () {
+      final item = _all(
+        chart: [_found('36', ToothCondition.caries, 20)],
+        xray: [_film('36', 60)],
+      ).single.items.single;
+      expect(item.text(), 'Decay, tooth 36');
+      expect(item.since, _ago(60));
+    });
+
+    test('planned, or treated after the film, it goes', () {
+      final xray = [_film('36', 60)];
+      expect(
+        _all(
+          xray: xray,
+          plans: [
+            _plan('Filling', 2, teeth: ['36']),
+          ],
+        ),
+        isEmpty,
+      );
+      expect(
+        _all(
+          xray: xray,
+          plans: [
+            _plan('Filling', 30, teeth: ['36'], status: 'declined'),
+          ],
+        ),
+        isEmpty,
+      );
+      expect(
+        _all(
+          xray: xray,
+          logs: [
+            _log('Filling', 5, teeth: ['36']),
+          ],
+        ),
+        isEmpty,
+      );
+      expect(
+        _all(
+          chart: [_row('36', 5, treatment: 'filling')],
+          xray: xray,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('treated before the film, it still shows', () {
+      for (final chart in [
+        [_row('36', 90, treatment: 'filling')],
+        // The chart still reads decay, but that decay was filled.
+        [_found('36', ToothCondition.caries, 200)],
+      ]) {
+        expect(
+          _texts(
+            _all(
+              chart: chart,
+              logs: [
+                _log('Filling', 90, teeth: ['36']),
+              ],
+              xray: [_film('36', 60)],
+            ),
+          ),
+          ['Decay, tooth 36 (X-ray)'],
+        );
+      }
+    });
+
+    test('extracted or missing on or after the film, it goes', () {
+      for (final days in [60, 5]) {
+        expect(
+          _all(
+            chart: [_row('36', days, condition: 'missing')],
+            xray: [_film('36', 60)],
+          ),
+          isEmpty,
+        );
+      }
+    });
+
+    test('closed, it stays closed once charted, and a new one reopens', () {
+      final closings = [
+        UntreatedClosing(
+          patientId: 'p',
+          keys: const {'tooth:36:caries'},
+          outcome: UntreatedOutcome.notInterested,
+          at: _ago(40),
+        ),
+      ];
+      expect(_all(xray: [_film('36', 60)], closings: closings), isEmpty);
+      expect(
+        _all(
+          chart: [_found('36', ToothCondition.caries, 20)],
+          xray: [_film('36', 60)],
+          closings: closings,
+        ),
+        isEmpty,
+      );
+      expect(
+        _all(
+          xray: [_film('36', 60), _film('36', 20)],
+          logs: [
+            _log('Filling', 30, teeth: ['36']),
+          ],
+          closings: closings,
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('bone loss joins the one gum row; treated gums stay done', () {
+      final film = [_film('41', 30, ToothCondition.boneLoss)];
+      final chart = [_found('31', ToothCondition.boneLoss, 90)];
+      final item = _all(chart: chart, xray: film).single.items.single;
+      expect(item.text(), 'Gum treatment, teeth 31, 41 (X-ray)');
+      expect(item.key, 'gums');
+      expect(
+        _texts(_all(chart: chart, xray: film, logs: [_log('Scaling', 60)])),
+        ['Bone loss, tooth 41 (X-ray)'],
+      );
+      expect(
+        _all(chart: chart, xray: film, logs: [_log('Scaling', 5)]),
+        isEmpty,
+      );
+    });
+
+    test('an archived patient is left out', () {
+      expect(_all(xray: [_film('36', 60)], active: const {'q'}), isEmpty);
+    });
   });
 
   test('the message never says what is wrong', () {

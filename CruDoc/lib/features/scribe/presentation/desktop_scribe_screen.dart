@@ -23,6 +23,7 @@ import 'package:doctor_management_app/features/scribe/data/providers/scribe_prov
 import 'package:doctor_management_app/features/scribe/presentation/scribe_session_controller.dart';
 import 'package:doctor_management_app/features/scribe/presentation/session_note_screen.dart';
 import 'package:doctor_management_app/features/scribe/presentation/widgets/scribe_recorder_widgets.dart';
+import 'package:doctor_management_app/features/scribe/presentation/widgets/visit_type_picker.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/tutorial/presentation/tutorial_target.dart';
 
@@ -450,6 +451,11 @@ class _DesktopScribeScreenState extends ConsumerState<DesktopScribeScreen> {
       children: [
         const ScribeStepsStrip(),
         const SizedBox(height: CruSpace.s24),
+        VisitTypePicker(
+          selected: session.visitType,
+          onSelected: session.setVisitType,
+        ),
+        const SizedBox(height: CruSpace.s16),
         Text('Patient consent', style: CruType.groupLabel.tint(c.label3)),
         const SizedBox(height: CruSpace.s8),
         ScribeConsentCard(

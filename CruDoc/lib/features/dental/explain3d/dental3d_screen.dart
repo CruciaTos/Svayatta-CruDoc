@@ -28,6 +28,8 @@ import 'package:doctor_management_app/features/dental/presentation/providers/den
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patients_list_providers.dart';
+import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
+import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/stage_page.dart';
 
@@ -248,6 +250,15 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
         .firstOrNull;
   }
 
+  /// This patient's studies from before [cutoff], as far as they are loaded:
+  /// the page does not wait for them, and opens without them if they fail.
+  List<RadStudy> _xrays(DateTime? cutoff) => [
+    for (final s in ref.read(radStudiesProvider).value ?? const <RadStudy>[])
+      if (s.patientId == widget.patientId &&
+          (cutoff == null || s.studyDate.isBefore(cutoff)))
+        s,
+  ];
+
   /// The chart (and plan, when shown) as the page's snapshot, plus the saved
   /// view. The chart is as the visit loaded in Charting shows it.
   Future<Map<String, dynamic>> _buildSnapshot() async {
@@ -292,6 +303,7 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
       savedJson: saved,
       perioExam: perio,
       mouthExam: mouth,
+      xrays: _xrays(timeline.cutoff(session)),
     );
   }
 
@@ -334,7 +346,8 @@ class _Dental3dViewState extends ConsumerState<Dental3dView> {
         Dental3dServer.instance.revoke(opened.token);
         return;
       }
-      _snapshot = snapshot;
+      // A refresh that finished meanwhile is newer.
+      _snapshot ??= snapshot;
       // app=1: the page hides its demo-patient picker (it would overwrite this
       // patient's chart); compact=1: no side panel (the card has its own).
       final uri = opened.page.replace(
@@ -505,6 +518,7 @@ await new Promise((done) => {
       patientRecordsProvider(_mouthKey),
       (previous, next) => _scheduleRefresh(),
     );
+    ref.listen(radStudiesProvider, (previous, next) => _scheduleRefresh());
     if (widget.showPlan) {
       ref.listen(
         patientTreatmentPlanProvider(widget.patientId),

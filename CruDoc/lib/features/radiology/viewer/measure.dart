@@ -30,6 +30,19 @@ abstract final class RadMeasure {
     return s.abs() / 2;
   }
 
+  /// How far down the root the bone is: the bone point's distance from the
+  /// CEJ along the root, as a part of the root's length (0..1), and in
+  /// pixels. Null until all three points are there.
+  static ({double part, double px})? boneLevel(List<RadPoint> p) {
+    if (p.length < 3) return null;
+    final rx = p[2].x - p[0].x, ry = p[2].y - p[0].y;
+    final len2 = rx * rx + ry * ry;
+    if (len2 < 1) return null;
+    final part = (((p[1].x - p[0].x) * rx + (p[1].y - p[0].y) * ry) / len2)
+        .clamp(0.0, 1.0);
+    return (part: part, px: part * math.sqrt(len2));
+  }
+
   static double pathLengthPx(List<RadPoint> pts) {
     var s = 0.0;
     for (var i = 1; i < pts.length; i++) {
@@ -70,6 +83,11 @@ abstract final class RadMeasure {
         final rx = (p[1].x - p[0].x).abs() / 2,
             ry = (p[1].y - p[0].y).abs() / 2;
         return _area(math.pi * rx * ry, mmPerPx);
+      case RadAnnoKind.boneLevel:
+        final b = boneLevel(p);
+        if (b == null) return null;
+        final pct = '${(b.part * 100).round()}% of the root';
+        return mmPerPx == null ? pct : '$pct · ${_len(b.px, mmPerPx)}';
       case RadAnnoKind.arrow:
       case RadAnnoKind.text:
       case RadAnnoKind.freehand:
@@ -90,6 +108,7 @@ abstract final class RadMeasure {
     RadAnnoKind.text => 'Note',
     RadAnnoKind.freehand => 'Drawing',
     RadAnnoKind.toothLabel => 'Tooth',
+    RadAnnoKind.boneLevel => 'Bone level',
   };
 
   /// Mean and standard deviation of the pixel [values] inside an ellipse
@@ -162,7 +181,11 @@ abstract final class RadMeasure {
         if (v == null) continue;
         out.add((
           id: a.id,
-          label: a.text.isNotEmpty ? a.text : kindLabel(a.kind),
+          label: a.kind == RadAnnoKind.boneLevel && a.text.isNotEmpty
+              ? 'Bone level, tooth ${a.text}'
+              : a.text.isNotEmpty
+              ? a.text
+              : kindLabel(a.kind),
           value: v,
         ));
       }

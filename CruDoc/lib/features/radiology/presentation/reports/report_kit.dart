@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/viewer/measure.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -270,6 +271,39 @@ List<({String id, String label, String value})> radMeasurementRows(RadStudy s) {
   if (radCephTables(s).isEmpty) return rows;
   return rows.where((r) => !r.id.startsWith('ceph_')).toList();
 }
+
+/// The bone level measurements of another X-ray of the visit, each saying
+/// where it came from.
+List<({String id, String label, String value})> radBoneRows(
+  RadStudy s,
+  String xray,
+) {
+  final ids = {
+    for (final list in s.annotations.values)
+      for (final a in list)
+        if (a.kind == RadAnnoKind.boneLevel) a.id,
+  };
+  return [
+    for (final r in radMeasurementRows(s))
+      if (ids.contains(r.id))
+        (id: r.id, label: '${r.label}${radFromTag(xray)}', value: r.value),
+  ];
+}
+
+/// Every measurement a report of [study] can list: its own, and the bone
+/// levels of the [others] it includes.
+List<({String id, String label, String value})> radReportRows(
+  RadStudy study,
+  Iterable<({RadStudy study, String label})> others,
+) => [
+  ...radMeasurementRows(study),
+  for (final o in others) ...radBoneRows(o.study, o.label),
+];
+
+/// Whether [other] is still an X-ray of the patient of [study]. One moved to
+/// someone else is never read into this report.
+bool radSamePatient(RadStudy study, RadStudy other) =>
+    study.patientId.isNotEmpty && other.patientId == study.patientId;
 
 // ───────────────────────────── Widgets ─────────────────────────────
 

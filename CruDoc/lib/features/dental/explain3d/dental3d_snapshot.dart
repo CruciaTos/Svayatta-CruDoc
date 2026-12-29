@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:intl/intl.dart';
+
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
@@ -7,6 +9,9 @@ import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/explain3d/mouth_parts.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/perio_chart_screen.dart';
+import 'package:doctor_management_app/features/radiology/ai/rad_ai.dart';
+import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 
 /// The state the 3D "show the patient" page starts from: every charted tooth,
 /// the work done and planned, and the dentist's saved view state.
@@ -17,7 +22,8 @@ import 'package:doctor_management_app/features/dental/records/perio_chart_screen
 /// [perioExam] is the newest perio exam: its readings go on the teeth.
 /// [latest] is each tooth's row as the loaded visit shows it; without it the
 /// newest of [entries]. [mouthExam] is the newest mouth exam the loaded visit
-/// can see.
+/// can see. [xrays] are this patient's studies; only findings a dentist stands
+/// behind go on the teeth, to be shown.
 Map<String, dynamic> buildDental3dSnapshot(
   List<ToothChartEntryModel> entries, {
   List<TreatmentPlanLineItemModel> plan = const [],
@@ -25,6 +31,7 @@ Map<String, dynamic> buildDental3dSnapshot(
   DentalRecord? perioExam,
   DentalRecord? mouthExam,
   Map<String, ToothChartEntryModel>? latest,
+  Iterable<RadStudy> xrays = const [],
 }) {
   final teeth = <String, Map<String, dynamic>>{};
   final treatments = <Map<String, dynamic>>[];
@@ -296,16 +303,7 @@ Map<String, dynamic> buildDental3dSnapshot(
   final examTeeth = perioExam?.data['teeth'];
   if (examTeeth is Map) {
     // Pulled or replaced since the exam: it read the natural tooth.
-    final replaced = <String>{
-      for (final e in entries)
-        if (!e.isDeleted &&
-            e.recordedAt.isAfter(perioExam!.recordedAt) &&
-            const {
-              ToothTreatment.extraction,
-              ToothTreatment.implant,
-            }.contains(DentalChart.treatment(e.treatment)))
-          ?_toFdi(e.toothNumber, e.notationSystem),
-    };
+    final replaced = _replacedSince(entries, perioExam!.recordedAt);
     for (final entry in examTeeth.entries) {
       final fdi = _toFdi('${entry.key}', 'fdi');
       if (fdi == null ||
@@ -336,6 +334,8 @@ Map<String, dynamic> buildDental3dSnapshot(
       teeth.putIfAbsent(fdi, () => <String, dynamic>{}).addAll({
         'recession': recession,
         'pocket': pocket,
+        // The six sites as charted (MB, B, DB, ML, L, DL); null = not measured.
+        if (p.pd.any((v) => v != null)) 'pd': p.pd,
         'bleeding': bleeding,
         'pus': pus,
         'loose': loose,
@@ -363,6 +363,9 @@ Map<String, dynamic> buildDental3dSnapshot(
         : 'normal';
   }
 
+  // After the statuses: what an X-ray shows changes nothing on the chart.
+  _addXrayFindings(teeth, xrays, entries);
+
   final open = treatments.any((t) => t['status'] != 'completed');
   Object? saved;
   if (savedJson != null && savedJson.isNotEmpty) {
@@ -387,6 +390,76 @@ Map<String, dynamic> buildDental3dSnapshot(
       'gumExam': perioExam!.recordedAt.toIso8601String().substring(0, 10),
     'saved': saved,
   };
+}
+
+/// FDI teeth pulled or given an implant after [at]; with [missing], also those
+/// charted missing after it.
+Set<String> _replacedSince(
+  List<ToothChartEntryModel> entries,
+  DateTime at, {
+  bool missing = false,
+}) => {
+  for (final e in entries)
+    if (!e.isDeleted &&
+        e.recordedAt.isAfter(at) &&
+        (const {
+              ToothTreatment.extraction,
+              ToothTreatment.implant,
+            }.contains(DentalChart.treatment(e.treatment)) ||
+            missing &&
+                DentalChart.condition(e.condition) == ToothCondition.missing))
+      ?_toFdi(e.toothNumber, e.notationSystem),
+};
+
+/// Puts the confirmed findings of [xrays] on their teeth as
+/// `xray: {state, films: [{date, found}]}`, newest film first. The state is
+/// read from the tooth's newest day of films.
+void _addXrayFindings(
+  Map<String, Map<String, dynamic>> teeth,
+  Iterable<RadStudy> xrays,
+  List<ToothChartEntryModel> entries,
+) {
+  final studies =
+      [
+        for (final s in xrays)
+          if (s.modality != RadModality.photo) s,
+      ]..sort((a, b) {
+        final c = b.studyDate.compareTo(a.studyDate);
+        return c != 0 ? c : b.receivedAt.compareTo(a.receivedAt);
+      });
+  final films = <String, List<Map<String, dynamic>>>{};
+  final newest = <String, ({String day, List<RadAiKind> kinds})>{};
+  for (final s in studies) {
+    final List<RadToothMark> marks;
+    try {
+      marks = radToothMarks(s);
+    } on Object {
+      continue; // One badly formed study loses only itself.
+    }
+    final gone = _replacedSince(entries, s.studyDate, missing: true);
+    final day = DateFormat('d MMM yyyy').format(s.studyDate);
+    final found = <String, Set<String>>{};
+    for (final m in marks) {
+      final fdi = m.confirmed ? _toFdi(m.tooth, 'fdi') : null;
+      if (fdi == null ||
+          gone.contains(fdi) ||
+          teeth[fdi]?['present'] == false) {
+        continue;
+      }
+      (found[fdi] ??= {}).add(m.text);
+      final at = newest.putIfAbsent(fdi, () => (day: day, kinds: []));
+      if (at.day == day) at.kinds.add(m.finding.kind);
+    }
+    for (final MapEntry(key: fdi, value: words) in found.entries) {
+      (films[fdi] ??= []).add({'date': day, 'found': words.toList()});
+    }
+  }
+  for (final MapEntry(key: fdi, value: list) in films.entries) {
+    teeth.putIfAbsent(fdi, () => <String, dynamic>{})['xray'] = {
+      'state': radToothState(newest[fdi]!.kinds).name,
+      'films': list,
+    };
+  }
 }
 
 /// The viewer's material for braces or aligners, read from the plan [name].

@@ -145,8 +145,9 @@ class GeminiJsonClient {
   /// names the caller in the usage Super Admin sees (`scribe`,
   /// `voice_form`...).
   ///
-  /// Before any transport the [prompt] is scrubbed of phone numbers,
-  /// e-mails, Aadhaar/ABHA/PAN numbers and every name in [maskNames]. Only
+  /// Before any transport phone numbers, e-mails, Aadhaar/ABHA/PAN numbers
+  /// and every name in [maskNames] are taken out of the [prompt]; they are
+  /// put back in the reply on the device ([PiiMask]). Only
   /// the callers that exist to read those from speech or a scan (patient
   /// intake) pass [scrub] false. Audio and images are not scrubbed.
   Future<Map<String, dynamic>> generateJson({
@@ -164,7 +165,11 @@ class GeminiJsonClient {
     bool scrub = true,
   }) async {
     if (!await AiConsent.granted) throw const AiConsentRequired();
-    if (scrub) prompt = scrubPii(prompt, names: maskNames ?? const []);
+    final mask = scrub ? PiiMask(names: maskNames ?? const []) : null;
+    if (mask != null) {
+      prompt = mask.mask(prompt);
+      if (mask.removedAny) systemPrompt = '$systemPrompt\n\n${PiiMask.rule}';
+    }
     final model = await modelName();
     final _GeminiReply reply;
     try {
@@ -212,7 +217,9 @@ class GeminiJsonClient {
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Response was not a JSON object.');
     }
-    return decoded;
+    return mask == null
+        ? decoded
+        : mask.restoreJson(decoded)! as Map<String, dynamic>;
   }
 
   /// Flash models (2.5 and later) take a zero thinking budget; Pro models

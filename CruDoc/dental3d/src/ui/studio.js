@@ -8,6 +8,7 @@ import { ARCH_ORDER, archOfFdi } from '../treatments/effective.js';
 import { MOUTH_ISSUES, MOUTH_PARTS, WATCH, mouthPart, isJoint } from '../data/mouth.js';
 import { MOUTH_CARE, careFor, siteFor } from '../treatments/mouthCare.js';
 import { esc, fill } from './dom.js';
+import { DEPTH_COLOURS, STEPS, depthWords, filmWords, hasDepth, hasXray } from '../engine/colourViews.js';
 import { gumWords } from './markers.js';
 
 const EASE = 'cubic-bezier(.32,.72,0,1)';
@@ -66,7 +67,9 @@ const HTML = `
     <div class="opt"><span>Gums</span><div class="seg up" id="gums" role="group" aria-label="Gums"><button data-g="solid">Solid</button><button data-g="glass">Clear</button><button data-g="off">Off</button></div></div>
     <div class="opt"><span>Show</span><div class="seg up" id="parts" role="group" aria-label="Show"><button data-l="upper">Upper jaw</button><button data-l="lower">Lower jaw</button><button data-l="bone">Bone</button></div></div>
     <div class="opt"><span>View</span><div class="seg up" id="views" role="group" aria-label="View"><button data-v="front">Front</button><button data-v="upper">Upper</button><button data-v="lower">Lower</button><button data-v="right">Right</button><button data-v="left">Left</button></div></div>
+    <div class="opt" id="colours" hidden><span>Colour</span><div class="seg up" role="group" aria-label="Colour"><button data-c="findings">X-ray findings</button><button data-c="depth">Gum depth</button></div></div>
   </div>
+  <div id="key" hidden></div>
   <div id="more">
     <label>Open the mouth<input id="jaw" type="range" min="0" max="100" value="0"></label>
     <label>Move the parts apart<input id="apart" type="range" min="0" max="100" value="0"></label>
@@ -168,6 +171,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     if (l) { l.gumStyle = s.gumStyle; store.set({ gumStyle: 'solid' }); }
   });
   function zone(on, part = null, ms = 650) {
+    if (on) colourView(null);
     const s = store.get(), was = s.mouth.on;
     gape = 0;
     mouthLook(on);
@@ -231,9 +235,14 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     const t = s.teeth[f], n = toothName(f), issue = issueOf(t), sf = surfacesOf(t);
     const work = real().filter((x) => (x.teeth || []).map(Number).includes(f)), plan = work.filter((x) => !isDone(x)), gum = gumWords(t);
     const said = [issue && ISSUES[issue], ...others(t), ...gum].filter(Boolean);
+    // what the colour view on the teeth says about this one, in words
+    const films = s.colour === 'findings' && t.xray ? filmWords(t.xray) : null;
+    const depths = s.colour !== 'depth' ? null : t.pd ? depthWords(t.pd, surfaceName(f, 'B'), surfaceName(f, 'L')) : ['Not measured'];
+    const seen = films || depths;
     const can = [...new Set([...suited(f, t), ...plan.map((x) => x.type)])];
     const chips = (l, on, k) => `<div class="pick">${l.map(([v, x]) => `<button data-${k}="${v}" class="${on(v) ? 'on' : ''}" aria-pressed="${on(v)}">${esc(x)}</button>`).join('')}</div>`;
-    K.innerHTML = `${top(`${n.name} ${f}`, (doing ? plan.map(nameOf).join(', ') || 'What will you do?' : said.join(', ') || 'What is wrong?'), '', `<button class="x" aria-label="Close">${I.x}</button>`)}<div class="grp">${n.side}</div><h2>${n.name} ${f}</h2>
+    K.innerHTML = `${top(`${n.name} ${f}`, (doing ? plan.map(nameOf).join(', ') || 'What will you do?' : seen?.[0] || said.join(', ') || 'What is wrong?'), '', `<button class="x" aria-label="Close">${I.x}</button>`)}<div class="grp">${n.side}</div><h2>${n.name} ${f}</h2>
+      ${seen ? `<div class="seen"><h3>${films ? 'On X-ray' : 'Gum depth'}</h3><p>${seen.map(esc).join('<br>')}</p></div>` : ''}
       <div class="seg wide" role="group" aria-label="Finding or treatment"><button data-m="0" class="${doing ? '' : 'on'}">Finding</button><button data-m="1" class="${doing ? 'on' : ''}">Treatment</button></div>
       <h3>${doing ? 'What you will do' : 'What is wrong'}</h3>${!edit ? `<p>${esc((doing ? plan.map(nameOf) : said).join(', ') || 'Nothing recorded')}</p>` : doing ? chips(can.map((x) => [x, infoOf(x).label]), (x) => plan.some((p) => p.type === x), 'do') : chips(Object.entries(ISSUES), (x) => x === issue, 'is')}
       ${!doing && edit && (issue === 'caries' || issue === 'fractured' || issue === 'restored') ? `<h3>Where</h3>${chips(['O', 'M', 'D', 'B', 'L'].map((x) => [x, surfaceName(f, x)]), (x) => sf.includes(x), 'at')}` : ''}
@@ -576,6 +585,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     if (body.hasAttribute('data-show')) { p.t = phone() ? 60 : 16; p.b = h - (box('.say')?.top ?? B?.top ?? h); return p; }
     p.t = H ? H.bottom : 0;
     if (phone()) {
+      p.t = Math.max(p.t, box('#key')?.bottom || 0);
       document.documentElement.style.setProperty('--bh', `${B ? B.height : 0}px`);
       if (h <= 500 && body.hasAttribute('data-more')) { p.r = w - (B || J || { left: w }).left; return p; }
       p.b = Math.max(J ? h - J.top : 0, B ? h - B.top : 0);
@@ -594,7 +604,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     first = false;
   }
   const ro = new ResizeObserver(fitted);
-  for (const s of ['#card', '#info', '#bar', '#list']) ro.observe($(s));
+  for (const s of ['#card', '#info', '#bar', '#list', '#key']) ro.observe($(s));
   ro.observe(el);
 
   /* ---------- phone: how the teeth are drawn sits behind one button ---------- */
@@ -644,6 +654,7 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
 
   let zoneWas = false; // the mouth was open on the chart before a treatment or the plan was shown
   function setMode(m, o = {}) {
+    if (m !== 'chart') colourView(null);
     if (m === 'treat' && mode === 'chart') D.back = store.get().mouth.part;
     const was = mode;
     if (m === 'treat' && was === 'plan') endPlan();
@@ -701,11 +712,30 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
   /* ---------- how the teeth are drawn ---------- */
   const hue = (c) => { const css = document.documentElement.style; if (c) css.setProperty('--hue', c); else css.setProperty('--hue', getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#3155e0'); };
   // while a treatment plays the choice also holds for afterwards
-  const keep = (k, v) => { if (k === 'layers' && P.layers) Object.assign(P.layers, v); if (player.isPlaying && player.before) player.before[k] = typeof v === 'object' ? { ...player.before[k], ...v } : v; };
-  $$('#looks button').forEach((b) => { b.onclick = () => { keep('mode', b.dataset.look); actions.setMode(b.dataset.look); }; });
+  const keep = (k, v) => { if (k === 'layers' && beforeColour) Object.assign(beforeColour.layers, v); if (k === 'layers' && P.layers) Object.assign(P.layers, v); if (player.isPlaying && player.before) player.before[k] = typeof v === 'object' ? { ...player.before[k], ...v } : v; };
+  $$('#looks button').forEach((b) => { b.onclick = () => { colourView(null); keep('mode', b.dataset.look); actions.setMode(b.dataset.look); }; });
   $$('#gums button').forEach((b) => { b.onclick = () => { const g = b.dataset.g; keep('layers', { gums: g !== 'off' }); store.set({ layers: { gums: g !== 'off' }, ...(g === 'off' ? {} : { gumStyle: g }) }); }; });
   $$('#parts button').forEach((b) => { b.onclick = () => { const v = !store.get().layers[b.dataset.l]; keep('layers', { [b.dataset.l]: v }); actions.setLayer(b.dataset.l, v); }; });
   $$('#views button').forEach((b) => { b.onclick = () => { actions.setCameraPreset(b.dataset.v); if (phone()) view(false); }; });
+  /* the colour views: off until picked, picked again to go off */
+  let beforeColour = null; // how the teeth were drawn before one
+  function colourView(v) {
+    const s = store.get(), back = beforeColour;
+    if (v === s.colour) return;
+    beforeColour = v ? back || { mode: s.mode, layers: { ...s.layers } } : null;
+    // gum depth is on the roots: the gums and bone that cover them step aside
+    store.set(v ? { colour: v, mode: 'pbr', layers: v === 'depth' ? { ...beforeColour.layers, gums: false, bone: false } : { ...beforeColour.layers } } : { colour: null, ...back });
+  }
+  $$('#colours button').forEach((b) => { b.onclick = () => { colourView(store.get().colour === b.dataset.c ? null : b.dataset.c); if (phone()) view(false); }; });
+  let keyed = '';
+  function key(s) {
+    const swatch = (c, name) => `<span><i style="background:${c}"></i>${name}</span>`;
+    const html = s.colour === 'findings' ? `<b>X-ray findings</b><div>${swatch('var(--bad)', 'Needs care')}${swatch('var(--ok)', 'Treated')}${Object.values(s.teeth).some((t) => t.xray?.state === 'missing' || t.xray?.state === 'notErupted') ? swatch('var(--soft)', 'Missing or not erupted') : ''}</div>`
+      : s.colour === 'depth' ? `<b>Gum depth in mm</b><div class="scale">${DEPTH_COLOURS.map((c, i) => swatch(c, i === STEPS ? `${i}+` : i)).join('')}</div><small>No colour: not measured</small>` : '';
+    if (html === keyed) return;
+    keyed = $('#key').innerHTML = html;
+    $('#key').hidden = !html;
+  }
   $$('#qual button').forEach((b) => { b.onclick = () => actions.setQuality(b.dataset.q); });
   $('#jaw').oninput = (e) => { actions.setJawOpen(e.target.value / 100); };
   $('#apart').oninput = (e) => { actions.setExplode(e.target.value / 100); };
@@ -721,6 +751,11 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
     on('#gums', 'g', (x) => (s.layers.gums ? x === s.gumStyle : x === 'off'));
     on('#parts', 'l', (x) => s.layers[x]);
     on('#qual', 'q', (x) => x === s.quality);
+    on('#colours', 'c', (x) => x === s.colour);
+    const can = { findings: hasXray(s.teeth), depth: hasDepth(s.teeth) };
+    $('#colours').hidden = !can.findings && !can.depth;
+    $$('#colours button').forEach((b) => { b.hidden = !can[b.dataset.c]; });
+    key(s);
     $$('#views button').forEach((b) => b.removeAttribute('class'));
     for (const [id, v] of [['#jaw', s.jawOpen], ['#apart', s.explode]]) { const q = $(id); if (document.activeElement !== q) q.value = v * 100; fill(q); }
   }
@@ -760,8 +795,10 @@ export function createStudio({ el, store, actions, registry, stage, cameraRig, p
 
   store.subscribe((s, ch) => {
     if (ch.size === 1 && (ch.has('hoveredId') || (ch.has('preview') && s.preview?.quick))) return;
+    // the readings it showed are gone: the teeth go back to how they were
+    if (s.colour && !(s.colour === 'depth' ? hasDepth : hasXray)(s.teeth)) return colourView(null);
     looks(s);
-    if (mode === 'chart' && ['teeth', 'treatments', 'selectedId', 'profile', 'mouth'].some((k) => ch.has(k))) card();
+    if (mode === 'chart' && ['teeth', 'treatments', 'selectedId', 'profile', 'mouth', 'colour'].some((k) => ch.has(k))) card();
     // the one playing was taken out somewhere else: it stays as a demo
     if (mode === 'treat' && ch.has('treatments')) { if (!player.isPlaying && D.id) open(D.id); changed(); }
     // the app sent the chart anew while the plan plays: play what it says now

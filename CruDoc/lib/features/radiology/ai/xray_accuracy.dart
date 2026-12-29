@@ -4,6 +4,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:doctor_management_app/features/radiology/ai/xray_reply.dart';
+
 /// One problem marked on an X-ray, by a dentist or by the AI.
 class XrayMark {
   const XrayMark({
@@ -28,8 +30,6 @@ class XrayMark {
   /// The AI's own guess, 0 to 1.
   final double? confidence;
 }
-
-const kXrayKinds = ['caries', 'boneLoss', 'periapical', 'impacted'];
 
 /// The counts for one kind of problem, or for all of them.
 class XrayScore {
@@ -441,26 +441,17 @@ List<XrayMark> marksFromReply(String body, String image) {
       if (p is Map && p['thought'] != true && p['text'] is String)
         p['text'] as String,
   ].join();
-  final start = text.indexOf(RegExp(r'[\[{]'));
-  final end = text.lastIndexOf(RegExp(r'[\]}]'));
-  if (start < 0 || end < start) {
-    throw const FormatException('The AI gave no list.');
-  }
-  final decoded = jsonDecode(text.substring(start, end + 1));
-  final list = decoded is Map ? decoded['findings'] : decoded;
-  if (list is! List) throw const FormatException('The AI gave no list.');
   return [
-    for (final f in list.take(20))
-      if (f is Map && kXrayKinds.contains(f['kind']))
-        XrayMark(
-          image: image,
-          kind: f['kind'] as String,
-          tooth: '${f['tooth'] ?? ''}'.trim(),
-          box: _box(f['box']),
-          confidence: f['confidence'] is num
-              ? (f['confidence'] as num).toDouble().clamp(0.0, 1.0)
-              : null,
-        ),
+    for (final f in findingsInReply(text).take(20))
+      XrayMark(
+        image: image,
+        kind: f['kind'] as String,
+        tooth: '${f['tooth'] ?? ''}'.trim(),
+        box: _box(f['box']),
+        confidence: f['confidence'] is num
+            ? (f['confidence'] as num).toDouble().clamp(0.0, 1.0)
+            : null,
+      ),
   ];
 }
 

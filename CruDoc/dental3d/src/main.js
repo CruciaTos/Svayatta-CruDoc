@@ -98,7 +98,7 @@ async function boot() {
     stage.invalidate();
   });
 
-  const { bridge, markReady } = createBridge({ store, actions, registry, onFrame: (f) => studio.frame(f) });
+  const { bridge, markReady } = createBridge({ store, actions, registry, onFrame: (f) => { studio.frame(f); appearance.refresh(); } });
   const fitPanel = createFitPanel({ store, bridge, host: app });
   const markers = createMarkers({ stage, registry, store, actions, player });
   stageEl.append(markers.el);

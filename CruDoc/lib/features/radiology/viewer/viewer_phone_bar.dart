@@ -21,7 +21,9 @@ extension RadToolText on RadTool {
     RadTool.arrow => 'Arrow',
     RadTool.text => 'Note',
     RadTool.freehand => 'Pen',
-    RadTool.tooth => 'Tooth',
+    RadTool.tooth => 'Number',
+    RadTool.finding => 'Mark finding',
+    RadTool.boneLevel => 'Bone level',
     RadTool.calibrate => 'Calibrate',
   };
 
@@ -42,6 +44,9 @@ extension RadToolText on RadTool {
     RadTool.text => 'Tap where the note goes',
     RadTool.freehand => 'Draw with one finger',
     RadTool.tooth => 'Tap a tooth to number it',
+    RadTool.finding => 'Drag a box around what you see',
+    RadTool.boneLevel =>
+      'Drag from the enamel edge to the bone, then tap the root tip',
     RadTool.calibrate => 'Drag along something of known length',
   };
 
@@ -63,6 +68,9 @@ extension RadToolText on RadTool {
     RadTool.text => 'Click where the note goes',
     RadTool.freehand => 'Hold the button down and draw',
     RadTool.tooth => 'Click a tooth to number it',
+    RadTool.finding => 'Drag a box around what you see',
+    RadTool.boneLevel =>
+      'Drag from the enamel edge to the bone, then click the root tip',
     RadTool.calibrate => 'Drag along something of known length',
   };
 }
@@ -202,7 +210,10 @@ class _Row extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: pad),
             children: [
               for (final i in items)
-                SizedBox(width: _Button.width, child: _Button(item: i)),
+                SizedBox(
+                  width: _Button.width,
+                  child: _Button(item: i),
+                ),
             ],
           );
         },

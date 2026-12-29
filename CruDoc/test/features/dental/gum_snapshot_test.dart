@@ -183,6 +183,8 @@ void main() {
     expect((s['teeth'] as Map).keys, unorderedEquals(['16', '26']));
     expect(_tooth(s, '16'), containsPair('recession', 3));
     expect(_tooth(s, '16'), containsPair('pocket', 6));
+    // Each site in the charted order; an unmeasured one stays empty.
+    expect(_tooth(s, '16')['pd'], [3, 6, 2, null, 4, 1]);
     expect(_tooth(s, '16'), containsPair('bleeding', 0.5));
     expect(_tooth(s, '16'), containsPair('pus', true));
     expect(_tooth(s, '16'), containsPair('loose', 2));
@@ -192,12 +194,25 @@ void main() {
     expect(_tooth(s, '26'), {
       'recession': 0,
       'pocket': 2,
+      'pd': [2, 2, 2, 2, 2, 2],
       'bleeding': 0.0,
       'pus': false,
       'loose': 0,
       'furcation': 0,
       'status': 'normal',
     });
+  });
+
+  test('no depths charted, no depth field', () {
+    final s = buildDental3dSnapshot(
+      const [],
+      perioExam: _exam({
+        '11': {
+          'rec': [3],
+        },
+      }),
+    );
+    expect(_tooth(s, '11').containsKey('pd'), isFalse);
   });
 
   test('a gum finding flags a tooth with no treatment', () {

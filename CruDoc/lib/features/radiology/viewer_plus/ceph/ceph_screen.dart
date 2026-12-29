@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_ai_server.dart';
 import 'package:doctor_management_app/features/radiology/ai/xray_send.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
@@ -16,9 +17,13 @@ import 'package:doctor_management_app/features/radiology/imaging/rad_pixels.dart
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/viewer/measure.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/ai/ai_panels.dart';
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_analysis.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_auto_place.dart';
+import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_front_analysis.dart';
+import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_ortho_report.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_tracing.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/plus_canvas.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/plus_ui.dart';
@@ -86,6 +91,10 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   bool _placing = false;
   String? _hover;
   String _analysis = cephAnalyses.first.key;
+  String _mode = 'side';
+  String _remarks = '';
+  int _phoneTab = 1;
+  bool _mayEdit = true;
   bool _planes = true;
   bool _labels = true;
   final _undo = <_Snapshot>[];
@@ -188,10 +197,56 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   void _savePref(String key, Object value) =>
       unawaited(_rad.saveViewerPrefs({key: value}));
 
+  bool get _isFront => _mode == 'front';
+
+  List<({String id, String name, String hint, String group})>
+  get _modeLandmarks => _isFront
+      ? [
+          for (final l in cephFrontLandmarks)
+            (id: l.id, name: l.name, hint: l.hint, group: l.group.label),
+        ]
+      : [
+          for (final l in cephLandmarks)
+            (id: l.id, name: l.name, hint: l.hint, group: l.group.label),
+        ];
+
+  List<String> get _modeGroups => _isFront
+      ? [for (final g in CephFrontGroup.values) g.label]
+      : [for (final g in CephGroup.values) g.label];
+
+  ({String id, String name, String hint, String group})? _modeLandmark(
+    String id,
+  ) {
+    for (final l in _modeLandmarks) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  Map<String, Offset> _activePoints() {
+    final ids = {for (final l in _modeLandmarks) l.id};
+    return {
+      for (final e in _points.entries)
+        if (ids.contains(e.key)) e.key: e.value,
+    };
+  }
+
   /// The saved tracing of this image, if any.
   void _restore(RadStudy s) {
     final all = s.extras['ceph'];
     final mine = all is Map ? all[widget.imageId] : null;
+    if (mine is Map && (mine['mode'] == 'front' || mine['mode'] == 'side')) {
+      _mode = '${mine['mode']}';
+    } else if (s.extras['orthoView'] == 'front') {
+      _mode = 'front';
+    } else {
+      final ref = s.images.where((i) => i.id == widget.imageId).firstOrNull;
+      if (ref != null && ref.seriesDescription.toLowerCase().contains('front')) {
+        _mode = 'front';
+      } else {
+        _mode = 'side';
+      }
+    }
     if (mine is Map) {
       final landmarks = mine['landmarks'];
       if (landmarks is Map) {
@@ -209,6 +264,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
       if (skipped is List) _skipped.addAll(skipped.map((e) => '$e'));
       final analysis = mine['analysis'];
       if (analysis is String) _analysis = cephAnalysis(analysis).key;
+      if (mine['remarks'] is String) _remarks = mine['remarks'] as String;
     }
     _current = _nextAfter(null);
   }
@@ -240,9 +296,11 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
 
   /// The next landmark after [id] (in placement order) still to place.
   String? _nextAfter(String? id) {
-    final start = id == null ? -1 : cephLandmarks.indexWhere((l) => l.id == id);
-    for (var k = 1; k <= cephLandmarks.length; k++) {
-      final l = cephLandmarks[(start + k) % cephLandmarks.length];
+    final list = _modeLandmarks;
+    if (list.isEmpty) return null;
+    final start = id == null ? -1 : list.indexWhere((l) => l.id == id);
+    for (var k = 1; k <= list.length; k++) {
+      final l = list[(start + k) % list.length];
       if (!_points.containsKey(l.id) && !_skipped.contains(l.id)) return l.id;
     }
     return null;
@@ -258,7 +316,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     final at = _view.toScreen(p);
     String? best;
     var bestD = CruSpace.s10;
-    for (final e in _points.entries) {
+    for (final e in _activePoints().entries) {
       final d = (_view.toScreen(e.value) - at).distance;
       if (d < bestD) {
         best = e.key;
@@ -285,13 +343,13 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   }
 
   void _undoOnce() {
-    if (_undo.isEmpty) return;
+    if (!_mayEdit || _undo.isEmpty) return;
     _redo.add(_Snapshot(_points, _skipped));
     _restoreSnapshot(_undo.removeLast());
   }
 
   void _redoOnce() {
-    if (_redo.isEmpty) return;
+    if (!_mayEdit || _redo.isEmpty) return;
     _undo.add(_Snapshot(_points, _skipped));
     _restoreSnapshot(_redo.removeLast());
   }
@@ -308,6 +366,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   }
 
   void _skip() {
+    if (!_mayEdit) return;
     final id = _current;
     if (id == null) return;
     _snapshot();
@@ -317,6 +376,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   }
 
   void _clearCurrent() {
+    if (!_mayEdit) return;
     final id = _current;
     if (id == null || !_points.containsKey(id)) return;
     _snapshot();
@@ -326,6 +386,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   }
 
   Future<void> _clearAll() async {
+    if (!_mayEdit) return;
     final ok = await confirmDental(
       context,
       title: 'Clear all landmarks?',
@@ -334,14 +395,16 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     );
     if (!ok || !mounted) return;
     _snapshot();
-    _points.clear();
-    _skipped.clear();
-    _uncertain.clear();
+    final ids = {for (final l in _modeLandmarks) l.id};
+    _points.removeWhere((k, _) => ids.contains(k));
+    _skipped.removeWhere(ids.contains);
+    _uncertain.removeWhere(ids.contains);
     _current = _nextAfter(null);
     _changed();
   }
 
   void _nudge(Offset d, {required bool first}) {
+    if (!_mayEdit) return;
     final id = _current;
     final p = id == null ? null : _points[id];
     if (id == null || p == null) return;
@@ -353,6 +416,16 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   Future<void> _autoPlace() async {
     final image = _image.value;
     if (image == null || _aiBusy) return;
+    // Our own server without a ceph model: nothing is asked and nothing sent.
+    // Never Google instead: the patient agreed to our own computers only.
+    final ai = await ref.read(xrayAiStatusProvider.future);
+    if (!mounted) return;
+    if (ai != null && ai.ceph == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Ceph auto-place is not ready yet.')),
+      );
+      return;
+    }
     if (_points.isNotEmpty) {
       final ok = await confirmDental(
         context,
@@ -421,14 +494,28 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   }
 
   void _pick(String id) {
+    if (!_mayEdit) return;
     setState(() => _current = id);
     _focus.requestFocus();
+  }
+
+  void _setMode(String mode) {
+    if (mode == _mode) return;
+    setState(() {
+      _mode = mode;
+      _dragging = null;
+      _placing = false;
+      _hover = null;
+      _current = _nextAfter(null);
+    });
+    if (_mayEdit) _changed();
   }
 
   // ───────────────────────────── Stage input ─────────────────────────────
 
   bool _down(Offset p) {
     if (_image.value == null) return false;
+    if (!_mayEdit) return false;
     if (_ruler) {
       _rulerA = p;
       _rulerB = p;
@@ -526,6 +613,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   }
 
   void _startRuler() {
+    if (!_mayEdit) return;
     setState(() {
       _ruler = true;
       _rulerA = null;
@@ -658,21 +746,41 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   }
 
   Future<void> _saveNow() async {
-    if (!_dirty) return;
+    if (!_dirty || !_mayEdit) return;
     _dirty = false;
     final fresh = await _repo.study(widget.studyId);
     if (fresh == null) return;
     final a = cephAnalysis(_analysis);
     final mmPerPx =
         RadMeasure.mmPerPx(fresh, widget.imageId) ?? _raster?.px.pixelSpacingMm;
-    final values = [
-      for (final v in cephValues(a, _points, mmPerPx))
-        if (v.value != null) v,
+    final pts = _activePoints();
+    final values = _isFront
+        ? const <CephValue>[]
+        : [
+            for (final v in cephValues(a, pts, mmPerPx))
+              if (v.value != null) v,
+          ];
+    final bite = _isFront
+        ? const <CephValue>[]
+        : [
+            for (final v in cephBiteValues(pts, mmPerPx))
+              if (v.value != null) v,
+          ];
+    final frontRows = _isFront ? frontSavedValues(pts, mmPerPx) : const <Map<String, dynamic>>[];
+    final frontNumeric = [
+      for (final r in frontRows)
+        if (r['value'] is num) r,
     ];
+    final existingAll = fresh.extras['ceph'];
+    final existingMine = existingAll is Map && existingAll[widget.imageId] is Map
+        ? Map<String, dynamic>.from(existingAll[widget.imageId] as Map)
+        : <String, dynamic>{};
     final ceph = <String, dynamic>{
-      if (fresh.extras['ceph'] is Map)
-        ...Map<String, dynamic>.from(fresh.extras['ceph'] as Map),
+      if (existingAll is Map)
+        ...Map<String, dynamic>.from(existingAll),
       widget.imageId: {
+        ...existingMine,
+        'mode': _mode,
         'landmarks': {
           for (final e in _points.entries)
             e.key: [_round(e.value.dx, 10), _round(e.value.dy, 10)],
@@ -681,7 +789,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
         'analysis': a.key,
         'analysisName': a.name,
         'values': [
-          for (final v in values)
+          for (final v in [...values, ...bite])
             {
               'key': v.measure.key,
               'name': v.measure.name,
@@ -691,7 +799,10 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
               'mean': v.measure.mean,
               'sd': v.measure.sd,
             },
+          ...frontNumeric,
         ],
+        if (_isFront) 'frontValues': frontRows else 'frontValues': null,
+        'remarks': _remarks,
         'mmPerPx': mmPerPx,
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
       },
@@ -711,23 +822,45 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
               ? v.text
               : '${v.text} (norm ${v.measure.normText}${v.measure.unit.suffix})',
         },
+      for (final v in bite)
+        {
+          'id': '$prefix${v.measure.key}',
+          'label': v.measure.name,
+          'value': v.text,
+        },
+      for (final r in frontRows)
+        {
+          'id': '$prefix${r['key']}',
+          'label': '${r['name']}',
+          'value': r['value'] is num
+              ? '${(r['value'] as num).toStringAsFixed(1)} ${r['unit']}'
+              : '${r['value']}',
+        },
     ];
     await _rad.saveStudy(
       fresh.copyWith(
         extras: {...fresh.extras, 'ceph': ceph, 'reportMeasurements': rows},
       ),
       auditAction: _audited ? null : 'Traced ceph',
-      detail: a.name,
+      detail: _isFront ? 'Front ceph' : a.name,
     );
     _audited = true;
     if (mounted) setState(() => _savedAt = DateTime.now());
+  }
+
+  Future<void> _saveRemarks(String remarks) async {
+    _remarks = remarks;
+    if (!_mayEdit) return;
+    _dirty = true;
+    await _write(_saveNow);
   }
 
   static double _round(double v, int per) => (v * per).roundToDouble() / per;
 
   void _setAnalysis(String key) {
     if (key == _analysis) return;
-    _analysis = key;
+    setState(() => _analysis = key);
+    if (!_mayEdit) return;
     _savePref('plus.ceph.analysis', key);
     _changed();
   }
@@ -737,22 +870,54 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     final img = _image.value;
     if (img == null) return null;
     final unit = math.max(1.0, math.max(img.width, img.height) / 900);
+    final pts = _activePoints();
     return plusRenderPng(img.width, img.height, (canvas) {
       canvas.drawImage(
         img,
         Offset.zero,
         Paint()..filterQuality = FilterQuality.medium,
       );
-      paintCephTracing(
-        canvas,
-        points: _points,
-        analysis: _analysis,
-        toScreen: (p) => p,
-        unit: unit,
-        planes: _planes,
-        labels: _labels,
-      );
+      if (_isFront) {
+        paintFrontCephTracing(
+          canvas,
+          points: pts,
+          toScreen: (p) => p,
+          unit: unit,
+          planes: _planes,
+          labels: _labels,
+        );
+      } else {
+        paintCephTracing(
+          canvas,
+          points: pts,
+          analysis: _analysis,
+          toScreen: (p) => p,
+          unit: unit,
+          planes: _planes,
+          labels: _labels,
+        );
+      }
     });
+  }
+
+  Future<void> _openOrthoPdf() async {
+    final s = _study;
+    if (s == null) return;
+    final png = await _tracingPng();
+    if (!mounted) return;
+    await showOrthoReportDialog(
+      context,
+      study: s,
+      imageId: widget.imageId,
+      mode: _mode,
+      points: _activePoints(),
+      mmPerPx: _mmPerPx,
+      analysisKey: _analysis,
+      currentTracingPng: png,
+      initialRemarks: _remarks,
+      readOnly: !_mayEdit,
+      onSaveRemarks: _saveRemarks,
+    );
   }
 
   Future<void> _exportPng() async {
@@ -777,6 +942,7 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   }
 
   Future<void> _markKeyImage() async {
+    if (!_mayEdit) return;
     final png = await _tracingPng();
     if (png == null) return;
     final caption = 'Ceph tracing · ${cephAnalysis(_analysis).name}';
@@ -808,13 +974,23 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    _mayEdit = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
     final live = ref.watch(radStudyProvider(widget.studyId)).value;
     if (live != null) _study = live;
     final s = _study;
     final analysis = cephAnalysis(_analysis);
     final mmPerPx = _mmPerPx;
-    final values = cephValues(analysis, _points, mmPerPx);
+    final pts = _activePoints();
+    final values = cephValues(analysis, pts, mmPerPx);
     final ready = _image.value != null;
+    final phone = cruIsPhone(context);
+    final from3d = s != null && s.extras['madeFrom3dScan'] == true;
+    final subParts = <String>[
+      if (s != null) s.patientName,
+      if (from3d) 'Made from a 3D scan',
+      if (s != null) plusImageLabel(s, widget.imageId),
+      if (s != null) RadFormat.date(s.studyDate),
+    ];
     return Scaffold(
       backgroundColor: c.canvas,
       body: Focus(
@@ -824,54 +1000,121 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
         child: Column(
           children: [
             PlusTopBar(
-              title: 'Ceph tracing',
-              subtitle: s == null
-                  ? ''
-                  : '${s.patientName} · ${plusImageLabel(s, widget.imageId)} · '
-                        '${RadFormat.date(s.studyDate)}',
+              title: _isFront ? 'Front ceph' : 'Ceph tracing',
+              subtitle: subParts.join(' · '),
               actions: [
-                if (_savedAt != null)
+                if (!phone && _savedAt != null)
                   Text(
                     'Saved ${RadFormat.time(_savedAt!)}',
                     style: CruType.caption.tabular.tint(c.label3),
                   ),
-                CruButton(
-                  label: 'Export PNG',
-                  kind: CruButtonKind.secondary,
-                  icon: CruIcons.download,
-                  onPressed: ready ? _exportPng : null,
-                ),
-                CruButton(
-                  label: 'Mark key image',
-                  icon: PlusIcons.keyImage,
-                  onPressed: ready ? _markKeyImage : null,
-                ),
+                if (phone) ...[
+                  CruIconButton(
+                    icon: CruIcons.download,
+                    semanticLabel: 'Export PNG',
+                    tooltip: 'Export PNG',
+                    onPressed: ready ? _exportPng : null,
+                  ),
+                  CruIconButton(
+                    icon: RadIcons.report,
+                    semanticLabel: 'Ortho PDF',
+                    tooltip: 'Ortho PDF',
+                    onPressed: s != null ? _openOrthoPdf : null,
+                  ),
+                  if (_mayEdit)
+                    CruIconButton(
+                      icon: PlusIcons.keyImage,
+                      semanticLabel: 'Mark key image',
+                      tooltip: 'Mark key image',
+                      onPressed: ready ? _markKeyImage : null,
+                    ),
+                ] else ...[
+                  CruButton(
+                    label: 'Export PNG',
+                    kind: CruButtonKind.secondary,
+                    icon: CruIcons.download,
+                    onPressed: ready ? _exportPng : null,
+                  ),
+                  CruButton(
+                    label: 'Ortho PDF',
+                    kind: CruButtonKind.secondary,
+                    icon: RadIcons.report,
+                    onPressed: s != null ? _openOrthoPdf : null,
+                  ),
+                  if (_mayEdit)
+                    CruButton(
+                      label: 'Mark key image',
+                      icon: PlusIcons.keyImage,
+                      onPressed: ready ? _markKeyImage : null,
+                    ),
+                ],
               ],
             ),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  PlusSidePanel(
-                    left: true,
-                    width: _leftWidth,
-                    onResized: (w) {
-                      _leftWidth = w;
-                      _savePref('plus.ceph.left', w);
-                    },
-                    child: _landmarkPanel(c),
-                  ),
-                  Expanded(child: _stage(ready)),
-                  PlusSidePanel(
-                    width: _rightWidth,
-                    onResized: (w) {
-                      _rightWidth = w;
-                      _savePref('plus.ceph.right', w);
-                    },
-                    child: _analysisPanel(c, s, analysis, values, mmPerPx),
-                  ),
-                ],
+            if (phone)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CruSpace.s12,
+                  vertical: CruSpace.s8,
+                ),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  border: Border(bottom: BorderSide(color: c.separator)),
+                ),
+                child: Row(
+                  children: [
+                    for (final entry in const [
+                      (0, 'Landmarks'),
+                      (1, 'Image'),
+                      (2, 'Analysis'),
+                    ]) ...[
+                      if (entry.$1 > 0) const SizedBox(width: CruSpace.s8),
+                      Expanded(
+                        child: DentalChoiceChip(
+                          label: entry.$2,
+                          selected: _phoneTab == entry.$1,
+                          onTap: () => setState(() => _phoneTab = entry.$1),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
+            Expanded(
+              child: phone
+                  ? switch (_phoneTab) {
+                      0 => ColoredBox(
+                          color: c.surface,
+                          child: _landmarkPanel(c, pts),
+                        ),
+                      1 => _stage(ready, pts),
+                      _ => ColoredBox(
+                          color: c.surface,
+                          child: _analysisPanel(c, s, analysis, values, pts, mmPerPx),
+                        ),
+                    }
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        PlusSidePanel(
+                          left: true,
+                          width: _leftWidth,
+                          onResized: (w) {
+                            _leftWidth = w;
+                            _savePref('plus.ceph.left', w);
+                          },
+                          child: _landmarkPanel(c, pts),
+                        ),
+                        Expanded(child: _stage(ready, pts)),
+                        PlusSidePanel(
+                          width: _rightWidth,
+                          onResized: (w) {
+                            _rightWidth = w;
+                            _savePref('plus.ceph.right', w);
+                          },
+                          child: _analysisPanel(c, s, analysis, values, pts, mmPerPx),
+                        ),
+                      ],
+                    ),
             ),
           ],
         ),
@@ -879,16 +1122,18 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     );
   }
 
-  Widget _stage(bool ready) {
-    final cur = _current == null ? null : cephLandmark(_current!);
-    final (String title, String body) = _ruler
+  Widget _stage(bool ready, Map<String, Offset> pts) {
+    final cur = _current == null ? null : _modeLandmark(_current!);
+    final (String title, String body) = !_mayEdit
+        ? ('Read-only view', 'You can inspect, pan, zoom and adjust brightness.')
+        : _ruler
         ? (
             'Draw the ruler',
             'Drag across a known length, such as the marks on the nasal rod.',
           )
         : cur != null
         ? (
-            '${_points.containsKey(cur.id) ? 'Move' : 'Place'} ${cur.name} (${cur.id})',
+            '${pts.containsKey(cur.id) ? 'Move' : 'Place'} ${cur.name} (${cur.id})',
             cur.hint,
           )
         : _nextAfter(null) == null
@@ -1000,17 +1245,47 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     final img = _image.value;
     if (img == null) return;
     plusPaintImage(canvas, _view, img);
-    paintCephTracing(
-      canvas,
-      points: _points,
-      analysis: _analysis,
-      toScreen: _view.toScreen,
-      current: _current,
-      hover: _hover,
-      uncertain: _uncertain,
-      planes: _planes,
-      labels: _labels,
-    );
+    final pts = _activePoints();
+    if (_isFront) {
+      paintFrontCephTracing(
+        canvas,
+        points: pts,
+        toScreen: _view.toScreen,
+        current: _current,
+        hover: _hover,
+        planes: _planes,
+        labels: _labels,
+      );
+      if (size.width > 96 && size.height > 96) {
+        const ink = PlusStage.ink;
+        for (final entry in [('R', CruSpace.s16), ('L', size.width - CruSpace.s24)]) {
+          final tp = TextPainter(
+            text: TextSpan(
+              text: entry.$1,
+              style: CruType.callout.copyWith(
+                color: ink.label2,
+                fontWeight: FontWeight.w600,
+                shadows: const [],
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          tp.paint(canvas, Offset(entry.$2, size.height / 2 - tp.height / 2));
+        }
+      }
+    } else {
+      paintCephTracing(
+        canvas,
+        points: pts,
+        analysis: _analysis,
+        toScreen: _view.toScreen,
+        current: _current,
+        hover: _hover,
+        uncertain: _uncertain,
+        planes: _planes,
+        labels: _labels,
+      );
+    }
     final a = _rulerA, b = _rulerB;
     if (_ruler && a != null && b != null) {
       const ink = PlusStage.ink;
@@ -1043,10 +1318,13 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
 
   // ───────────────────────────── Panels ─────────────────────────────
 
-  Widget _landmarkPanel(CruColors c) {
-    final placed = _points.length;
-    final total = cephLandmarks.length;
-    final cur = _current == null ? null : cephLandmark(_current!);
+  Widget _landmarkPanel(CruColors c, Map<String, Offset> pts) {
+    final ai = ref.watch(xrayAiStatusProvider).value;
+    final cephNotReady = ai != null && ai.ceph == null;
+    final list = _modeLandmarks;
+    final placed = pts.length;
+    final total = list.length;
+    final cur = _current == null ? null : _modeLandmark(_current!);
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         CruSpace.s16,
@@ -1055,6 +1333,23 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
         CruSpace.s24,
       ),
       children: [
+        Wrap(
+          spacing: CruSpace.s8,
+          runSpacing: CruSpace.s8,
+          children: [
+            DentalChoiceChip(
+              label: 'Side',
+              selected: !_isFront,
+              onTap: () => _setMode('side'),
+            ),
+            DentalChoiceChip(
+              label: 'Front',
+              selected: _isFront,
+              onTap: () => _setMode('front'),
+            ),
+          ],
+        ),
+        const SizedBox(height: CruSpace.s12),
         Row(
           children: [
             Expanded(
@@ -1068,11 +1363,11 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
         ),
         const SizedBox(height: CruSpace.s10),
         CruProgressBar(
-          value: placed / total,
+          value: total == 0 ? 0 : placed / total,
           semanticLabel: 'Landmarks placed',
         ),
         const SizedBox(height: CruSpace.s16),
-        if (_uncertain.isNotEmpty) ...[
+        if (!_isFront && _uncertain.isNotEmpty && _mayEdit) ...[
           Text('Check these', style: CruType.subhead.w600.tint(c.amberText)),
           const SizedBox(height: CruSpace.s6),
           Wrap(
@@ -1089,26 +1384,61 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
           ),
           const SizedBox(height: CruSpace.s12),
         ],
-        _currentCard(c, cur),
-        const SizedBox(height: CruSpace.s12),
-        RadAiActionButton(
-          label: _aiBusy ? 'Placing landmarks…' : 'AI place landmarks',
-          expand: true,
-          onPressed: _image.value == null || _aiBusy ? null : _autoPlace,
-        ),
-        for (final g in CephGroup.values) ...[
-          PlusPanelLabel(g.label),
-          for (final l in cephLandmarks)
+        if (_mayEdit) ...[
+          _currentCard(c, cur, pts),
+          const SizedBox(height: CruSpace.s12),
+        ],
+        if (!_isFront && _mayEdit) ...[
+          RadAiActionButton(
+            label: cephNotReady
+                ? "Auto-place isn't ready"
+                : _aiBusy
+                ? 'Placing landmarks…'
+                : 'AI place landmarks',
+            expand: true,
+            onPressed: _image.value == null || _aiBusy || cephNotReady
+                ? null
+                : _autoPlace,
+          ),
+          if (cephNotReady)
+            Padding(
+              padding: const EdgeInsets.only(top: CruSpace.s6),
+              child: Text(
+                'Our AI cannot place landmarks yet. Place them by hand.',
+                style: CruType.caption.tint(c.label2),
+              ),
+            )
+          else if (ai?.ceph?.unproven ?? false)
+            Padding(
+              padding: const EdgeInsets.only(top: CruSpace.s6),
+              child: Text(
+                'This is a test model. Check every point.',
+                style: CruType.caption.tint(c.label2),
+              ),
+            ),
+        ],
+        if (_isFront)
+          Padding(
+            padding: const EdgeInsets.only(bottom: CruSpace.s8),
+            child: Text(
+              'Right patient side is on image left (R). Place every point by hand.',
+              style: CruType.caption.tint(c.label2),
+            ),
+          ),
+        for (final g in _modeGroups) ...[
+          PlusPanelLabel(g),
+          for (final l in list)
             if (l.group == g)
               _LandmarkRow(
-                landmark: l,
-                placed: _points.containsKey(l.id),
+                id: l.id,
+                name: l.name,
+                placed: pts.containsKey(l.id),
                 skipped: _skipped.contains(l.id),
-                current: l.id == _current,
-                onTap: () => _pick(l.id),
+                current: _mayEdit && l.id == _current,
+                onTap: _mayEdit ? () => _pick(l.id) : null,
               ),
         ],
-        if (_points.isNotEmpty || _skipped.isNotEmpty) ...[
+        if (_mayEdit && (pts.isNotEmpty || _skipped.isNotEmpty)) ...[
           const SizedBox(height: CruSpace.s20),
           CruButton(
             label: 'Clear all landmarks',
@@ -1121,8 +1451,12 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     );
   }
 
-  Widget _currentCard(CruColors c, CephLandmark? cur) {
-    final placed = cur != null && _points.containsKey(cur.id);
+  Widget _currentCard(
+    CruColors c,
+    ({String id, String name, String hint, String group})? cur,
+    Map<String, Offset> pts,
+  ) {
+    final placed = cur != null && pts.containsKey(cur.id);
     return Container(
       padding: const EdgeInsets.all(CruSpace.s14),
       decoration: ShapeDecoration(
@@ -1193,10 +1527,17 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
     RadStudy? s,
     CephAnalysis a,
     List<CephValue> values,
+    Map<String, Offset> pts,
     double? mmPerPx,
   ) {
     final done = values.where((v) => v.value != null).length;
     final fromRuler = s != null && s.calibration.containsKey(widget.imageId);
+    final coverageNote = '${s?.extras['orthoCoverageNote'] ?? ''}'.trim();
+    final bite = _isFront ? const <CephValue>[] : cephBiteValues(pts, mmPerPx);
+    final frontSym = _isFront ? computeFrontSymmetry(pts, mmPerPx) : const <FrontSymmetryRow>[];
+    final penn = _isFront ? computePennWidth(pts, mmPerPx) : null;
+    final pennRows = _isFront ? pennCephValues(pts, mmPerPx) : const <CephValue>[];
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         CruSpace.s12,
@@ -1207,21 +1548,44 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
       children: [
         Text('Analysis', style: CruType.headline.tint(c.label)),
         const SizedBox(height: CruSpace.s12),
-        Wrap(
-          spacing: CruSpace.s8,
-          runSpacing: CruSpace.s8,
-          children: [
-            for (final an in cephAnalyses)
-              DentalChoiceChip(
-                label: an.name,
-                selected: an.key == a.key,
-                onTap: () => _setAnalysis(an.key),
-              ),
-          ],
-        ),
-        const SizedBox(height: CruSpace.s8),
-        Text(a.detail, style: CruType.caption.tint(c.label2)),
-        const SizedBox(height: CruSpace.s16),
+        if (coverageNote.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.all(CruSpace.s12),
+            decoration: ShapeDecoration(
+              color: c.amberTint,
+              shape: cruShape(CruRadius.control),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Partial 3D scan',
+                  style: CruType.subhead.w600.tint(c.amberText),
+                ),
+                const SizedBox(height: CruSpace.s2),
+                Text(coverageNote, style: CruType.caption.tint(c.label2)),
+              ],
+            ),
+          ),
+          const SizedBox(height: CruSpace.s12),
+        ],
+        if (!_isFront) ...[
+          Wrap(
+            spacing: CruSpace.s8,
+            runSpacing: CruSpace.s8,
+            children: [
+              for (final an in cephAnalyses)
+                DentalChoiceChip(
+                  label: an.name,
+                  selected: an.key == a.key,
+                  onTap: () => _setAnalysis(an.key),
+                ),
+            ],
+          ),
+          const SizedBox(height: CruSpace.s8),
+          Text(a.detail, style: CruType.caption.tint(c.label2)),
+          const SizedBox(height: CruSpace.s16),
+        ],
         if (mmPerPx != null)
           Row(
             children: [
@@ -1232,11 +1596,12 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
                   style: CruType.caption.tabular.tint(c.label2),
                 ),
               ),
-              CruCapsuleButton(
-                label: 'Recalibrate',
-                icon: PlusIcons.ruler,
-                onPressed: _image.value == null ? null : _startRuler,
-              ),
+              if (_mayEdit)
+                CruCapsuleButton(
+                  label: 'Recalibrate',
+                  icon: PlusIcons.ruler,
+                  onPressed: _image.value == null ? null : _startRuler,
+                ),
             ],
           )
         else
@@ -1258,52 +1623,146 @@ class _RadCephScreenState extends ConsumerState<RadCephScreen>
                   'Draw a ruler over a known length to get the millimetre values.',
                   style: CruType.caption.tint(c.label2),
                 ),
-                const SizedBox(height: CruSpace.s10),
-                CruCapsuleButton(
-                  label: 'Draw ruler',
-                  icon: PlusIcons.ruler,
-                  kind: CruCapsuleKind.surface,
-                  onPressed: _image.value == null ? null : _startRuler,
+                if (_mayEdit) ...[
+                  const SizedBox(height: CruSpace.s10),
+                  CruCapsuleButton(
+                    label: 'Draw ruler',
+                    icon: PlusIcons.ruler,
+                    kind: CruCapsuleKind.surface,
+                    onPressed: _image.value == null ? null : _startRuler,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        if (_isFront) ...[
+          PlusPanelLabel(
+            'Symmetry (to midline)',
+            trailing: Text(
+              '${frontSym.where((r) => r.ready).length} of ${frontSym.length}',
+              style: CruType.caption.tabular.tint(c.label3),
+            ),
+          ),
+          for (var i = 0; i < frontSym.length; i++) ...[
+            if (i > 0) const CruSeparator(),
+            _SymmetryRow(frontSym[i]),
+          ],
+          if (penn != null) ...[
+            const PlusPanelLabel('Penn jaw width (1st molar)'),
+            for (var i = 0; i < pennRows.length; i++) ...[
+              if (i > 0) const CruSeparator(),
+              _ValueRow(pennRows[i]),
+            ],
+          ],
+          const SizedBox(height: CruSpace.s16),
+          Text(
+            'Numbers only. Right and left distances are perpendicular to ML1–ML2.',
+            style: CruType.caption.tint(c.label3),
+          ),
+        ] else ...[
+          const PlusPanelLabel('Bite (mm)'),
+          for (var i = 0; i < bite.length; i++) ...[
+            if (i > 0) const CruSeparator(),
+            _ValueRow(bite[i]),
+          ],
+          PlusPanelLabel(
+            'Values',
+            trailing: Text(
+              '$done of ${values.length}',
+              style: CruType.caption.tabular.tint(c.label3),
+            ),
+          ),
+          for (var i = 0; i < values.length; i++) ...[
+            if (i > 0) const CruSeparator(),
+            _ValueRow(values[i]),
+          ],
+          const SizedBox(height: CruSpace.s16),
+          Text(
+            'Norms are adult means ± 1 SD. Amber is outside 1 SD. '
+            'Values save with the tracing and appear in the report.',
+            style: CruType.caption.tint(c.label3),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _SymmetryRow extends StatelessWidget {
+  const _SymmetryRow(this.row);
+
+  final FrontSymmetryRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final has = row.ready;
+    final note = has
+        ? 'Diff ${row.diffMm!.toStringAsFixed(1)} mm'
+        : row.swapped
+        ? 'Right and left are not on their own sides of the midline'
+        : row.needsScale
+        ? 'Needs the scale'
+        : 'Needs ${row.missing.join(', ')}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: CruSpace.s10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(row.label, style: CruType.callout.tint(c.label)),
+                const SizedBox(height: CruSpace.s2),
+                Text(
+                  note,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: CruType.caption.tabular.tint(
+                    row.swapped
+                        ? c.amberText
+                        : has
+                        ? c.label2
+                        : c.label3,
+                  ),
                 ),
               ],
             ),
           ),
-        PlusPanelLabel(
-          'Values',
-          trailing: Text(
-            '$done of ${values.length}',
-            style: CruType.caption.tabular.tint(c.label3),
+          const SizedBox(width: CruSpace.s12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                has
+                    ? 'R ${row.rightMm!.toStringAsFixed(1)} · L ${row.leftMm!.toStringAsFixed(1)} mm'
+                    : '—',
+                style: CruType.callout.tabular.tint(has ? c.label : c.label3),
+              ),
+            ],
           ),
-        ),
-        for (var i = 0; i < values.length; i++) ...[
-          if (i > 0) const CruSeparator(),
-          _ValueRow(values[i]),
         ],
-        const SizedBox(height: CruSpace.s16),
-        Text(
-          'Norms are adult means ± 1 SD. Amber is outside 1 SD. '
-          'Values save with the tracing and appear in the report.',
-          style: CruType.caption.tint(c.label3),
-        ),
-      ],
+      ),
     );
   }
 }
 
 class _LandmarkRow extends StatelessWidget {
   const _LandmarkRow({
-    required this.landmark,
+    required this.id,
+    required this.name,
     required this.placed,
     required this.skipped,
     required this.current,
     required this.onTap,
   });
 
-  final CephLandmark landmark;
+  final String id;
+  final String name;
   final bool placed;
   final bool skipped;
   final bool current;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1344,7 +1803,7 @@ class _LandmarkRow extends StatelessWidget {
       child: CruPressable(
         onTap: onTap,
         semanticLabel:
-            '${landmark.name}, ${placed
+            '$name, ${placed
                 ? 'placed'
                 : skipped
                 ? 'skipped'
@@ -1368,11 +1827,11 @@ class _LandmarkRow extends StatelessWidget {
               const SizedBox(width: CruSpace.s10),
               SizedBox(
                 width: CruSpace.s32 + CruSpace.s8,
-                child: Text(landmark.id, style: CruType.callout.tint(c.label)),
+                child: Text(id, style: CruType.callout.tint(c.label)),
               ),
               Expanded(
                 child: Text(
-                  landmark.name,
+                  name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: CruType.caption.tint(c.label2),

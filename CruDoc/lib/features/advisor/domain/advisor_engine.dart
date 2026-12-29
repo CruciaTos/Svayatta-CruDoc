@@ -59,7 +59,11 @@ const _consentTreatments = [
 ];
 
 /// Most urgent first.
-List<Advice> advise(AdvisorSnapshot snapshot) => _Advisor(snapshot).run();
+///
+/// [showsOpenToday] is false for a viewer who is not shown today's open work,
+/// so those patients stay on the other cards.
+List<Advice> advise(AdvisorSnapshot snapshot, {bool showsOpenToday = true}) =>
+    _Advisor(snapshot, showsOpenToday: showsOpenToday).run();
 
 /// Suggestions visible to [viewer], most urgent first.
 ///
@@ -82,7 +86,7 @@ List<Advice> adviseForViewer(AdvisorSnapshot snapshot, AdvisorViewer viewer) {
   }
 
   final out = <Advice>[
-    for (final a in advise(snapshot))
+    for (final a in advise(snapshot, showsOpenToday: false))
       if (adviceMatchesRoles(a, otherRoles)) a,
   ];
   if (wantsDoctor) {
@@ -127,13 +131,14 @@ int _nearestFive(int minutes) => (minutes / 5).round() * 5;
 typedef _Due = ({DateTime? date, String text});
 
 class _Advisor {
-  _Advisor(this.s)
+  _Advisor(this.s, {this.showsOpenToday = true})
     : now = s.now,
       today = _dayOf(s.now),
       hours = s.hours,
       learned = LearnedDurations.learn(s.queue, s.visits);
 
   final AdvisorSnapshot s;
+  final bool showsOpenToday;
   final DateTime now;
   final DateTime today;
   final WorkingHours hours;
@@ -246,6 +251,20 @@ class _Advisor {
         u.patientId: recent,
   };
 
+  /// All dental work still open, however new or old.
+  late final Map<String, UntreatedPatient> openWork = {
+    for (final u in s.openWork ?? s.untreated)
+      if (_active(u.patientId)) u.patientId: u,
+  };
+
+  /// A dentist's patients booked today who still have dental work to do.
+  late final Map<String, Visit> openToday = {
+    if (s.dentist)
+      // Latest first, so the earliest visit of the day is the one kept.
+      for (final v in _scheduledOn(today).reversed)
+        if (openWork.containsKey(v.patientId)) v.patientId: v,
+  };
+
   /// Agreed or suggested treatment with nothing booked.
   late final Map<String, UntreatedPatient> agreed = {
     for (final u in undone.values)
@@ -327,6 +346,7 @@ class _Advisor {
     _consentMissing();
     _noPhone();
     _followUpOverdue();
+    _openWorkToday();
     _treatmentNotBooked();
     _findingNoPlan();
     _stalledPackage();
@@ -379,6 +399,7 @@ class _Advisor {
     required String reason,
     required List<AdviceRow> rows,
     double confidence = 0.95,
+    int maxRows = _maxRows,
   }) {
     if (rows.isEmpty) return;
     final adjusted = applyDismissPenalty(
@@ -392,7 +413,7 @@ class _Advisor {
         urgency: urgency,
         title: title,
         reason: reason,
-        rows: rows.take(_maxRows).toList(),
+        rows: rows.take(maxRows).toList(),
         confidence: adjusted,
       ),
     );

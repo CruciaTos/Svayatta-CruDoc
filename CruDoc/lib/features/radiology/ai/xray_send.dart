@@ -13,31 +13,47 @@ import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
+import 'package:doctor_management_app/features/radiology/ai/xray_ai_server.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_export.dart';
 import 'package:doctor_management_app/features/scan/data/ocr/ocr_engine_factory.dart';
 import 'package:doctor_management_app/features/scan/data/ocr/ocr_models.dart';
 import 'package:doctor_management_app/features/scan/data/ocr/ocr_orientation.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
+export 'package:doctor_management_app/features/radiology/ai/xray_ai_server.dart'
+    show XrayNotSent;
+
 /// What the patient is told. Saved with their answer: change the words and
 /// raise the number.
-const kXrayAiConsentText =
-    'We would like a computer program (AI) to look at your X-ray and point '
+const kXrayAiConsentText = kXrayAiOwn
+    ? 'We would like a computer program (AI) to look at your X-ray and point '
+          'out places for the dentist to check. The X-ray is sent over the '
+          "internet to CruDoc's own computers for this, without your name. The "
+          'dentist decides, not the program. You can say no, and your treatment '
+          'stays the same. You can change your mind later.'
+    : 'We would like a computer program (AI) to look at your X-ray and point '
     'out places for the dentist to check. The X-ray is sent over the internet '
     'to Google for this, without your name. The dentist decides, not the '
     'program. You can say no, and your treatment stays the same. You can '
     'change your mind later.';
-const kXrayAiConsentVersion = 1;
+const kXrayAiConsentVersion = kXrayAiOwn ? 2 : 1;
 
-/// Why an X-ray was not sent, in words for the dentist.
-class XrayNotSent implements Exception {
-  const XrayNotSent(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
+/// Whether X-rays go to our own AI rather than to Google.
+const kXrayAiOwn = XrayAiServer.address != '';
 
-/// A patient's answer about their X-rays and the AI (kind `aiConsent`).
+/// What the patient is told about a 3D scan. It only ever goes to our own
+/// computers. Change the words and raise the number.
+const kScanAiConsentText =
+    'We would like a computer program (AI) to look at your 3D scan and '
+    'separate the jaws, teeth and nerves, so the dentist can '
+    "see each one. The scan is sent over the internet to CruDoc's own "
+    'computers for this, without your name. A 3D scan shows the shape of your '
+    'teeth, jaws and face. The dentist decides, not the program. You can say '
+    'no, and your treatment stays the same. You can change your mind later.';
+const kScanAiConsentVersion = 2;
+
+/// A patient's answer about their X-rays or 3D scans and the AI (kind
+/// `aiConsent`, `use` 'xray' or 'scan').
 class XrayAiConsent {
   const XrayAiConsent(this.record);
 
@@ -51,18 +67,22 @@ class XrayAiConsent {
 
   /// The newest answer among [records]; null when nobody asked, or when the
   /// words have changed since.
-  static XrayAiConsent? of(List<DentalRecord>? records) {
+  static XrayAiConsent? of(
+    List<DentalRecord>? records, {
+    String use = 'xray',
+  }) {
+    final version = use == 'scan'
+        ? kScanAiConsentVersion
+        : kXrayAiConsentVersion;
     final own = [
       for (final r in records ?? const <DentalRecord>[])
-        if (r.str('use') == 'xray') r,
+        if (r.str('use') == use) r,
     ]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
     final newest = own.firstOrNull;
     if (newest == null) return null;
     final c = XrayAiConsent(newest);
     // A no stays a no, whatever the words were.
-    return c.agreed && newest.integer('version') != kXrayAiConsentVersion
-        ? null
-        : c;
+    return c.agreed && newest.integer('version') != version ? null : c;
   }
 }
 
@@ -78,26 +98,11 @@ Future<ui.Image?> prepareXrayToSend(
   required ui.Image image,
 }) async {
   if (!await AiConsent.granted) throw const AiConsentRequired();
-  if (patientId.isEmpty) {
-    throw const XrayNotSent(
-      'Link this image to a patient first. They have to agree before it is '
-      'sent to the AI.',
-    );
+  if (!context.mounted ||
+      !await _patientAgreed(context, ref, patientId, use: 'xray')) {
+    return null;
   }
-  final records = await ref.read(
-    patientRecordsProvider((patientId: patientId, kind: RecKind.aiConsent))
-        .future,
-  );
   if (!context.mounted) return null;
-  final consent = XrayAiConsent.of(records);
-  if (consent == null) {
-    final agreed = await askXrayAiConsent(context, patientId);
-    if (agreed != true || !context.mounted) return null;
-  } else if (!consent.agreed) {
-    throw const XrayNotSent(
-      'This patient said no to the AI looking at their X-rays.',
-    );
-  }
   final (covers, looked) = await _findWords(image);
   if (!context.mounted) return null;
   final sent = await showDialog<List<Rect>>(
@@ -108,13 +113,60 @@ Future<ui.Image?> prepareXrayToSend(
   return sent == null ? null : coverPicture(image, sent);
 }
 
+/// Whether [patientId]'s 3D scan may be sent to the AI: asks the patient if
+/// nobody has. False when the question was closed without an answer. Throws
+/// [AiConsentRequired] or [XrayNotSent].
+Future<bool> askScanToSend(
+  BuildContext context,
+  WidgetRef ref, {
+  required String patientId,
+}) async {
+  if (!await AiConsent.granted) throw const AiConsentRequired();
+  if (!context.mounted) return false;
+  return _patientAgreed(context, ref, patientId, use: 'scan');
+}
+
+Future<bool> _patientAgreed(
+  BuildContext context,
+  WidgetRef ref,
+  String patientId, {
+  required String use,
+}) async {
+  final scan = use == 'scan';
+  if (patientId.isEmpty) {
+    throw XrayNotSent(
+      'Link this ${scan ? 'scan' : 'image'} to a patient first. They have to '
+      'agree before it is sent to the AI.',
+    );
+  }
+  final records = await ref.read(
+    patientRecordsProvider((patientId: patientId, kind: RecKind.aiConsent))
+        .future,
+  );
+  if (!context.mounted) return false;
+  final consent = XrayAiConsent.of(records, use: use);
+  if (consent == null) {
+    return await askXrayAiConsent(context, patientId, use: use) == true;
+  }
+  if (!consent.agreed) {
+    throw XrayNotSent(
+      'This patient said no to the AI looking at their '
+      '${scan ? '3D scans' : 'X-rays'}.',
+    );
+  }
+  return true;
+}
+
 /// Shows the patient's question and saves the answer. Null when closed
 /// without one.
-Future<bool?> askXrayAiConsent(BuildContext context, String patientId) =>
-    showDialog<bool>(
-      context: context,
-      builder: (_) => XrayConsentDialog(patientId: patientId),
-    );
+Future<bool?> askXrayAiConsent(
+  BuildContext context,
+  String patientId, {
+  String use = 'xray',
+}) => showDialog<bool>(
+  context: context,
+  builder: (_) => XrayConsentDialog(patientId: patientId, use: use),
+);
 
 /// Words printed on the picture, and whether this device could look.
 Future<(List<Rect>, bool)> _findWords(ui.Image image) async {
@@ -199,9 +251,18 @@ Rect boxOnImage(
 
 /// The question for the patient, and their answer.
 class XrayConsentDialog extends ConsumerStatefulWidget {
-  const XrayConsentDialog({super.key, required this.patientId});
+  const XrayConsentDialog({
+    super.key,
+    required this.patientId,
+    this.use = 'xray',
+  });
 
   final String patientId;
+
+  /// 'xray' or 'scan'.
+  final String use;
+
+  String get text => use == 'scan' ? kScanAiConsentText : kXrayAiConsentText;
 
   @override
   ConsumerState<XrayConsentDialog> createState() => _XrayConsentDialogState();
@@ -233,11 +294,13 @@ class _XrayConsentDialogState extends ConsumerState<XrayConsentDialog> {
       await saveDentalRecord(
         ref,
         DentalRecord.create(widget.patientId, RecKind.aiConsent, {
-          'use': 'xray',
+          'use': widget.use,
           'agreed': agreed,
           'guardian': guardian,
-          'version': kXrayAiConsentVersion,
-          'text': kXrayAiConsentText,
+          'version': widget.use == 'scan'
+              ? kScanAiConsentVersion
+              : kXrayAiConsentVersion,
+          'text': widget.text,
           'askedBy': ref.read(doctorIdentityProvider).fullName ?? '',
         }),
       );
@@ -272,7 +335,7 @@ class _XrayConsentDialogState extends ConsumerState<XrayConsentDialog> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(kXrayAiConsentText, style: CruType.body.tint(c.label)),
+          Text(widget.text, style: CruType.body.tint(c.label)),
           const SizedBox(height: CruSpace.s16),
           if (child || age == null) ...[
             CruTextField(

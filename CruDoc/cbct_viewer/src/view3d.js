@@ -5,11 +5,11 @@ import { Enums, eventTarget } from '@cornerstonejs/core';
 import { Enums as ToolsEnums } from '@cornerstonejs/tools';
 import vtkPlane from '@kitware/vtk.js/Common/DataModel/Plane.js';
 import { core, vp, MPR, COLORS, dot, cross, sub, add, mul, norm, boxCorners, valueAt, centre } from './core.js';
-import { state, subscribe } from './state.js';
+import { bus, state, subscribe, readOnly } from './state.js';
 import { svgEl } from './chrome.js';
 import { buildLook } from './presets3d.js';
 import { flyTo, cancelFlight, smoothZoom } from './motion.js';
-import { buildSurfaces, placeSurfaces, discardSurfaces, dropSurfaces, keepPlaced, styleSurfaces, surfaceActors, surfaceKey, shownKey, meshStats } from './surface.js';
+import { buildSurfaces, placeSurfaces, discardSurfaces, dropSurfaces, keepPlaced, placeParts, styleSurfaces, surfaceActors, surfaceKey, shownKey, meshStats } from './surface.js';
 
 // The kept side is the side the normal points to: keep inferior, posterior, left.
 const CUT_NORMAL = { axial: [0, 0, -1], coronal: [0, 1, 0], sagittal: [1, 0, 0] };
@@ -546,6 +546,7 @@ export function applyCut(render = true) {
 // of the view that fades away when the new picture is ready.
 export async function refresh3D({ cover = true } = {}) {
   if (!fastActor()) return;
+  placeParts(v3()); // a new volume took them off the view
   const look = buildLook(core.meta, state.view3d, solid);
   if (look.surfaces) {
     // Surfaces: the old picture stays until the meshes are built, then fades.
@@ -558,6 +559,7 @@ export async function refresh3D({ cover = true } = {}) {
       presentStill();
       if (!is3dHidden()) v3().render();
       scheduleDraw();
+      bus.emit('look');
       return;
     }
     // 'failed': draw this look by ray casting instead.
@@ -571,6 +573,7 @@ export async function refresh3D({ cover = true } = {}) {
   else presentStill();
   if (!is3dHidden()) v3().render();
   scheduleDraw();
+  bus.emit('look');
   if (overlay) fadeOutOverlay(overlay, 260);
 }
 
@@ -618,11 +621,16 @@ function planePolygon(point, normal) {
   return pts.sort((p, q) => angle(p) - angle(q));
 }
 
+let planesGroup = null;
 function drawPlanes() {
   const v = v3();
   if (!v || !core.geo || !frames) return;
   drawGizmo(v.getCamera());
-  const svg = frames.threeD.svg;
+  if (!planesGroup) {
+    planesGroup = svgEl('g', { class: 'planes' });
+    frames.threeD.svg.prepend(planesGroup);
+  }
+  const svg = planesGroup;
   svg.replaceChildren();
   const c = (core.crosshair && core.crosshair.toolCenter) || centre();
   for (const id of MPR) {
@@ -654,9 +662,10 @@ export function scheduleDraw() {
 
 // A click (no drag) on the 3D view casts a ray into the loaded volume and puts
 // the crosshair on the first voxel at or above the current opacity threshold.
-function pick(clientX, clientY) {
+function pickWorld(clientX, clientY) {
   const host = core.hosts.threeD;
   const v = v3();
+  if (!v || !core.geo) return null;
   const r = host.getBoundingClientRect();
   const cam = v.getCamera();
   const onFocalPlane = v.canvasToWorld([clientX - r.left, clientY - r.top]);
@@ -666,14 +675,21 @@ function pick(clientX, clientY) {
   const dir = mul(cam.viewPlaneNormal, -1);
   const step = 0.5 * Math.min(...g.spacing);
   const steps = Math.ceil((2 * diag) / step);
+  const cut = state.view3d.cut;
+  const cutO = cut !== 'off' ? ((core.crosshair && core.crosshair.toolCenter) || centre()) : null;
+  const cutN = cut !== 'off' ? CUT_NORMAL[cut].map((x) => x * (state.view3d.cutFlip ? -1 : 1)) : null;
   for (let i = 0; i < steps; i++) {
     const p = add(start, mul(dir, step * i));
+    if (cutN && dot(sub(p, cutO), cutN) < -1e-4) continue;
     const val = valueAt(p);
-    if (val !== null && val >= rampStart) {
-      core.crosshair.setToolCenter(p);
-      return;
-    }
+    if (val !== null && val >= rampStart) return p;
   }
+  return null;
+}
+
+function pick(clientX, clientY) {
+  const p = pickWorld(clientX, clientY);
+  if (p && core.crosshair) core.crosshair.setToolCenter(p);
 }
 
 // ───────────────────────── Wiring ─────────────────────────
@@ -738,13 +754,22 @@ export function init3d(ui) {
 
   let down = null;
   host.addEventListener('pointerdown', (e) => {
-    if (e.button === 0) down = { x: e.clientX, y: e.clientY };
+    if (e.button === 0 && e.isPrimary) down = { x: e.clientX, y: e.clientY };
   }, true);
   host.addEventListener('pointerup', (e) => {
     if (!down || !core.volumeId) return;
-    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > (e.pointerType === 'touch' ? 9 : 4);
     down = null;
-    if (!moved) pick(e.clientX, e.clientY);
+    if (moved) return;
+    if ((state.tool === 'join' || state.tool === 'tmj-right' || state.tool === 'tmj-left') && !readOnly) {
+      const p = pickWorld(e.clientX, e.clientY);
+      if (p) {
+        if (state.tool === 'join' && core.crosshair) core.crosshair.setToolCenter(p);
+        bus.emit('cbct-3d-pick', p);
+      }
+      return;
+    }
+    pick(e.clientX, e.clientY);
   }, true);
 
   let wasHidden = is3dHidden();

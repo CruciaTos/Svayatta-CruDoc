@@ -5,11 +5,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:doctor_management_app/features/radiology/ai/rad_ai.dart';
+import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/viewer/annotation_painter.dart';
+import 'package:doctor_management_app/features/radiology/viewer/mark_motion.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_icons.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_pane.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_prefs.dart';
@@ -93,8 +95,11 @@ class RadViewport extends StatefulWidget {
     required this.showActive,
     required this.loupe,
     required this.title,
-    this.aiFindings = const [],
-    this.showAiMarks = true,
+    this.marks = const [],
+    this.selectedMark,
+    this.showMarks = true,
+    this.reading = false,
+    this.numbering = ToothNumbering.fdi,
   });
 
   final RadPane pane;
@@ -114,8 +119,17 @@ class RadViewport extends StatefulWidget {
 
   /// Top-left caption ("OPG · 1 of 3", "Earlier · 12 Mar 2025").
   final String title;
-  final List<RadAiFinding> aiFindings;
-  final bool showAiMarks;
+  final List<RadToothMark> marks;
+
+  /// The mark picked in the side panel: drawn thicker, with its name.
+  final String? selectedMark;
+  final bool showMarks;
+
+  /// The AI is reading the image in this pane.
+  final bool reading;
+
+  /// How the clinic numbers teeth, for the name on a box.
+  final ToothNumbering numbering;
 
   @override
   State<RadViewport> createState() => _RadViewportState();
@@ -139,14 +153,116 @@ class _RadViewportState extends State<RadViewport>
   );
   int _seenReveal = 0;
 
+  late final RadMarkMotion _motion = RadMarkMotion(this);
+
+  /// Moving the view so the picked box is in the pane.
+  late final AnimationController _glide;
+  String _glideImage = '';
+  Offset _panFrom = Offset.zero, _panTo = Offset.zero, _panSet = Offset.zero;
+  double _scaleFrom = 1, _scaleTo = 1, _scaleSet = 1;
+  late (int, bool, bool) _turned;
+
+  (int, bool, bool) get _turn =>
+      (widget.pane.quarterTurns, widget.pane.flipH, widget.pane.flipV);
+
+  /// The image the marks are on: another one goes straight to rest.
+  (String, String) get _scene => (widget.pane.studyId, widget.pane.imageId);
+
   @override
   void initState() {
     super.initState();
+    _glide = AnimationController(vsync: this, duration: CruMotion.standard)
+      ..addListener(_onGlide);
+    _turned = _turn;
     widget.pane.addListener(_onPane);
     _seenReveal = widget.pane.revealGen;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _onPane();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncMarks();
+  }
+
+  void _syncMarks() {
+    _motion.update(
+      [
+        for (final m in widget.marks)
+          if (m.finding.box != null && m.source != RadMarkSource.measured) m,
+      ],
+      scene: _scene,
+      picked: widget.selectedMark,
+      show: widget.showMarks,
+      reading: widget.reading,
+      still: CruMotion.of(context) == Duration.zero,
+      order: radScreenOrder(widget.pane),
+    );
+  }
+
+  /// [m]'s box as it lies in the pane now.
+  Rect? _screenBox(RadToothMark m) {
+    final b = m.finding.box, px = widget.pane.px;
+    if (b == null || px == null) return null;
+    return Rect.fromPoints(
+      widget.pane.toScreen(b.left * px.width, b.top * px.height),
+      widget.pane.toScreen(b.right * px.width, b.bottom * px.height),
+    );
+  }
+
+  /// Brings the picked box into the pane when part of it is outside: centred,
+  /// at the same zoom unless it cannot fit.
+  void _showPicked() {
+    final m = widget.marks
+        .where((m) => m.id == widget.selectedMark)
+        .firstOrNull;
+    final box = m == null || !widget.showMarks ? null : _screenBox(m);
+    final view = pane.viewport;
+    if (box == null || view.isEmpty) return;
+    if (box.left >= 0 &&
+        box.top >= 0 &&
+        box.right <= view.width &&
+        box.bottom <= view.height) {
+      return;
+    }
+    final room = (Offset.zero & view).deflate(CruSpace.s32);
+    final k = math.min(
+      1.0,
+      math.min(room.width / box.width, room.height / box.height),
+    );
+    _glideImage = pane.imageId;
+    _panFrom = _panSet = pane.pan;
+    _scaleFrom = _scaleSet = pane.scale;
+    _panTo = -(box.center - view.center(Offset.zero) - pane.pan) * k;
+    _scaleTo = pane.scale * k;
+    if (CruMotion.of(context) == Duration.zero) {
+      // The pane can't be told while building.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _moveView(1);
+      });
+    } else {
+      _glide.forward(from: 0);
+    }
+  }
+
+  void _onGlide() {
+    // The dentist took the view over (drag, wheel, Fit, another image).
+    if (pane.pan != _panSet ||
+        pane.scale != _scaleSet ||
+        pane.imageId != _glideImage) {
+      _glide.stop();
+      return;
+    }
+    _moveView(CruMotion.curve.transform(_glide.value));
+  }
+
+  void _moveView(double t) {
+    pane.pan = _panSet = Offset.lerp(_panFrom, _panTo, t)!;
+    pane.scale = _scaleSet = ui.lerpDouble(_scaleFrom, _scaleTo, t)!;
+    pane.touch();
+    widget.host.viewChanged(pane);
   }
 
   @override
@@ -158,6 +274,13 @@ class _RadViewportState extends State<RadViewport>
       _seenReveal = widget.pane.revealGen;
       _reveal.value = 1;
     }
+    final picked =
+        widget.selectedMark != null &&
+        widget.selectedMark != old.selectedMark &&
+        widget.active &&
+        _motion.scene == _scene;
+    _syncMarks();
+    if (picked) _showPicked();
     _syncPad();
   }
 
@@ -202,6 +325,8 @@ class _RadViewportState extends State<RadViewport>
     widget.pane.removeListener(_onPane);
     _reveal.dispose();
     _sweep.dispose();
+    _glide.dispose();
+    _motion.dispose();
     super.dispose();
   }
 
@@ -209,6 +334,10 @@ class _RadViewportState extends State<RadViewport>
     if (!mounted) return;
     final p = widget.pane;
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (_turn != _turned) {
+      _turned = _turn;
+      _motion.rest();
+    }
     if (p.revealGen != _seenReveal) {
       _seenReveal = p.revealGen;
       if (reduced) {
@@ -420,6 +549,7 @@ class _RadViewportState extends State<RadViewport>
         pane.draft = fresh([pt, pt]);
         _drag = _Drag.draw;
       case RadAnnoKind.angle:
+      case RadAnnoKind.boneLevel:
         if (d == null) {
           pane.draft = fresh([pt, pt]);
           _drag = _Drag.angleArm;
@@ -679,6 +809,7 @@ class _RadViewportState extends State<RadViewport>
     final d = pane.draft;
     if (d != null &&
         (d.kind == RadAnnoKind.angle ||
+            d.kind == RadAnnoKind.boneLevel ||
             d.kind == RadAnnoKind.polygon ||
             d.kind == RadAnnoKind.polyline)) {
       pane.draftHover = e.localPosition;
@@ -820,6 +951,9 @@ class _RadViewportState extends State<RadViewport>
                 ),
               ),
               RepaintBoundary(
+                child: CustomPaint(painter: _ReadingPainter(pane, _motion)),
+              ),
+              RepaintBoundary(
                 child: CustomPaint(
                   painter: _OverlayPainter(
                     pane,
@@ -828,8 +962,11 @@ class _RadViewportState extends State<RadViewport>
                     mmPerPx: widget.mmPerPx,
                     roi: widget.host.roi,
                     calibrating: widget.tool == RadTool.calibrate,
-                    aiFindings: widget.aiFindings,
-                    showAiMarks: widget.showAiMarks,
+                    motion: _motion,
+                    marks: widget.marks,
+                    selectedMark: widget.selectedMark,
+                    showMarks: widget.showMarks,
+                    numbering: widget.numbering,
                     touchPos: _touchPos,
                     cursorOffset: widget.host.prefs.cursorOffset,
                   ),
@@ -998,6 +1135,63 @@ class _ImagePainter extends CustomPainter {
       old.pane != pane || old.loupe != loupe;
 }
 
+/// While the AI reads: a thin violet line gliding left to right over the
+/// image as it lies on screen, with a faint band behind it. Not progress.
+class _ReadingPainter extends CustomPainter {
+  _ReadingPainter(this.pane, this.motion)
+    : shown = motion.line > 0,
+      super(repaint: Listenable.merge([pane, motion.lineMoved]));
+
+  final RadPane pane;
+  final RadMarkMotion motion;
+  final bool shown;
+
+  static const _width = 1.5;
+  static const _band = 0.12; // of the image's width
+  static const _bandInk = 0.12;
+  static const _edge = 0.08; // of a pass, fading in and out
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final strength = motion.line, px = pane.px;
+    if (strength <= 0 || px == null || !pane.hasImage) return;
+    final image = Rect.fromPoints(
+      pane.toScreen(0, 0),
+      pane.toScreen(px.width.toDouble(), px.height.toDouble()),
+    );
+    final t = Curves.easeInOut.transform(motion.sweep);
+    final ink = strength * (math.min(t, 1 - t) / _edge).clamp(0.0, 1.0);
+    if (ink <= 0) return;
+    final x = image.left + image.width * t;
+    final band = Rect.fromLTRB(
+      x - image.width * _band,
+      image.top,
+      x,
+      image.bottom,
+    );
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.clipRect(image);
+    canvas.drawRect(
+      band,
+      Paint()
+        ..shader = ui.Gradient.linear(band.topLeft, band.topRight, [
+          RadInk.ai.withValues(alpha: 0),
+          RadInk.ai.withValues(alpha: _bandInk * ink),
+        ]),
+    );
+    canvas.drawRect(
+      Rect.fromLTRB(x - _width / 2, image.top, x + _width / 2, image.bottom),
+      Paint()..color = RadInk.ai.withValues(alpha: ink),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ReadingPainter old) =>
+      old.pane != pane || old.motion != motion || old.shown != shown;
+}
+
 class _OverlayPainter extends CustomPainter {
   _OverlayPainter(
     this.pane, {
@@ -1006,11 +1200,14 @@ class _OverlayPainter extends CustomPainter {
     required this.mmPerPx,
     required this.roi,
     required this.calibrating,
-    this.aiFindings = const [],
-    this.showAiMarks = true,
+    required this.motion,
+    this.marks = const [],
+    this.selectedMark,
+    this.showMarks = true,
+    this.numbering = ToothNumbering.fdi,
     this.touchPos,
     this.cursorOffset = false,
-  }) : super(repaint: pane);
+  }) : super(repaint: Listenable.merge([pane, motion]));
 
   final RadPane pane;
   final List<RadAnnotation> annotations;
@@ -1018,8 +1215,13 @@ class _OverlayPainter extends CustomPainter {
   final double? mmPerPx;
   final RadRoiCache roi;
   final bool calibrating;
-  final List<RadAiFinding> aiFindings;
-  final bool showAiMarks;
+  final RadMarkMotion motion;
+  final List<RadToothMark> marks;
+
+  /// The mark picked in the side panel: drawn thicker, with its name.
+  final String? selectedMark;
+  final bool showMarks;
+  final ToothNumbering numbering;
   final Offset? touchPos;
   final bool cursorOffset;
 
@@ -1039,6 +1241,7 @@ class _OverlayPainter extends CustomPainter {
     if (d != null) {
       final rubber =
           d.kind == RadAnnoKind.angle ||
+          d.kind == RadAnnoKind.boneLevel ||
           d.kind == RadAnnoKind.polygon ||
           d.kind == RadAnnoKind.polyline;
       painter.paint(
@@ -1049,8 +1252,8 @@ class _OverlayPainter extends CustomPainter {
         color: calibrating ? RadInk.calibrate : null,
       );
     }
-    if (showAiMarks && aiFindings.isNotEmpty && pane.px != null) {
-      _paintAiFindings(canvas, size);
+    if (motion.items.isNotEmpty && pane.px != null) {
+      _paintMarks(canvas, painter);
     }
     final mm = mmPerPx;
     if (mm != null && pane.zoom > 0) {
@@ -1127,42 +1330,57 @@ class _OverlayPainter extends CustomPainter {
     canvas.drawCircle(cur, 1.2, Paint()..color = RadInk.annotation);
   }
 
-  void _paintAiFindings(Canvas canvas, Size size) {
+  /// The boxes on this image: violet from the AI (dashed until accepted),
+  /// measurement ink for the dentist's own, each as [motion] has it now.
+  void _paintMarks(Canvas canvas, RadAnnotationPainter painter) {
     final px = pane.px;
     if (px == null) return;
-    canvas.save();
-    pane.applyTransform(canvas);
-    final strokeWidth = 2.0 / (pane.zoom > 0 ? pane.zoom : 1.0);
-    const aiColor = Color(0xFF8B5CF6);
-
-    for (final f in aiFindings) {
-      if (f.status == 'rejected' || f.box == null) continue;
-      final b = f.box!;
-      final rect = Rect.fromLTRB(
-        b.left * px.width,
-        b.top * px.height,
-        b.right * px.width,
-        b.bottom * px.height,
-      );
-
-      final paint = Paint()
-        ..color = aiColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth;
-
-      if (f.status == 'accepted') {
-        canvas.drawRect(rect, paint);
-      } else {
-        _drawDashedRect(
-          canvas,
-          rect,
-          paint,
-          6.0 / (pane.zoom > 0 ? pane.zoom : 1.0),
-          4.0 / (pane.zoom > 0 ? pane.zoom : 1.0),
+    for (final item in motion.items) {
+      final m = item.mark;
+      final b = m.finding.box!;
+      final look = motion.look(item);
+      final opacity = look.opacity;
+      if (opacity <= 0) continue;
+      Offset at(double x, double y) =>
+          pane.pointToScreen(RadPoint(x * px.width, y * px.height));
+      var rect = Rect.fromPoints(at(b.left, b.top), at(b.right, b.bottom));
+      if (look.scale != 1) {
+        rect = Rect.fromCenter(
+          center: rect.center,
+          width: rect.width * look.scale,
+          height: rect.height * look.scale,
         );
       }
+      rect = rect.inflate(look.outset);
+      final ink = m.source == RadMarkSource.ai ? RadInk.ai : RadInk.annotation;
+      // Accepting closes the gaps: the dashes grow into one line.
+      final line = radBoxLine(rect.shortestSide, look);
+      final paint = Paint()
+        ..color = opacity < 1 ? ink.withValues(alpha: opacity) : ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = line.width;
+      if (line.gap <= 0) {
+        canvas.drawRect(rect, paint);
+      } else {
+        _drawDashedRect(canvas, rect, paint, line.dash, line.gap);
+      }
+      final name = look.pick * opacity;
+      if (name > 0) {
+        if (name < 1) {
+          canvas.saveLayer(
+            null,
+            Paint()..color = Color.fromRGBO(0, 0, 0, name),
+          );
+        }
+        painter.tag(canvas, rect.bottomLeft + const Offset(0, 4), [
+          if (m.tooth.isEmpty)
+            m.text
+          else
+            '${toothLabel(m.tooth, numbering)} · ${m.text}',
+        ], ink);
+        if (name < 1) canvas.restore();
+      }
     }
-    canvas.restore();
   }
 
   void _drawDashedRect(
@@ -1172,6 +1390,8 @@ class _OverlayPainter extends CustomPainter {
     double dashWidth,
     double dashSpace,
   ) {
+    // A faded box is one path, so dashes don't darken where they meet.
+    final faded = paint.color.a < 1 ? Path() : null;
     void drawLine(Offset p1, Offset p2) {
       final dx = p2.dx - p1.dx;
       final dy = p2.dy - p1.dy;
@@ -1182,7 +1402,13 @@ class _OverlayPainter extends CustomPainter {
       while (d < distance) {
         final start = p1 + u * d;
         final end = p1 + u * math.min(d + dashWidth, distance);
-        canvas.drawLine(start, end, paint);
+        if (faded == null) {
+          canvas.drawLine(start, end, paint);
+        } else {
+          faded
+            ..moveTo(start.dx, start.dy)
+            ..lineTo(end.dx, end.dy);
+        }
         d += dashWidth + dashSpace;
       }
     }
@@ -1191,6 +1417,7 @@ class _OverlayPainter extends CustomPainter {
     drawLine(rect.topRight, rect.bottomRight);
     drawLine(rect.bottomRight, rect.bottomLeft);
     drawLine(rect.bottomLeft, rect.topLeft);
+    if (faded != null) canvas.drawPath(faded, paint);
   }
 
   @override
@@ -1200,8 +1427,11 @@ class _OverlayPainter extends CustomPainter {
       old.selectedId != selectedId ||
       old.mmPerPx != mmPerPx ||
       old.calibrating != calibrating ||
-      old.aiFindings != aiFindings ||
-      old.showAiMarks != showAiMarks ||
+      old.motion != motion ||
+      old.marks != marks ||
+      old.selectedMark != selectedMark ||
+      old.showMarks != showMarks ||
+      old.numbering != numbering ||
       old.touchPos != touchPos ||
       old.cursorOffset != cursorOffset;
 }

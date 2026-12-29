@@ -27,23 +27,27 @@ test('one implant with a known nerve gives the distance line with the right safe
   // clearance is ~0.8 mm -> 'danger' -> 'too close'
   const textDanger = planSummary(plan, null, null);
   assert.ok(textDanger.includes('Implant 1: 4.0 x 10.0 mm, lower jaw, tilt A-P 0°, L-R 0°'));
-  assert.ok(textDanger.includes('Distance to the nerve canal 0.8 mm (too close)'));
+  assert.ok(textDanger.includes('To the nerve canal 0.8 mm (too close)'));
 
-  // Length 8 mm -> clearance ~2.8 mm -> 'safe'
+  // Length 8 mm -> clearance ~2.8 mm -> keeps the gap
   const planSafe = {
     nerves: { right: nerve, left: [] },
     implants: [{ ...im, length: 8 }],
   };
   const textSafe = planSummary(planSafe, null, null);
-  assert.ok(textSafe.includes('Distance to the nerve canal 2.8 mm (safe)'));
+  assert.ok(textSafe.includes('To the nerve canal 2.8 mm (keeps the 2 mm gap)'));
+  assert.ok(!/\bsafe\b/i.test(textSafe));
 
-  // No nerve traced -> Distance to the nerve canal: not checked (no canal traced)
+  // Only the other side is traced: not checked, never a comforting far distance.
+  const other = planSummary({ nerves: { right: [], left: [[45, -20, -14], [45, 10, -14]] }, implants: [im] }, null, null);
+  assert.ok(other.includes('To the nerve canal: not checked, no canal traced near this implant'));
+
   const planNoNerve = {
     nerves: { right: [], left: [] },
     implants: [im],
   };
   const textNoNerve = planSummary(planNoNerve, null, null);
-  assert.ok(textNoNerve.includes('Distance to the nerve canal: not checked (no canal traced)'));
+  assert.ok(textNoNerve.includes('To the nerve canal: not checked, trace the canal first'));
 });
 
 test('measures format bone width and height to canal / sinus', () => {
@@ -90,4 +94,20 @@ test('two found boxes give the Found automatically line with both sizes', () => 
   // Single object singular
   const textSingle = planSummary({}, null, [{ sizeMm: [3.0, 3.0, 5.0] }]);
   assert.ok(textSingle.includes('Found automatically: 1 metal or very dense object (3.0 x 3.0 x 5.0 mm)'));
+});
+
+test('named implant and the checks from the screen appear in the summary', () => {
+  const im = { maker: 'Test maker', name: 'Test implant', top: [0, 0, 0], diameter: 4.2, length: 11, jaw: 'upper', tiltAP: 0, tiltLR: 0 };
+  const reports = [{
+    level: 'close',
+    items: [
+      { key: 'sinus', label: 'To the sinus or nose floor', mm: 0.6, level: 'close', word: 'close: keep 1 mm', why: '' },
+      { key: 'root', label: 'To the root you marked', mm: null, level: 'unknown', word: 'not checked', why: 'mark the roots beside this implant' },
+    ],
+  }];
+  const text = planSummary({ nerves: {}, implants: [im] }, null, null, reports);
+  assert.ok(text.includes('Implant 1: Test maker Test implant, 4.2 x 11.0 mm, upper jaw'));
+  assert.ok(text.includes('  To the sinus or nose floor 0.6 mm (close: keep 1 mm)'));
+  assert.ok(text.includes('  To the root you marked: not checked, mark the roots beside this implant'));
+  assert.ok(!text.includes('To the nerve canal'));
 });

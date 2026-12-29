@@ -112,6 +112,8 @@ class VoiceFormScan {
       if (w is Visibility && !w.visible) return;
       if (w is TickerMode && !w.enabled) return;
       if (_isInput(w)) {
+        // A tab that isn't chosen in an IndexedStack is still built.
+        if (!Visibility.of(e)) return;
         found.add((element: e, route: ModalRoute.of(e)));
         // A Cru field or a list tile carries its own inner input.
         if (w is! EditableText) return;

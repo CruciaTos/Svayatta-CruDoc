@@ -448,6 +448,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
   var lab = const <AdvisorFact>[];
   var accepted = const <AdvisorFact>[];
   var untreated = const <UntreatedPatient>[];
+  List<UntreatedPatient>? openWork;
   var home = const HomeFacts([], []);
   Set<String>? consents;
   Set<String>? withHistory;
@@ -509,6 +510,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
           ),
     ];
     untreated = _optional(() => ref.watch(untreatedProvider)) ?? const [];
+    openWork = _optional(() => ref.watch(openWorkProvider));
     if (ref.watch(featureOnProvider(FeatureSwitch.homeReports))) {
       home = homeFacts(records(RecKind.physioHomeReport) ?? const [], now);
     }
@@ -710,6 +712,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
       const <QueueEntry>[];
 
   return AdvisorSnapshot(
+    dentist: isDental,
     now: now,
     hours: hours,
     visits: [
@@ -742,6 +745,7 @@ final advisorSnapshotProvider = Provider<AdvisorSnapshot?>((ref) {
     pendingLabCases: lab,
     acceptedTreatments: accepted,
     untreated: untreated,
+    openWork: openWork,
     homeStopped: home.stopped,
     homePain: home.pain,
     dues: dues,

@@ -242,6 +242,25 @@ function boneWidth(val, c, dir, inBone) {
   return best === Infinity ? null : best;
 }
 
+// How far along `dir` from `s` the bone ends before the first air beyond it (mm), or
+// null when there is no bone or no air on the way. The end is the last bone, not the
+// first air, so a swollen sinus lining under the air is not counted as bone.
+export function boneEnd(val, s, dir, far, lv) {
+  const ridge = lv.soft + 0.5 * (lv.bone - lv.soft);
+  const inBone = lv.soft + 0.3 * (lv.bone - lv.soft);
+  const airLine = (lv.air + lv.soft) / 2;
+  let last = null; // air counts only beyond bone, not the mouth beside a sloping crest
+  let run = 0;
+  for (let t = 0; t <= far; t += 0.2) {
+    const x = val(add(s, mul(dir, t)));
+    if (x == null) return null; // out of the scan
+    if (x >= ridge || (last != null && x >= inBone)) last = t;
+    run = last != null && x < airLine ? run + 0.2 : 0;
+    if (run >= 1) return last + 0.2;
+  }
+  return null;
+}
+
 // Measurements along an implant (all mm):
 //   crest          world point where the axis enters the bone (null: no bone on the axis)
 //   crestOffset    how far the implant top sits above (+) or below (-) that crest
@@ -249,14 +268,13 @@ function boneWidth(val, c, dir, inBone) {
 //   widthMid       the same at the middle of the planned implant
 //   heightToNerve  from the crest along the axis to the canal's roof (lower jaw; null: no
 //                  traced canal under this site)
-//   heightToAir    from the crest along the axis to the first air (sinus or nose floor
-//                  in the upper jaw; null: none within 40 mm)
+//   heightToAir    from the crest along the axis to the end of the bone before the first
+//                  air (sinus or nose floor in the upper jaw; null: none within 40 mm)
 export function siteMeasure(voxels, geo, im, lv, nerves = []) {
   const val = sampler(voxels, geo);
   const { top, dir } = implantAxis(im);
   const ridge = lv.soft + 0.5 * (lv.bone - lv.soft);
   const inBone = lv.soft + 0.3 * (lv.bone - lv.soft);
-  const airLine = (lv.air + lv.soft) / 2;
   let crestT = null;
   for (let t = -8; t <= im.length; t += 0.2) {
     const x = val(add(top, mul(dir, t)));
@@ -267,18 +285,7 @@ export function siteMeasure(voxels, geo, im, lv, nerves = []) {
   }
   if (crestT == null) return { crest: null, crestOffset: null, widthCrest: null, widthMid: null, heightToNerve: null, heightToAir: null };
   const crest = add(top, mul(dir, crestT));
-  let heightToAir = null;
-  let airRun = 0;
-  for (let t = 0; t <= 40; t += 0.2) {
-    const x = val(add(crest, mul(dir, t)));
-    if (x != null && x < airLine) {
-      airRun += 0.2;
-      if (airRun >= 1) {
-        heightToAir = t - airRun + 0.2;
-        break;
-      }
-    } else airRun = 0;
-  }
+  const heightToAir = boneEnd(val, crest, dir, 40, lv);
   let heightToNerve = null;
   for (const pts of nerves) {
     if (!pts || pts.length < 2) continue;

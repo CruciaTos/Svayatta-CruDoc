@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/dental/albums/album_screen.dart';
 import 'package:doctor_management_app/features/files/data/file_types.dart';
 import 'package:doctor_management_app/features/patients/data/providers/session_files_provider.dart';
 import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
@@ -322,6 +324,16 @@ class _PatientFilesCardState extends ConsumerState<PatientFilesCard> {
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (showExtraActions && ref.watch(isDentalProvider)) ...[
+                    CruSquareButton(
+                      icon: FileIcons.image,
+                      semanticLabel: 'Photos by visit',
+                      tooltip: 'Photos by visit',
+                      onPressed: () =>
+                          PatientAlbumScreen.open(context, patient.id),
+                    ),
+                    if (canEdit) const SizedBox(width: CruSpace.s8),
+                  ],
                   if (canEdit)
                     CruSquareButton(
                       icon: FileIcons.upload,

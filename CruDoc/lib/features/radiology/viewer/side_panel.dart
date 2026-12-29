@@ -5,13 +5,14 @@ import 'package:path/path.dart' as p;
 
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/viewer/annotation_painter.dart';
 import 'package:doctor_management_app/features/radiology/viewer/image_render.dart';
 import 'package:doctor_management_app/features/radiology/viewer/measure.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_icons.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_pane.dart';
-import 'package:doctor_management_app/features/radiology/viewer_plus/ai/ai_panels.dart';
+import 'package:doctor_management_app/features/radiology/viewer_plus/ai/teeth_panel.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/image_filters.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -20,13 +21,16 @@ enum RadPanelTab {
   keys('Key images'),
   info('Info'),
   adjust('Adjust'),
-  ai('AI');
+  teeth('Teeth');
 
   const RadPanelTab(this.label);
   final String label;
 
   static RadPanelTab fromName(Object? name) =>
-      values.firstWhere((t) => t.name == name, orElse: () => measure);
+      // It was called AI before the dentist could mark teeth too.
+      name == 'ai'
+      ? teeth
+      : values.firstWhere((t) => t.name == name, orElse: () => measure);
 }
 
 /// What the side panel asks the viewer to do.
@@ -50,6 +54,38 @@ abstract interface class RadSidePanelHost {
   void setFilters(RadFilterSettings f);
   void toggleInvert();
   void resetAdjustments();
+
+  /// Saves a change to the study being read, after anything still waiting.
+  Future<void> changeStudy(
+    RadStudy Function(RadStudy s) change, {
+    String? audit,
+    String detail = '',
+  });
+
+  /// Shows a finding on its image; again to let go of it. [stay] keeps the
+  /// panel open where it covers the image (a phone).
+  void openMark(RadToothMark m, {bool stay = false});
+  String? get selectedMark;
+
+  /// The image the AI is reading now, if any.
+  ({String studyId, String imageId})? get aiReading;
+  void setAiReading(({String studyId, String imageId})? image);
+
+  /// A read of [image] ended. [message] is said over the picture; with
+  /// [suggestions] to check, the message can take the dentist to them.
+  void aiReadEnded(
+    ({String studyId, String imageId}) image, {
+    required String message,
+    int suggestions = 0,
+    bool failed = false,
+  });
+
+  /// What the last read of an image ended with, when the image shows nothing
+  /// for it: it failed, or found nothing new.
+  ({String text, bool failed})? aiNote(String studyId, String imageId);
+
+  /// Picks the "Mark a finding" tool.
+  void startMarking();
 }
 
 CruIconData radKindIcon(RadAnnoKind k) => switch (k) {
@@ -63,6 +99,7 @@ CruIconData radKindIcon(RadAnnoKind k) => switch (k) {
   RadAnnoKind.text => RadViewerIcons.text,
   RadAnnoKind.freehand => RadViewerIcons.pen,
   RadAnnoKind.toothLabel => RadViewerIcons.tooth,
+  RadAnnoKind.boneLevel => RadViewerIcons.boneLevel,
 };
 
 /// The collapsible right panel: measurements, key images, image info,
@@ -79,6 +116,7 @@ class RadViewerSidePanel extends StatelessWidget {
     required this.pane,
     required this.annotations,
     required this.readOnly,
+    this.viewOnly = false,
     required this.selectedId,
     required this.report,
     required this.mmPerPx,
@@ -102,6 +140,10 @@ class RadViewerSidePanel extends StatelessWidget {
   final RadPane pane;
   final List<RadAnnotation> annotations;
   final bool readOnly;
+
+  /// Read only because this person may look at clinical records but not write
+  /// them.
+  final bool viewOnly;
   final String? selectedId;
   final RadReport? report;
   final double? mmPerPx;
@@ -145,18 +187,14 @@ class RadViewerSidePanel extends StatelessWidget {
               RadPanelTab.keys => _KeysTab(panel: this),
               RadPanelTab.info => _InfoTab(panel: this),
               RadPanelTab.adjust => _AdjustTab(panel: this),
-              RadPanelTab.ai =>
+              RadPanelTab.teeth =>
                 pane.imageId.isEmpty
-                    ? const _Quiet(
-                        'Open an image to run the AI second read on it.',
-                      )
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.all(CruSpace.s12),
-                        child: RadAiSecondReadPanel(
-                          study: paneStudy,
-                          imageId: pane.imageId,
-                          pane: pane,
-                        ),
+                    ? const _Quiet('Open an image to mark findings on it.')
+                    : RadTeethPanel(
+                        host: host,
+                        study: paneStudy,
+                        pane: pane,
+                        readOnly: readOnly,
                       ),
             },
           ),
@@ -207,15 +245,6 @@ class _Tabs extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (t == RadPanelTab.ai) ...[
-                          CruIcon(
-                            CruIcons.sparkleSingle,
-                            size: 12,
-                            strokeWidth: 2,
-                            color: c.ai,
-                          ),
-                          const SizedBox(width: CruSpace.s2),
-                        ],
                         Flexible(
                           child: Text(
                             t == RadPanelTab.keys ? 'Keys' : t.label,
@@ -369,7 +398,10 @@ class _MeasureTab extends StatelessWidget {
               0,
             ),
             child: Text(
-              'An earlier study, shown for comparison. Its marks are read only.',
+              panel.viewOnly
+                  ? 'You can look at these records, but not change them.'
+                  : 'An earlier study, shown for comparison. Its marks are '
+                        'read only.',
               style: CruType.caption.tint(c.label2),
             ),
           ),

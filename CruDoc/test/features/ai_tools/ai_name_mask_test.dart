@@ -27,6 +27,15 @@ void main() {
       });
     });
 
+    test('a 2-letter name is hidden, an everyday word is not', () {
+      final m = AiNameMask()
+        ..learn('Om Do')
+        ..learn('ओम');
+      expect(m.out('do book Om for ओम'), 'do book P1 for P3');
+      expect(m.out('OM and Do'), 'P1 and P2');
+      expect(m.back('P1 is booked'), 'Om is booked');
+    });
+
     test('a tool result is masked and learns names it carries', () {
       final m = AiNameMask();
       final json =

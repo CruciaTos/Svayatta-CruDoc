@@ -217,7 +217,8 @@ RULES:
     }
     add('Doctor', extra);
 
-    var text = scrubPii(lines.join('\n'), names: names);
+    // The reply is rubrics, so nothing has to be put back.
+    var text = PiiMask(names: names).mask(lines.join('\n'));
     if (text.length > _maxCaseChars) {
       text = text.substring(0, _maxCaseChars);
     }

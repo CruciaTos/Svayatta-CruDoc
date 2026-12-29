@@ -1,6 +1,7 @@
 // Implant planning for dental scans: trace the nerve canal (click points along
-// it in the slice views) and place implants at the crosshair. The distance from
-// each implant to the canal is shown live: green >= 2 mm, amber 1-2 mm, red < 1 mm.
+// it in the slice views) and place implants at the crosshair. Each implant is checked
+// live, a lower one against the canal (green >= 2 mm, amber 1-2 mm, red < 1 mm), an upper
+// one against the sinus and nose floor (1 mm and 0.5 mm); grey = not checked.
 // Drawn in the slice views (SVG) and in the 3D view (meshes); saved in state.json.
 import { Enums } from '@cornerstonejs/core';
 import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor.js';
@@ -12,14 +13,14 @@ import { state, set, subscribe } from './state.js';
 import { h, svgEl, section, row, slider, segmented, chipRow } from './chrome.js';
 import { scanKind } from './presets3d.js';
 import { is3dHidden } from './view3d.js';
-import { smoothPath, implantAxis, clearance, safety, tubeMesh, cylinderMesh, planeDistance, NERVE_RADIUS } from './plan.js';
-import { traceCanal, siteMeasure, suggestSize } from './assist.js';
+import { smoothPath, implantAxis, tubeMesh, cylinderMesh, planeDistance, NERVE_RADIUS, SAFE_MM, SINUS_SAFE_MM } from './plan.js';
+import { traceCanal, siteMeasure, suggestSize, fitUnderSinus, implantCheck } from './assist.js';
 import { planSummary } from './summary.js';
 import { foundBoxes } from './findings.js';
 
 export const NERVE = '#F2C14E';
 export const SAFETY = { safe: '#4FB47E', close: '#E8A33D', danger: '#E8674F', unknown: '#9AA4B2' };
-const SAFETY_TEXT = { safe: 'safe', close: 'close: keep 2 mm', danger: 'too close', unknown: '' };
+const safetyText = (c) => (c.level === 'close' ? `close: keep ${c.against === 'sinus' ? SINUS_SAFE_MM : SAFE_MM} mm` : c.level === 'danger' ? 'too close' : 'safe');
 const SIDES = [['right', 'Right'], ['left', 'Left']];
 
 export const emptyPlan = () => ({ nerves: { right: [], left: [] }, side: 'right', implants: [], selected: -1, follow: true });
@@ -40,6 +41,10 @@ const levels = () => {
   const o = core.valueOffset;
   return { air: L.air - o, soft: L.soft - o, bone: L.bone - o, teeth: L.teeth - o };
 };
+// The full scan, or null while only the preview has arrived.
+const scan = () => (core.voxels && core.geo && core.meta ? { voxels: core.voxels, geo: core.geo, lv: levels() } : null);
+// One answer for every view, the panel and the summary.
+export const checkOf = (im) => implantCheck(im, nerveList(), scan());
 const undoStack = { right: [], left: [] }; // lengths before each click, so Undo removes a whole followed piece
 // Notes from the last Suggest size, shown only while that implant is unchanged.
 let suggested = { key: '', notes: [] };
@@ -139,14 +144,13 @@ function drawView(id) {
     }
   }
 
-  const nerves = nerveList();
   plan().implants.forEach((im, i) => {
     const { top, apex } = implantAxis(im);
     const r = im.diameter / 2;
     const dt = planeDistance(top, o, n);
     const da = planeDistance(apex, o, n);
     const cut = dt > 0 !== da > 0 || Math.min(Math.abs(dt), Math.abs(da)) <= r;
-    const col = SAFETY[safety(clearance(im, nerves))];
+    const col = SAFETY[checkOf(im).level];
     const a = px(top);
     const b = px(apex);
     const rp = r * pxPerMm;
@@ -203,14 +207,13 @@ function draw3d() {
   }
   actors3d = [];
   if (!isDental()) return;
-  const nerves = nerveList();
-  for (const pts of nerves) {
+  for (const pts of nerveList()) {
     if (pts.length < 2) continue;
     actors3d.push({ uid: `cbctPlan${++meshCount}`, actor: meshActor(tubeMesh(smoothPath(pts, 0.5), NERVE_RADIUS), NERVE) });
   }
   for (const im of plan().implants) {
     const { top, apex } = implantAxis(im);
-    actors3d.push({ uid: `cbctPlan${++meshCount}`, actor: meshActor(cylinderMesh(top, apex, im.diameter / 2), SAFETY[safety(clearance(im, nerves))]) });
+    actors3d.push({ uid: `cbctPlan${++meshCount}`, actor: meshActor(cylinderMesh(top, apex, im.diameter / 2), SAFETY[checkOf(im).level]) });
   }
   for (const e of actors3d) v.addActor(e);
   if (!is3dHidden()) v.render();
@@ -280,6 +283,12 @@ function buildPanel() {
     if (!m) return;
     const s = suggestSize(m, im.jaw);
     const patch = { diameter: s.diameter, length: s.length, ...(m.crest ? { top: m.crest } : {}) };
+    if (im.jaw === 'upper') {
+      // Measured along the axis so far: the floor may be lower at the implant's edge.
+      patch.length = fitUnderSinus(core.voxels, core.geo, { ...im, ...patch }, levels());
+      const { mm } = checkOf({ ...im, ...patch });
+      if (mm != null && mm < SINUS_SAFE_MM && !s.notes.some((x) => x.includes('sinus lift'))) s.notes.push('Too close to the sinus even at this length: consider a sinus lift.');
+    }
     suggested = { key: JSON.stringify({ ...im, ...patch }), notes: s.notes };
     setImplant(plan().selected, patch);
   } });
@@ -311,7 +320,7 @@ function buildPanel() {
       const m = measureOf(im);
       return m && m.crest ? m : null;
     });
-    const text = planSummary(plan(), measures, foundBoxes());
+    const text = planSummary(plan(), measures, foundBoxes(), scan());
     let ok = false;
     try {
       await navigator.clipboard.writeText(text);
@@ -368,11 +377,12 @@ function buildPanel() {
     apSlider.set(im.tiltAP);
     lrSlider.set(im.tiltLR);
     for (const x of [dia, len, ap, lr]) x.show(im);
-    const mm = clearance(im, nerveList());
-    const level = safety(mm);
+    const check = checkOf(im);
+    const sinus = check.against === 'sinus';
     implantNote.replaceChildren();
-    if (mm == null) implantNote.textContent = 'Trace the nerve canal to check the distance.';
-    else implantNote.append('To the nerve canal: ', h('b', { text: `${mm.toFixed(1)} mm`, style: `color:${SAFETY[level]}` }), ` · ${SAFETY_TEXT[level]}`);
+    if (check.mm != null) implantNote.append(sinus ? 'To the sinus / nose floor: ' : 'To the nerve canal: ', h('b', { text: `${check.mm.toFixed(1)} mm`, style: `color:${SAFETY[check.level]}` }), ` · ${safetyText(check)}`);
+    else if (!sinus) implantNote.textContent = 'Trace the nerve canal to check the distance.';
+    else implantNote.textContent = scan() ? 'Sinus / nose floor: not checked. The floor was not found here.' : 'Sinus / nose floor: not checked yet, the scan is loading.';
     siteNote.replaceChildren(...siteLines(measureOf(im), im).flatMap((t, i) => (i ? [h('br'), t] : [t])));
   };
   // The measured bone at the implant, in words.
@@ -383,7 +393,7 @@ function buildPanel() {
     const off = m.crestOffset;
     const lines = [
       `Bone width: ${f(m.widthCrest)} near the crest, ${f(m.widthMid)} at mid-implant`,
-      im.jaw === 'upper' ? `Height to the sinus / nose floor: ${f(m.heightToAir)}` : `Height to the canal roof: ${f(m.heightToNerve)}`,
+      im.jaw === 'upper' ? `Height to the sinus / nose floor: ${f(m.heightToFloor)}` : `Height to the canal roof: ${f(m.heightToNerve)}`,
       Math.abs(off) < 0.3 ? 'Top is at the crest' : `Top is ${Math.abs(off).toFixed(1)} mm ${off > 0 ? 'above' : 'below'} the crest`,
     ];
     return [...lines, ...suggestNotesFor(im)];

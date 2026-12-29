@@ -15,8 +15,8 @@ import { icon } from './icons.js';
 import { scanKind } from './presets3d.js';
 import { findArchAsync } from './arch.js';
 import { archPath, panoramicAsync, crossSection } from './panoramic.js';
-import { smoothPath, implantAxis, clearance, safety, planeDistance, NERVE_RADIUS } from './plan.js';
-import { NERVE, SAFETY, setImplant } from './planning.js';
+import { smoothPath, implantAxis, planeDistance, NERVE_RADIUS } from './plan.js';
+import { NERVE, SAFETY, checkOf, setImplant } from './planning.js';
 
 const SLABS = [5, 10, 20, 30]; // how deep into the jaw the panoramic picture can look (mm)
 let thickness = 10; // chosen slab for this session (the picture may still show the previous one while it rebuilds)
@@ -349,7 +349,7 @@ function drawPlan() {
   plan.implants.forEach((im, i) => {
     const { top, apex } = implantAxis(im);
     const r = im.diameter / 2;
-    const col = SAFETY[safety(clearance(im, nerves))];
+    const col = SAFETY[checkOf(im).level];
     const style = (cut) => ({ fill: col, 'fill-opacity': cut ? 0.3 : 0.08, stroke: col, 'stroke-opacity': cut ? 1 : 0.45, 'stroke-width': i === plan.selected ? 2.25 : 1.25, 'vector-effect': 'non-scaling-stroke' });
     const body = (g, a, b, rp, cut) => {
       const dx = b[0] - a[0];

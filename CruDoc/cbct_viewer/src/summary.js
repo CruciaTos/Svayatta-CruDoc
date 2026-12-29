@@ -1,6 +1,7 @@
-import { clearance, safety } from './plan.js';
+import { implantCheck } from './assist.js';
 
-export function planSummary(plan, measures, found) {
+// `scan` ({ voxels, geo, lv }, or null) is what the upper implants are checked on.
+export function planSummary(plan, measures, found, scan = null) {
   const lines = ['Implant plan'];
 
   // Nerve canal line
@@ -30,18 +31,14 @@ export function planSummary(plan, measures, found) {
 
     lines.push(`Implant ${num}: ${diam} x ${len} mm, ${jaw}, tilt A-P ${tiltAP}°, L-R ${tiltLR}°`);
 
-    // Distance to nerve canal
-    if (validNerves.length === 0) {
-      lines.push('  Distance to the nerve canal: not checked (no canal traced)');
+    // Distance to the nerve canal (lower jaw) or to the sinus and nose floor (upper)
+    const check = implantCheck(im, validNerves, scan);
+    const what = check.against === 'sinus' ? 'sinus / nose floor' : 'nerve canal';
+    if (check.mm == null) {
+      lines.push(`  Distance to the ${what}: not checked (${check.against === 'sinus' ? 'floor not found' : 'no canal traced'})`);
     } else {
-      const dist = clearance(im, validNerves);
-      if (dist == null) {
-        lines.push('  Distance to the nerve canal: not checked (no canal traced)');
-      } else {
-        const s = safety(dist);
-        const safetyWord = s === 'danger' ? 'too close' : s === 'close' ? 'close' : 'safe';
-        lines.push(`  Distance to the nerve canal ${dist.toFixed(1)} mm (${safetyWord})`);
-      }
+      const safetyWord = check.level === 'danger' ? 'too close' : check.level;
+      lines.push(`  Distance to the ${what} ${check.mm.toFixed(1)} mm (${safetyWord})`);
     }
 
     // Bone width / height measurements if available
@@ -52,7 +49,7 @@ export function planSummary(plan, measures, found) {
       const isUpper = im.jaw === 'upper';
       const hRoof = isUpper ? 'height to the sinus floor' : 'height to the canal roof';
       const hVal = isUpper
-        ? (m.heightToAir != null ? m.heightToAir.toFixed(1) : '–')
+        ? (m.heightToFloor != null ? m.heightToFloor.toFixed(1) : '–')
         : (m.heightToNerve != null ? m.heightToNerve.toFixed(1) : '–');
 
       lines.push(`  Bone width ${wc} mm near the crest, ${wm} mm at mid; ${hRoof} ${hVal} mm`);

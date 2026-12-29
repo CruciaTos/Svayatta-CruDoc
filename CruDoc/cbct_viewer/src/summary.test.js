@@ -53,7 +53,7 @@ test('measures format bone width and height to canal / sinus', () => {
     widthCrest: 6.8,
     widthMid: 7.1,
     heightToNerve: 12.0,
-    heightToAir: null,
+    heightToFloor: null,
   };
   const planLower = {
     nerves: { right: nerve, left: [] },
@@ -69,7 +69,7 @@ test('measures format bone width and height to canal / sinus', () => {
     widthCrest: 5.5,
     widthMid: 6.2,
     heightToNerve: null,
-    heightToAir: 9.3,
+    heightToFloor: 9.3,
   };
   const textUpper = planSummary({ nerves: {}, implants: [imUpper] }, [measureUpper], null);
   assert.ok(
@@ -90,4 +90,20 @@ test('two found boxes give the Found automatically line with both sizes', () => 
   // Single object singular
   const textSingle = planSummary({}, null, [{ sizeMm: [3.0, 3.0, 5.0] }]);
   assert.ok(textSingle.includes('Found automatically: 1 metal or very dense object (3.0 x 3.0 x 5.0 mm)'));
+});
+
+test('an upper implant is reported against the sinus, never against the lower nerve', () => {
+  const nerve = [[-20, 0, -40], [20, 0, -40]];
+  const im = { top: [10, 10, 5], diameter: 4, length: 10, jaw: 'upper', tiltAP: 0, tiltLR: 0 };
+  const plan = { nerves: { right: nerve, left: [] }, implants: [im] };
+  const line = (scan) => planSummary(plan, null, null, scan).split('\n').find((l) => l.includes('Distance'));
+  assert.equal(line(null), '  Distance to the sinus / nose floor: not checked (floor not found)');
+
+  // Bone from z = 5 to 18 mm across the whole scan, air below and above it.
+  const n = 40;
+  const geo = { dims: [n, n, n + 20], spacing: [0.5, 0.5, 0.5], origin: [0, 0, 0], direction: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+  const voxels = new Int16Array(n * n * (n + 20));
+  voxels.forEach((_, i) => (voxels[i] = Math.floor(i / (n * n)) >= 10 && Math.floor(i / (n * n)) <= 36 ? 1400 : -600));
+  const lv = { air: -600, soft: 180, bone: 1100 };
+  assert.match(line({ voxels, geo, lv }), /^  Distance to the sinus \/ nose floor (2\.[89]|3\.[0-4]) mm \(safe\)$/);
 });

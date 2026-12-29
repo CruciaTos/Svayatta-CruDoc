@@ -37,7 +37,7 @@ Next without AI (most need the arch from Antigravity's Part B):
 - Surface 3D (`surface.js`, `mesher.js`): any voxel mask can become a mesh in ~0.2 s in a
   worker. Per-tooth meshes later reuse this.
 - Implant plan (`plan.js`, `planning.js`): the dentist traces the nerve canal by clicking,
-  places implants at the crosshair, sees the distance to the canal live (green >= 2 mm,
+  places implants at the crosshair, sees the distance to the canal live, or to the sinus / nose floor for an upper implant (green >= 1 mm, amber 0.5-1 mm; grey "not checked" when the floor is not found) (canal: green >= 2 mm,
   amber 1-2, red < 1). Saved in `state.json` as `plan`.
 - Panoramic view: arch curve + panoramic + cross-section functions are Antigravity's Part B
   (`arch.js`, `panoramic.js`); Claude adds the view to the UI afterwards.

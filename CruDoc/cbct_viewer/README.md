@@ -20,6 +20,8 @@ npm test          # runs node --test over "src/*.test.js" and "src/mesh/*.test.j
 npm run smoke     # run the Playwright smoke test against the built assets
 npm run mesh      # browser check of the scan viewer (STL, PLY and OBJ)
 npm run plan      # browser check of the implant plan, automatic help and Copy summary
+npm run phantom-sinus # generate a sample scan that also has an upper jaw and a sinus
+npm run sinus     # browser check of the sinus / nose floor warning for upper implants
 npm run pano      # browser check of the panoramic view and cross-sections
 node tests/look.mjs # benchmark 3D looks render time
 npm run shot -- 0 # capture a screenshot of the viewer
@@ -35,7 +37,7 @@ Or, from the project root: `powershell -File tool\build_cbct_viewer.ps1` (runs `
 ## Module Map (`cbct_viewer/src/`)
 
 - `arch.js`: Dental arch detection and least-squares curve fitting from tooth-band voxel counts (fit on centred, scaled coordinates; `findArch` runs all at once, `findArchAsync` in slices).
-- `assist.js`: Automatic measurements without AI: canal auto-follow, bone crest/width/height site measurements, implant sizing, dense object detection.
+- `assist.js`: Automatic measurements without AI: canal auto-follow, bone crest/width/height site measurements, implant sizing, dense object detection. `implantCheck` is the one answer every view uses for an implant's colour: a lower implant against the nerve canal, an upper one against the sinus / nose floor (`sinusClearance`), and "not checked" when the floor cannot be found.
 - `chrome.js`: All the HTML: top bar, viewport frames, right panel, status bar, help sheet. Reads and writes the store only; engine and overlays fill the frames.
 - `core.js`: Shared engine-side singleton plus the geometry helpers every module needs. Written by engine.js; read by overlays, 3D, session.
 - `core.test.js`: Unit tests for geometry helpers, coordinate conversions, bounding box corners, and voxel lookups.

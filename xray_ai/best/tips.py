@@ -7,7 +7,8 @@ Hanoi Medical University (Do, Le and others 2024, CC BY 4.0, doi.org/10.17632/kx
 a lesion, boxed where two of three dentists agreed. PanoraDent (see other.py) gives X-rays from other
 hospitals, most without one: without those the finder would learn that every mouth has a lesion.
 Only the original pictures are used, never the ready-made turned and flipped copies: a copy of a
-training picture among the test pictures would make the score a lie."""
+training picture among the test pictures would make the score a lie. About 60 X-rays are in the set
+twice; those stay on one side of the split."""
 import argparse, collections, json, pathlib, xml.etree.ElementTree as ET
 
 import numpy as np
@@ -22,13 +23,21 @@ LESION, UNCLEAR = 7, 6  # PanoraDent's "Periapical Lesion" and "Periapical Abnor
 ALARMS = (0.1, 0.2, 0.5, 1.0)  # false alarms an X-ray that are looked at
 
 
+FRAME = (0.025, 0.04, 0.025, 0.05)  # Hanoi's machines draw a white frame: the finder must not learn "frame, so a lesion"
+
+
+def inside(w, h):
+    """[left, top, right, bottom] of a Hanoi picture without its frame, in pixels."""
+    return [round(w * FRAME[0]), round(h * FRAME[1]), round(w * (1 - FRAME[2])), round(h * (1 - FRAME[3]))]
+
+
 def look(im):
     """The picture as 256 yes or no answers: each spot brighter than the one to its right?"""
-    a = np.asarray(im.convert("L").resize((17, 16), Image.BILINEAR), int)
+    a = np.asarray(im.convert("L").crop(inside(*im.size)).resize((17, 16), Image.BILINEAR), int)
     return (a[:, 1:] > a[:, :-1]).ravel()
 
 
-def families(looks, same=10):
+def families(looks, same=20):
     """A number for each picture; pictures that look alike share one, so they stay on one side of the split."""
     a, at = np.array(looks, np.int32), list(range(len(looks)))
 
@@ -125,11 +134,19 @@ def make(a):
     for s, rows in parts.items():
         (a.to / "images" / s).mkdir(parents=True)
         images, notes = [], []
+        framed = {f for f, _ in home}
         for i, (f, b) in enumerate(rows):
             name = f"{i:05d}{f.suffix.lower()}"
-            (a.to / "images" / s / name).symlink_to(f.resolve())
             with Image.open(f) as im:
                 w, h = im.size
+                if f in framed:
+                    x, y, right, low = inside(w, h)
+                    im.convert("L").crop((x, y, right, low)).save(a.to / "images" / s / name, **({} if name.endswith("png") else {"quality": 97}))
+                    w, h = right - x, low - y
+                    b = [[max(0, c[0] - x), max(0, c[1] - y), min(w, c[2] - x), min(h, c[3] - y)] for c in b]
+                    b = [c for c in b if c[2] - c[0] >= 3 and c[3] - c[1] >= 3]
+                else:
+                    (a.to / "images" / s / name).symlink_to(f.resolve())
             images.append(dict(id=i, file_name=name, width=w, height=h))
             notes += [dict(id=len(notes) + n, image_id=i, category_id=0, iscrowd=0, bbox=[x0, y0, x1 - x0, y1 - y0], area=(x1 - x0) * (y1 - y0))
                       for n, (x0, y0, x1, y1) in enumerate(b)]

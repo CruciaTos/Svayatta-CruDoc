@@ -540,6 +540,24 @@ extension CruDentalColors on CruColors {
   Color get caries =>
       isEvening ? const Color(0xFFE08A1E) : const Color(0xFF9A4A08);
 
+  /// What was found, by kind: a tooth's number and fill on the chart, and the
+  /// legend. Chosen to stay apart for colour-blind readers too, from each
+  /// other and from the green of finished work.
+  Color get findingDecay =>
+      isEvening ? const Color(0xFFB77610) : const Color(0xFF723311);
+
+  /// Root canal problems (infection at the root tip, a root canal under way).
+  Color get findingRootCanal =>
+      isEvening ? const Color(0xFF7AE4F2) : const Color(0xFF2B9CAE);
+
+  /// Gum and bone problems.
+  Color get findingGum =>
+      isEvening ? const Color(0xFFED68AE) : const Color(0xFFA11D6C);
+
+  /// The dashes around an impacted tooth. The enamel under them is light in
+  /// both themes, so they stay dark.
+  Color get impactedOutline => CruColors.day.label2;
+
   /// Gums.
   Color get gum =>
       isEvening ? const Color(0xFFB9707A) : const Color(0xFFE7A3AB);

@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/dental/data/models/tooth_chart_en
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/cached_paint.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_anatomy.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_art.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
@@ -323,7 +324,8 @@ class _Layout {
     double deepest(List<String> r) =>
         r.map((n) => ToothSpec.of(n).bl).reduce(math.max);
 
-    final numberH = full ? 26.0 : 20.0;
+    // The number, and room for the dots of a tooth with several findings.
+    final numberH = full ? 32.0 : 20.0;
     final perioH = perio && full ? 18.0 : 0.0;
     final bite = full ? 24.0 : 12.0;
     const between = 10.0;
@@ -771,21 +773,33 @@ class _OverlayPainter extends CustomPainter {
     final v = data.of(s.number);
     final isSel = s.number == selected;
     final y = s.upper ? layout.numberTop : layout.numberBottom;
+    final full = layout.rows == ChartRows.full;
+    final groups = v.groups(layer);
+    final group = groups.firstOrNull;
+    // Open problems get a badge in their colour; finished work only a green
+    // number, so it stays quieter.
+    final badge = !isSel && group != null && group != FindingGroup.treated;
     final Color fg;
     if (isSel) {
       fg = c.onAccent;
+    } else if (badge) {
+      fg = group.onColor(c);
     } else if (layer == ChartLayer.plan) {
       fg = v.isPlanned ? c.accentText : c.label3;
     } else {
       fg = switch (v.state) {
-        ToothState.needsCare => c.amberText,
+        // On the perio and endo layers other problems step back.
+        ToothState.needsCare =>
+          layer == ChartLayer.perio || layer == ChartLayer.endo
+              ? c.label2
+              : c.amberText,
         ToothState.treated => c.greenText,
         ToothState.missing || ToothState.notErupted => c.label3,
         ToothState.healthy => c.label2,
       };
     }
     final style =
-        (layout.rows == ChartRows.full ? CruType.caption : CruType.micro)
+        (full ? CruType.caption : CruType.micro)
             .w600
             .tabular
             .tint(fg);
@@ -796,8 +810,23 @@ class _OverlayPainter extends CustomPainter {
     final center = Offset(s.cx, y);
     // Narrow front teeth: shrink the number to its tooth's width so
     // neighbours don't run together.
-    final room = s.spec.md * layout.k + 0.35 * layout.k - 2;
+    final slotW = s.spec.md * layout.k + 0.35 * layout.k;
+    final room = badge ? slotW - 6 : slotW - 2;
     final fit = isSel || tp.width <= room ? 1.0 : room / tp.width;
+    final badgeW = math.min(tp.width + 12, slotW);
+    if (badge) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: center,
+            width: badgeW,
+            height: tp.height + (full ? 4 : 2),
+          ),
+          const Radius.circular(CruRadius.full),
+        ),
+        Paint()..color = group.color(c),
+      );
+    }
     if (fit < 1) {
       canvas.save();
       canvas.translate(center.dx, center.dy);
@@ -828,10 +857,23 @@ class _OverlayPainter extends CustomPainter {
     }
     tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
     if (fit < 1) canvas.restore();
+    // What else was found on the same tooth: dots between number and tooth.
+    if (full && groups.length > 1) {
+      findingDots(
+        canvas,
+        center + Offset(0, (s.upper ? 1 : -1) * (tp.height / 2 + 5)),
+        groups.sublist(1),
+        c,
+      );
+    }
     // A dot marks planned work (when the plan isn't on show).
     if (!isSel && !layer.showsPlan && v.isPlanned) {
       canvas.drawCircle(
-        center + Offset(tp.width / 2 + 5, -tp.height / 2 + 3),
+        // Clear of the badge's rounded corner.
+        center +
+            (badge
+                ? Offset(badgeW / 2 + 2, -tp.height / 2 - 1)
+                : Offset(tp.width / 2 + 5, -tp.height / 2 + 3)),
         2.5,
         Paint()..color = c.accent,
       );

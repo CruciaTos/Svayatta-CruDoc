@@ -20,6 +20,7 @@ import 'package:doctor_management_app/features/dashboard/presentation/dashboard_
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/treatment_plan_line_item_model.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/charting_exam_dock.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/charting_records.dart';
@@ -1507,7 +1508,11 @@ class _ToothRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            ToothBadge(tooth: tooth.number, state: tooth.state),
+            ToothBadge(
+              tooth: tooth.number,
+              state: tooth.state,
+              group: tooth.group(),
+            ),
             const SizedBox(width: CruSpace.s12),
             Expanded(
               child: Column(

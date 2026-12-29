@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_anatomy.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_art.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_2d.dart';
@@ -779,6 +780,7 @@ class _ArchesPainter extends CustomPainter {
     final base = c.enamel;
     final lineColor = c.label3;
     final texts = <(_ArchSlot, Color, Color)>[];
+    final others = <(_ArchSlot, List<FindingGroup>)>[];
 
     // Soft contact shadows first, so a neighbour's never lies over a tooth.
     final shadow = c.toothShadow.withValues(alpha: c.isEvening ? 0.6 : 0.22);
@@ -793,7 +795,8 @@ class _ArchesPainter extends CustomPainter {
     }
 
     for (final slot in layout.slots) {
-      final look = data.of(slot.number).look(layer);
+      final visual = data.of(slot.number);
+      final look = visual.look(layer);
       if (look.missing) {
         // Dashed outline only: no fill; its number stays, faded.
         dashPath(
@@ -817,12 +820,13 @@ class _ArchesPainter extends CustomPainter {
       var groove = lineColor.withValues(alpha: 0.8);
       var dashed = false;
       Color? found;
-      if (look.decay.isNotEmpty) {
-        found = c.caries;
+      final groups = visual.groups(layer);
+      if (groups.isNotEmpty) {
+        found = groups.first == FindingGroup.treated
+            ? c.restoration
+            : groups.first.color(c);
         edge = _darker(found, 0.62);
-      } else if (look.filled.isNotEmpty || look.capped || look.rootCanal) {
-        found = c.restoration;
-        edge = _darker(found, 0.62);
+        if (groups.length > 1) others.add((slot, groups.sublist(1)));
       } else if (look.planned.isNotEmpty) {
         found = c.accentTint;
         edge = c.accent;
@@ -926,6 +930,17 @@ class _ArchesPainter extends CustomPainter {
         text,
         slot.label,
         b.copyWith(fontSize: slot.fontSize, fontWeight: weight, color: color),
+      );
+    }
+
+    // What else was found on the same tooth: dots under its number.
+    for (final (slot, groups) in others) {
+      findingDots(
+        canvas,
+        slot.label + Offset(0, slot.fontSize * 0.95),
+        groups,
+        c,
+        ring: c.surface,
       );
     }
   }

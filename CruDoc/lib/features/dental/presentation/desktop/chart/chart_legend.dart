@@ -3,16 +3,20 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_art.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// A mark on the chart, as the legend shows it.
 enum ChartMark {
-  decay('Decay'),
+  decay('Decay or broken'),
+  canalProblem('Root canal problem'),
+  gumProblem('Gum or bone problem'),
+  impacted('Impacted'),
   filling('Filling'),
   crown('Crown or bridge'),
-  canal('Root canal'),
+  canal('Root canal done'),
   implant('Implant'),
   missing('Missing'),
   planned('Planned'),
@@ -32,6 +36,9 @@ enum ChartMark {
   static List<ChartMark> of(ChartLayer layer) => switch (layer) {
     ChartLayer.dental => const [
       decay,
+      canalProblem,
+      gumProblem,
+      impacted,
       filling,
       crown,
       canal,
@@ -40,10 +47,19 @@ enum ChartMark {
       planned,
     ],
     ChartLayer.plan => const [planned, extraction],
-    ChartLayer.perio => const [gum, pocket, bleeding],
-    ChartLayer.endo => const [pulp, obturated, inProgress, lesion],
+    ChartLayer.perio => const [gumProblem, gum, pocket, bleeding],
+    ChartLayer.endo => const [
+      canalProblem,
+      pulp,
+      obturated,
+      inProgress,
+      lesion,
+    ],
     ChartLayer.all => const [
       decay,
+      canalProblem,
+      gumProblem,
+      impacted,
       filling,
       crown,
       planned,
@@ -53,9 +69,23 @@ enum ChartMark {
     ],
   };
 
+  /// The kind of finding this mark stands for: its colour on the chart.
+  FindingGroup? get group => switch (this) {
+    decay => FindingGroup.decay,
+    canalProblem => FindingGroup.rootCanal,
+    gumProblem => FindingGroup.gum,
+    impacted => FindingGroup.impacted,
+    _ => null,
+  };
+
   /// Whether this mark appears on [data]'s teeth.
   bool appearsIn(ToothChartData data) => switch (this) {
-    ChartMark.decay => data.teeth.any((t) => t.decay),
+    ChartMark.decay ||
+    ChartMark.canalProblem ||
+    ChartMark.gumProblem ||
+    ChartMark.impacted => data.teeth.any(
+        (t) => t.groups(ChartLayer.all).contains(group),
+      ),
     ChartMark.filling => data.teeth.any((t) => t.filled),
     ChartMark.crown => data.teeth.any(
         (t) =>
@@ -152,22 +182,11 @@ class _Swatch extends CustomPainter {
       const Radius.circular(4),
     );
     switch (mark) {
-      case ChartMark.decay:
-        canvas.drawCircle(
-          center,
-          6,
-          Paint()
-            ..shader = ui.Gradient.radial(
-              center,
-              6,
-              [
-                c.caries,
-                c.amber.withValues(alpha: 0.4),
-                c.amber.withValues(alpha: 0),
-              ],
-              const [0, 0.6, 1],
-            ),
-        );
+      case ChartMark.decay ||
+          ChartMark.canalProblem ||
+          ChartMark.gumProblem ||
+          ChartMark.impacted:
+        canvas.drawCircle(center, 5, Paint()..color = mark.group!.color(c));
       case ChartMark.filling:
         canvas.drawRRect(tile, Paint()..color = c.restoration);
         canvas.drawRRect(tile, stroke(c.greenText, 1));

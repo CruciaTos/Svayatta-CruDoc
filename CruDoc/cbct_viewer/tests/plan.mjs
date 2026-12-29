@@ -73,13 +73,14 @@ await page.waitForTimeout(300);
 await clickButton('Add at crosshair');
 await page.waitForTimeout(400);
 const first = await note();
-check('implant added with a distance', /To the nerve canal: -?\d/.test(first), first);
+check('an upper implant is not measured against the lower nerve', /Sinus \/ nose floor: not checked|To the sinus/.test(first) && !/To the nerve canal/.test(first), first);
 await page.screenshot({ path: path.join(out, 'plan-full.png') });
 
 // Lower jaw (apex down, toward the nerve), then lengthen to 16 mm: the distance must shrink.
 await clickButton('Lower jaw');
 await page.waitForTimeout(200);
 const first2 = await note();
+check('a lower implant shows its distance to the nerve', /To the nerve canal: -?\d/.test(first2), first2);
 await page.evaluate(() => {
   const row = [...document.querySelectorAll('.panel .prow')].find((r) => r.querySelector('label') && r.querySelector('label').textContent === 'Length');
   const input = row.querySelector('input.range');

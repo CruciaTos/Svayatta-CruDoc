@@ -81,6 +81,38 @@ void main() {
     expect((m.tooth, m.finding.kind), ('36', RadAiKind.boneLoss));
   });
 
+  test('the worst bone loss for staging: newest X-ray of each tooth', () {
+    RadStudy on(DateTime at, List<RadAnnotation> marks, {bool photo = false}) =>
+        RadStudy.fromJson({
+          'id': '$at',
+          'modality': photo ? 'photo' : 'iopa',
+          'studyDate': at.millisecondsSinceEpoch,
+          'annotations': {
+            'i': [for (final m in marks) m.toJson()],
+          },
+        });
+    final first = DateTime(2026, 1, 5), last = DateTime(2026, 6, 5);
+    final studies = [
+      // 36 was 60% once; what counts is the newer film.
+      on(first, [level(60), level(25, tooth: '46')]),
+      on(last, [
+        level(32),
+        level(20),
+        level(90, tooth: ''),
+        level(80, tooth: '75'),
+      ]),
+      on(DateTime(2026, 7), [level(95, tooth: '11')], photo: true),
+    ];
+    expect(radWorstBoneLoss(studies), (pct: 32, tooth: '36', date: last));
+    // Out since: the next worst.
+    expect(radWorstBoneLoss(studies, without: {'36'}), (
+      pct: 25,
+      tooth: '46',
+      date: first,
+    ));
+    expect(radWorstBoneLoss(const []), isNull);
+  });
+
   test('a second reading keeps what the dentist accepted', () {
     Rect at(double x) => Rect.fromLTWH(x, 0.2, 0.05, 0.1);
     RadAiFinding caries(String id, String tooth, double x) =>

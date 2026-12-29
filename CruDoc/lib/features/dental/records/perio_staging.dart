@@ -7,6 +7,7 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/denta
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/perio_chart_screen.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 const _interdentalSites = [0, 2, 3, 5];
@@ -337,9 +338,9 @@ int? ageFromPatient(Patient p) => p.age;
 
 // ------------------------------------------------------------------ UI panel
 
-/// Two columns: the inputs a single exam can't supply (bone loss, age,
-/// smoking, diabetes, complexity) on the left, the computed result —
-/// editable, with every rule that fired — on the right.
+/// Two columns, one under the other when narrow: the inputs a single exam
+/// can't supply (bone loss, age, smoking, diabetes, complexity) on the left,
+/// the computed result — editable, with every rule that fired — on the right.
 class PerioStagingPanel extends StatefulWidget {
   const PerioStagingPanel({
     super.key,
@@ -347,11 +348,15 @@ class PerioStagingPanel extends StatefulWidget {
     required this.patient,
     required this.onSave,
     this.existing,
+    this.measured,
   });
 
   final DentalRecord exam;
   final DentalRecord? existing;
   final Patient patient;
+
+  /// The worst bone loss measured on this patient's X-rays, if any.
+  final ({int pct, String tooth, DateTime date})? measured;
   final Future<void> Function(DentalRecord) onSave;
 
   @override
@@ -385,9 +390,19 @@ class _PerioStagingPanelState extends State<PerioStagingPanel> {
 
     _inputs.age ??= ageFromPatient(widget.patient);
     _notes.text = ex?.str('notes') ?? '';
-    _writeControllers();
 
     _auto = computePerioDx(exam: widget.exam, inputs: _inputs);
+    // A new staging starts with what was measured. What was saved is never
+    // changed, and only periodontitis has a stage.
+    final measured = widget.measured;
+    if (ex == null &&
+        measured != null &&
+        measured.pct >= kBoneLossFrom * 100 &&
+        _auto.diagnosis == 'periodontitis') {
+      _inputs.boneLossPct = measured.pct;
+      _auto = computePerioDx(exam: widget.exam, inputs: _inputs);
+    }
+    _writeControllers();
 
     if (ex != null && ex.data['overridden'] == true) {
       _diagnosis = ex.str('diagnosis').isEmpty
@@ -494,19 +509,45 @@ class _PerioStagingPanelState extends State<PerioStagingPanel> {
   Widget build(BuildContext context) {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 980),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: SingleChildScrollView(child: _inputsColumn(context))),
-          const SizedBox(width: CruSpace.s20),
-          Expanded(child: SingleChildScrollView(child: _resultColumn(context))),
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth < 600) {
+            return SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _inputsColumn(context),
+                  const SizedBox(height: CruSpace.s24),
+                  _resultColumn(context),
+                ],
+              ),
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(child: _inputsColumn(context)),
+              ),
+              const SizedBox(width: CruSpace.s20),
+              Expanded(
+                child: SingleChildScrollView(child: _resultColumn(context)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
+  void _useMeasured(int pct) {
+    _boneLoss.text = '$pct';
+    _recompute();
+  }
+
   Widget _inputsColumn(BuildContext context) {
     final c = context.cru;
+    final measured = widget.measured;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -517,8 +558,24 @@ class _PerioStagingPanelState extends State<PerioStagingPanel> {
           optional: true,
           controller: _boneLoss,
           keyboardType: TextInputType.number,
+          tabular: true,
+          help: measured == null
+              ? null
+              : 'Measured on X-ray: ${measured.pct}%, tooth ${measured.tooth}, '
+                    '${DentalFormat.date(measured.date)}',
           onChanged: (_) => _recompute(),
         ),
+        if (measured != null && _inputs.boneLossPct != measured.pct) ...[
+          const SizedBox(height: CruSpace.s8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: CruCapsuleButton(
+              label: 'Use ${measured.pct}%',
+              semanticLabel: 'Use the measured bone loss, ${measured.pct}%',
+              onPressed: () => _useMeasured(measured.pct),
+            ),
+          ),
+        ],
         const SizedBox(height: CruSpace.s8),
         CruTextField(
           label: 'Teeth lost to periodontitis',
@@ -671,15 +728,16 @@ class _PerioStagingPanelState extends State<PerioStagingPanel> {
           ],
         ),
         const SizedBox(height: CruSpace.s16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: CruSpace.s8,
+          runSpacing: CruSpace.s8,
           children: [
             CruButton(
               label: 'Cancel',
               kind: CruButtonKind.secondary,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-            const SizedBox(width: CruSpace.s8),
             CruButton(label: 'Save diagnosis', onPressed: _save),
           ],
         ),

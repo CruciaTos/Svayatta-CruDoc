@@ -77,7 +77,11 @@ extension _RadViewerActions on _RadViewerScreenState {
     if (t != RadTool.calibrate) _lastTool[group] = t;
     _set(() {
       _tool = t;
-      if (t != RadTool.select) _deskGroup = group;
+      if (t != RadTool.select) {
+        _deskGroup = group;
+        // On a phone the panel covers the image it is drawn on.
+        _phonePanel = false;
+      }
     });
     _rememberState();
   }
@@ -496,9 +500,11 @@ extension _RadViewerActions on _RadViewerScreenState {
   }
 
   /// Picks [t], or goes back to Move when [t] is already the tool: tapping
-  /// a highlighted tool switches it off.
-  void _toggleTool(RadTool t) =>
-      _setTool(_tool == t && t != RadTool.select ? RadTool.select : t);
+  /// a highlighted tool switches it off. Not while a phone's panel covers the
+  /// image: then it brings the image back.
+  void _toggleTool(RadTool t) => _setTool(
+    _tool == t && t != RadTool.select && !_phonePanel ? RadTool.select : t,
+  );
 
   // ───────────────────────────── Actions ─────────────────────────────
 

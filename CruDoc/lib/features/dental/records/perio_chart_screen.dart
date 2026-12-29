@@ -348,6 +348,13 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
           exam: r,
           existing: existing,
           patient: widget.patient,
+          measured: radWorstBoneLoss(
+            _studies,
+            without: {
+              for (final t in _teeth.entries)
+                if (t.value.missing) t.key,
+            },
+          ),
           onSave: (dx) async {
             await saveDentalRecord(ref, dx);
             ref.invalidate(patientRecordsProvider(dxKey));
@@ -976,10 +983,11 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
   Widget build(BuildContext context) {
     final c = context.cru;
     _phone = !usesDesktopLayout(context);
-    _xrayBone = radBoneLevels([
+    _studies = [
       for (final s in ref.watch(radStudiesProvider).value ?? <RadStudy>[])
         if (s.patientId.isNotEmpty && s.patientId == widget.patient.id) s,
-    ]);
+    ];
+    _xrayBone = radBoneLevels(_studies);
     final exams = ref.watch(patientRecordsProvider(_key)).value;
     if (_record == null &&
         exams != null &&
@@ -1284,6 +1292,9 @@ class _PerioChartScreenState extends ConsumerState<PerioChartScreen> {
 
   double get _cellW => _phone ? 26.0 : 22.0;
   double get _labelW => _phone ? 76.0 : 92.0;
+
+  /// The patient's X-rays.
+  List<RadStudy> _studies = const [];
 
   /// Bone level by tooth as last measured on the patient's X-rays. Only shown:
   /// it is not probing depth, recession or attachment loss, and is never part

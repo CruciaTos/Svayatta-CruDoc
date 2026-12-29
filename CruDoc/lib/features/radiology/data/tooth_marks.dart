@@ -751,6 +751,38 @@ Map<String, ({DateTime date, List<double> mm})> radBoneLevels(
   return out;
 }
 
+/// The most bone loss measured on [studies], in % of the root, for staging gum
+/// disease: each tooth on the newest X-ray that has it, and of those the worst.
+/// No scale is needed. Milk teeth and the teeth [without] are left out.
+({int pct, String tooth, DateTime date})? radWorstBoneLoss(
+  Iterable<RadStudy> studies, {
+  Set<String> without = const {},
+}) {
+  ({int pct, String tooth, DateTime date})? worst;
+  final seen = <String>{...without};
+  for (final s in studies.toList()..sort((a, b) => _taken(b, a))) {
+    if (s.modality == RadModality.photo) continue;
+    final here = <String>{};
+    for (final a in s.annotations.values.expand((list) => list)) {
+      if (a.kind != RadAnnoKind.boneLevel ||
+          !DentalChart.isValid(a.text) ||
+          DentalChart.isPrimary(a.text) ||
+          seen.contains(a.text)) {
+        continue;
+      }
+      final level = RadMeasure.boneLevel(a.points);
+      if (level == null) continue;
+      here.add(a.text);
+      final pct = (level.part * 100).round();
+      if (worst == null || pct > worst.pct) {
+        worst = (pct: pct, tooth: a.text, date: s.studyDate);
+      }
+    }
+    seen.addAll(here);
+  }
+  return worst;
+}
+
 /// [box] (parts of the image) with room around it, at least a fifth of the
 /// image's short side, kept inside the image. For a close-up picture.
 Rect radCloseUp(Rect box, Size image) {

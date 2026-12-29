@@ -502,7 +502,10 @@ extension _RadViewerBars on _RadViewerScreenState {
             {RadTool.select, RadTool.pan, RadTool.zoom}.contains(_tool),
         onTap: () {
           _setTool(RadTool.select);
-          _set(() => _phoneGroup = null);
+          _set(() {
+            _phoneGroup = null;
+            _phonePanel = false;
+          });
         },
       ),
       RadPhoneBarItem(

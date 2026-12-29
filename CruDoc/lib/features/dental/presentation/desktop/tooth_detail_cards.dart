@@ -37,6 +37,7 @@ class _Header extends StatelessWidget {
     required this.numbering,
     required this.patientName,
     required this.state,
+    required this.group,
     required this.facts,
   });
 
@@ -44,6 +45,7 @@ class _Header extends StatelessWidget {
   final ToothNumbering numbering;
   final String patientName;
   final ToothState state;
+  final FindingGroup? group;
   final List<(String, String)> facts;
 
   @override
@@ -102,7 +104,7 @@ class _Header extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    ToothBadge(tooth: tooth, state: state),
+                    ToothBadge(tooth: tooth, state: state, group: group),
                     const SizedBox(width: CruSpace.s12),
                     Expanded(child: title),
                     close,
@@ -119,7 +121,7 @@ class _Header extends StatelessWidget {
           }
           return Row(
             children: [
-              ToothBadge(tooth: tooth, state: state),
+              ToothBadge(tooth: tooth, state: state, group: group),
               const SizedBox(width: CruSpace.s14),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 320),

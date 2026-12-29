@@ -17,6 +17,7 @@ import 'package:doctor_management_app/features/dental/data/models/treatment_plan
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/cached_paint.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/chart/finding_group.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_anatomy.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -25,6 +26,7 @@ import 'package:doctor_management_app/features/dental/presentation/desktop/chart
 import 'package:doctor_management_app/features/dental/presentation/providers/chart_session_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_dialogs.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/dental/presentation/desktop/tooth_detail_screen.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
@@ -283,7 +285,6 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final chart = ref.watch(patientToothChartProvider(p.id));
-    final entries = chart.value ?? const <ToothChartEntryModel>[];
     final plan =
         ref.watch(patientTreatmentPlanProvider(p.id)).value ??
         const <TreatmentPlanLineItemModel>[];
@@ -312,7 +313,9 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
     final session = watchChartSession(ref, p.id);
     final visible = timeline.visibleAt(session);
     final latest = timeline.latestAt(session);
-    final data = ToothChartData.from(entries, plan, latest: latest);
+    // The same chart the tooth was opened from, gum exam and root canals
+    // included, so its colours match.
+    final data = watchPatientChart(ref, p.id);
     if (_draftFor != _tooth && chart.hasValue) _load(latest[_tooth]);
 
     final spec = ToothSpec.of(_tooth);
@@ -322,6 +325,7 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
     final perio = exam == null ? null : _perioOf(exam, _tooth);
     final endo = _newest(endoRecords.where((r) => r.str('tooth') == _tooth));
     final entry = latest[_tooth];
+    final found = entry == null ? 'Healthy' : DentalChart.findingText(entry);
 
     final history = <(DateTime, String, String?, Widget?, VoidCallback?)>[
       for (final e in visible)
@@ -358,10 +362,13 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
       numbering: numbering,
       patientName: p.fullName,
       state: onChart.state,
+      group: onChart.group(),
       facts: [
         (
           'On the chart',
-          entry == null ? 'Healthy' : DentalChart.findingText(entry),
+          found == 'Healthy' && onChart.openRecords.isNotEmpty
+              ? onChart.openRecords.join(' · ')
+              : [found, ...onChart.openRecords].join(' · '),
         ),
         ('Recorded', entry == null ? '—' : DentalFormat.date(entry.recordedAt)),
         ('Planned', onChart.isPlanned ? onChart.planned.join(', ') : 'Nothing'),

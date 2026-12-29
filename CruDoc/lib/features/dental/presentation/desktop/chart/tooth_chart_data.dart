@@ -118,6 +118,9 @@ class EndoState {
   ].join(' · ');
 }
 
+/// A pocket this deep (mm) is a gum problem.
+const int gumPocketMm = 4;
+
 /// Everything the charts need to draw one tooth.
 class ToothVisual {
   const ToothVisual({
@@ -175,6 +178,26 @@ class ToothVisual {
       !perio!.missing &&
       (perio!.pd.any((d) => d != null) || perio!.rec.any((r) => r != null));
 
+  /// The deepest pocket in the latest perio exam, in mm.
+  int? get deepestPocket {
+    if (!charted) return null;
+    final depths = perio!.pd.whereType<int>();
+    return depths.isEmpty ? null : depths.reduce((a, b) => a > b ? a : b);
+  }
+
+  /// A pocket deep enough to be a gum problem.
+  bool get deepPocket => (deepestPocket ?? 0) >= gumPocketMm;
+
+  /// A root canal started and not yet filled.
+  bool get endoOpen => endo != null && !endo!.obturated;
+
+  /// Problems known from the endo and perio records. The teeth are coloured
+  /// for these too, so the words name them.
+  List<String> get openRecords => [
+    if (!missing && endoOpen) 'Root canal in progress',
+    if (!missing && deepPocket) 'Pocket $deepestPocket mm',
+  ];
+
   /// "Decay", "Crown", "Root canal"; null for a healthy tooth.
   String? callout(ChartMode mode) {
     if (mode == ChartMode.plan) {
@@ -194,10 +217,7 @@ class ToothVisual {
       case ChartLayer.perio:
         final p = perio;
         if (!charted || p == null) return null;
-        final depths = p.pd.whereType<int>();
-        final deepest = depths.isEmpty
-            ? null
-            : depths.reduce((a, b) => a > b ? a : b);
+        final deepest = deepestPocket;
         final bleeding = p.bop.where((b) => b).length;
         return [
           if (deepest != null) 'Deepest pocket $deepest mm',
@@ -214,6 +234,7 @@ class ToothVisual {
             : ' · ${surfaces.map(DentalChart.surfaceLetter).join(', ')}';
         final parts = [
           if (found != null) '$found$s',
+          ...openRecords,
           if (layer == ChartLayer.all && isPlanned)
             'Planned: ${planned.join(', ')}',
         ];

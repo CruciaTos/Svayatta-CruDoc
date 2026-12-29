@@ -145,9 +145,9 @@ def train(a):
         **(dict(device=a.device) if a.device else {}))
 
 
-def boxes_of(d, size):
+def boxes_of(d, size, kinds=len(KINDS)):
     """One picture's answer as unit boxes. RF-DETR has one more slot, for "nothing": drop it."""
-    keep = d.class_id < len(KINDS)
+    keep = d.class_id < kinds
     return (d.xyxy[keep] / np.tile(size, 2)).clip(0, 1).astype(np.float32), d.confidence[keep], d.class_id[keep]
 
 
@@ -166,7 +166,7 @@ def predict(a):
                     ims.append(im.transpose(Image.FLIP_LEFT_RIGHT) if tag else im)
                 got = model.predict(ims, threshold=0.01, include_source_image=False)
                 for d in got if isinstance(got, list) else [got]:
-                    b, p, c = boxes_of(d, a.size)
+                    b, p, c = boxes_of(d, a.size, len(MORE if a.more else KINDS))
                     out.append((mirrored(b) if tag else b, p, c))
             save(pathlib.Path(a.to) / f"{a.name}{tag}_{split}.npz", out)
         print(f"{a.name} {split}: {len(rows)} pictures read", flush=True)
@@ -186,7 +186,7 @@ def main():
     p.add_argument("--speed", type=float, default=1.0, help="of learning: lower to finish off --start")
     p.add_argument("--splits", nargs="+", default=["val", "test"])
     p.add_argument("--few", type=int, default=0, help="rehearsal: only so many pictures")
-    p.add_argument("--more", action="store_true", help="make: MOPG-7 alone, for finishing off a model taught with both sets")
+    p.add_argument("--more", action="store_true", help="make: MOPG-7 alone, for finishing off a model taught with both sets; predict: keep its second heads")
     p.add_argument("--blank", action="store_true", help="rehearsal: no downloaded weights")
     p.add_argument("--thrifty", action="store_true", help="less memory, slower")
     a = p.parse_args()

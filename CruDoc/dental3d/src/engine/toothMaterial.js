@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SHADES } from '../data/treatments.js';
+import { MID_SITE, depthColour } from './colourViews.js';
 
 const CEMENTUM = '#DDCEB2';
 const INCISAL_GREY = '#B4C0CC';
@@ -31,6 +32,9 @@ export function createToothMaterial(toothPart, { vertexColors = true } = {}) {
     uDeep: { value: 0.5 }, // how far tartar goes down the root, mm
     uWear: { value: 0 },
     uChip: { value: 0 },
+    // gum depth view: one colour for each of the six sites, on the root (w = 0: not measured)
+    uDepth: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uDepthOn: { value: 0 },
   };
 
   const mat = new THREE.MeshPhysicalMaterial({
@@ -85,6 +89,7 @@ uniform float uCrownH; uniform float uAnterior; uniform vec4 uTint;
 uniform float uMd; uniform float uBl; uniform float uMesialSign;
 uniform vec4 uSurfFill[5]; uniform float uSurfCaries[5]; uniform float uSurfMetal[5];
 uniform vec3 uNeck; uniform float uPrep; uniform float uStain; uniform float uCalculus; uniform float uDeep; uniform float uWear; uniform float uChip;
+uniform vec4 uDepth[6]; uniform float uDepthOn;
 float gRootW;
 float gFillMetal;
 float gDecay;
@@ -181,6 +186,15 @@ void calcSurfaceWeights(in vec3 pos, in float signM, in float md, in float bl, i
       if (gFillMetal > 0.0) {
         roughnessFactor = mix(roughnessFactor, 0.45, gFillMetal);
       }`)
+      // put on after the lights and tone mapping, so the root reads as the colour in the key
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+      if (uDepthOn > 0.0) {
+        float sm = vLocalPos.x * uMesialSign / uMd, sf = vLocalPos.z / uBl; // the same rule as siteAt
+        int site = (sf >= 0.0 ? 0 : 3) + (abs(sm) <= abs(sf) * ${MID_SITE} ? 1 : sm > 0.0 ? 0 : 2);
+        vec4 deep = uDepth[site];
+        float face = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, deep.rgb * (0.86 + 0.14 * face), deep.a * gRootW);
+      }`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
       material.clearcoat *= 1.0 - gDecay; material.specularColor *= 1.0 - 0.8 * gDecay; // decay is dull and soft`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
@@ -188,7 +202,7 @@ void calcSurfaceWeights(in vec3 pos, in float signM, in float md, in float bl, i
         metalnessFactor = mix(metalnessFactor, 0.85, gFillMetal);
       }`);
   };
-  mat.customProgramCacheKey = () => 'tooth-enamel-v13';
+  mat.customProgramCacheKey = () => 'tooth-enamel-v14';
   return mat;
 }
 
@@ -222,6 +236,19 @@ export function updateToothMaterial(mat, t, profile) {
       }
     }
   }
+}
+
+// pd: the six probing depths in mm (null = not measured), or nothing to take the colours off.
+export function setDepth(mat, pd) {
+  const u = mat.userData.u;
+  let on = 0;
+  u.uDepth.value.forEach((v, i) => {
+    if (pd?.[i] == null) return v.set(0, 0, 0, 0);
+    const n = parseInt(depthColour(pd[i]).slice(1), 16); // as written: it goes on after the colour conversion
+    v.set((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1);
+    on = 1;
+  });
+  u.uDepthOn.value = on;
 }
 
 export function setTint(mat, hex, amount) {

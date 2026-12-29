@@ -214,7 +214,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
   display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none;
   color: var(--text); font-family: var(--font-mono); font-size: var(--fs-mono);
 }
-.scale .bar { display: block; height: 5px; border: 1px solid var(--text); border-top: 0; }
+/* Its width is a measurement: nothing from the top bar's .bar may add to it. */
+.scale .bar { display: block; box-sizing: border-box; padding: 0; background: none; height: 5px; border: 1px solid var(--text); border-top: 0; }
 
 .sb { position: absolute; z-index: 4; top: 0; bottom: 0; right: 8px; width: 12px; cursor: pointer; touch-action: none; }
 .sb .track { position: absolute; left: 5px; top: 48px; bottom: 48px; width: 2px; background: var(--track); }
@@ -360,10 +361,31 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
 .msg.error { color: var(--text); }
 
 /* Implant plan (planning.js) */
-.pnote { margin: 6px 0 10px; color: var(--text2); font-size: 12px; line-height: 1.45; }
+.pnote { margin: 6px 0 10px; color: var(--text2); font-size: 12px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .pnote b { font-weight: 600; }
 .psec .chips + .pnote, .psec .chips + .prow { margin-top: 8px; }
 .plan-implant { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.plan-implant .prow, .plan-implant .seg { margin-top: 0; }
+
+.plan-implant .chips + .pnote, .plan-implant .pnote { margin: 0; }
+.check { display: flex; gap: 6px; align-items: baseline; }
+.check + .check { margin-top: 4px; }
+.check i { width: 6px; height: 6px; flex: none; border-radius: 50%; transform: translateY(-1px); }
+.libpick, .field {
+  width: 100%; height: 28px; box-sizing: border-box; padding: 0 8px; min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--radius-small); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-chip);
+}
+.libsizes { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: start; color: var(--text2); font-variant-numeric: tabular-nums; }
+.libsizes label { line-height: 28px; }
+.mylist { margin-top: 12px; }
+.mylist summary { cursor: pointer; color: var(--text2); font-size: var(--fs-ui); }
+.mylist .field { margin-top: 8px; }
+.mylist .chips { margin-top: 8px; }
+.libsaved .prow { justify-content: space-between; }
+.libsaved .prow span { min-width: 0; overflow-wrap: anywhere; }
+.libsaved .chip { flex: none; }
+.awlegend { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text2); font-family: var(--font-mono); font-size: var(--fs-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.awlegend i { flex: 1; height: 4px; border-radius: 2px; }
 
 /* 3D mouth: tooth marks */
 /* in view while marking, wherever the panel is scrolled: it says what to click next */
@@ -374,4 +396,157 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
 .teethstrip .chip.done.on { background: var(--accent-fill); }
 .teethstrip .chip.gone { text-decoration: line-through; opacity: 0.55; }
 .chip:disabled { opacity: 0.45; cursor: default; }
-.pnote.bad { color: #F2B45A; }
+.psec h3.psub { margin: 16px 0 8px; }
+.partshead { justify-content: space-between; }
+.partshead label { width: auto; }
+.partshead + .chips { margin-top: 8px; }
+.pnote.bad { color: var(--warn); }
+
+/* Bite and jaw width (biteui.js) */
+.bitename { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text2); font: inherit; font-size: var(--fs-ui); text-align: left; }
+.bitename.placed { color: var(--text); cursor: pointer; }
+.bitename small { display: block; color: var(--text3); font-size: 11px; line-height: 1.35; }
+.bitelist + .chips { margin-top: 12px; }
+.biteresults { margin-top: 12px; padding-top: 2px; border-top: 1px solid var(--line); }
+.biteval { max-width: 50%; text-align: right; color: var(--text); font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
+.biteval.none { color: var(--text3); }
+.biteval.bad { color: var(--warn); }
+
+/* 3D scan AI: split into parts (parts.js) */
+.pnote.ai { color: var(--ai); white-space: pre-line; }
+.aibtn {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 32px;
+  border: 0; border-radius: var(--radius-chip); background: var(--ai-tint);
+  color: var(--ai); font-size: var(--fs-chip); font-weight: var(--fw-title);
+  transition: filter var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+.aibtn:hover:enabled { filter: brightness(1.25); }
+.aibtn:disabled { opacity: 0.55; cursor: default; }
+.aibtn[hidden], .aiwork[hidden] { display: none; }
+.aiwork { animation: aiin var(--dur) var(--ease); }
+.ailine { display: flex; justify-content: space-between; font-size: var(--fs-chip); font-variant-numeric: tabular-nums; }
+.aibar { height: 2px; margin-top: 8px; border-radius: 1px; background: var(--track); overflow: hidden; }
+.aibar i { display: block; height: 100%; background: var(--ai); transform-origin: left; transition: transform var(--dur) var(--ease); }
+/* No real number to show: a short piece travels, and only while the work runs. */
+.aiwork.busy .aibar i { width: 40%; transition: none; animation: aislide 1.2s var(--ease) infinite; }
+@keyframes aiin { from { opacity: 0; } }
+@keyframes aislide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+html.reduced .aiwork, html.reduced .aiwork.busy .aibar i { animation: none; }
+
+/* Mouth scan join (joinui.js) */
+.scanbox {
+  position: relative;
+  height: 196px;
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--3d-bg);
+  overflow: hidden;
+}
+.scanbox.big {
+  position: fixed;
+  right: 284px;
+  top: 56px;
+  width: min(440px, calc(100vw - 304px));
+  height: min(360px, calc(100vh - 104px));
+  margin: 0;
+  z-index: 9;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+@media (max-width: 1099px) {
+  .scanbox.big {
+    position: relative;
+    right: auto;
+    top: auto;
+    width: auto;
+    height: 290px;
+    margin: 10px 0;
+    z-index: auto;
+    box-shadow: none;
+  }
+}
+.scanstage { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
+.scanstage canvas { display: block; }
+.scanov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.scanbar {
+  position: absolute; left: 6px; right: 6px; bottom: 6px; z-index: 3;
+  display: flex; align-items: center; gap: 4px; pointer-events: none;
+}
+.scanbar .spacer { flex: 1; }
+.scanbtn {
+  pointer-events: auto;
+  height: 24px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-small);
+  background: var(--pill-bg); color: var(--text2);
+  font-size: var(--fs-mono);
+}
+.scanbtn:hover { color: var(--text); }
+.joinpairs { margin-top: 8px; }
+.joinpairs .chip { gap: 5px; font-variant-numeric: tabular-nums; }
+.jdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.joinview { margin-top: 10px; }
+
+/* Ortho pictures (orthoui.js) */
+.ortho-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.ortho-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ortho-frame {
+  position: relative; aspect-ratio: 1; border: 1px solid var(--line);
+  border-radius: var(--radius-small); background: var(--mpr-bg); overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.ortho-cv { width: 100%; height: 100%; object-fit: contain; display: block; }
+.ortho-guides { position: absolute; inset: 0; pointer-events: none; }
+.ortho-h, .ortho-v { position: absolute; background: rgba(77, 142, 247, 0.35); }
+.ortho-h { left: 0; right: 0; top: 50%; height: 1px; }
+.ortho-v { top: 0; bottom: 0; left: 50%; width: 1px; }
+.ortho-lt {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  color: var(--text2); font-size: 9.5px; font-weight: 600; text-shadow: var(--orient-shadow);
+}
+.ortho-lt.l { left: 4px; }
+.ortho-lt.r { right: 4px; }
+.ortho-lbl { font-size: var(--fs-mono); color: var(--text2); text-align: center; }
+
+/* Jaw joints / TMJ side-by-side (tmjui.js) */
+.tmj-view {
+  position: absolute; inset: 0; z-index: 6; display: none; flex-direction: column;
+  background: var(--bg); min-width: 0; min-height: 0;
+}
+.tmj-view.open { display: flex; }
+.tmj-bar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: var(--chrome); border-bottom: 1px solid var(--line); flex: none;
+}
+.tmj-title { font-size: var(--fs-title); font-weight: var(--fw-title); color: var(--text); }
+.tmj-cols {
+  flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr;
+  gap: 1px; background: var(--line); overflow: auto;
+}
+.tmj-col {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--mpr-bg); padding: 10px; gap: 8px;
+}
+.tmj-colhead { font-size: var(--fs-vp-label); font-weight: var(--fw-vp-label); letter-spacing: var(--ls-vp-label); text-transform: uppercase; color: var(--text2); }
+.tmj-empty { margin: auto; max-width: 240px; text-align: center; color: var(--text2); font-size: var(--fs-hint); line-height: 1.5; }
+.tmj-slices { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1fr; gap: 8px; }
+.tmj-cell {
+  position: relative; min-height: 0; background: #000; border: 1px solid var(--line);
+  border-radius: var(--radius-small); overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
+.tmj-cv { width: 100%; height: 100%; object-fit: contain; display: block; }
+.tmj-tag {
+  position: absolute; top: 8px; left: 8px; z-index: 2;
+  display: flex; align-items: center; gap: 6px; padding: 3px 8px;
+  border-radius: var(--radius-small); background: var(--pill-bg);
+  color: var(--text); font-size: var(--fs-vp-label); font-weight: var(--fw-vp-label);
+}
+.tmj-tag small { color: var(--text2); font-weight: 500; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.tmj-lt { position: absolute; color: var(--text); font-size: var(--fs-orient); font-weight: var(--fw-orient); text-shadow: var(--orient-shadow); pointer-events: none; }
+.tmj-lt.t { top: 8px; left: 50%; transform: translateX(-50%); }
+.tmj-lt.b { bottom: 8px; left: 50%; transform: translateX(-50%); }
+.tmj-lt.l { left: 8px; top: 50%; transform: translateY(-50%); }
+.tmj-lt.r { right: 8px; top: 50%; transform: translateY(-50%); }
+.tmj-cell .scale { right: 10px; bottom: 8px; }
+@media (max-width: 640px) {
+  .tmj-cols { grid-template-columns: 1fr; }
+}

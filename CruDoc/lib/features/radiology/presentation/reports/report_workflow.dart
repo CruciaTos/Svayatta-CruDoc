@@ -44,10 +44,21 @@ class _SignDialogState extends ConsumerState<_SignDialog> {
   void initState() {
     super.initState();
     _settings = ref.read(radSettingsProvider).value ?? const RadSettings();
-    final me = ref.read(doctorIdentityProvider).fullName ?? '';
-    _name = TextEditingController(
-      text: _settings.signatureName.isNotEmpty ? _settings.signatureName : me,
-    );
+    // The saved name is one for the whole clinic: a doctor signing sees their
+    // own, unless the saved one is theirs written longer ("..., MDS").
+    final identity = ref.read(doctorIdentityProvider);
+    final me = (identity.fullName ?? '').trim();
+    final saved = _settings.signatureName;
+    String bare(String s) => s
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^\s*dr\b\.?'), '')
+        .trim();
+    final useMine =
+        saved.isEmpty ||
+        (identity.isDoctor &&
+            bare(me).isNotEmpty &&
+            !bare(saved).contains(bare(me)));
+    _name = TextEditingController(text: useMine ? me : saved);
     _qualification = TextEditingController(text: _settings.qualification);
     _regNo = TextEditingController(text: _settings.regNo);
   }

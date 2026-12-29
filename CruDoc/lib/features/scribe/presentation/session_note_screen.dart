@@ -7,13 +7,18 @@ import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/services/ai_consent_prompt.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart'
     show confirmDental;
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
 import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
 import 'package:doctor_management_app/features/scribe/data/repo/consultation_note_repository.dart';
+import 'package:doctor_management_app/features/scribe/data/visit_template_store.dart';
+import 'package:doctor_management_app/features/scribe/domain/visit_templates.dart';
+import 'package:doctor_management_app/features/scribe/presentation/patient_letter_screen.dart';
 import 'package:doctor_management_app/features/scribe/presentation/widgets/session_scan_card.dart';
+import 'package:doctor_management_app/features/scribe/services/scribe_rewrite_service.dart';
 import 'package:doctor_management_app/features/settings/data/appearance_provider.dart';
 import 'package:doctor_management_app/features/therapy/domain/heard_flags.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/heard_flags_card.dart';
@@ -59,6 +64,7 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
   /// Non-null while editing.
   _NoteEdit? _edit;
   bool _saving = false;
+  bool _layingOut = false;
 
   @override
   void dispose() {
@@ -67,6 +73,75 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
   }
 
   void _startEditing() => setState(() => _edit = _NoteEdit(_note));
+
+  /// Moves the note's lines under a visit type's headings and opens the
+  /// result for editing: nothing is saved until the clinician saves it.
+  Future<void> _layOut() async {
+    final templates = ref.read(visitTemplatesProvider);
+    VisitTemplate? picked;
+    await showCruActions(
+      context,
+      title: 'Type of visit',
+      actions: [
+        for (final t in templates)
+          CruAction(label: t.name, onTap: () => picked = t),
+      ],
+    );
+    final template = picked;
+    if (template == null || !mounted || _saving || _layingOut) return;
+    final before = editableNotesOf(_note);
+    final p = widget.patient;
+    if (p != null) {
+      await askAiConsentOnce(context);
+      if (!mounted) return;
+    }
+    // Not [_saving]: nothing is being saved, so Back and Edit still work.
+    setState(() => _layingOut = true);
+    String after;
+    String? why;
+    if (p == null) {
+      // With no record there is no name to take out, so nothing is sent.
+      after = layOutNote(before, template);
+      why = 'Laid out on this device, as the patient record is not here.';
+    } else {
+      try {
+        after = await ref
+            .read(scribeRewriteServiceProvider)
+            .layOut(
+              before,
+              template,
+              patientNames: [p.fullName],
+              patientContacts: [
+                p.phone,
+                p.email,
+                if (p.address.trim().isNotEmpty) p.address,
+              ],
+            );
+      } on AiKeptOnDevice {
+        after = layOutNote(before, template);
+        why = 'Laid out on this device, so no name is sent to AI.';
+      } catch (e) {
+        // AI off or offline: lines move where the headings already match.
+        debugPrint('[SessionNote] laid out on the device: $e');
+        after = layOutNote(before, template);
+      }
+    }
+    if (!mounted) return;
+    // Editing started meanwhile: what is being typed stays.
+    final use = _edit == null;
+    setState(() {
+      _layingOut = false;
+      if (use) _edit = _NoteEdit(_note)..notes.text = after;
+    });
+    if (use && why != null) _say(why);
+  }
+
+  void _openLetter() => Navigator.of(context, rootNavigator: true).push(
+    CruPageRoute<void>(
+      builder: (_) =>
+          PatientLetterScreen(note: _note, patient: widget.patient!),
+    ),
+  );
 
   void _stopEditing() {
     final edit = _edit;
@@ -298,6 +373,21 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
                               ScreeningBanner(patient: p),
                           ],
                           SessionNoteBody(note: _note),
+                          if (canEdit &&
+                              editableNotesOf(_note).isNotEmpty) ...[
+                            const SizedBox(height: CruSpace.s12),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: CruCapsuleButton(
+                                label: _layingOut
+                                    ? 'Laying out…'
+                                    : 'Lay out by visit type',
+                                onPressed: _saving || _layingOut
+                                    ? null
+                                    : _layOut,
+                              ),
+                            ),
+                          ],
                           if (_note.scanFileIds.isNotEmpty) ...[
                             const SizedBox(height: CruSpace.s16),
                             SessionScanCard(
@@ -328,7 +418,7 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
                     )
                   else if (draft && canEdit)
                     _ReviewBar(
-                      saving: _saving,
+                      saving: _saving || _layingOut,
                       onEdit: _startEditing,
                       onConfirm: _confirm,
                       onDiscard: _discard,
@@ -350,12 +440,34 @@ class _SessionNoteScreenState extends ConsumerState<SessionNoteScreen> {
                         CruSpace.s16,
                         CruSpace.s16,
                       ),
-                      child: CruButton(
-                        label: 'Edit note',
-                        icon: CruIcons.pen,
-                        large: true,
-                        expand: true,
-                        onPressed: _startEditing,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: CruButton(
+                              label: 'Edit note',
+                              icon: CruIcons.pen,
+                              kind: widget.patient == null
+                                  ? CruButtonKind.primary
+                                  : CruButtonKind.inset,
+                              large: true,
+                              expand: true,
+                              onPressed: _saving ? null : _startEditing,
+                            ),
+                          ),
+                          if (widget.patient != null) ...[
+                            const SizedBox(width: CruSpace.s12),
+                            Expanded(
+                              child: CruButton(
+                                label: 'Letter to patient',
+                                large: true,
+                                expand: true,
+                                onPressed: _saving || _layingOut
+                                    ? null
+                                    : _openLetter,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                 ],

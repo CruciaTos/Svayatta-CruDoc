@@ -259,13 +259,16 @@ class CephGeometry {
   }
 
   /// The profile faces left when Nasion is left of Sella (or Orbitale
-  /// left of Porion, or Menton left of Gonion).
+  /// left of Porion, Menton left of Gonion, ANS left of PNS, or incisor
+  /// tips left of molar occlusion).
   static bool _facesLeft(Map<String, Offset> p) {
     for (final (back, front) in const [
       ('S', 'N'),
       ('Po', 'Or'),
       ('Go', 'Me'),
       ('PNS', 'ANS'),
+      ('Mo', 'U1T'),
+      ('Mo', 'L1T'),
     ]) {
       final a = p[back], b = p[front];
       if (a != null && b != null) return b.dx < a.dx;
@@ -423,6 +426,64 @@ double? _wits(CephGeometry g) {
   final ab = g['A'] - g['B'];
   return g.mm((ab.dx * dir.dx + ab.dy * dir.dy) / len);
 }
+
+// Cephalometric overjet & overbite from the incisor tips relative to the
+// occlusal plane (Mo to incisal midpoint):
+// - Overjet: horizontal overlap parallel to the occlusal plane (positive when
+//   U1T is anterior to L1T; negative in a reverse bite / anterior crossbite).
+// - Overbite: vertical overlap perpendicular to the occlusal plane (positive
+//   when U1T extends inferior to L1T; negative in an anterior open bite).
+// Sources: Proffit WR, Fields HW, Larson BE, Sarver DM, "Contemporary
+// Orthodontics", 6th ed., Elsevier, 2019 (Ch. 6); Jacobson A, "Radiographic
+// Cephalometry: From Basics to 3-D Imaging", Quintessence, 2006.
+// Shown as number only (without an unverified fixed adult mean ± SD norm).
+Offset? _occlusalUnit(CephGeometry g) {
+  final dir = g.incisal - g['Mo'];
+  final len = dir.distance;
+  if (len == 0) return null;
+  return dir / len;
+}
+
+double? _overjet(CephGeometry g) {
+  final u = _occlusalUnit(g);
+  if (u == null) return null;
+  return g.mm(_dot(g['U1T'] - g['L1T'], u));
+}
+
+double? _overbite(CephGeometry g) {
+  final u = _occlusalUnit(g);
+  if (u == null) return null;
+  // Clockwise 90° from anterior unit vector points inferiorly (+y in face frame).
+  final down = Offset(-u.dy, u.dx);
+  return g.mm(_dot(g['U1T'] - g['L1T'], down));
+}
+
+const cephBiteAnalysis = CephAnalysis(
+  key: 'bite',
+  name: 'Bite',
+  detail: 'Overjet and overbite from the incisor tips along the occlusal plane',
+  measures: [
+    CephMeasure(
+      key: 'Overjet',
+      name: 'Overjet',
+      detail: 'Upper to lower incisor tip along occlusal plane (− = reverse bite)',
+      unit: CephUnit.mm,
+      needs: ['U1T', 'L1T', 'Mo'],
+      compute: _overjet,
+    ),
+    CephMeasure(
+      key: 'Overbite',
+      name: 'Overbite',
+      detail: 'Vertical incisor overlap perpendicular to occlusal plane (− = open bite)',
+      unit: CephUnit.mm,
+      needs: ['U1T', 'L1T', 'Mo'],
+      compute: _overbite,
+    ),
+  ],
+);
+
+List<CephValue> cephBiteValues(Map<String, Offset> points, double? mmPerPx) =>
+    cephValues(cephBiteAnalysis, points, mmPerPx);
 
 const _fh = ['Po', 'Or'];
 const _mp = ['Go', 'Me'];

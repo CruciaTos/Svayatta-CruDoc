@@ -273,9 +273,13 @@ JSON SCHEMA STRUCTURE:
     }
     if (!await AiConsent.granted) throw const AiConsentRequired();
 
-    // Names, phone numbers and e-mails never go up with the transcript.
-    transcript = scrubPii(transcript, names: maskNames);
-    final prompt = 'TRANSCRIPT TO PARSE:\n"""\n$transcript\n"""';
+    // Names, phone numbers and e-mails never go up with the transcript; they
+    // are put back in the reply here.
+    final mask = PiiMask(names: maskNames);
+    transcript = mask.mask(transcript);
+    final prompt =
+        '${mask.removedAny ? '${PiiMask.rule}\n\n' : ''}'
+        'TRANSCRIPT TO PARSE:\n"""\n$transcript\n"""';
 
     String rawJsonResponse = '';
 
@@ -384,7 +388,7 @@ JSON SCHEMA STRUCTURE:
     }
 
     return parseCaseSheetProposal(
-      rawJsonResponse,
+      mask.restore(rawJsonResponse),
       existingSheet: existingSheet,
     );
   }

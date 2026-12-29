@@ -73,7 +73,7 @@ await page.waitForTimeout(300);
 await clickButton('Add at crosshair');
 await page.waitForTimeout(400);
 const first = await note();
-check('an upper implant is not measured against the lower nerve', /Sinus \/ nose floor: not checked|To the sinus/.test(first) && !/To the nerve canal/.test(first), first);
+check('an upper implant is not measured against the lower nerve', /To the sinus or nose floor/.test(first) && !/To the nerve canal/.test(first), first);
 await page.screenshot({ path: path.join(out, 'plan-full.png') });
 
 // Lower jaw (apex down, toward the nerve), then lengthen to 16 mm: the distance must shrink.

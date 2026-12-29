@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_2d.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/chart/tooth_chart_data.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/radiology/ai/rad_ai.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/presentation/reports/report_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -18,13 +21,37 @@ const _quickFindings = [
   'Root canal treated',
   'Restored',
   'Crown',
+  'Bridge',
   'Implant',
   'Impacted',
+  'Fractured tooth',
   'Retained root',
   'Root resorption',
   'Bone loss',
+  'Calculus',
+  'Overhanging filling',
+  'Short root filling',
   'Missing',
 ];
+
+/// How the chart draws tooth [n] from the words written for it: a crown looks
+/// like a crown, a missing tooth is missing.
+ToothVisual _visual(String n, String text) {
+  final kinds = RadAiKind.inText(text);
+  ToothCondition? condition;
+  ToothTreatment? treatment;
+  for (final k in kinds) {
+    final c = radChartFor(k);
+    condition ??= c.condition;
+    treatment ??= c.treatment;
+  }
+  return ToothVisual(
+    number: n,
+    state: radStateOfText(text),
+    condition: condition,
+    treatment: treatment,
+  );
+}
 
 /// FDI order: quadrant, then tooth.
 int _fdiOrder(String a, String b) =>
@@ -65,6 +92,17 @@ class _RadToothFindingsState extends ConsumerState<RadToothFindings> {
   final _finding = TextEditingController();
   final _focus = FocusNode();
 
+  /// The report changed under the open box (an X-ray included or taken out):
+  /// show the new words, so the next keystroke doesn't write the old ones.
+  @override
+  void didUpdateWidget(RadToothFindings old) {
+    super.didUpdateWidget(old);
+    final n = _selected;
+    if (n == null) return;
+    final text = widget.findings[n] ?? '';
+    if (text != _finding.text.trim()) _finding.text = text;
+  }
+
   @override
   void dispose() {
     _finding.dispose();
@@ -104,7 +142,7 @@ class _RadToothFindingsState extends ConsumerState<RadToothFindings> {
     final numbers = widget.findings.keys.toList()..sort(_fdiOrder);
     final data = ToothChartData({
       for (final n in numbers)
-        n: ToothVisual(number: n, state: ToothState.needsCare),
+        n: _visual(n, widget.findings[n] ?? ''),
     });
     final sel = _selected;
     return Column(

@@ -1,7 +1,7 @@
-import { implantCheck } from './assist.js';
+import { checkText, implantReport } from './checks.js';
+import { implantName } from './library.js';
 
-// `scan` ({ voxels, geo, lv }, or null) is what the upper implants are checked on.
-export function planSummary(plan, measures, found, scan = null) {
+export function planSummary(plan, measures, found, reports) {
   const lines = ['Implant plan'];
 
   // Nerve canal line
@@ -19,7 +19,7 @@ export function planSummary(plan, measures, found, scan = null) {
 
   // Implants
   const implants = plan?.implants || [];
-  const validNerves = [rightPts, leftPts].filter((n) => n && n.length >= 2);
+  const own = reports || implants.map((_, i) => implantReport({ implants, nerves: [rightPts, leftPts] }, i));
 
   implants.forEach((im, idx) => {
     const num = idx + 1;
@@ -29,17 +29,11 @@ export function planSummary(plan, measures, found, scan = null) {
     const tiltAP = im.tiltAP != null ? Math.round(im.tiltAP) : 0;
     const tiltLR = im.tiltLR != null ? Math.round(im.tiltLR) : 0;
 
-    lines.push(`Implant ${num}: ${diam} x ${len} mm, ${jaw}, tilt A-P ${tiltAP}°, L-R ${tiltLR}°`);
+    const name = implantName(im);
+    lines.push(`Implant ${num}: ${name ? `${name}, ` : ''}${diam} x ${len} mm, ${jaw}, tilt A-P ${tiltAP}°, L-R ${tiltLR}°`);
 
-    // Distance to the nerve canal (lower jaw) or to the sinus and nose floor (upper)
-    const check = implantCheck(im, validNerves, scan);
-    const what = check.against === 'sinus' ? 'sinus / nose floor' : 'nerve canal';
-    if (check.mm == null) {
-      lines.push(`  Distance to the ${what}: not checked (${check.against === 'sinus' ? 'floor not found' : 'no canal traced'})`);
-    } else {
-      const safetyWord = check.level === 'danger' ? 'too close' : check.level;
-      lines.push(`  Distance to the ${what} ${check.mm.toFixed(1)} mm (${safetyWord})`);
-    }
+    // The same checks and words as on screen.
+    for (const it of own[idx]?.items || []) lines.push(`  ${checkText(it)}`);
 
     // Bone width / height measurements if available
     const m = measures ? measures[idx] : null;

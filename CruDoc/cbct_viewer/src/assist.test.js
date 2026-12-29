@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { traceCanal, siteMeasure, suggestSize, findDense, sinusClearance, implantCheck, fitUnderSinus } from './assist.js';
+import { traceCanal, siteMeasure, suggestSize, findDense, sinusClearance, fitUnderSinus } from './assist.js';
+import { implantReport } from './checks.js';
 
 const lv = { air: -600, soft: 180, bone: 1100 };
 // 80 x 60 x 60 voxels of 0.5 mm, identity direction, origin 0.
@@ -80,7 +81,9 @@ function maxilla({ floor = () => 18, lining = 0, inside = 700, full = false } = 
 }
 const upper = (patch = {}) => ({ top: [20, 15, CREST], diameter: 4, length: 10, jaw: 'upper', tiltAP: 0, tiltLR: 0, ...patch });
 const near = (a, b, tol, what = '') => assert.ok(a != null && Math.abs(a - b) <= tol, `${what} ${a} is not ${b}`);
-const levelOf = (v, im) => implantCheck(im, [], { voxels: v, geo, lv }).level;
+const checksOf = (v, im, nerves = []) => implantReport({ implants: [im], nerves, voxels: v, geo, lv }, 0).items;
+const sinusOf = (v, im, nerves) => checksOf(v, im, nerves).find((x) => x.key === 'sinus');
+const levelOf = (v, im) => sinusOf(v, im).level;
 
 test('sinus: the bone left above an upper implant, and its colour', () => {
   const v = maxilla(); // 12 mm of bone
@@ -97,13 +100,15 @@ test('sinus: the bone left above an upper implant, and its colour', () => {
 test('sinus: a traced lower nerve never makes an upper implant safe', () => {
   const v = maxilla();
   const nerve = [[0, 15, -30], [40, 15, -30]];
-  const long = implantCheck(upper({ length: 14 }), [nerve], { voxels: v, geo, lv });
-  assert.equal(long.against, 'sinus');
-  assert.equal(long.level, 'danger');
+  assert.equal(implantReport({ implants: [upper({ length: 14 })], nerves: [nerve], voxels: v, geo, lv }, 0).level, 'danger');
+  assert.equal(sinusOf(v, upper({ length: 14 }), [nerve]).word, 'goes into the sinus or nose');
+  // Close to the floor without going through it.
+  assert.equal(sinusOf(v, upper({ length: 11.8 }), [nerve]).word, 'too close');
   // Nor before the scan has loaded.
-  assert.deepEqual(implantCheck(upper(), [nerve], null), { against: 'sinus', mm: null, level: 'unknown' });
+  const early = sinusOf(null, upper(), [nerve]);
+  assert.deepEqual([early.mm, early.level, early.why], [null, 'unknown', 'the scan is still loading']);
   // The lower jaw is checked as before.
-  assert.equal(implantCheck(upper({ jaw: 'lower', top: [20, 15, -10] }), [nerve], null).against, 'nerve');
+  assert.deepEqual(checksOf(null, upper({ jaw: 'lower', top: [20, 15, -10] }), [nerve]).map((x) => x.key), ['nerve', 'root']);
 });
 
 test('sinus: a swollen lining is not room for the implant', () => {

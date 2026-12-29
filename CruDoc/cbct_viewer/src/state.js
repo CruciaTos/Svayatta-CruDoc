@@ -16,9 +16,23 @@ export const state = {
   panelOpen: true,
   helpOpen: false,
   overlays: true,
-  tool: 'crosshair', // crosshair pan zoom wl length angle ellipse nerve teeth
-  // Implant plan (planning.js): nerve canal points per side and implants, world mm.
-  plan: { nerves: { right: [], left: [] }, side: 'right', implants: [], selected: -1, follow: true },
+  tool: 'crosshair', // crosshair pan zoom wl length angle ellipse nerve root airway teeth join
+  // Implant plan (planning.js): nerve canal points per side, implants, marked roots and the
+  // airway ({ top, bottom: world z, seed, limit }), world mm.
+  plan: {
+    nerves: { right: [], left: [] },
+    side: 'right',
+    implants: [],
+    selected: -1,
+    follow: true,
+    roots: [],
+    airway: {},
+    ortho: { roll: 0, pitch: 0, yaw: 0 },
+    tmj: { right: null, left: null, rightAngle: 0, leftAngle: 0, rightOffset: 0, leftOffset: 0 },
+    bite: { points: {} },
+  },
+  library: null, // the clinic's implant list, once the app has sent it
+  mouthScans: null, // patient's STL/PLY/OBJ scans, once the app has sent them
   teeth: emptyTeeth(), // tooth marks for the 3D mouth (teeth.js)
   contrast: { preset: 'bone', low: -600, high: 3000, invert: false },
   slab: { mode: 'thin', thickness: 0 }, // thin mip mean minip
@@ -28,6 +42,9 @@ export const state = {
   status: null, // { viewport, x, y, z, value }
   histogram: null, // 256 heights 0..1
 };
+
+// The app opens the page with ro=1 for a role that may look but not change anything.
+export const readOnly = typeof location !== 'undefined' && new URLSearchParams(location.search).get('ro') === '1';
 
 const listeners = new Set();
 

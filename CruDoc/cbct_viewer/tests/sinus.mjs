@@ -39,12 +39,13 @@ const GREY = '#9AA4B2';
 const NERVE = [[-9, -10, -4], [0, -11, -4], [9, -10, -4]];
 const click = (text) => page.evaluate((t) => [...document.querySelectorAll('.panel button')].find((b) => b.textContent === t).click(), text);
 const note = () => page.evaluate(() => [...document.querySelectorAll('.plan-implant .pnote')].map((p) => p.textContent).join(' | '));
+// A root is marked 4 mm beside the implant: green needs every check to be made.
 const put = async (im) => {
   await page.evaluate(([i, right]) => {
     const { state, core } = window.__cbct;
     const list = [{ top: [9, -2, 9.5], diameter: 4, length: 8, jaw: 'upper', tiltAP: 0, tiltLR: 0, ...i }];
     core.crosshair.setToolCenter(list[0].top);
-    window.__cbct.set({ plan: { ...state.plan, nerves: { right, left: [] }, implants: list, selected: 0 } });
+    window.__cbct.set({ plan: { ...state.plan, nerves: { right, left: [] }, roots: [[15, -2, 14]], implants: list, selected: 0 } });
   }, [im, NERVE]);
   await page.waitForTimeout(400);
 };
@@ -61,10 +62,10 @@ for (let i = 0; i < 80 && !logs.some((l) => l.includes('"type":"full"')); i++) a
 await page.waitForTimeout(1500);
 
 const cases = [
-  ['room to spare', { length: 8 }, GREEN, /To the sinus \/ nose floor: 2\.\d mm · safe/],
-  ['close', { length: 10 }, AMBER, /To the sinus \/ nose floor: 0\.\d mm · close: keep 1 mm/],
-  ['into the sinus', { length: 13 }, RED, /To the sinus \/ nose floor: -2\.\d mm · too close/],
-  ['a sinus full of fluid', { top: [-9, -2, 9.5], length: 13 }, GREY, /Sinus \/ nose floor: not checked/],
+  ['room to spare', { length: 8 }, GREEN, /To the sinus or nose floor: 2\.\d mm · keeps the 1 mm gap/],
+  ['close', { length: 10 }, AMBER, /To the sinus or nose floor: 0\.\d mm · close: keep 1 mm/],
+  ['into the sinus', { length: 13 }, RED, /To the sinus or nose floor: -2\.\d mm · goes into the sinus or nose/],
+  ['a sinus full of fluid', { top: [-9, -2, 9.5], length: 13 }, GREY, /To the sinus or nose floor: not checked, no floor found/],
 ];
 for (const [name, im, colour, words] of cases) {
   await put(im);
@@ -82,7 +83,7 @@ await put({ length: 13 });
 await click('Suggest size');
 await page.waitForTimeout(300);
 const text = await note();
-check('Suggest size leaves at least 1 mm', /To the sinus \/ nose floor: [1-9]\.\d mm · safe/.test(text), text);
+check('Suggest size leaves at least 1 mm', /To the sinus or nose floor: [1-9]\.\d mm · keeps the 1 mm gap/.test(text), text);
 
 // Copy summary, with both implants.
 await page.evaluate(() => {
@@ -97,7 +98,7 @@ const copied = await page.evaluate(async () => {
   return box.style.display === 'none' ? navigator.clipboard.readText() : box.value;
 });
 console.log(copied.replace(/^/gm, '    '));
-check('summary says too close and not checked', /sinus \/ nose floor -2\.\d mm \(too close\)/.test(copied) && /sinus \/ nose floor: not checked \(floor not found\)/.test(copied));
+check('summary says too close and not checked', /sinus or nose floor -2\.\d mm \(goes into the sinus or nose\)/.test(copied) && /sinus or nose floor: not checked, no floor found/.test(copied));
 
 // The panoramic picture, when this scan has an arch.
 const st = await page.evaluate(() => window.__cbct.panoState().status);

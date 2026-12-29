@@ -3,12 +3,12 @@
 //   traceCanal   follows the nerve canal between two clicked points
 //   siteMeasure  bone crest, width and available height at an implant
 //   suggestSize  a standard implant that fits those measurements
-//   sinusClearance / implantCheck  how close an implant comes to what it must not touch
+//   sinusClearance  free bone between an upper implant and the sinus or nose floor
 //   findDense    boxes around metal / very dense objects (implants, crowns, fillings)
 // Volumes: `voxels` (Int16Array, stored units) with `geo` { dims, spacing, origin,
 // direction }. Levels (`lv`) are in the same stored units: { air, soft, bone, ... }.
 import { worldToIndex, indexToWorld } from './core.js';
-import { implantAxis, smoothPath, clearance, safety, NERVE_RADIUS, SAFE_MM, SINUS_SAFE_MM, SINUS_CLOSE_MM } from './plan.js';
+import { implantAxis, smoothPath, NERVE_RADIUS, SAFE_MM, SINUS_SAFE_MM } from './plan.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -316,27 +316,6 @@ export function sinusClearance(voxels, geo, im, lv) {
   // Too close anywhere is always told; enough room only when most of the implant was measured.
   if (best < SINUS_SAFE_MM) return best;
   return middle != null && found * 2 >= inside ? best : null;
-}
-
-// What an implant is checked against, and the result: the nerve canal in the lower jaw, the
-// sinus and nose floor in the upper. `scan` is { voxels, geo, lv }, or null while the scan
-// loads. Returns { against: 'nerve' | 'sinus', mm, level }; mm null = not checked.
-const sinusCache = new WeakMap(); // implants are replaced, never changed, so each is measured once
-export function implantCheck(im, nerves, scan) {
-  if (im.jaw !== 'upper') {
-    const mm = clearance(im, nerves);
-    return { against: 'nerve', mm, level: safety(mm) };
-  }
-  let mm = null;
-  if (scan && scan.voxels) {
-    const old = sinusCache.get(im);
-    if (old && old.voxels === scan.voxels) mm = old.mm;
-    else {
-      mm = sinusClearance(scan.voxels, scan.geo, im, scan.lv);
-      sinusCache.set(im, { voxels: scan.voxels, mm });
-    }
-  }
-  return { against: 'sinus', mm, level: safety(mm, SINUS_SAFE_MM, SINUS_CLOSE_MM) };
 }
 
 // How far along the axis the bone starts (mm from the implant top), or null.

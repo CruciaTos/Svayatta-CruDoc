@@ -2,6 +2,7 @@ import { MOUTH_ISSUES, MOUTH_PARTS } from '../data/mouth.js';
 import { MODES } from './modes.js';
 import { QUALITY_LEVELS } from './quality.js';
 import { PRESET_NAMES } from './camera.js';
+import { readDepths, readXray } from './colourViews.js';
 import { FDI_LIST } from '../state/store.js';
 import { TREATMENTS } from '../data/treatments.js';
 import { LIMITS } from '../fit/solve.js';
@@ -38,6 +39,8 @@ function sanitizeToothPatch(t, cur = {}) {
   if ('calculus' in t) o.calculus = clamp01(t.calculus);
   if ('boneLoss' in t) o.boneLoss = clampRecession(t.boneLoss);
   if ('pocket' in t) o.pocket = clamp(t.pocket, 0, 20, 0);
+  if ('pd' in t) o.pd = readDepths(t.pd);
+  if ('xray' in t) o.xray = readXray(t.xray);
   if ('bleeding' in t) o.bleeding = clamp01(t.bleeding);
   if ('pus' in t) o.pus = !!t.pus;
   if ('loose' in t) o.loose = clamp(t.loose, 0, 3, 0);
@@ -92,7 +95,7 @@ function coverOrtho(visits, treatments) {
 // What the chart said about a tooth when this view was saved. The app's chart decides that now, so a finding
 // that was removed there does not stay behind here. `fitted`: a missing tooth can also come from the mouth scan.
 function withoutChart(t, fitted) {
-  const o = { ...t, conditions: [], status: 'normal', chart: null };
+  const o = { ...t, conditions: [], status: 'normal', chart: null, xray: null, pd: null };
   if (!fitted || t.chart) o.present = true;
   if (t.chart?.condition === 'fractured' || t.conditions?.some((c) => c.type === 'fracture')) o.chip = 0;
   if (t.chart?.condition === 'boneLoss') o.boneLoss = 0;
@@ -136,10 +139,13 @@ export function createActions({ store, registry, cameraRig }) {
     closeExplainer: () => false,
     getPersist() {
       const s = store.get(), real = actions.real || s;
+      const teeth = JSON.parse(JSON.stringify(s.teeth));
+      // X-ray findings and site depths are the app's records: it sends them each time, so none is kept here
+      for (const t of Object.values(teeth)) { delete t.xray; delete t.pd; }
       return {
         schema: 1,
         profile: JSON.parse(JSON.stringify(s.profile)),
-        teeth: JSON.parse(JSON.stringify(s.teeth)),
+        teeth,
         treatments: JSON.parse(JSON.stringify(real.treatments.filter((t) => !t.demo))),
         visits: JSON.parse(JSON.stringify(real.visits)),
         currentVisit: real.currentVisit,

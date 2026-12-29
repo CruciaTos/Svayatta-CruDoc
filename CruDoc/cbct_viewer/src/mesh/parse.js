@@ -436,7 +436,7 @@ export const WELD_LIMIT = 1_500_000;
  * `{ format, positions, indices, normals, colors, points, triangles, bounds, welded }`.
  * Positions stay in the file's own units: nothing is moved or scaled.
  */
-export function parseMesh(buffer, name = '') {
+export function parseMesh(buffer, name = '', weldLimit = WELD_LIMIT) {
   const format = detectFormat(buffer, name);
   const mesh = format === 'ply' ? parsePly(buffer) : format === 'obj' ? parseObj(buffer) : parseStl(buffer);
   let { positions, indices, colors } = mesh;
@@ -446,7 +446,7 @@ export function parseMesh(buffer, name = '') {
   let welded = false;
   if (!indices) {
     if (positions.length % 9 !== 0) throw new MeshError('This file is incomplete.');
-    if (positions.length / 3 <= WELD_LIMIT) {
+    if (positions.length / 3 <= weldLimit) {
       const w = weld(positions, colors);
       positions = w.positions;
       colors = w.colors;

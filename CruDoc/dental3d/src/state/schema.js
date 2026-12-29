@@ -20,6 +20,8 @@
  * @property {number} calculus            0..1 tartar near the gum line
  * @property {number} boneLoss            mm of bone lost below the normal crest
  * @property {number} pocket              mm, deepest space between gum and tooth in the gum chart (0 = none measured)
+ * @property {Array<number|null>} [pd]    the gum chart's six probing depths in mm: MB, B, DB, ML, L, DL (null = not measured)
+ * @property {{state:string, films:Array<{date:string, found:string[]}>}} [xray]   findings a dentist confirmed on X-rays, newest first; shown only
  * @property {number} bleeding            0..1 share of the measured points that bleed
  * @property {boolean} pus                pus seen at a pocket
  * @property {number} loose               0..3 how loose the tooth is

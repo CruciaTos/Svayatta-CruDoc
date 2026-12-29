@@ -107,7 +107,7 @@ export function clearance(im, nerves, nerveRadius = NERVE_RADIUS) {
 }
 
 export function safety(mm, safe = SAFE_MM, close = CLOSE_MM) {
-  if (mm == null) return 'unknown';
+  if (!Number.isFinite(mm)) return 'unknown';
   return mm >= safe ? 'safe' : mm >= close ? 'close' : 'danger';
 }
 

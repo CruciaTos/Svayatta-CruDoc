@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/revenue/presentation/accounts/acc
 import 'package:doctor_management_app/features/revenue/presentation/collect_payment_sheet.dart';
 import 'package:doctor_management_app/features/revenue/presentation/transaction_details.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/collections_by_day_card.dart';
+import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/doctor_work_card.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/pending_actions.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/pending_payments_card.dart';
 import 'package:doctor_management_app/features/revenue/presentation/widgets/overview/revenue_by_doctor_card.dart';
@@ -102,6 +103,7 @@ class RevenueOverviewBody extends ConsumerWidget {
                   children: [
                     if (showByDoctor) ...[
                       const RevenueByDoctorCard(),
+                      const DoctorWorkCard(gap: CruSpace.cardGap),
                       const SizedBox(height: CruSpace.cardGap),
                     ],
                     pendingCard,
@@ -119,6 +121,7 @@ class RevenueOverviewBody extends ConsumerWidget {
               if (showByDoctor) ...[
                 const SizedBox(height: CruSpace.cardGap),
                 const RevenueByDoctorCard(),
+                const DoctorWorkCard(gap: CruSpace.cardGap),
               ],
               const SizedBox(height: CruSpace.cardGap),
               pendingCard,

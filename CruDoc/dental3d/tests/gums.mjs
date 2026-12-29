@@ -1,6 +1,9 @@
 // Gum chart readings (accepted, clamped, shown), the four gum treatments and the gum disease guide: every step
 // plays, the gums really change, and closing restores the patient. Headless Chrome, dev server.   node tests/gums.mjs
 import puppeteer from 'puppeteer-core';
+import fs from 'node:fs';
+import * as THREE from 'three';
+import { DEPTH_COLOURS, readDepths, readXray, siteAt } from '../src/engine/colourViews.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +13,25 @@ const BASE = 'http://127.0.0.1:5174/';
 let pass = 0, fail = 0;
 const check = (name, ok, detail = '') => { if (ok) { pass++; console.log(`  ok   ${name}`); } else { fail++; console.log(`  FAIL ${name}  ${JSON.stringify(detail)}`); } };
 let closeServer = async () => { };
+
+// ---- which of a tooth's six charted sites faces where, in the patient's own left and right
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'scene_manifest.json'), 'utf8'));
+// MB, B, DB, ML, L, DL as [towards the cheek, towards the front of the arch]
+const SITES = [[1, 1], [1, 0], [1, -1], [-1, 1], [-1, 0], [-1, -1]];
+for (const fdi of [16, 26, 36, 46]) {
+  const part = manifest.parts.find((p) => p.nodeId === `tooth_${fdi}`);
+  const buccal = new THREE.Vector3(...part.frame.facial), mesial = new THREE.Vector3(...part.frame.tangentDistal).negate();
+  // the patient's right (16, 46) is -x, buccal points away from the middle, mesial of a molar points forwards (+z)
+  const right = fdi < 20 || fdi > 40;
+  const placed = (part.position[0] < 0) === right && (buccal.x < 0) === right && mesial.z > 0.5;
+  const back = new THREE.Quaternion(...part.quaternion).invert(), { md, bl } = part.dims;
+  const got = SITES.map(([s, m]) => {
+    const b = buccal.clone().applyQuaternion(back).multiplyScalar(s * bl * 0.35), a = mesial.clone().applyQuaternion(back).multiplyScalar(m * md * 0.35);
+    return siteAt(b.x + a.x, b.z + a.z, part.mesialSign, md, bl);
+  });
+  check(`sites: tooth ${fdi} puts MB, B, DB, ML, L, DL on the right sides`, placed && got.join() === '0,1,2,3,4,5', [placed, got]);
+}
+check('sites: a missing or bad reading stays empty, never 0', JSON.stringify(readDepths([3, null, 'x', -1, 0])) === '[3,null,null,null,0,null]' && readDepths([null, null]) === null && readDepths(3) === null && readXray({ state: 'needsCare', films: [] }) === null && readXray({ state: 'sore', films: [{ found: ['a'] }] }) === null);
 try { if (!(await fetch(BASE)).ok) throw 0; } catch {
   const { createServer } = await import('vite');
   const server = await createServer({ root, logLevel: 'error', server: { hmr: false, watch: null } });
@@ -293,6 +315,85 @@ check('a completed cleaning does not hide the readings of a newer gum chart', ow
 check('a completed cleaning with no gum chart counts as healed', own.noChart[0] === 3 && own.noChart[1] === 0 && own.noChart[2] === 0, own.noChart);
 check('a reopened view with no gum chart drops the old readings', own.gone[0] === null && own.gone[1] === 0, own.gone);
 check('a reopened view with a newer gum chart drops old readings of teeth that chart did not measure', own.newer[0] === '2026-09-01' && own.newer[1] === 0, own.newer);
+// ---- the colour views: X-ray findings and gum depth
+const colour = await page.evaluate(async () => {
+  const T = window.__t, d = window.__dental3d, B = window.App3DBridge, r = {};
+  const button = (c) => document.querySelector(`#colours button[data-c="${c}"]`), group = document.querySelector('#colours');
+  const u = (f) => d.registry.teeth.get(f).userData.meshes[0].userData.natural.userData.u;
+  T.load({}); await T.settle();
+  r.none = group.hidden && document.querySelector('#key').hidden;
+  const rest = T.look();
+  const xray = { state: 'needsCare', films: [{ date: '3 Jan 2026', found: ['Caries (M)'] }] };
+  T.load({ teeth: { 16: { xray, pd: [6, null, 3, null, null, null] }, 26: { xray: { ...xray, state: 'treated' } } } }); await T.settle();
+  r.offered = [!group.hidden, !button('findings').hidden, !button('depth').hidden, d.store.get().colour, u(16).uTint.value.w, u(16).uDepthOn.value];
+  button('findings').click(); await T.settle();
+  r.tint = [u(16).uTint.value.w, u(26).uTint.value.w, u(36).uTint.value.w, u(16).uTint.value.toArray().join() !== u(26).uTint.value.toArray().join()];
+  r.key = document.querySelector('#key').textContent;
+  B.selectPart('tooth_16'); await T.settle();
+  r.card = document.querySelector('#card').textContent;
+  r.status = d.store.get().teeth[16].status; r.list = d.store.get().treatments.length;
+  button('depth').click(); await T.settle();
+  r.depth = [u(16).uTint.value.w, u(16).uDepthOn.value, u(26).uDepthOn.value, u(16).uDepth.value.map((v) => v.w).join(''), d.store.get().layers.gums, d.store.get().layers.bone];
+  r.words = document.querySelector('#card').textContent;
+  r.persist = [16, 26].map((f) => B.getPersist().teeth[f]).some((t) => 'xray' in t || 'pd' in t);
+  button('depth').click(); B.selectPart(null); await T.settle();
+  r.off = [d.store.get().colour, T.look() === rest, u(16).uDepthOn.value, u(16).uTint.value.w, document.querySelector('#key').hidden];
+  // leaving the chart turns it off and gives the gums back
+  button('depth').click(); d.studio.setMode('plan'); await T.settle();
+  r.left = [d.store.get().colour, d.store.get().layers.gums];
+  d.studio.setMode('chart'); await T.settle();
+  // a newer snapshot with nothing to show, over a saved view: the view goes away by itself
+  button('findings').click();
+  B.applyStateSnapshot({ teeth: {}, treatments: [], saved: JSON.parse(JSON.stringify(B.getPersist())) });
+  B.applyStateSnapshot({ teeth: Object.fromEntries([16, 26].map((f) => [f, { xray: null, pd: null }])) }); await T.settle();
+  r.gone = [d.store.get().colour, group.hidden, u(16).uTint.value.w];
+  return r;
+});
+check('colour views: not offered when there is nothing to show, and off until picked', colour.none && JSON.stringify(colour.offered) === '[true,true,true,null,0,0]', [colour.none, colour.offered]);
+check('X-ray findings: the teeth are coloured by state and the card says what and when', JSON.stringify(colour.tint) === '[1,1,0,true]' && /Needs care.*Treated/.test(colour.key) && /3 Jan 2026: Caries \(M\)/.test(colour.card), [colour.tint, colour.key]);
+check('X-ray findings: nothing is charted from them', colour.status === 'normal' && colour.list === 0, [colour.status, colour.list]);
+check('gum depth: only the measured sites are coloured, with the gums out of the way', JSON.stringify(colour.depth) === '[0,1,0,"101000",false,false]' && /mesial 6, middle not measured, distal 3 mm/.test(colour.words) && /not measured/.test(colour.words), [colour.depth, colour.words.slice(0, 200)]);
+check('colour views: picked again they go off, the look is as before, and nothing of them is saved', JSON.stringify(colour.off) === '[null,true,0,0,true]' && !colour.persist, [colour.off, colour.persist]);
+check('colour views: the plan turns them off; a snapshot without the data removes them', JSON.stringify(colour.left) === '[null,true]' && JSON.stringify(colour.gone) === '[null,true,0]', [colour.left, colour.gone]);
+
+// ---- the shader puts each site's colour where the site is: look straight at each one and read the pixel
+const seen = await page.evaluate(async (SITES, SCALE) => {
+  const T = window.__t, d = window.__dental3d;
+  const steps = [0, 2, 4, 6, 8, 10];
+  T.load({ teeth: Object.fromEntries([16, 26, 36, 46].map((f) => [f, { pd: steps }])) }); await T.settle();
+  document.querySelector('#colours button[data-c="depth"]').click(); await T.settle();
+  const { renderer, scene, camera } = d.stage, gl = renderer.getContext(), V = camera.position.constructor;
+  const teeth = [...d.registry.teeth.values()], was = camera.position.clone(), turn = camera.quaternion.clone();
+  const out = {};
+  camera.clearViewOffset();
+  for (const fdi of [16, 26, 36, 46]) {
+    const obj = d.registry.teeth.get(fdi), part = obj.userData.part;
+    for (const t of teeth) t.visible = t === obj;
+    d.registry.root.updateMatrixWorld(true);
+    const q = obj.getWorldQuaternion(camera.quaternion.clone());
+    const arch = q.clone().multiply(obj.quaternion.clone().invert());
+    const on = obj.localToWorld(new V(0, -0.2 * part.dims.rootLength, 0));
+    out[fdi] = SITES.map(([s, m]) => {
+      const dir = new V(...part.frame.facial).multiplyScalar(s * part.dims.bl).addScaledVector(new V(...part.frame.tangentDistal), -m * part.dims.md).applyQuaternion(arch).normalize();
+      camera.position.copy(on).addScaledVector(dir, 90); camera.lookAt(on); camera.updateMatrixWorld();
+      renderer.render(scene, camera);
+      const p = new Uint8Array(4);
+      gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p);
+      // the step whose colour, a little darker where the surface turns away, fits best
+      const errs = SCALE.map((hex) => {
+        const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+        const k = Math.min(1.01, Math.max(0.85, c.reduce((a, v, i) => a + v * p[i], 0) / c.reduce((a, v) => a + v * v, 0)));
+        return Math.hypot(...c.map((v, i) => v * k - p[i]));
+      });
+      const best = errs.indexOf(Math.min(...errs));
+      return errs[best] < 14 ? best : `${p[0]},${p[1]},${p[2]}`;
+    });
+  }
+  camera.position.copy(was); camera.quaternion.copy(turn);
+  document.querySelector('#colours button[data-c="depth"]').click(); await T.settle();
+  return out;
+}, SITES, DEPTH_COLOURS);
+for (const [fdi, got] of Object.entries(seen)) check(`gum depth picture: tooth ${fdi} shows 0, 2, 4, 6, 8, 10 mm at MB, B, DB, ML, L, DL`, got.join() === '0,2,4,6,8,10', got);
 check('no page errors', !errors.length, errors.slice(0, 3));
 
 await browser.close();

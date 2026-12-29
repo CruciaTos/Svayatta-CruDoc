@@ -3,7 +3,7 @@
 // Shown only when the app says the scan can be used for it (?fit=1), saved with the scan in state.json.
 import { Enums } from '@cornerstonejs/core';
 import { core, vp, MPR } from './core.js';
-import { state, set, subscribe, bus } from './state.js';
+import { state, set, subscribe, bus, readOnly } from './state.js';
 import { h, svgEl, section, segmented, chipRow } from './chrome.js';
 import { scanKind } from './presets3d.js';
 import { planeDistance } from './plan.js';
@@ -13,7 +13,7 @@ const COLOR = '#6FB7FF';
 const NEAR = 1.5; // mm from the slice: drawn solid
 const FAR = 4; // further away: not drawn, except the tooth being marked
 const params = new URLSearchParams(location.search);
-const allowed = params.get('fit'); // '1', or 'link' when the scan has no patient yet
+const allowed = readOnly ? null : params.get('fit'); // '1', or 'link' when the scan has no patient yet
 export const chartMissing = (params.get('gone') || '').split(',').map(Number).filter(Boolean);
 
 const groups = {};

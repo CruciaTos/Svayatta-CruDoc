@@ -71,6 +71,7 @@ class AdvisorSnapshot {
     this.pendingLabCases = const [],
     this.acceptedTreatments = const [],
     this.untreated = const [],
+    this.openWork,
     this.homeStopped = const [],
     this.homePain = const [],
     this.dues = const {},
@@ -102,7 +103,11 @@ class AdvisorSnapshot {
     this.documentsMissingLetterhead = false,
     this.dismissStreaks = const {},
     this.unconfirmedPayments = const [],
+    this.dentist = false,
   });
+
+  /// The signed-in person is a dentist.
+  final bool dentist;
 
   /// UPI/bank payments asked for on this phone with no bank SMS and no
   /// "Received" (`label` = patient name, `date` = asked at, `value` = paise).
@@ -131,6 +136,10 @@ class AdvisorSnapshot {
   /// Dental work agreed, suggested or found and never done, the most serious
   /// first.
   final List<UntreatedPatient> untreated;
+
+  /// [untreated] plus work agreed or found too recently to chase yet: what
+  /// is open for someone coming in today. Null means [untreated].
+  final List<UntreatedPatient>? openWork;
 
   /// Patients who did their home exercises and stopped, labelled with how it
   /// went (`value` = days since).
@@ -237,6 +246,7 @@ class AdvisorSnapshot {
         if (ownPatientIds.contains(f.patientId)) f,
     ];
     return AdvisorSnapshot(
+      dentist: dentist,
       now: now,
       hours: hours,
       visits: doctorVisits,
@@ -252,6 +262,12 @@ class AdvisorSnapshot {
         for (final u in untreated)
           if (ownPatientIds.contains(u.patientId)) u,
       ],
+      openWork: openWork == null
+          ? null
+          : [
+              for (final u in openWork!)
+                if (ownPatientIds.contains(u.patientId)) u,
+            ],
       homeStopped: ownFacts(homeStopped),
       homePain: ownFacts(homePain),
       dues: {
@@ -312,6 +328,7 @@ enum AdviceKind {
   followUpOverdue,
   treatmentNotBooked,
   findingNoPlan,
+  openWorkToday,
   stalledPackage,
   packageExpiring,
   treatmentStopped,

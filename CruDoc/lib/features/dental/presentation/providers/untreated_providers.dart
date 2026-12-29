@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/feature_switches.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -10,11 +12,13 @@ import 'package:doctor_management_app/features/appointments/data/providers/visit
 import 'package:doctor_management_app/features/dental/data/models/dental_procedure_log_model.dart';
 import 'package:doctor_management_app/features/dental/data/models/tooth_chart_entry_model.dart';
 import 'package:doctor_management_app/features/dental/domain/untreated.dart';
+import 'package:doctor_management_app/features/dental/domain/xray_open_work.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/dental/records/untreated_records.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
+import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 
 typedef _Rows = ({
   List<ToothChartEntryModel> chart,
@@ -32,7 +36,15 @@ final _untreatedRowsProvider = FutureProvider<_Rows>((ref) async {
 });
 
 /// Everyone in the clinic with treatment still to do; null while loading.
-final untreatedProvider = Provider<List<UntreatedPatient>?>((ref) {
+final untreatedProvider = Provider<List<UntreatedPatient>?>(_find);
+
+/// [untreatedProvider] plus what was agreed or found too recently to chase:
+/// for someone who is coming in anyway.
+final openWorkProvider = Provider<List<UntreatedPatient>?>(
+  (ref) => _find(ref, includeNew: true),
+);
+
+List<UntreatedPatient>? _find(Ref ref, {bool includeNew = false}) {
   if (!ref.watch(featureOnProvider(FeatureSwitch.untreatedFinder))) {
     return const [];
   }
@@ -43,6 +55,10 @@ final untreatedProvider = Provider<List<UntreatedPatient>?>((ref) {
   final closed = ref.watch(clinicRecordsProvider(RecKind.untreatedClosed));
   final endo = ref.watch(clinicRecordsProvider(RecKind.endo));
   final srp = ref.watch(clinicRecordsProvider(RecKind.srp));
+  // Films are clinical records: not read for a login that may not see them.
+  final films = ref.watch(clinicCanProvider(ClinicPermission.clinicalView))
+      ? ref.watch(radStudiesProvider)
+      : null;
   // Without any one of these, treated work could show as untreated.
   if (rows == null ||
       plans == null ||
@@ -50,7 +66,9 @@ final untreatedProvider = Provider<List<UntreatedPatient>?>((ref) {
       patients == null ||
       !closed.hasValue ||
       !endo.hasValue ||
-      !srp.hasValue) {
+      !srp.hasValue ||
+      // Films that can't be read are done without.
+      (films != null && !films.hasValue && !films.hasError)) {
     return null;
   }
   return untreated(
@@ -68,8 +86,10 @@ final untreatedProvider = Provider<List<UntreatedPatient>?>((ref) {
       srp: srp.requireValue,
     ),
     closings: untreatedClosings(closed.requireValue),
+    xray: xrayOpenWork(films?.value ?? const []),
+    includeNew: includeNew,
   );
-});
+}
 
 /// What one patient still has to do; null when nothing (or not known yet).
 final patientUntreatedProvider = Provider.family<UntreatedPatient?, String>(

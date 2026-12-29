@@ -17,6 +17,7 @@ export function createStore() {
   const def = defaultSnapshot();
   let state = {
     mode: 'pbr',
+    colour: null, // a colour view on the teeth: 'findings' (X-rays) or 'depth' (gum chart); never saved
     explode: 0,
     jawOpen: 0,
     layers: { gums: true, bone: true, upper: true, lower: true },

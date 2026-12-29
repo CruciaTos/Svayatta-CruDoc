@@ -1,14 +1,20 @@
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
+import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
+import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/open_study.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
 import 'package:doctor_management_app/features/radiology/presentation/reports/dictation.dart';
@@ -95,6 +101,27 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
   List<String> _measureIds = [];
   Set<String> _knownKeys = {};
 
+  /// Other X-rays of the visit whose findings are in this report.
+  List<RadIncludedXray> _included = [];
+
+  /// The lines written for findings, and the rows of included X-rays already
+  /// put in (see [RadReport.written] and [RadReport.offeredRows]).
+  Map<String, RadWritten> _written = {};
+  Set<String> _offered = {};
+
+  /// The copy last read from or written to the store.
+  RadReport? _stored;
+
+  /// Set when a newer copy arrived while there was unsaved typing here: nothing
+  /// more is saved from this screen.
+  String? _stale;
+
+  /// May change clinical records; others can only look.
+  bool _mayEdit = false;
+
+  /// Counts reloads, so fields that hold their own text are built again.
+  int _loads = 0;
+
   Timer? _timer;
   Future<void>? _inFlight;
   bool _dirty = false;
@@ -111,7 +138,8 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
   bool _compact = false;
   bool _prefsRead = false;
 
-  bool get _locked => _report?.isSigned ?? false;
+  bool get _locked =>
+      !_mayEdit || _stale != null || (_report?.isSigned ?? false);
 
   @override
   void initState() {
@@ -185,17 +213,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
         updatedAt: now,
       );
     }
-    _report = r;
-    _lastKnown = r.updatedAt;
-    _title.text = r.title;
-    _technique.text = r.technique;
-    _impression.text = r.impression;
-    _recommendations.text = r.recommendations;
-    _sections.addAll(r.sections.map(_Section.new));
-    _teeth = {...r.toothFindings};
-    _lesions = [...r.lesions];
-    _keyIds = [...r.keyImageIds];
-    _measureIds = [...r.measurementIds];
+    _load(r);
     _knownKeys = {for (final k in s.keyImages) k.id};
     // Key images marked since the report was last saved are for it.
     if (existing != null && !existing.isSigned) {
@@ -209,6 +227,65 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
         _keyIds.addAll(fresh);
         _markDirty();
       }
+    }
+  }
+
+  /// Puts [r] on screen.
+  void _load(RadReport r) {
+    _report = r;
+    _stored = r;
+    _lastKnown = r.updatedAt;
+    _title.text = r.title;
+    _technique.text = r.technique;
+    _impression.text = r.impression;
+    _recommendations.text = r.recommendations;
+    _disposeLater(_sections);
+    _sections
+      ..clear()
+      ..addAll(r.sections.map(_Section.new));
+    _teeth = {...r.toothFindings};
+    _lesions = [...r.lesions];
+    _keyIds = [...r.keyImageIds];
+    _measureIds = [...r.measurementIds];
+    _included = [...r.included];
+    _written = {...r.written};
+    _offered = {...r.offeredRows};
+    _dictating = null;
+    _loads++;
+  }
+
+  /// A newer copy from somewhere else (another device, or the viewer ticking
+  /// "include in report") is never silently written over.
+  void _onNewer(RadReport next) {
+    String rest(RadReport r) => jsonEncode(
+      r.toJson()
+        ..remove('updatedAt')
+        ..remove('keyImageIds')
+        ..remove('measurementIds'),
+    );
+    if (rest(next) == rest(_stored!)) {
+      // Only what was ticked for the report.
+      _stored = next;
+      _lastKnown = next.updatedAt;
+      _keyIds = [...next.keyImageIds];
+      _measureIds = [...next.measurementIds];
+    } else if (!_dirty) {
+      _timer?.cancel();
+      _persisted = true;
+      _state = _SaveState.saved;
+      _savedAt = next.updatedAt;
+      _load(next);
+    } else {
+      _timer?.cancel();
+      _dirty = false;
+      _dictating = null;
+      _lastKnown = next.updatedAt;
+      _stale = next.isSigned && !_report!.isSigned
+          ? 'Signed on another device. Your last changes are not saved. '
+                'Open the report again.'
+          : 'Changed on another device. Your last changes are not saved. '
+                'Open the report again.';
+      radToast(context, _stale!);
     }
   }
 
@@ -227,6 +304,9 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     lesions: [..._lesions],
     keyImageIds: [..._keyIds],
     measurementIds: [..._measureIds],
+    included: [..._included],
+    written: {..._written},
+    offeredRows: [..._offered],
   );
 
   /// Marks unsaved edits and restarts the autosave timer. Doesn't rebuild
@@ -264,7 +344,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
   }
 
   Future<void> _write(String? audit) async {
-    if (_report == null || !mounted) return;
+    if (_report == null || !mounted || !_mayEdit || _stale != null) return;
     final r = _compose();
     _report = r;
     _lastKnown = r.updatedAt;
@@ -275,6 +355,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
         r,
         auditAction: audit ?? (_persisted ? null : 'Started report'),
       );
+      _stored = r;
       _persisted = true;
       _savedAt = DateTime.now();
       if (mounted) {
@@ -319,6 +400,8 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     required String by,
     DateTime? signedAt,
     String? signedBy,
+    String? signedByUid,
+    List<RadSignedRow>? signedRows,
   }) async {
     final now = DateTime.now();
     final base = _compose();
@@ -327,6 +410,8 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
         status: status,
         signedAt: signedAt,
         signedBy: signedBy,
+        signedByUid: signedByUid,
+        signedRows: signedRows,
         versions: [
           ...base.versions,
           RadReportVersion(
@@ -355,7 +440,9 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
       return;
     }
     final sig = await showRadSignDialog(context);
-    if (sig == null || !mounted) return;
+    // It may have been signed or changed elsewhere while the dialog was open.
+    if (sig == null || !mounted || _locked) return;
+    final study = ref.read(radStudyProvider(widget.studyId)).value;
     final now = DateTime.now();
     await _setStatus(
       RadReportStatus.finalised,
@@ -363,12 +450,21 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
       by: sig.signatureName,
       signedAt: now,
       signedBy: sig.signatureName,
+      signedByUid: ref.read(authStateProvider).value?.uid ?? '',
+      // What is measured now is what this signature stands for.
+      signedRows: study == null
+          ? null
+          : [
+              for (final m in radReportRows(study, _others(study)))
+                if (_measureIds.contains(m.id))
+                  (label: m.label, value: m.value),
+            ],
     );
   }
 
   Future<void> _addendum() async {
     final text = await showRadAddendumDialog(context);
-    if (text == null || !mounted) return;
+    if (text == null || !mounted || !_mayEdit || _stale != null) return;
     final by = _me();
     final now = DateTime.now();
     final r = _report!;
@@ -401,6 +497,10 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
   }
 
   Future<void> _share(RadStudy s, RadReferrer? referrer) async {
+    if (_stale != null) {
+      radToast(context, _stale!);
+      return;
+    }
     if (_dirty) await _save();
     if (!mounted) return;
     await showRadShareDialog(
@@ -503,73 +603,283 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     if (_dictating == id) focus.requestFocus();
   }
 
-  bool _hasAcceptedAiFindings(RadStudy study) {
-    for (final read in study.aiReads) {
-      final list = (read['findings'] as List?) ?? const [];
-      for (final f in list) {
-        if (f is Map && f['status'] == 'accepted') return true;
-      }
-    }
-    return false;
+  /// Every study the reports are read from, for the X-rays of this visit.
+  List<RadStudy> get _studies =>
+      ref.read(radStudiesProvider).value ?? const <RadStudy>[];
+
+  /// The other X-rays in the report that are still here, with their tags. One
+  /// since moved to another patient is left out.
+  List<({RadStudy study, String label})> _others(RadStudy study) => [
+    for (final x in _included)
+      for (final s in _studies)
+        if (s.id == x.studyId && radSamePatient(study, s))
+          (study: s, label: x.label),
+  ];
+
+  List<String> get _bodies => [for (final s in _sections) s.body.text];
+
+  /// The report's lines brought up to date with what the images say now, and
+  /// the bone levels of the other X-rays not put in yet.
+  ({
+    Map<String, String> teeth,
+    List<String> bodies,
+    List<String> general,
+    Map<String, RadWritten> written,
+    Set<String> bone,
+  })
+  _found(RadStudy study) {
+    final others = _others(study);
+    final up = radUpdateReport(
+      [(study: study, label: ''), ...others],
+      teeth: _teeth,
+      bodies: _bodies,
+      written: _written,
+    );
+    return (
+      teeth: up.teeth,
+      bodies: up.bodies,
+      general: up.general,
+      written: up.written,
+      bone: {
+        for (final o in others)
+          for (final r in radBoneRows(o.study, o.label))
+            if (!_offered.contains(r.id) && !_measureIds.contains(r.id)) r.id,
+      },
+    );
   }
 
-  void _addAcceptedAiFindings(RadStudy study) {
-    final toothPattern = RegExp(
-      r'\b(1[1-8]|2[1-8]|3[1-8]|4[1-8]|5[1-5]|6[1-5]|7[1-5]|8[1-5])\b',
-    );
-    final updatedTeeth = Map<String, String>.from(_teeth);
-    final generalFindings = <String>[];
+  /// Whether pressing the button would take out or change something written.
+  bool _rewrites(Map<String, String> teeth, List<String> bodies) =>
+      !listEquals(bodies, _bodies) ||
+      _teeth.entries.any((e) => !(teeth[e.key] ?? '').startsWith(e.value));
 
-    for (final read in study.aiReads) {
-      final list = (read['findings'] as List?) ?? const [];
-      for (final f in list) {
-        if (f is Map && f['status'] == 'accepted') {
-          final label = (f['label'] as String? ?? '').trim();
-          if (label.isEmpty) continue;
-          final match = toothPattern.firstMatch(label);
-          if (match != null) {
-            final tooth = match.group(1)!;
-            final existing = updatedTeeth[tooth];
-            final text = '$label (AI-assisted, confirmed)';
-            if (existing != null && existing.isNotEmpty) {
-              if (!existing.contains(label)) {
-                updatedTeeth[tooth] = '$existing; $text';
-              }
-            } else {
-              updatedTeeth[tooth] = text;
-            }
-          } else {
-            generalFindings.add('$label (AI-assisted, confirmed)');
-          }
-        }
+  bool _inReport(String line) => _sections.any(
+    (s) => s.body.text.split('\n').any((l) => l.trim() == line.trim()),
+  );
+
+  /// Adds [lines] to the Findings section, leaving out what is there already.
+  void _writeFindings(List<String> lines) {
+    // Pressed twice: what is already written stays as it is.
+    final fresh = [
+      for (final g in lines)
+        if (!_inReport(g)) g,
+    ];
+    if (fresh.isEmpty) return;
+    var section = _sections
+        .where((s) => s.title.text.trim().toLowerCase() == 'findings')
+        .firstOrNull;
+    if (section == null) {
+      section = _Section(const RadReportSection(title: 'Findings'));
+      _sections.add(section);
+    }
+    section.body.text = [
+      section.body.text.trim(),
+      ...fresh,
+    ].where((e) => e.isNotEmpty).join('\n');
+  }
+
+  void _apply(
+    Map<String, String> teeth,
+    List<String> bodies,
+    List<String> general,
+    Map<String, RadWritten> written,
+  ) {
+    _teeth = teeth;
+    for (var i = 0; i < bodies.length; i++) {
+      if (_sections[i].body.text != bodies[i]) {
+        _sections[i].body.text = bodies[i];
       }
     }
+    _writeFindings(general);
+    _written = written;
+  }
 
+  /// Brings what was marked, measured or accepted on the images into the
+  /// report, and takes back its own lines that no longer hold.
+  void _addFindings(RadStudy study) {
+    final found = _found(study);
+    final updated = _rewrites(found.teeth, found.bodies);
     setState(() {
-      _teeth = updatedTeeth;
-      if (generalFindings.isNotEmpty) {
-        _Section? findingsSec;
-        for (final s in _sections) {
-          if (s.title.text.trim().toLowerCase() == 'findings') {
-            findingsSec = s;
-            break;
-          }
-        }
-        if (findingsSec == null) {
-          findingsSec = _Section(RadReportSection(title: 'Findings', body: ''));
-          _sections.add(findingsSec);
-        }
-        final existingBody = findingsSec.body.text.trim();
-        final addition = generalFindings.join('\n');
-        findingsSec.body.text = existingBody.isEmpty
-            ? addition
-            : '$existingBody\n$addition';
-      }
+      _apply(found.teeth, found.bodies, found.general, found.written);
+      _measureIds = {..._measureIds, ...found.bone}.toList();
+      _offered = {..._offered, ...found.bone};
       _markDirty();
     });
     if (mounted) {
-      radToast(context, 'Accepted AI findings added to report');
+      radToast(
+        context,
+        updated
+            ? 'Report updated from the images'
+            : 'Findings added to the report',
+      );
     }
+  }
+
+  void _include(RadStudy study, RadStudy other, List<RadStudy> visit) {
+    final label = radXrayLabel(
+      other,
+      [study, ...visit],
+      taken: {for (final x in _included) x.label},
+    );
+    final more = radUpdateReport(
+      [(study: other, label: label)],
+      teeth: _teeth,
+      bodies: _bodies,
+      written: _written,
+    );
+    final rows = [for (final r in radBoneRows(other, label)) r.id];
+    setState(() {
+      _included = [..._included, (studyId: other.id, label: label)];
+      _apply(more.teeth, more.bodies, more.general, more.written);
+      _measureIds = {..._measureIds, ...rows}.toList();
+      _offered = {..._offered, ...rows};
+      _markDirty();
+    });
+  }
+
+  Future<void> _exclude(RadIncludedXray x) async {
+    final ok = await confirmDental(
+      context,
+      title: 'Take out ${x.label}?',
+      body: 'Its findings and bone levels leave this report. The X-ray stays.',
+      action: 'Take out',
+    );
+    if (!ok || !mounted || _locked) return;
+    final theirs = {
+      for (final s in _studies)
+        if (s.id == x.studyId) ...radBoneRows(s, x.label).map((r) => r.id),
+    };
+    bool isTheirs(String key) => key.startsWith('${x.label}|');
+    final wrote = [
+      for (final e in _written.entries)
+        if (isTheirs(e.key)) e.value.text,
+    ];
+    setState(() {
+      _included = _included.where((e) => e.studyId != x.studyId).toList();
+      _teeth = radWithoutXray(_teeth, x.label, wrote: wrote);
+      for (final s in _sections) {
+        if (s.body.text.contains(radFromTag(x.label))) {
+          s.body.text = radWithoutXrayLines(
+            s.body.text,
+            x.label,
+            wrote: wrote,
+          );
+        }
+      }
+      _written = {..._written}..removeWhere((k, _) => isTheirs(k));
+      _offered = _offered.difference(theirs);
+      _measureIds = _measureIds.where((id) => !theirs.contains(id)).toList();
+      _markDirty();
+    });
+  }
+
+  /// Shown when the images hold something the report does not say yet, or no
+  /// longer hold something it does.
+  Widget? _findingsButton(RadStudy study) {
+    final found = _found(study);
+    final updates = _rewrites(found.teeth, found.bodies);
+    if (!updates &&
+        mapEquals(found.teeth, _teeth) &&
+        found.general.isEmpty &&
+        found.bone.isEmpty) {
+      return null;
+    }
+    return CruCapsuleButton(
+      label: updates
+          ? 'Update findings from the images'
+          : 'Add findings from the images',
+      icon: CruIcons.plus,
+      onPressed: () => _addFindings(study),
+    );
+  }
+
+  /// The visit's other X-rays: which are in the report, and which can be.
+  Widget? _xrayBlock(CruColors c, RadStudy study) {
+    final visit = radSameVisit(study, _studies);
+    final ids = {for (final x in _included) x.studyId};
+    int count(RadStudy s) =>
+        radToothMarks(s).where((m) => m.confirmed).length;
+    final offered = [
+      for (final s in visit)
+        if (!ids.contains(s.id) &&
+            (count(s) > 0 || radBoneRows(s, '').isNotEmpty))
+          s,
+    ];
+    if (_included.isEmpty && (_locked || offered.isEmpty)) return null;
+
+    String when(RadStudy s) =>
+        '${RadFormat.date(s.studyDate)}, ${RadFormat.time(s.studyDate)}';
+    Widget row(
+      String title,
+      String detail,
+      String? action,
+      VoidCallback onTap, {
+      Color? tint,
+    }) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: CruType.callout.tabular.tint(c.label)),
+                    Text(
+                      detail,
+                      style: CruType.caption.tabular.tint(tint ?? c.label2),
+                    ),
+                  ],
+                ),
+              ),
+              if (action != null) ...[
+                const SizedBox(width: CruSpace.s12),
+                CruCapsuleButton(label: action, onPressed: onTap),
+              ],
+            ],
+          ),
+        );
+    Widget included(RadIncludedXray x) {
+      final s = _studies.where((s) => s.id == x.studyId).firstOrNull;
+      final moved = s != null && !radSamePatient(study, s);
+      return row(
+        x.label,
+        s == null
+            ? 'This X-ray is no longer here'
+            : moved
+            ? 'This X-ray now belongs to another patient'
+            : when(s),
+        _locked ? null : 'Take out',
+        () => _exclude(x),
+        tint: moved ? c.amberText : null,
+      );
+    }
+
+    String found(RadStudy s) {
+      final n = count(s);
+      return n == 0 ? 'Bone levels' : '$n ${n == 1 ? 'finding' : 'findings'}';
+    }
+
+    return RadBlock(
+      title: const Text('X-rays in this report'),
+      caption: _included.isEmpty
+          ? null
+          : 'Findings not marked "from" another X-ray are from this '
+                '${study.extras['fmx'] is Map ? 'Full mouth' : study.modality.short}.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final x in _included) included(x),
+          if (!_locked)
+            for (final s in offered)
+              row(
+                s.extras['fmx'] is Map ? 'Full mouth' : s.modality.label,
+                '${when(s)} · ${found(s)}',
+                'Include',
+                () => _include(study, s, visit),
+              ),
+        ],
+      ),
+    );
   }
 
   void _togglePanel() {
@@ -585,6 +895,8 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The same check the X-ray viewer makes before it lets anything change.
+    _mayEdit = ref.watch(clinicCanProvider(ClinicPermission.clinicalEdit));
     final c = context.cru;
     final studyAsync = ref.watch(radStudyProvider(widget.studyId));
     final reportsAsync = ref.watch(radReportsProvider);
@@ -592,21 +904,17 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     final settingsAsync = ref.watch(radSettingsProvider);
     final phrases = ref.watch(radPhrasesProvider).value ?? const <RadPhrase>[];
     final referrers = ref.watch(radReferrerByIdProvider);
+    ref.watch(radStudiesProvider);
 
-    // A change made elsewhere (the viewer ticking "include in report")
-    // updates the two lists it can touch.
     ref.listen<RadReport?>(radReportForStudyProvider(widget.studyId), (
       _,
       next,
     ) {
       final known = _lastKnown;
       if (next == null || _report == null || known == null) return;
-      if (!next.updatedAt.isAfter(known)) return;
-      setState(() {
-        _lastKnown = next.updatedAt;
-        _keyIds = [...next.keyImageIds];
-        _measureIds = [...next.measurementIds];
-      });
+      if (_stale != null || !next.updatedAt.isAfter(known)) return;
+      if (_persisted && next.id != _report!.id) return;
+      setState(() => _onNewer(next));
     });
 
     final study = studyAsync.value;
@@ -672,7 +980,8 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     }
 
     final referrer = referrers[study.referrerId];
-    final rows = radMeasurementRows(study);
+    // The included X-rays' bone levels can be ticked off too.
+    final allRows = radReportRows(study, _others(study));
     final templates = templatesAsync.value ?? const <RadTemplate>[];
     final compact = MediaQuery.sizeOf(context).width < _compactWidth;
     _compact = compact;
@@ -682,7 +991,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
       child: RadStudyContextPanel(
         study: study,
         referrer: referrer,
-        rows: rows,
+        rows: allRows,
         keyImageIds: _keyIds,
         measurementIds: _measureIds,
         readOnly: _locked,
@@ -699,7 +1008,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
           _markDirty();
         }),
         onIncludeAllMeasurements: () => setState(() {
-          _measureIds = {..._measureIds, ...rows.map((r) => r.id)}.toList();
+          _measureIds = {..._measureIds, ...allRows.map((r) => r.id)}.toList();
           _markDirty();
         }),
         onOpenViewer: (imageId) =>
@@ -728,7 +1037,6 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
                   settings,
                   templates,
                   phrases,
-                  rows,
                 ),
               ),
             ),
@@ -971,13 +1279,17 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
 
   Widget _footer(CruColors c) {
     final r = _report!;
-    final text = switch (r.status) {
-      RadReportStatus.draft => 'Saves as you type. Ctrl + S saves now.',
-      RadReportStatus.preliminary =>
-        'Preliminary: still editable. Sign it when final.',
-      RadReportStatus.finalised =>
-        '${['Signed', if (r.signedBy.isNotEmpty) 'by ${r.signedBy}', if (r.signedAt != null) RadFormat.dateTime(r.signedAt!)].join(' ')}. Locked; an addendum adds to it.',
-    };
+    final text =
+        _stale ??
+        switch (r.status) {
+          RadReportStatus.finalised =>
+            '${['Signed', if (r.signedBy.isNotEmpty) 'by ${r.signedBy}', if (r.signedAt != null) RadFormat.dateTime(r.signedAt!)].join(' ')}. Locked; an addendum adds to it.',
+          _ when !_mayEdit =>
+            'You can look at this report, but not change it.',
+          RadReportStatus.draft => 'Saves as you type. Ctrl + S saves now.',
+          RadReportStatus.preliminary =>
+            'Preliminary: still editable. Sign it when final.',
+        };
     if (_compact) return _compactFooter(c, r, text);
     return Container(
       height: 64,
@@ -1002,13 +1314,15 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
           Expanded(
             child: Text(
               text,
-              maxLines: 1,
+              maxLines: _stale == null ? 1 : 2,
               overflow: TextOverflow.ellipsis,
-              style: CruType.subhead.tabular.tint(c.label2),
+              style: CruType.subhead.tabular.tint(
+                _stale == null ? c.label2 : c.amberText,
+              ),
             ),
           ),
           const SizedBox(width: CruSpace.s12),
-          if (r.status == RadReportStatus.draft) ...[
+          if (!_locked && r.status == RadReportStatus.draft) ...[
             CruButton(
               label: 'Mark preliminary',
               kind: CruButtonKind.inset,
@@ -1022,7 +1336,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
               icon: RadIcons.signature,
               onPressed: _sign,
             )
-          else
+          else if (r.isSigned && _mayEdit && _stale == null)
             CruButton(
               label: 'Add addendum',
               icon: RadReportIcons.addendum,
@@ -1040,9 +1354,11 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     final status = _locked
         ? Text(
             text,
-            maxLines: 2,
+            maxLines: _stale == null ? 2 : 3,
             overflow: TextOverflow.ellipsis,
-            style: CruType.caption.tabular.tint(c.label2),
+            style: CruType.caption.tabular.tint(
+              _stale == null ? c.label2 : c.amberText,
+            ),
           )
         : _saveStatus(c);
     return Container(
@@ -1076,7 +1392,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
             const SizedBox(height: CruSpace.s8),
             Row(
               children: [
-                if (r.status == RadReportStatus.draft) ...[
+                if (!_locked && r.status == RadReportStatus.draft) ...[
                   Expanded(
                     child: CruButton(
                       label: 'Preliminary',
@@ -1088,6 +1404,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
                   ),
                   const SizedBox(width: CruSpace.s8),
                 ],
+                if (!_locked || (r.isSigned && _mayEdit && _stale == null))
                 Expanded(
                   child: _locked
                       ? CruButton(
@@ -1119,15 +1436,17 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
     RadSettings settings,
     List<RadTemplate> templates,
     List<RadPhrase> phrases,
-    List<({String id, String label, String value})> rows,
   ) {
     final r = _report!;
     final locked = _locked;
     final age = _age(study);
-    final included = [
-      for (final m in rows)
-        if (_measureIds.contains(m.id)) m,
-    ];
+    final xrays = _xrayBlock(c, study);
+    final included =
+        (r.isSigned ? r.signedRows : null) ??
+        [
+          for (final m in radReportRows(study, _others(study)))
+            if (_measureIds.contains(m.id)) (label: m.label, value: m.value),
+        ];
     final ceph = radCephTables(study);
 
     Widget mic(String id, FocusNode focus) => RadDictationButton(
@@ -1164,16 +1483,12 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
             ),
           ),
         ),
+      ?xrays,
       if (!locked || _teeth.isNotEmpty)
         RadBlock(
           title: const Text('Teeth'),
           trailing: [
-            if (!locked && _hasAcceptedAiFindings(study))
-              CruCapsuleButton(
-                label: 'Add accepted AI findings',
-                icon: CruIcons.sparkle,
-                onPressed: () => _addAcceptedAiFindings(study),
-              ),
+            if (!locked) ?_findingsButton(study),
           ],
           child: RadToothFindings(
             findings: _teeth,
@@ -1200,7 +1515,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: CruSpace.s12),
                   child: RadLesionCard(
-                    key: ValueKey(_lesions[i].id),
+                    key: ValueKey('${_lesions[i].id}/$_loads'),
                     index: i,
                     lesion: _lesions[i],
                     readOnly: locked,

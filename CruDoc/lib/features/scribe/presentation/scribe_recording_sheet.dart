@@ -14,6 +14,7 @@ import 'package:doctor_management_app/features/scribe/data/models/consultation_n
 import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
 import 'package:doctor_management_app/features/scribe/presentation/scribe_session_controller.dart';
 import 'package:doctor_management_app/features/scribe/presentation/widgets/scribe_recorder_widgets.dart';
+import 'package:doctor_management_app/features/scribe/presentation/widgets/visit_type_picker.dart';
 import 'package:doctor_management_app/features/scribe/presentation/session_note_screen.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -307,6 +308,11 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
       children: [
         const ScribeStepsStrip(),
         const SizedBox(height: CruSpace.s24),
+        VisitTypePicker(
+          selected: _session.visitType,
+          onSelected: _session.setVisitType,
+        ),
+        const SizedBox(height: CruSpace.s16),
         Text('Patient consent', style: CruType.groupLabel.tint(c.label3)),
         const SizedBox(height: CruSpace.s8),
         ScribeConsentCard(
@@ -340,6 +346,11 @@ class _ScribeRecordingSheetState extends ConsumerState<ScribeRecordingSheet> {
           'from it; the recording is deleted from this device as soon as it '
           'stops.',
           style: CruType.text.tint(c.label2),
+        ),
+        const SizedBox(height: CruSpace.s16),
+        VisitTypePicker(
+          selected: _session.visitType,
+          onSelected: _session.setVisitType,
         ),
         if (_session.error != null) ...[
           const SizedBox(height: CruSpace.s14),

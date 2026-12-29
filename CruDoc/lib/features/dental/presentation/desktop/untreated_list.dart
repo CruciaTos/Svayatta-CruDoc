@@ -47,10 +47,10 @@ class UntreatedList extends ConsumerWidget {
           child: DentalEmptyState(
             icon: DentalIcons.plan,
             title: q.isEmpty ? 'Nothing waiting' : 'No one here',
-            // It can only know what was charted.
+            // It can only know what was recorded.
             body: q.isEmpty
                 ? 'Treatment that was agreed, suggested or found on the '
-                      'tooth chart and not done is listed here.'
+                      'tooth chart or an X-ray, and not done, is listed here.'
                 : 'Try another search.',
           ),
         ),

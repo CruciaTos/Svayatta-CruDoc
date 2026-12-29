@@ -41,6 +41,9 @@ part 'tooth_detail_cards.dart';
 
 const _uuid = Uuid();
 
+/// The page at its widest: three columns side by side.
+const double _pageWidth = 1280;
+
 /// Opens [tooth] full size (double-click on the chart).
 Future<void> showToothDetail(
   BuildContext context, {
@@ -48,6 +51,7 @@ Future<void> showToothDetail(
   required String tooth,
 }) => showDialog<void>(
   context: context,
+  maxWidth: _pageWidth,
   // Phones: edge to edge (the view pads itself clear of the notch).
   useSafeArea: usesDesktopLayout(context),
   builder: (_) => ToothDetailView(patient: patient, tooth: tooth),
@@ -400,11 +404,7 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
     // Wide dialogs fit the screen height: History and Plan split what the
     // finding tiles leave, half each, and scroll inside. Matches the
     // three-column breakpoint below (dialog width minus its padding).
-    final screen = MediaQuery.sizeOf(context);
-    final fill =
-        screen.width >= 600 &&
-        (screen.width - CruSpace.s24 * 2).clamp(0, 1280) - CruSpace.s16 * 2 >=
-            1060;
+    final fill = popUpWidth(context, _pageWidth) - CruSpace.s16 * 2 >= 1060;
     final shown = _allHistory || fill ? history : history.take(4).toList();
     // Phones: each entry on two lines instead of a four-column table.
     final narrowHistory = MediaQuery.sizeOf(context).width < 600;
@@ -790,7 +790,7 @@ class _ToothDetailViewState extends ConsumerState<ToothDetailView> {
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: phone ? size.width : 1280,
+              maxWidth: phone ? size.width : _pageWidth,
               maxHeight: phone ? size.height : size.height - CruSpace.s24 * 2,
             ),
             child: phone && !fill

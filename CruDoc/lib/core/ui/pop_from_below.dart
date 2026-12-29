@@ -1,13 +1,30 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart' hide Dialog;
 import 'package:flutter/material.dart' as material show Dialog;
 
 import 'package:doctor_management_app/core/ui/cru_route.dart';
+import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
+
+/// How wide a pop-up is on computers and tablets unless it asks for more.
+const double kPopUpWidth = 640;
+
+/// The width a pop-up opened with [maxWidth] really gets: the whole screen on
+/// phones, else [maxWidth] or what the window leaves. A pop-up that picks its
+/// layout by width must ask this, not the window.
+double popUpWidth(BuildContext context, [double maxWidth = kPopUpWidth]) {
+  final window = MediaQuery.sizeOf(context).width;
+  return window >= 700 ? math.min(maxWidth, window - CruSpace.s24 * 2) : window;
+}
 
 /// Drop-in replacement for Material's `showDialog`: every pop-up and form
 /// rises from the bottom edge of the screen instead of fading in.
+///
+/// [maxWidth] is for the few laid out for more than [kPopUpWidth].
 Future<T?> showDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  double maxWidth = kPopUpWidth,
   bool barrierDismissible = true,
   Color? barrierColor,
   String? barrierLabel,
@@ -23,11 +40,11 @@ Future<T?> showDialog<T>({
   return Navigator.of(context, rootNavigator: useRootNavigator).push<T>(
     _FromBelowRoute<T>(
       pageBuilder: (ctx, _, _) {
-        final size = MediaQuery.sizeOf(ctx);
-        final wide = size.width >= 700;
+        final wide = MediaQuery.sizeOf(ctx).width >= 700;
+        final width = popUpWidth(ctx, maxWidth);
         final base = Theme.of(ctx);
         // Dialogs sit on the bottom edge as a sheet: full width on phones,
-        // a centred 640px-wide sheet on PC/tablet, rounded on top only.
+        // a centred sheet on PC/tablet, rounded on top only.
         Widget child = Theme(
           data: base.copyWith(
             dialogTheme: base.dialogTheme.copyWith(
@@ -35,10 +52,7 @@ Future<T?> showDialog<T>({
               insetPadding: wide
                   ? const EdgeInsets.only(top: 40)
                   : EdgeInsets.zero,
-              constraints: BoxConstraints(
-                minWidth: wide ? 640 : size.width,
-                maxWidth: wide ? 640 : size.width,
-              ),
+              constraints: BoxConstraints(minWidth: width, maxWidth: width),
               shape: const RoundedRectangleBorder(
                 borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),

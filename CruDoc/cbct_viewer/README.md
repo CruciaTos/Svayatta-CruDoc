@@ -20,6 +20,7 @@ npm test          # runs node --test over "src/*.test.js" and "src/mesh/*.test.j
 npm run smoke     # run the Playwright smoke test against the built assets
 npm run mesh      # browser check of the scan viewer (STL, PLY and OBJ)
 npm run plan      # browser check of the implant plan, automatic help and Copy summary
+npm run panel     # browser check that nothing in the side panel sits under the scrollbar
 npm run pano      # browser check of the panoramic view and cross-sections
 node tests/look.mjs # benchmark 3D looks render time
 npm run shot -- 0 # capture a screenshot of the viewer

@@ -15,6 +15,7 @@
     "pano": "node tests/panoramic.mjs",
     "shot": "node tests/shot.mjs",
     "responsive": "node tests/responsive.mjs",
+    "panel": "node tests/panel.mjs",
     "phantom-mesh": "node tools/make_mesh.mjs dev/mesh",
     "mesh": "node tests/mesh.mjs"
   },

@@ -264,11 +264,16 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
   font-family: var(--font-mono); font-size: var(--fs-mono); line-height: 1.45;
 }
 .panel {
-  flex: none; width: 272px; overflow-x: hidden; overflow-y: auto;
+  flex: none; width: var(--panel-w); overflow-x: hidden; overflow-y: scroll;
   background: var(--panel); border-left: 1px solid var(--line);
   transition: width var(--dur-fast) var(--ease);
 }
-.pin { width: 272px; }
+/* The scrollbar has its own strip beside .pin, so it never covers a number. */
+.pin { width: calc(var(--panel-w) - var(--panel-scroll-w)); }
+.panel::-webkit-scrollbar { width: var(--panel-scroll-w); }
+.panel::-webkit-scrollbar-track { background: transparent; }
+.panel::-webkit-scrollbar-thumb { border: 2px solid var(--panel); border-radius: 999px; background: var(--text3); }
+.panel::-webkit-scrollbar-thumb:hover { background: var(--text2); }
 .main[data-panel='closed'] .panel { width: 0; border-left-width: 0; }
 .psec { padding: 16px; border-bottom: 1px solid var(--line); }
 .psec h3 {
@@ -297,7 +302,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
 
 .prow { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 24px; }
 .prow label { width: 64px; flex: none; color: var(--text2); font-size: var(--fs-ui); }
-.prow .val { width: 40px; text-align: right; color: var(--text2); font-family: var(--font-mono); font-size: var(--fs-mono); }
+.prow .val { width: 52px; flex: none; text-align: right; white-space: nowrap; color: var(--text2); font-family: var(--font-mono); font-size: var(--fs-mono); }
 .cutrow { justify-content: space-between; margin-top: 14px; }
 .cutrow label { width: auto; }
 
@@ -327,8 +332,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
 .iconbtn.on { color: var(--text); background: var(--btn-active); }
 
 @media (max-width: 1099px) {
-  .panel { position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: 272px; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4); transition: transform var(--dur-fast) var(--ease); }
-  .main[data-panel='closed'] .panel { width: 272px; border-left-width: 1px; transform: translateX(100%); box-shadow: none; }
+  .panel { position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: var(--panel-w); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4); transition: transform var(--dur-fast) var(--ease); }
+  .main[data-panel='closed'] .panel { width: var(--panel-w); border-left-width: 1px; transform: translateX(100%); box-shadow: none; }
 }
 
 /* ---- Status bar ---- */
@@ -358,7 +363,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); ou
 .pnote { margin: 6px 0 10px; color: var(--text2); font-size: 12px; line-height: 1.45; }
 .pnote b { font-weight: 600; }
 .psec .chips + .pnote, .psec .chips + .prow { margin-top: 8px; }
-.plan-implant { margin-top: 10px; display: grid; gap: 8px; }
+.plan-implant { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 
 /* 3D mouth: tooth marks */
 /* in view while marking, wherever the panel is scrolled: it says what to click next */

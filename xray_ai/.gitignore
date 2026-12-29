@@ -2,3 +2,6 @@ weights/
 runs/
 cache/
 __pycache__/
+
+.venv/
+xray_best.zip

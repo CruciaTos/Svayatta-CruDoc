@@ -139,8 +139,29 @@ class Findings:
         return sorted(out, key=lambda f: -f["confidence"])
 
 
+def open_best(folder, unproven):
+    """The best models (best/reader.py), or None with the reason printed."""
+    try:
+        from best.reader import open_reader
+        found = open_reader(folder, unproven, sent_as=SENT_AS, listed_as=LISTED_AS)
+    except ImportError as e:
+        print(f"Findings off: {e.name} is not installed. Run: pip install -r requirements-best.txt")
+        return None
+    except Exception as e:
+        print(f"Findings off: the best models could not be loaded ({type(e).__name__}).")
+        return None
+    if not found.kinds:
+        print("Findings off: no kind passed its mark. --unproven sends them anyway, marked unproven.")
+        return None
+    print(f"Findings on: {found.model}: {', '.join(found.status()['kinds'])}" + (" (UNPROVEN)" if found.unproven else ""))
+    return found
+
+
 def open_findings(folder, unproven):
     """Findings, or None with the reason printed."""
+    best = os.path.join(folder, "xray_best")
+    if os.path.exists(os.path.join(best, "release_best.json")):
+        return open_best(best, unproven)
     try:
         net, epoch, sha = load_net(folder)
         with open(os.path.join(folder, "release.json"), encoding="utf-8") as f:
@@ -669,7 +690,12 @@ class Handler(BaseHTTPRequestHandler):
         if modality.strip().lower() not in ("opg", "panoramic (opg)"):
             raise Refuse(422, "modality")
         picture = open_png(ask["image"])
-        return 200, {"model": app.findings.model, "findings": app.findings.read(picture)}
+        try:
+            return 200, {"model": app.findings.model, "findings": app.findings.read(picture)}
+        except Exception as e:
+            if type(e).__name__ == "Busy":  # best/reader.py
+                raise Refuse(503, "busy")
+            raise
 
     def _new_job(self, user):
         jobs, self.may_drain = self.server.app.jobs, MAX_SCAN_BODY

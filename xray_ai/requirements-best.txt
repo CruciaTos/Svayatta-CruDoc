@@ -1,0 +1,7 @@
+# For the best models (best/reader.py), with a graphics card if there is one.
+rfdetr==1.14.1
+scipy
+numpy
+pillow
+google-auth
+requests

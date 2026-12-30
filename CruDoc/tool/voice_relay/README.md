@@ -5,12 +5,16 @@ Cloud Run WebSocket relay for phone voice streaming to Sarvam's realtime STT API
 ## Deploy
 
 ```bash
-gcloud run deploy voice-relay --source . --region asia-south1 --set-secrets SARVAM_API_KEY=SARVAM_API_KEY:latest --allow-unauthenticated --timeout 3600 --min-instances 1
+gcloud run deploy voice-relay --source . --region asia-south1 --set-secrets SARVAM_API_KEY=SARVAM_API_KEY:latest --allow-unauthenticated --timeout 3600
 ```
 
-`--min-instances 1` keeps one relay awake. Without it the first command after a
-quiet spell waits for a cold start (over 30 s was seen on 2026-12-30), and the
-phone falls back to sending the whole clip.
+The relay sleeps when unused, and the first command after a quiet spell then
+waits for a cold start (over 30 s was seen on 2026-12-30). To keep one awake,
+for a small monthly charge:
+
+```bash
+gcloud run services update voice-relay --region asia-south1 --min-instances 1
+```
 
 Pass the deployed `wss://...` URL to mobile builds via `--dart-define=VOICE_RELAY_URL=wss://...`.
 

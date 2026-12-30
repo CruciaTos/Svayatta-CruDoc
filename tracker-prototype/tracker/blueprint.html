@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joint angle tracking blueprint</title>
+<meta name="claude:search" content="A technical blueprint and explainer for measuring joint angles with a camera, in a physiotherapy tracker prototype. It compares automatic body tracking with tapping points that OpenCV follows. The reader bends a drawn leg with a slider to see how each mode works out its reading, then reads the pipelines, maths, coverage, failure handling, code map and limits.">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1030);--ink:light-dark(#10142b,#f1f3ff);--ink2:light-dark(#4b5169,#b7bfe0);--line:light-dark(#cfd5ea,#333c6b);--soft:light-dark(#e8edff,#182050);--blue:light-dark(#2542bd,#a8c1ff);--or:light-dark(#c03f16,#ff9d7c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,4.5vw,64px) max(5vw,16px)}.in{max-width:1160px;margin:auto}
+h1,h2,h3,p,ol,ul,dl,dd,figure{margin:0;padding:0}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.035em;font-weight:700;text-wrap:balance}
+h2{font-size:clamp(25px,3vw,34px);line-height:1.12;letter-spacing:-.03em;font-weight:700;margin-bottom:12px;text-wrap:balance}
+h3{font-size:19px;letter-spacing:-.015em;font-weight:600}
+p{max-width:68ch}.mut{color:var(--ink2)}
+code{font:.9em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+.hero{background:#2542bd;color:#fff}.hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.hero p{color:#e5ebff;margin-top:16px}
+.lab{background:#1c3399;border-radius:20px;padding:18px}
+.lab svg{display:block;width:100%;max-height:350px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button,.set{min-height:44px;padding:0 16px;border-radius:99px;border:1.5px solid #a8c1ff;background:none;color:#fff;font:500 16px Geist,system-ui,sans-serif;cursor:pointer}
+.seg [aria-pressed=true]{background:#fff;color:#2542bd;border-color:#fff}
+:focus-visible{outline:3px solid #ffb59e;outline-offset:2px}
+.ctl{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.ctl label{flex:1 1 190px;font-weight:500}input[type=range]{display:block;width:100%;height:32px;accent-color:#ff8a65}
+.set[hidden]{display:none}.out{font-size:17px;font-weight:500;margin-top:10px!important;color:#fff!important;min-height:3.1em}
+.soft{background:var(--soft)}
+figure{margin-top:22px}figcaption{color:var(--ink2);margin-top:10px;max-width:68ch}
+.flow{min-width:820px;width:100%;display:block}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,4vw,56px);margin-top:26px}
+.two>div>p{margin:4px 0 16px}
+ol.st{list-style:none;display:grid}.st li{display:grid;grid-template-columns:34px 1fr;gap:12px;padding-bottom:18px;position:relative}
+.st li::before{content:'';position:absolute;left:16px;top:34px;bottom:0;width:2px;background:var(--line)}.st li:last-child::before{display:none}
+.st i{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--blue);color:var(--bg);font:600 16px Geist,sans-serif}
+.st b{display:block;font-weight:600;padding-top:4px}
+table{width:100%;border-collapse:collapse;margin-top:20px}th,td{text-align:left;padding:11px 16px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600}td:first-child{font-weight:500}
+.eq{font-size:clamp(19px,2.2vw,25px);font-weight:600;letter-spacing:-.02em;margin:8px 0 10px;color:var(--blue)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:16px;margin:16px 0 0;font:14px/1.6 ui-monospace,Consolas,monospace}
+ul.li{padding-left:20px;display:grid;gap:9px;margin-top:14px}
+.warn b{color:var(--or)}
+@media(max-width:760px){.hero .in,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--ink2);font-weight:400}}
+</style></head><body>
+<section class="band hero"><div class="in">
+<div><h1>Two ways to measure a joint angle with a camera</h1>
+<p>Every joint angle here comes from three points: one above the joint, one on it and one below it. The two modes differ in how they find those points.</p>
+<p><b>Automatic</b> recognises the body and places the points itself. <b>Tap to track</b> lets the physiotherapist place them, then OpenCV follows them.</p>
+<p>Bend the knee to see what each mode reports.</p></div>
+<div class="lab"><div class="seg"><button id="ma" type="button">Automatic</button><button id="mt" type="button">Tap to track</button></div>
+<svg id="leg" viewBox="0 0 400 350" role="img" aria-label="Side view of a leg with points on the hip, knee and ankle"></svg>
+<div class="ctl"><label for="bend">Knee bend<input id="bend" type="range" min="0" max="135" value="70"></label><button class="set" id="set" type="button">Set as start</button></div>
+<p class="out" id="out" aria-live="polite"></p></div>
+</div></section>
+
+<section class="band"><div class="in"><h2>Both modes share one path from camera to patient record</h2>
+<p class="mut">Only the middle step changes. That keeps the screen, the smoothing and the saved record identical, and makes it possible to add a third mode later.</p>
+<figure><div class="scroll" tabindex="0" role="region" aria-label="System diagram"><svg class="flow" viewBox="0 0 1000 250" role="img" aria-label="Camera frames go to either the body model or the OpenCV point tracker. Both send an angle to smoothing, then the highest value goes to the visit record." fill="none" stroke="currentColor" stroke-width="1.6" font-family="Geist,system-ui,sans-serif">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor" stroke="none"/></marker></defs>
+<rect x="6" y="90" width="130" height="70" rx="12"/><rect x="250" y="14" width="210" height="80" rx="12" stroke="var(--blue)" stroke-width="2.6"/><rect x="250" y="156" width="210" height="80" rx="12" stroke="var(--or)" stroke-width="2.6"/><rect x="570" y="90" width="130" height="70" rx="12"/><rect x="800" y="90" width="190" height="70" rx="12"/>
+<g marker-end="url(#ar)"><path d="M136 115L246 60"/><path d="M136 135L246 190"/><path d="M460 54L566 112"/><path d="M460 196L566 138"/><path d="M700 125H796"/></g>
+<g fill="currentColor" stroke="none" text-anchor="middle" font-size="15"><g font-weight="600"><text x="71" y="122">Camera</text><text x="355" y="48">Automatic</text><text x="355" y="190">Tap to track</text><text x="635" y="122">Smoothing</text><text x="895" y="122">Visit record</text></g>
+<g font-size="13"><text x="71" y="142">1280 × 720 asked</text><text x="355" y="70">MediaPipe body model</text><text x="355" y="212">OpenCV optical flow</text><text x="635" y="142">middle of 7</text><text x="895" y="142">angle + “camera”</text><text x="176" y="76">frame</text><text x="176" y="180">frame</text><text x="528" y="74">angle</text><text x="528" y="184">angle</text><text x="748" y="113">highest</text><text x="748" y="146">on “Use”</text></g></g></svg></div>
+<figcaption>Smoothing takes the middle of the last seven readings, so one bad frame can’t become the highest angle. Nothing is saved until the physiotherapist presses Use and then saves the visit.</figcaption></figure></div></section>
+
+<section class="band soft"><div class="in"><h2>What happens to each frame</h2>
+<div class="two"><div><h3>Automatic</h3><p class="mut">Good for a quick reading of a large joint.</p><ol class="st" id="sa"></ol></div>
+<div><h3>Tap to track</h3><p class="mut">Good for the ankle and wrist, or when the points must be exact.</p><ol class="st" id="sb"></ol></div></div></div></section>
+
+<section class="band"><div class="in"><h2>One reports the angle, the other reports the change</h2>
+<div class="two"><div><h3>Automatic</h3><p class="eq">Bend = 180° − angle at the joint</p><p>A straight knee has 180° between thigh and shin, so its bend is 0°. If the angle at the knee is 110°, the bend is 70°. Shoulder movement uses the angle as it is, and hip abduction subtracts 90°.</p></div>
+<div><h3>Tap to track</h3><p class="eq">Movement = angle now − angle at the start</p><p>If the knee is already bent 20° at the third tap and ends at 70°, the reading is 50°, not 70°. So the joint must begin in neutral. Small changes are added up frame by frame, which keeps the reading right when a joint passes through straight.</p></div></div></div></section>
+
+<section class="band soft"><div class="in"><h2>Which mode covers which movement</h2>
+<table class="stack"><thead><tr><th>Joint</th><th>Automatic</th><th>Tap to track</th><th>Camera sees</th></tr></thead><tbody id="cov"></tbody></table>
+<p class="mut" style="margin-top:16px">Hip and shoulder rotation, the neck and the lower back are typed in by hand. One flat view with three points can’t measure them properly.</p></div></section>
+
+<section class="band"><div class="in"><h2>How it behaves when something goes wrong</h2>
+<table class="stack"><thead><tr><th>Problem</th><th>What the app does</th><th>What to do</th></tr></thead><tbody id="bad"></tbody></table></div></section>
+
+<section class="band soft"><div class="in"><h2>Where each part lives</h2>
+<div class="two"><div><table class="stack" style="margin-top:0"><thead><tr><th>File</th><th>Job</th></tr></thead><tbody id="files"></tbody></table></div>
+<div><h3>What gets saved</h3><p>Each angle keeps its source, so an estimate is never mistaken for a hand measurement. Keys read as joint, movement, side.</p>
+<pre tabindex="0">{
+  "date": "2026-12-29",
+  "pain": 3,
+  "session": true,
+  "angles": {
+    "ankle.inversion.L": { "v": 18, "by": "camera" },
+    "ankle.inversion.R": { "v": 34, "by": "hand" }
+  },
+  "strength": { "ankle.inversion.L": 4 },
+  "note": ""
+}</pre><p class="mut" style="margin-top:10px">Example values. Video is never saved or sent. Automatic mode downloads its 9 MB model from Google when it starts; OpenCV is served with the app.</p></div></div></div></section>
+
+<section class="band"><div class="in two" style="margin-top:0"><div><h2>What has been tested</h2><ul class="li">
+<li><b>Tap to track:</b> at most 2.1° off on computer-drawn limbs moving through 20° to 135°.</li>
+<li><b>Automatic:</b> followed a 3D figure doing a squat, with readings rising to 80° and falling again. The figure’s true angle isn’t known, so this shows it follows movement, not how accurate it is.</li>
+<li><b>Neither mode</b> has been tested on a real person or against a goniometer.</li></ul></div>
+<div class="warn"><h2>Known limits</h2><ul class="li">
+<li><b>Flat view.</b> If the limb moves towards or away from the camera, the angle is wrong in both modes.</li>
+<li><b>Skin and clothing slide.</b> Tapped points follow the surface, not the bone.</li>
+<li><b>Direction isn’t checked.</b> Tap to track counts movement either way, so dorsiflexion and plantarflexion look the same to it. Move one way only.</li>
+<li><b>No patient security.</b> Records sit in one browser, with no login or encryption.</li></ul></div></div></section>
+
+<section class="band hero"><div class="in" style="display:block"><h2>The order to take this further</h2><ol class="st" id="next" style="margin-top:20px;max-width:760px"></ol></div></section>
+<style>#next i{background:#fff;color:#2542bd}#next li::before{background:#7d97f0}</style>
+<script>{
+const $=i=>document.getElementById(i);
+const steps=(id,a)=>$(id).innerHTML=a.map(([b,t],i)=>`<li><i>${i+1}</i><div><b>${b}</b>${t}</div></li>`).join('');
+const rows=(id,h,a)=>$(id).innerHTML=a.map(r=>'<tr>'+r.map((c,i)=>`<td data-l="${h[i]}">${c}</td>`).join('')+'</tr>').join('');
+steps('sa',[['Find the body','The model looks for 33 body points in the frame.'],['Pick three','For the knee: hip, knee and ankle on the chosen side.'],['Check they are visible','Each point needs a visibility score of at least 0.6, or there is no reading.'],['Convert to pixels','Points arrive as fractions of the picture. Without this step a wide picture would skew the angle.'],['Work out the angle','The angle between the two limb lines becomes the bend.']]);
+steps('sb',[['Shrink and turn grey','The longest side becomes 640 pixels at most, which keeps it fast.'],['Gather details at each tap','OpenCV picks up to 20 distinct details within 16 pixels. Fewer than 4 and the spot is refused.'],['Follow them forwards, then back','A detail counts only if tracing it backwards lands within 1 pixel of where it began.'],['Move the point with the group','The point moves by the middle value of its details. Details that stray from the group are dropped.'],['Add up the turn','The change since the last frame is added to the total since the start.']]);
+rows('cov',['Joint','Automatic','Tap to track','Camera sees'],[['Knee','Flexion','Flexion, hyperextension','Side'],['Ankle','No','Dorsiflexion, plantarflexion','Side'],['Ankle tilt','No','Inversion, eversion','Back of the heel'],['Hip','Flexion, abduction','Flexion, extension, abduction','Side; front for abduction'],['Shoulder','Flexion, abduction','Flexion, abduction','Side; front for abduction'],['Elbow','Flexion','Flexion','Side'],['Wrist','No','Flexion, extension','Side']]);
+rows('bad',['Problem','The app','What to do'],[['Camera blocked, missing or busy','Says which one it is and offers Try again','Allow the camera, or close the other app'],['A body point is hidden','Pauses the reading and names the points it needs','Bring the whole limb into view'],['Tapped spot is too plain','Refuses the tap','Use a small patterned sticker'],['Tapped points are lost','Stops, clears the points and keeps the highest angle so far','Return to neutral and tap all three again'],['Tracking engine won’t load','Explains why; the angle can still be typed in','Check the internet connection, then try again'],['Reading is beyond the plausible range','Refuses to save the visit','Measure again or correct the number']]);
+rows('files',['File','Job'],[['<code>Camera.jsx</code>','Camera screen, mode switch, taps, highest angle'],['<code>pose.js</code>','Automatic mode, its maths and the shared smoothing'],['<code>points.js</code>','OpenCV mode, tap locations and its maths'],['<code>VisitForm.jsx</code>','Visit entry; receives the angle'],['<code>data.js</code>','Joints, normal ranges, saving and loading'],['<code>Chart.jsx</code>','Progress charts'],['<code>Tracker.jsx</code>','Patients, visits and home exercises']]);
+steps('next',[['Check accuracy','Measure several people with a goniometer and with each mode, then compare. Decide what error is acceptable before going on.'],['Fix what that shows','Likely work: warn when the camera isn’t square, and check the direction of movement.'],['Move it into the CruDoc app','Real records need login, encryption, consent and an activity log. The tracking files can move across mostly as they are.'],['Then consider extras','Repetition counting, and guidance during home exercises.']]);
+let mode='a',start=20;const b=$('bend');
+const draw=()=>{const d=+b.value,r=d*Math.PI/180,K=[230,175],H=[230,45],A=[K[0]-125*Math.sin(r),K[1]+125*Math.cos(r)],F=[A[0]+44*Math.cos(r),A[1]+44*Math.sin(r)];
+const arc=(f,t,R)=>{const p=x=>[K[0]-R*Math.sin(x*Math.PI/180),K[1]+R*Math.cos(x*Math.PI/180)];const s=p(f),e=p(t);return`M${s}A${R} ${R} 0 0 ${t>f?1:0} ${e}`};
+const from=mode==='a'?0:start,p=x=>[K[0]-125*Math.sin(x*Math.PI/180),K[1]+125*Math.cos(x*Math.PI/180)];
+const L=(x,w,c)=>`<path d="M${x.join('L')}" stroke="${c}" stroke-width="${w}"/>`;
+$('leg').innerHTML=`<g fill="none" stroke-linecap="round" stroke-linejoin="round">${L([K,A],38,'#5a78e6')}${L([A,F],24,'#5a78e6')}${L([H,K],52,'#7d97f0')}<path d="M${K}L${p(from)}" stroke="#fff" stroke-width="2" stroke-dasharray="5 7"/><path d="${arc(from,d,72)}" stroke="#ff8a65" stroke-width="7"/>${L([H,K,A],4,'#fff')}</g>${[H,K,A].map(q=>`<circle cx="${q[0]}" cy="${q[1]}" r="9" fill="#fff" stroke="#ff8a65" stroke-width="4"/>`).join('')}<g fill="#fff" font-size="16" font-weight="500" font-family="Geist,system-ui,sans-serif"><text x="268" y="50">Hip</text><text x="268" y="180">Knee</text><text x="${d>95?A[0]-20:A[0]-88}" y="${d>95?A[1]-24:A[1]+6}">Ankle</text></g>`;
+$('out').textContent=mode==='a'?`Angle at the knee is ${180-d}°. Reading: 180 − ${180-d} = ${d}°.`:`Started at ${start}°, now at ${d}°. Reading: ${Math.abs(d-start)}° of movement.${start?' The true bend is '+d+'°, because the start wasn’t straight.':''}`;
+$('ma').ariaPressed=String(mode==='a');$('mt').ariaPressed=String(mode==='t');$('set').hidden=mode==='a'};
+b.oninput=draw;$('ma').onclick=()=>{mode='a';draw()};$('mt').onclick=()=>{mode='t';draw()};$('set').onclick=()=>{start=+b.value;draw()};draw();
+}</script></body></html>

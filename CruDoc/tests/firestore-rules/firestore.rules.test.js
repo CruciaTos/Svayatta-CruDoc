@@ -1256,6 +1256,26 @@ describe('clinical records under patient assignment', () => {
     }
   });
 
+  it('applies to session notes, which carry no copy of the assignment', async () => {
+    await seedClinic('assigned');
+    await seed('consultation_notes/t', { doctorId: A, patientId: 'theirs' });
+    await seed('consultation_notes/m', { doctorId: A, patientId: 'mine' });
+    const notes = collection(d1(), 'consultation_notes');
+
+    await assertFails(getDoc(doc(d1(), 'consultation_notes/t')));
+    await assertFails(getDocs(query(notes, where('doctorId', '==', A))));
+    await assertFails(getDocs(query(notes,
+      where('doctorId', '==', A), where('patientId', '==', 'theirs'))));
+    await assertFails(setDoc(doc(d1(), 'consultation_notes/new'), { doctorId: A, patientId: 'theirs' }));
+
+    // How the app reads and saves them.
+    await assertSucceeds(getDoc(doc(d1(), 'consultation_notes/m')));
+    await assertSucceeds(getDocs(query(notes,
+      where('doctorId', '==', A), where('patientId', '==', 'mine'))));
+    await assertSucceeds(setDoc(doc(d1(), 'consultation_notes/m'),
+      { doctorId: A, patientId: 'mine', advice: 'x' }));
+  });
+
   it('CHARACTERISES staff with clinical access as not scoped', async () => {
     // An assistant or nurse reads charts across the clinic; scoping applies to
     // doctors. Pinned so that changing it is a visible decision.

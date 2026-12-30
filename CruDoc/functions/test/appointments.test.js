@@ -12,8 +12,18 @@
  * Every AI-booked appointment therefore showed up 5.5 hours late for an
  * IST clinic. These assertions pin the corrected behaviour.
  */
+process.env.PATIENT_KEK_PEPPER = 'test-pepper';
+
 const assert = require('assert');
-const {__internal} = require('../lib/appointments');
+const {FakeDb, installFakeFirestore} = require('./fake-firestore');
+
+const db = new FakeDb();
+installFakeFirestore(db);
+
+const {__internal, findOrCreatePatient} = require('../lib/appointments');
+const {
+  PatientKeyring, decryptField, encryptField, isEncrypted, phoneIndexOf,
+} = require('../lib/crypto/patientCipher');
 
 const {normaliseTime, instantFromClinicLocal, computeOpenSlots} = __internal;
 
@@ -174,4 +184,60 @@ test('a fully booked day yields nothing', () => {
   assert.deepStrictEqual(slots, []);
 });
 
-console.log(`\n${passed} passed${process.exitCode ? ' (with failures)' : ''}`);
+// ------------------------------------------------------------------
+// findOrCreatePatient
+// ------------------------------------------------------------------
+
+async function patientTests() {
+  console.log('findOrCreatePatient');
+  const keyring = new PatientKeyring(db);
+  const find = (clinic, name, phone) => findOrCreatePatient(clinic, name, phone, keyring);
+
+  const id = await find('c1', 'Asha  Rao Patil', '+91 98765 43210');
+  const dek = await keyring.dekFor('c1');
+  const saved = db.store.get(`patients/${id}`);
+  test('saves the name and phone encrypted, in the fields the app reads', () => {
+    for (const f of ['firstName', 'lastName', 'phone']) assert.ok(isEncrypted(saved[f]), f);
+    assert.strictEqual(decryptField(saved.firstName, dek), 'Asha');
+    assert.strictEqual(decryptField(saved.lastName, dek), 'Rao Patil');
+    assert.strictEqual(decryptField(saved.phone, dek), '9876543210');
+    assert.ok(!/Asha|Patil|98765/.test(JSON.stringify(saved)), 'nothing readable');
+  });
+
+  const again = await find('c1', 'asha', '09876543210');
+  test('finds the same person again, however the phone is written', () => {
+    assert.strictEqual(again, id);
+  });
+
+  const brother = await find('c1', 'Ravi Rao', '9876543210');
+  test('someone else on the same phone gets their own record', () => {
+    assert.notStrictEqual(brother, id);
+  });
+
+  const elsewhere = await find('c2', 'Asha Rao', '9876543210');
+  test("another clinic's patient is never used", () => {
+    assert.notStrictEqual(elsewhere, id);
+    assert.strictEqual(db.store.get(`patients/${elsewhere}`).doctorId, 'c2');
+  });
+
+  db.store.set('patients/app', {
+    doctorId: 'c1', firstName: encryptField('Meera', dek),
+    phoneIndex: phoneIndexOf('9000000001', dek),
+  });
+  db.store.set('patients/old', {
+    doctorId: 'c1', fullName: 'Imran Shaikh', phoneIndex: phoneIndexOf('9000000002', dek),
+  });
+  const app = await find('c1', 'Meera Joshi', '9000000001');
+  const old = await find('c1', 'Imran Shaikh', '9000000002');
+  test('finds a patient added in the app, and one this endpoint made before', () => {
+    assert.strictEqual(app, 'app');
+    assert.strictEqual(old, 'old');
+  });
+}
+
+patientTests().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+}).finally(() => {
+  console.log(`\n${passed} passed${process.exitCode ? ' (with failures)' : ''}`);
+});

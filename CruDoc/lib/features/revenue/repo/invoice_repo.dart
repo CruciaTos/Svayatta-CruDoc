@@ -7,6 +7,7 @@ import 'package:doctor_management_app/core/services/field_cipher.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_model.dart';
 import 'package:doctor_management_app/features/revenue/data/models/invoice_bill.dart';
 import 'package:doctor_management_app/features/revenue/data/services/invoice_local_service.dart';
+import 'package:doctor_management_app/features/revenue/domain/invoice_id.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/pdf/data/doc_numbering.dart';
@@ -288,8 +289,7 @@ class InvoiceRepository {
     );
 
     final now = DateTime.now();
-    final id =
-        'INV-${now.year}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    final id = newInvoiceId(now);
 
     final invoice = InvoiceModel(
       id: id,
@@ -509,8 +509,7 @@ class InvoiceRepository {
     final sanitizedNotes = sanitizeInput(notes);
 
     final now = DateTime.now();
-    final id =
-        'INV-${now.year}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    final id = newInvoiceId(now);
 
     final currentAuthUid = _auth.currentUser?.uid ?? '';
     final isDoctor = ClinicSession.instance.access?.kind == MemberKind.doctor;

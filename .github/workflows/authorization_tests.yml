@@ -8,6 +8,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # release.yml runs these before it builds anything.
+  workflow_call:
 
 jobs:
   rules-and-functions:
@@ -97,6 +99,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Same as release.yml, so a new Flutter can't hold up a release.
+          flutter-version: '3.47.8'
           cache: true
 
       # firebase_options.dart is not in git. Tests never reach Firebase, so
@@ -127,4 +131,5 @@ jobs:
           test/patients
           test/features/onboarding_clinic_role_test.dart
           test/features/files
+          test/features/revenue/invoice_id_test.dart
           test/clinic_team_e2e_flow_test.dart

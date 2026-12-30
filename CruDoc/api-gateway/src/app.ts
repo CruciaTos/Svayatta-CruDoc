@@ -19,6 +19,7 @@ import {registerGemini} from "./routes/gemini";
 import {HookConfig, HookDedupe, registerHooks} from "./routes/hooks";
 import {registerRelay} from "./routes/relay";
 import {registerSarvam} from "./routes/sarvam";
+import {registerSarvamForm} from "./routes/sarvam-form";
 import {registerSarvamStream} from "./routes/sarvam-stream";
 
 export interface SarvamConfig {
@@ -30,6 +31,9 @@ export interface SarvamConfig {
   commandLanguage: string;
   restUrl: string;
   wsUrl: string;
+  /** Chat model that reads spoken words into forms. */
+  chatUrl: string;
+  formModel: string;
   /** Opens the upstream realtime socket; replaced in tests. */
   connect(url: string, headers: Record<string, string>): WebSocket;
 }
@@ -207,6 +211,7 @@ export async function buildApp(deps: GatewayDeps): Promise<FastifyInstance> {
   await app.register(websocket, {options: {maxPayload: 256 * 1024}});
   registerSarvam(app, deps);
   registerSarvamStream(app, deps);
+  registerSarvamForm(app, deps);
   registerGemini(app, deps);
   registerRelay(app, deps);
   registerHooks(app, deps);

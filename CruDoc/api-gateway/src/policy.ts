@@ -54,6 +54,16 @@ export const POLICIES: Record<string, OperationPolicy> = {
     timeoutMs: 90_000,
     rate: {user: 60, clinic: 400, global: 4_000},
   },
+  "sarvam.form": {
+    vendor: "sarvam",
+    op: "form",
+    callers: ["user", "superAdmin"],
+    perm: "member",
+    // One sentence and the form's field list.
+    maxBytes: 48 * 1024,
+    timeoutMs: 8_000,
+    rate: {user: 30, clinic: 200, global: 2_000},
+  },
   "gemini.generate": {
     vendor: "gemini",
     op: "generate",

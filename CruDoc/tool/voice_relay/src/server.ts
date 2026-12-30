@@ -4,6 +4,8 @@ import { performance } from "node:perf_hooks";
 import admin from "firebase-admin";
 import WebSocket, { RawData, WebSocketServer } from "ws";
 
+import { createFormHandler } from "./form";
+
 const PORT = Number(process.env.PORT || 8080);
 const SARVAM_WS = "wss://api.sarvam.ai/speech-to-text-realtime/ws";
 const SARVAM_MODEL = (process.env.SARVAM_STT_MODEL || "saaras:v4").trim();
@@ -11,6 +13,8 @@ const SARVAM_MODEL = (process.env.SARVAM_STT_MODEL || "saaras:v4").trim();
 const SARVAM_LANGUAGE = (process.env.SARVAM_LANGUAGE || "en-IN").trim();
 /** Spoken commands: "unknown" hears any language, or a mix. */
 const SARVAM_COMMAND_LANGUAGE = (process.env.SARVAM_COMMAND_LANGUAGE || "unknown").trim();
+/** Reads a spoken sentence into a form's fields. */
+const SARVAM_FORM_MODEL = (process.env.SARVAM_FORM_MODEL || "sarvam-105b-conversations").trim();
 const SAMPLE_RATE = 16000;
 const BYTES_PER_SECOND = SAMPLE_RATE * 2;
 const AUTH_TIMEOUT_MS = 5000;
@@ -367,7 +371,19 @@ function handleConnection(client: WebSocket): void {
   });
 }
 
+const handleForm = createFormHandler({
+  verify: async (token) => (await admin.auth().verifyIdToken(token)).uid,
+  apiKey: () => (process.env.SARVAM_API_KEY || "").trim(),
+  model: SARVAM_FORM_MODEL,
+  fetch,
+  log: (uid, status, ms) => console.log(`[voice-relay] form uid=${hashUid(uid)} status=${status} ms=${ms}`),
+});
+
 const server = http.createServer((req, res) => {
+  if (req.method === "POST" && req.url === "/form") {
+    void handleForm(req, res);
+    return;
+  }
   if (req.method === "GET" && (req.url === "/" || req.url === "/health")) {
     const body = JSON.stringify({ ok: true });
     res.writeHead(200, {

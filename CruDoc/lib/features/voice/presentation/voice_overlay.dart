@@ -107,6 +107,10 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
     // microphone prompt comes when the doctor first talks.
     if (SpeechEngine.onPhone) {
       _loaded = true;
+      unawaited(_engine.wake());
+      _lifecycle = AppLifecycleListener(
+        onResume: () => unawaited(_engine.wake()),
+      );
       return;
     }
     _engine.init().then(
@@ -124,6 +128,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
     );
   }
 
+  AppLifecycleListener? _lifecycle;
   StreamSubscription<void>? _startSub;
   StreamSubscription<String>? _problemSub;
   DateTime? _keyDownAt;
@@ -322,6 +327,7 @@ class _VoiceOverlayState extends ConsumerState<VoiceOverlay> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _lifecycle?.dispose();
     _sub?.cancel();
     _startSub?.cancel();
     _problemSub?.cancel();

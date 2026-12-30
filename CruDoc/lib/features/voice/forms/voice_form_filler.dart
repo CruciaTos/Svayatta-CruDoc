@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/foundation.dart';
 
-import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/services/json_model.dart';
 import 'package:doctor_management_app/features/voice/forms/voice_form_scan.dart';
+import 'package:doctor_management_app/features/voice/services/sarvam_form_model.dart';
+import 'package:doctor_management_app/features/voice/services/voice_form_ai.dart';
 
 /// What one spoken fill did to the form.
 class VoiceFormFillResult {
@@ -68,14 +70,14 @@ class VoiceFormFillResult {
 /// model — never what the form already holds. Without the model (offline,
 /// not configured) it falls back to "label … value" matching.
 class VoiceFormFiller {
-  VoiceFormFiller({GeminiJsonClient? client}) : _clientOverride = client;
+  VoiceFormFiller({JsonModel? client}) : _clientOverride = client;
 
-  final GeminiJsonClient? _clientOverride;
-  GeminiJsonClient? _client;
-  GeminiJsonClient get _gemini =>
-      _clientOverride ?? (_client ??= GeminiJsonClient());
+  final JsonModel? _clientOverride;
+  JsonModel? _client;
+  JsonModel get _model => _clientOverride ?? (_client ??= SarvamFormModel());
 
-  static const _timeout = Duration(seconds: 20);
+  /// Someone is waiting: past this, labels are matched on the device.
+  static const _timeout = Duration(seconds: 8);
 
   /// Inputs voice itself filled, by [VoiceFormField.key].
   final _voiceSet = <String>{};
@@ -227,21 +229,24 @@ RULES:
     ];
     final prompt = [
       'Today is ${now.toIso8601String().split('T').first}.',
+      '${VoiceFormAi.calendar(now)}.',
       'FIELDS:',
       jsonEncode(described),
       'SPOKEN:',
       text,
     ].join('\n');
-    return _gemini.generateJson(
+    // The client's own limit is per model tried; this is for all of them.
+    return _model.generateJson(
       systemPrompt: systemPrompt,
       prompt: prompt,
       schema: responseSchema,
       maxOutputTokens: 2048,
       timeout: _timeout,
+      quick: true,
       feature: 'voice_form',
       // Spoken names, phones and e-mails are what these forms are filled with.
       scrub: false,
-    );
+    ).timeout(_timeout);
   }
 
   static Map<String, String> _valuesFrom(Map<String, dynamic> parsed) {

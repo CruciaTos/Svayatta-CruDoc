@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/services/api_usage_service.dart';
+import 'package:doctor_management_app/core/services/json_model.dart';
 import 'package:doctor_management_app/core/utils/json_isolate.dart';
 import 'package:doctor_management_app/core/utils/pii_scrub.dart';
 
@@ -25,7 +26,7 @@ import 'package:doctor_management_app/core/utils/pii_scrub.dart';
 ///
 /// The model name comes from constructor, `--dart-define=GEMINI_MODEL`,
 /// `.env.local`, Remote Config key [remoteConfigModelKey], then [fallbackModel].
-class GeminiJsonClient {
+class GeminiJsonClient implements JsonModel {
   GeminiJsonClient({String? apiKey, String? model, http.Client? httpClient})
     : _apiKey = apiKey ?? _resolveApiKey(),
       _modelOverride =
@@ -150,6 +151,7 @@ class GeminiJsonClient {
   /// put back in the reply on the device ([PiiMask]). Only
   /// the callers that exist to read those from speech or a scan (patient
   /// intake) pass [scrub] false. Audio and images are not scrubbed.
+  @override
   Future<Map<String, dynamic>> generateJson({
     required String systemPrompt,
     required String prompt,
@@ -399,9 +401,10 @@ class _GeminiReply {
 }
 
 /// A non-200 reply from the Gemini REST API.
-class GeminiHttpException implements Exception {
+class GeminiHttpException implements ModelHttpError {
   const GeminiHttpException(this.statusCode, this.body);
 
+  @override
   final int statusCode;
   final String body;
 

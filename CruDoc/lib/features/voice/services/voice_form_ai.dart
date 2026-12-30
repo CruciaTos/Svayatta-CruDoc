@@ -6,9 +6,10 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 
 import 'package:doctor_management_app/core/services/ai_consent.dart';
-import 'package:doctor_management_app/core/services/gemini_json_client.dart';
+import 'package:doctor_management_app/core/services/json_model.dart';
+import 'package:doctor_management_app/features/voice/services/sarvam_form_model.dart';
 
-/// The forms voice can fill, each with the fields Gemini may return.
+/// The forms voice can fill, each with the fields the model may return.
 enum VoiceForm {
   patient,
   appointment,
@@ -27,7 +28,8 @@ enum VoiceForm {
   };
 }
 
-/// Reads one finished utterance into a form's fields with Gemini.
+/// Reads one finished utterance into a form's fields with an AI model
+/// (see [SarvamFormModel]).
 ///
 /// The keyword rules fill forms live while the doctor talks; this pass
 /// reads the whole sentence once they stop and corrects what the rules
@@ -35,21 +37,24 @@ enum VoiceForm {
 /// visit reason, "five hundred and fifty"), and is the only reader for
 /// forms the rules don't know (inventory items, payments, invoices).
 ///
-/// Returns null when Gemini is unavailable or slow: the rules' fill
+/// Returns null when the model is unavailable or slow: the rules' fill
 /// stands.
 class VoiceFormAi {
-  VoiceFormAi({GeminiJsonClient? client}) : _client = client;
+  VoiceFormAi({JsonModel? client}) : _client = client;
 
   static final instance = VoiceFormAi();
 
-  GeminiJsonClient? _client;
-  GeminiJsonClient get _gemini => _client ??= GeminiJsonClient();
+  JsonModel? _client;
+  JsonModel get _model => _client ??= SarvamFormModel();
 
-  /// Gemini didn't answer or isn't set up: stop asking for a while, so
-  /// every utterance doesn't wait out the timeout.
+  /// The model didn't answer or isn't set up: stop asking for a while, so
+  /// every utterance doesn't wait out the timeout. Short, because a voice
+  /// server that was asleep is up again within half a minute.
   DateTime? _offUntil;
 
-  static const timeout = Duration(seconds: 6);
+  /// Sarvam answers in about 0.3 s (30 Dec 2026); the rules have filled the
+  /// form by then.
+  static const timeout = Duration(seconds: 4);
 
   static const _nameKeys = ['firstName', 'lastName', 'patientName'];
   static const _privateKeys = {..._nameKeys, 'phone', 'email', 'address'};
@@ -81,7 +86,7 @@ class VoiceFormAi {
     for (var attempt = 1; ; attempt++) {
       final left = timeout - DateTime.now().difference(started);
       try {
-        final json = await _gemini
+        final json = await _model
             .generateJson(
               systemPrompt: _system,
               prompt: _prompt(form, said, now, shownCurrent, choices),
@@ -97,22 +102,101 @@ class VoiceFormAi {
             )
             .timeout(left);
         _offUntil = null;
-        return json;
+        return _checked(json, said);
       } catch (e) {
         debugPrint('[VoiceFormAi] ${form.name}: ${e.runtimeType} $e');
         // "High demand" passes in a moment: ask once more while there's
         // time, and keep asking on the next utterance.
-        final busy =
-            (e is GeminiHttpException && e.statusCode >= 500);
+        final busy = e is ModelHttpError && e.statusCode >= 500;
         if (busy &&
             attempt == 1 &&
             DateTime.now().difference(started) < timeout ~/ 2) {
           continue;
         }
-        if (!busy) _offUntil = DateTime.now().add(const Duration(minutes: 2));
+        if (!busy && e is! FormatException) {
+          _offUntil = DateTime.now().add(const Duration(seconds: 30));
+        }
         return null;
       }
     }
+  }
+
+  static final _strength = RegExp(
+    r'\s*\b(\d+(?:\.\d+)?)\s*(?:mg|mcg|gm?|ml|iu|%)(?![a-z])',
+    caseSensitive: false,
+  );
+  static final _strengthSaid = RegExp(
+    r'\d\s*(?:mg|mcg|gm?|ml|iu|%)|\b(?:mg|mcg|gm|ml|iu|milli\w*|micro\w*|grams?|percent)\b|'
+    'मिली|मिग्रा|एमजी|एमएल|ग्राम|प्रतिशत',
+    caseSensitive: false,
+  );
+
+  static final _placeSaid = RegExp(
+    r'\b(?:home|house|ghar|ghari|clinic|visit)\b|होम|घर|क्लिनिक|क्लीनिक',
+    caseSensitive: false,
+  );
+
+  /// What the model tends to add or write badly, put right.
+  static Map<String, dynamic> _checked(
+    Map<String, dynamic> json,
+    String said,
+  ) {
+    final out = _withoutInventedStrengths(json, said);
+    // "Not a home visit" when nobody said where.
+    if (out['homeVisit'] != null && !_placeSaid.hasMatch(said)) {
+      out['homeVisit'] = null;
+    }
+    if (out['payer'] case final String payer
+        when payer == payer.toLowerCase()) {
+      out['payer'] = payer.replaceAllMapped(
+        RegExp(r'(^|\s)([a-z])'),
+        (m) => '${m[1]}${m[2]!.toUpperCase()}',
+      );
+    }
+    return out;
+  }
+
+  /// Takes a strength nobody said out of medicine names: models complete
+  /// "paracetamol" to "Paracetamol 500mg".
+  static Map<String, dynamic> _withoutInventedStrengths(
+    Map<String, dynamic> json,
+    String said,
+  ) {
+    if (_strengthSaid.hasMatch(said)) return {...json};
+    String clean(String name) => name.replaceAllMapped(
+      _strength,
+      // "Dolo 650" said, "Dolo 650mg" written: the number was said.
+      (m) => RegExp('(?<!\\d)${RegExp.escape(m[1]!)}(?!\\d)').hasMatch(said)
+          ? m[0]!
+          : '',
+    ).trim();
+    return {
+      for (final MapEntry(:key, :value) in json.entries)
+        key: switch (value) {
+          final String s when key == 'name' => clean(s),
+          final List<dynamic> list when key == 'medicines' => [
+            for (final e in list)
+              if (e case {'name': final String s}) {...e, 'name': clean(s)} else e,
+          ],
+          _ => value,
+        },
+    };
+  }
+
+  /// The days people name, worked out here: models get weekdays and "parso"
+  /// wrong. "Kal" is either side of today; money is recorded after the fact,
+  /// everything else is ahead.
+  static String calendar(DateTime now, {bool past = false}) {
+    DateTime day(int d) => DateTime(now.year, now.month, now.day + d);
+    final iso = DateFormat('yyyy-MM-dd');
+    return [
+      'Calendar: yesterday${past ? ' (kal)' : ''} ${iso.format(day(-1))}',
+      if (past) 'day before yesterday (parso) ${iso.format(day(-2))}',
+      'tomorrow${past ? '' : ' (kal)'} ${iso.format(day(1))}',
+      if (!past) 'day after tomorrow (parso) ${iso.format(day(2))}',
+      for (var d = 1; d <= 7; d++)
+        '${DateFormat('EEEE').format(day(d))} ${iso.format(day(d))}',
+    ].join('; ');
   }
 
   static const _system = '''
@@ -170,6 +254,7 @@ Rules:
     return [
       'Form: $what.',
       'Today: $today.',
+      '${calendar(now, past: form == VoiceForm.transaction)}.',
       if (shown.isNotEmpty) 'Current form values: ${jsonEncode(shown)}',
       for (final c in choices.entries)
         if (c.value.isNotEmpty) 'Listed ${c.key}: ${c.value.join(', ')}',
@@ -234,7 +319,10 @@ Rules:
           'Why they are coming: "Root canal", "Follow-up", "Knee pain".',
         ),
         'notes': _str('Any other remark for this visit.'),
-        'homeVisit': _bool('true for a home visit, false for in the clinic.'),
+        'homeVisit': _bool(
+          'true for a home visit, false for in the clinic; only if home or '
+          'clinic is said.',
+        ),
         'address': _str('Address for a home visit.'),
         'sendWhatsApp': _bool('Whether to send a WhatsApp confirmation.'),
         'addToQueue': _bool('Whether to add them to today\'s queue.'),
@@ -242,12 +330,20 @@ Rules:
     ),
     VoiceForm.item: Schema.object(
       properties: {
-        'name': _str('Item name with strength: "Paracetamol 500mg".'),
+        'name': _str(
+          'What it is called, without the count. A strength (mg, ml) only if '
+          'the sentence says one.',
+        ),
         'category': _str(
           'One of the listed categories if one fits, else a short category.',
         ),
-        'unit': _str('One of the listed units if one fits.'),
-        'stock': _int('Quantity in stock now, in units.'),
+        'unit': _str(
+          'One of the listed units if it means the same, else the unit as '
+          'said, plural.',
+        ),
+        'stock': _int(
+          'How many there are: "50 bottles" is 50, "do sau tablets" is 200.',
+        ),
         'reorderLevel': _int('Reorder when stock falls to this.'),
         'goodStockLevel': _int('A comfortable stock level.'),
         'unitPrice': _num('Price of one unit, rupees.'),
@@ -312,7 +408,7 @@ Rules:
   };
 }
 
-/// Reading Gemini's values safely: wrong types and "null" strings become
+/// Reading the model's values safely: wrong types and "null" strings become
 /// null.
 abstract final class AiValue {
   static String? str(Object? v) {

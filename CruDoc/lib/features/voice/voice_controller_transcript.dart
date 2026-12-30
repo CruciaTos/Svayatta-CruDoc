@@ -220,7 +220,12 @@ extension _VoiceControllerTranscript on VoiceController {
         to: early.kind == EarlyKind.switchPatient ? early.patient : null,
       )) {
         // High accuracy progressive field fill
-        _fill(cmd, isFinal: t.isFinal, rawText: t.text);
+        _fill(
+          cmd,
+          isFinal: t.isFinal,
+          rawText: t.text,
+          settled: t.settled,
+        );
         if (t.isFinal) {
           if (cmd.confirmAtEnd) {
             unawaited(_confirmWhenReady());

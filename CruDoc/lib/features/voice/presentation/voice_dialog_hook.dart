@@ -34,6 +34,7 @@ class VoiceFill extends VoiceEvent {
     this.others = const [],
     this.isFinal = false,
     this.corrected = false,
+    this.settled = false,
   });
 
   final String? rawText;
@@ -42,6 +43,9 @@ class VoiceFill extends VoiceEvent {
   /// The careful reading of the whole utterance, sent after the live
   /// ones: its [conditions] replace the ones this utterance added.
   final bool corrected;
+
+  /// The speaker has paused: what was said last (a name) is whole.
+  final bool settled;
 
   final DateTime? date;
   final TimeOfDay? time;

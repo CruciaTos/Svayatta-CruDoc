@@ -335,6 +335,7 @@ class PatientFormState extends State<PatientForm>
       // syllables don't flicker in.
       final movedPastName =
           f.isFinal ||
+          f.settled ||
           f.gender != null ||
           f.dateOfBirth != null ||
           f.age != null ||

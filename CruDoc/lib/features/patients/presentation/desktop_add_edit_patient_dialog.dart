@@ -353,6 +353,7 @@ class _DesktopAddEditPatientDialogState
       // to prevent flickering and stuttering on intermediate syllable guesses.
       final movedPastName =
           f.isFinal ||
+          f.settled ||
           f.gender != null ||
           f.dateOfBirth != null ||
           f.age != null ||

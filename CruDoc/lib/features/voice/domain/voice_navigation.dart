@@ -517,6 +517,10 @@ const _synonyms = <int, List<String>>{
     'waiting patients',
     'token list',
     'patient queue',
+    // How speech-to-text writes "queue" said on its own.
+    'q',
+    'cue',
+    'que',
   ],
   DesktopTab.patients: [
     'patients',

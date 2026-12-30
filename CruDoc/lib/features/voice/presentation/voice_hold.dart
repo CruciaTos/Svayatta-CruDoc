@@ -173,10 +173,30 @@ class _PageHold extends LongPressGestureRecognizer {
   /// The view the finger is on.
   int viewId = 0;
 
+  Timer? _likely;
+
   @override
   void addAllowedPointer(PointerDownEvent event) {
     viewId = event.viewId;
     super.addAllowedPointer(event);
+    // Still down, and not scrolling: probably a hold, so connect already.
+    _likely?.cancel();
+    _likely = Timer(
+      const Duration(milliseconds: 300),
+      () => VoiceHold._prepare?.call(),
+    );
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _likely?.cancel();
+    super.didStopTrackingLastPointer(pointer);
+  }
+
+  @override
+  void dispose() {
+    _likely?.cancel();
+    super.dispose();
   }
 
   @override

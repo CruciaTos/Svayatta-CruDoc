@@ -463,6 +463,7 @@ void main() {
     await answer('ceph', 501, 'Ceph auto-place is not ready yet.');
     await answer('findings', 401, 'Sign in again');
     await answer('findings', 429, 'busy');
+    await answer('findings', 504, 'took too long');
     await answer('parts', 408, 'too slow to send this scan');
     await expectLater(
       XrayAiServer(

@@ -1,3 +1,4 @@
+import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
@@ -525,8 +526,7 @@ class EarlyActionPolicy {
         )) {
       return text;
     }
-    String one(String x) =>
-        x.endsWith('s') ? x.substring(0, x.length - 1) : x;
+    String one(String x) => x.endsWith('s') ? x.substring(0, x.length - 1) : x;
     final fits = [
       for (final p in _placeWords)
         if (p.startsWith(cut)) p,
@@ -535,8 +535,7 @@ class EarlyActionPolicy {
     final screen = fits.where(_screenWords.contains).firstOrNull;
     if (screen == null) return text;
     final named = _patients.any(
-      (p) =>
-          p.fullName.toLowerCase().split(' ').any((n) => n.startsWith(cut)),
+      (p) => p.fullName.toLowerCase().split(' ').any((n) => n.startsWith(cut)),
     );
     return named ? text : [...before, screen].join(' ');
   }
@@ -578,12 +577,140 @@ class EarlyActionPolicy {
     'overview',
   };
 
-  /// Whether every word of a bare screen name's utterance belongs to that
-  /// place (or is glue, a day or a number): nothing else was said after it.
-  bool _onlyPlaceWords(List<String> w, NavTarget target, String? id) {
-    final place = <String>{
+  /// Said around a command without changing it, and "open" / "show" as the
+  /// phone writes them in Hindi and Marathi.
+  static const _politeness = {
+    'right',
+    'quickly',
+    'again',
+    'here',
+    'there',
+    'with',
+    'from',
+    'full',
+    'complete',
+    'one',
+    'window',
+    'module',
+    'view',
+    'details',
+    'day',
+    'daily',
+    'weekly',
+    'monthly',
+    'yearly',
+    'agenda',
+    'live',
+    'ka',
+    'ki',
+    'ke',
+    'ko',
+    'mein',
+    'kholo',
+    'khol',
+    'kholna',
+    'dikhao',
+    'dikha',
+    'dikhana',
+    'do',
+    'karo',
+    'chalo',
+    'ughda',
+    'ughad',
+    'dakhva',
+    'dakhav',
+    'bhai',
+  };
+
+  /// Verbs that only ever mean "go there". "Take", "see", "use" and "check"
+  /// start plenty of other sentences.
+  static const _clearVerbs = {
+    'go',
+    'open',
+    'show',
+    'navigate',
+    'switch',
+    'jump',
+    'view',
+    'display',
+  };
+
+  /// Names of places that are everyday words too: said alone they are not a
+  /// command.
+  static const _everyday = {'patient', 'medicine', 'store', 'money'};
+
+  /// What the go-there verb of [w] is followed by, without "me", "the"…;
+  /// null when it is not a clear one ([_clearVerbs], "take me to").
+  static List<String>? _afterClearVerb(List<String> w) {
+    var i = 0;
+    while (i < w.length && _lead.contains(w[i])) {
+      i++;
+    }
+    if (i >= w.length) return null;
+    final next = i + 1 < w.length ? w[i + 1] : '';
+    final clear =
+        _clearVerbs.contains(w[i]) ||
+        w[i] == 'take' && (next == 'me' || next == 'us') ||
+        (w[i] == 'bring' || w[i] == 'pull') && next == 'up';
+    if (!clear) return null;
+    i++;
+    while (i < w.length &&
+        (_glue.contains(w[i]) || w[i] == 'to' || w[i] == 'us')) {
+      i++;
+    }
+    return w.sublist(i);
+  }
+
+  static bool _clearlyLed(List<String> w) => _afterClearVerb(w) != null;
+
+  /// Whether [w] asks for the place, rather than only holding its name.
+  bool _asksForPlace(
+    List<String> w,
+    VoiceCommand cmd,
+    NavTarget target,
+    String? id, {
+    required bool verbLed,
+  }) {
+    // "I want to see…", "can you open…"; but "see you…" is no such thing.
+    final rest = w.skipWhile(_lead.contains).toList();
+    // The verb comes last in Hindi and Marathi: "inventory kholo".
+    if (_onlyPlaceWords(rest, target, id, verbs: true)) {
+      final said = [
+        for (final x in rest)
+          if (!const {'the', 'a', 'an', 'my', 'please', 'now'}.contains(x)) x,
+      ];
+      return !(said.length == 1 && _everyday.contains(said.single));
+    }
+    // "Show the stock of gloves", "open patients with diabetes": the place
+    // straight after the verb, and only a little more.
+    final after = verbLed ? _afterClearVerb(w) : null;
+    if (after == null ||
+        after.isEmpty ||
+        after.length > 4 ||
+        // "Open patients Ramesh": a name we don't know, not the list.
+        cmd.name.isNotEmpty && target.tab == DesktopTab.patients ||
+        _everyday.contains(after.first)) {
+      return false;
+    }
+    return {
       ...?_byTarget[id],
       ...?_byTab[target.tab],
+    }.any((p) => p.length > 3 && samePlaceWord(after.first, p));
+  }
+
+  /// Whether every word of a bare screen name's utterance belongs to that
+  /// place (or is glue, a day or a number): nothing else was said after it.
+  bool _onlyPlaceWords(
+    List<String> w,
+    NavTarget target,
+    String? id, {
+    bool verbs = false,
+  }) {
+    final names = {...?_byTarget[id], ...?_byTab[target.tab]};
+    final place = <String>{
+      ...names,
+      if (verbs) ..._navVerbWords,
+      if (verbs) ..._politeness,
       ...VoiceLexicon.dayWords,
       ..._glue,
       'please',
@@ -593,17 +720,18 @@ class EarlyActionPolicy {
       'hey',
       'to',
     };
-    return w.every(
-      (x) =>
-          place.contains(x) ||
+    return w.every((said) {
+      final x = said.endsWith("'s") ? said.substring(0, said.length - 2) : said;
+      return place.contains(x) ||
+          names.any((n) => samePlaceWord(x, n)) ||
           (x.length > 3 &&
               x.endsWith('s') &&
               place.contains(x.substring(0, x.length - 1))) ||
           RegExp(r'^\d+(st|nd|rd|th)?$').hasMatch(x) ||
           RegExp(
             r'^(january|february|march|april|may|june|july|august|september|october|november|december)$',
-          ).hasMatch(x),
-    );
+          ).hasMatch(x);
+    });
   }
 
   /// "Rahul Patel tomorrow at 5" is a booking only when the name starts the
@@ -705,13 +833,25 @@ class EarlyActionPolicy {
         // A screen's name with no go-there verb is a command only when it
         // is all that was said: "the schedule was really busy today" and
         // "patients keep calling me" are talk. Forms have their own guard.
-        if (action == null && !verbLed) {
-          if (!_onlyPlaceWords(_words(text), target, id)) {
+        // The same goes for a verb with more than the place after it: "take
+        // the medicine after food", "open patient Ramesh" (nobody we know).
+        if (action == null) {
+          // Already there: the rest of the sentence changes nothing.
+          final there = target.sameAs(_navTarget) && cmd.name.isEmpty;
+          final w = _words(text);
+          if (!there && !_asksForPlace(w, cmd, target, id, verbLed: verbLed)) {
             return EarlyDecision(EarlyKind.none, target: id, why: 'sentence');
           }
           // Said alone: wait until nothing more came.
-          if (!done) {
+          if (!done && !verbLed) {
             return EarlyDecision(EarlyKind.none, target: id, why: 'bare');
+          }
+          // "Open patient…" is mostly followed by a name, "take…" and
+          // "see…" by something that is no place.
+          if (!done &&
+              !there &&
+              (w.last == 'patient' || _verbLed(w) && !_clearlyLed(w))) {
+            return EarlyDecision(EarlyKind.none, target: id, why: 'wait');
           }
         }
         if (live) {

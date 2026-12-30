@@ -13,13 +13,20 @@ import 'package:doctor_management_app/features/todos/data/todo.dart';
 import 'package:doctor_management_app/features/todos/data/todo_format.dart';
 import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
 import 'package:doctor_management_app/features/todos/presentation/todo_icons.dart';
+import 'package:doctor_management_app/features/voice/domain/spoken_task.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_dialog_hook.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// Adds a to-do, or edits [existing]. True when something was saved.
-Future<bool> showTodoDialog(BuildContext context, {Todo? existing}) async {
+/// Adds a to-do, or edits [existing]. True when something was saved. A new
+/// one starts with [draft], what was said about it.
+Future<bool> showTodoDialog(
+  BuildContext context, {
+  Todo? existing,
+  TaskDetails? draft,
+}) async {
   final saved = await showDialog<bool>(
     context: context,
-    builder: (_) => _TodoDialog(existing: existing),
+    builder: (_) => _TodoDialog(existing: existing, draft: draft),
   );
   return saved == true;
 }
@@ -32,15 +39,17 @@ class _Person {
 }
 
 class _TodoDialog extends ConsumerStatefulWidget {
-  const _TodoDialog({this.existing});
+  const _TodoDialog({this.existing, this.draft});
 
   final Todo? existing;
+  final TaskDetails? draft;
 
   @override
   ConsumerState<_TodoDialog> createState() => _TodoDialogState();
 }
 
-class _TodoDialogState extends ConsumerState<_TodoDialog> {
+class _TodoDialogState extends ConsumerState<_TodoDialog>
+    with VoiceDialogHook<_TodoDialog> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController _title;
   late final TextEditingController _note;
@@ -60,11 +69,13 @@ class _TodoDialogState extends ConsumerState<_TodoDialog> {
   void initState() {
     super.initState();
     final e = widget.existing;
-    _title = TextEditingController(text: e?.title ?? '');
+    final d = widget.draft;
+    _title = TextEditingController(text: e?.title ?? d?.title ?? '');
     _note = TextEditingController(text: e?.note ?? '');
-    _due = e?.dueAt;
+    _due = e?.dueAt ?? d?.due;
     _remind = e?.remind ?? TodoRemind.atTime;
-    _repeat = e?.repeat ?? TodoRepeat.none;
+    _repeat = e?.repeat ?? d?.repeat ?? TodoRepeat.none;
+    _dirty = _title.text.isNotEmpty && e == null || _due != e?.dueAt;
     _assignee = e?.assignedTo ?? _uid;
     _pinned = e?.pinnedFor(_uid) ?? false;
   }
@@ -78,6 +89,35 @@ class _TodoDialogState extends ConsumerState<_TodoDialog> {
 
   void _edited() {
     if (!_dirty) setState(() => _dirty = true);
+  }
+
+  @override
+  String get voiceKind => 'task';
+
+  @override
+  Map<String, Object?> voiceValues() => {'title': _title.text, 'due': _due};
+
+  @override
+  List<String> voiceMissing() => [if (_title.text.trim().isEmpty) 'title'];
+
+  @override
+  void onVoiceFields(Map<String, dynamic> values) {
+    setState(() {
+      if (values['title'] case final String v) _title.text = v;
+      if (values['note'] case final String v when v.isNotEmpty) {
+        final had = _note.text.trim();
+        _note.text = had.isEmpty ? v : '$had\n$v';
+      }
+      if (values['due'] case final DateTime v) _due = v;
+      if (values['repeat'] case final TodoRepeat v) _repeat = v;
+      _dirty = true;
+    });
+  }
+
+  @override
+  void onVoiceConfirm() {
+    if (_saving) return;
+    _save(_people(ref.read(clinicMembersProvider).value ?? const []));
   }
 
   /// Me first, then the clinic's other active members.

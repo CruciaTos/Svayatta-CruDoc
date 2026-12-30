@@ -65,6 +65,8 @@ const voiceSpots = <VoiceSpot>[
     'clinic info',
   ]),
   VoiceSpot('settings.accounts', DesktopTab.settings, 'Accounts & devices', [
+    'accounts and devices',
+    'accounts devices',
     'connected accounts',
     'gmail',
     'google account',
@@ -746,6 +748,23 @@ const _synonyms = <int, List<String>>{
     'implant patients',
     'implant planning',
   ],
+  // Before To-do: with clinical work the Tasks page opens on All.
+  DesktopTab.allTasks: ['tasks', 'all tasks', 'task list', 'my tasks'],
+  DesktopTab.todos: [
+    'tasks',
+    'to do',
+    'todo',
+    'to do list',
+    'todo list',
+    'my to dos',
+    'my tasks',
+    'task list',
+    'pending tasks',
+    'open tasks',
+    'overdue tasks',
+    'my reminders',
+    'things to do',
+  ],
   DesktopTab.worklist: [
     'worklist',
     'work list',
@@ -855,9 +874,18 @@ int _editDistance(String a, String b) {
 /// Whether a misheard word from speech-to-text should still count as [b]:
 /// same word, or one typo/mis-transcription away, only once both words are
 /// long enough that a stray letter can't turn one real word into another
-/// ("go" vs "to" never counts; "revenue" vs "revenu" does).
+/// ("stick" is not "stock", "filling" is not "billing"; "revenu" is
+/// "revenue").
 bool _wordClose(String a, String b) =>
-    a == b || (a.length >= 5 && b.length >= 5 && _editDistance(a, b) <= 1);
+    a == b ||
+    (a.length >= 6 &&
+        b.length >= 6 &&
+        a[0] == b[0] &&
+        _editDistance(a, b) <= 1);
+
+/// Whether [said] is [word], give or take a plural or a misheard letter.
+bool samePlaceWord(String said, String word) =>
+    _wordClose(_singular(said), _singular(word));
 
 /// The spots this login can reach: in-screen places of visible screens,
 /// Dental / Radiology settings only for those specialists, and the theme.
@@ -950,7 +978,7 @@ NavResult resolveNavigation(
     return false;
   }
 
-  if (has('help') ||
+  if ((has('help') && t.length <= 5) ||
       seq(['what', 'can', 'i', 'say']) ||
       seq(['what', 'can', 'you', 'do'])) {
     return const NavHelp();
@@ -1059,13 +1087,13 @@ NavResult resolveNavigation(
   final spots = visibleSpots(visible);
   final spotHits = <(VoiceSpot, int)>[];
   for (final s in spots) {
+    // Its longest phrase said: "consumption report", not "consumption".
+    var longest = 0;
     for (final p in s.phrases) {
       final w = _words(p);
-      if (loose(w)) {
-        spotHits.add((s, w.length));
-        break;
-      }
+      if (w.length > longest && loose(w)) longest = w.length;
     }
+    if (longest > 0) spotHits.add((s, longest));
   }
   // "Add Paracetamol 500mg to the inventory", "put gloves in stock": a new
   // item, whatever it's called.
@@ -1167,7 +1195,12 @@ NavResult resolveNavigation(
     for (final e in _synonyms.entries) {
       for (final s in e.value) {
         final words = _words(s);
-        if (words.length >= bestLen && seq(words)) return NavUnavailable(e.key);
+        // Only when the screen is what was asked for, not a word in passing.
+        if (words.length >= bestLen &&
+            t.length <= words.length + 4 &&
+            seq(words)) {
+          return NavUnavailable(e.key);
+        }
       }
     }
     return const NavNone();

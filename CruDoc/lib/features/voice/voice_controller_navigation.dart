@@ -132,6 +132,7 @@ extension _VoiceControllerNavigation on VoiceController {
             'Try: "book Rahul tomorrow at 5 and confirm" · "add patient…" · '
             '"move Priya to Friday" · "open Rahul" · "show low stock" · '
             '"record payment" · "add item" · "new invoice" · '
+            '"remind me to order gloves tomorrow" · "open tasks" · '
             '"who owes me money?" · "dark mode" · "who\'s next?"';
         return true;
       case NavBack():
@@ -195,7 +196,7 @@ extension _VoiceControllerNavigation on VoiceController {
     if (spot != null) return _spotLabel(spot) ?? 'Open';
     final tab = target.tab;
     if (tab == null) return 'Open';
-    return tab == DesktopTab.queue ? 'Queue' : DesktopTab.label(tab);
+    return _placeName(tab);
   }
 
   /// Sarvam's final disagrees with where the quick pass went: the policy has
@@ -290,7 +291,7 @@ extension _VoiceControllerNavigation on VoiceController {
       final appts = _ref.read(apptsControllerProvider.notifier);
       if (target.view != null) appts.setView(target.view!);
       if (target.date != null) appts.goTo(target.date!);
-      name = tab == DesktopTab.queue ? 'Queue' : DesktopTab.label(tab);
+      name = _placeName(tab);
     }
     final spots = [
       for (final id in target.spots) ?_applySpot(id, who: who, amount: amount),
@@ -306,11 +307,18 @@ extension _VoiceControllerNavigation on VoiceController {
     ].join(' · ');
   }
 
+  static String _placeName(int tab) => switch (tab) {
+    DesktopTab.queue => 'Queue',
+    DesktopTab.allTasks || DesktopTab.todos => 'Tasks',
+    _ => DesktopTab.label(tab),
+  };
+
   /// The phone tab that shows [tab], if it has one of its own.
   static int? _phoneTabFor(int tab) => switch (tab) {
     DesktopTab.dashboard => MobileTab.home,
     DesktopTab.appointments || DesktopTab.queue => MobileTab.schedule,
     DesktopTab.patients => MobileTab.patients,
+    DesktopTab.allTasks || DesktopTab.todos => MobileTab.tasks,
     // Revenue opens in place inside More.
     DesktopTab.revenue => MobileTab.more,
     _ => null,

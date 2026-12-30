@@ -59,6 +59,7 @@ class XrayAiException implements XrayNotSent {
       'The X-ray AI reads full-mouth X-rays (OPG) only for now.',
     422 when code == 'tilted' => 'This scan is tilted too far for the AI.',
     429 || 503 => 'The AI is busy. Try again in a minute.',
+    504 => 'The AI took too long. Try again.',
     501 => switch (task) {
       'ceph' => 'Ceph auto-place is not ready yet.',
       'parts' => 'The 3D scan AI is not ready yet.',
@@ -200,8 +201,15 @@ class XrayAiServer {
       rethrow;
     } on TimeoutException {
       // Ten minutes and the scan is still leaving: the line is too slow.
-      final slow = method == 'POST' && task == 'parts';
-      throw XrayAiException(slow ? 408 : 0, task: task);
+      // A picture is small: there it is the AI that is slow.
+      throw XrayAiException(
+        method != 'POST'
+            ? 0
+            : task == 'parts'
+            ? 408
+            : 504,
+        task: task,
+      );
     } on Exception {
       throw XrayAiException(0, task: task);
     }
@@ -273,6 +281,8 @@ class XrayAiServer {
       body: Stream.value(bytes),
       length: bytes.length,
       headers: {'Content-Type': 'application/json'},
+      // Without a graphics card the server can need two minutes.
+      timeout: const Duration(minutes: 3),
     );
     final text = await _text(reply, task);
     final body = jsonDecode(text);

@@ -13,6 +13,20 @@ from .join import chance, fuse, one
 NAME = "release_best.json"
 VIEWS = ("", "_mirror")
 KEEP = 60  # at most so many boxes of one kind go into the joining
+LEAST = 0.1  # a guess that is right less often than this is not worth a dentist's look
+
+
+def distinct(found):
+    """One box for one spot: of two findings of a kind, the less sure one goes if either's middle
+    lies in the other. found: [{kind, label, box, confidence}], the surest first."""
+    keep = []
+    middle = lambda b: ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+    holds = lambda b, p: b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]
+    for f in found:
+        if not any(k["kind"] == f["kind"] and k["label"] == f["label"]
+                   and (holds(k["box"], middle(f["box"])) or holds(f["box"], middle(k["box"]))) for k in keep):
+            keep.append(f)
+    return keep
 
 
 def answer(sets, kind):
@@ -102,9 +116,12 @@ class Reader:
                     continue  # in the black bars beside the picture
                 sure = max((r for start, r in rule["points"] if s >= start), default=0.0)
                 name, label = self.sent_as.get(kind, (kind, ""))
+                if sure < LEAST:
+                    continue
                 out.append({"kind": name, "box": [round(float(v), 4) for v in box],
                             "confidence": round(min(0.99, sure), 3), "label": label, "tooth": ""})
-        return sorted(out, key=lambda f: -f["confidence"])
+        # Steps of the curve make many alike: then the wider box first, it shows the whole tooth or gap.
+        return distinct(sorted(out, key=lambda f: (-f["confidence"], -(f["box"][2] - f["box"][0]) * (f["box"][3] - f["box"][1]))))
 
 
 class Busy(Exception):

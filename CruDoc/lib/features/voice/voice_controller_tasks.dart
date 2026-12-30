@@ -22,7 +22,11 @@ extension _VoiceControllerTasks on VoiceController {
     if (_otherForm()?.inPopup ?? false) return false;
     if (!_visibleTabs().any((v) => v.tab == DesktopTab.todos)) return false;
     if (!t.isFinal || t.source == 'fast') {
-      understood.value = said is SpokenNewTask ? 'New task…' : 'Task done…';
+      understood.value = switch (said) {
+        SpokenNewTask() => 'New task…',
+        SpokenTaskDone() => 'Task done…',
+        SpokenTaskKept() => 'Task…',
+      };
       return true;
     }
     _acted = true;
@@ -39,6 +43,8 @@ extension _VoiceControllerTasks on VoiceController {
         unawaited(_openTask(details.details, thenSave: save));
       case SpokenTaskDone(:final title):
         unawaited(_finishTask(title));
+      case SpokenTaskKept():
+        understood.value = 'Left as it is · nothing ticked off';
     }
     return true;
   }
@@ -157,8 +163,26 @@ extension _VoiceControllerTasks on VoiceController {
     final hits = matchTasks(said, open);
     if (hits.isEmpty) {
       understood.value = 'No open task called "$said"';
-    } else if (hits.length == 1 && said.isNotEmpty) {
+    } else if (hits.length == 1 && saidInFull(said, hits.single)) {
       await _tickTask(repo, hits.single);
+    } else if (hits.length == 1 && said.isNotEmpty) {
+      // Only part of what was said is in it: ask, don't guess.
+      final task = hits.single;
+      _ask(
+        'Did you mean this task?',
+        [
+          VoiceChoice(
+            task.title,
+            detail: task.dueAt == null ? null : 'Due ${_when(task.dueAt!)}',
+            words: const ['yes', 'yeah', 'yep', 'confirm'],
+          ),
+          const VoiceChoice('No', words: ['nope', 'cancel']),
+        ],
+        (i) async {
+          if (i == 0) return _tickTask(repo, task);
+          understood.value = 'Left as it is';
+        },
+      );
     } else {
       final options = hits.take(4).toList();
       _ask('Which task is done?', [

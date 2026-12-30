@@ -22,6 +22,11 @@ class SpokenTaskDone extends SpokenTask {
   final String title;
 }
 
+/// Said to be not done: nothing is ticked off.
+class SpokenTaskKept extends SpokenTask {
+  const SpokenTaskKept();
+}
+
 /// What was said about one task.
 class TaskDetails {
   const TaskDetails({this.title = '', this.due, this.repeat});
@@ -88,13 +93,55 @@ final _done = [
   ),
 ];
 
+/// "…as not done", "…still pending": the opposite of ticking off.
+final _notDone = RegExp(
+  '\\b(?:not\\s+(?:yet\\s+)?(?:$_finished|off)(?:\\s+yet)?|'
+  '(?:as(?:\\s+still)?|still)\\s+(?:pending|open|incomplete|unfinished|undone))'
+  '\\s*[.!]*\$',
+  caseSensitive: false,
+);
+
+/// A sentence about a task on the list, not about adding one.
+final _aboutListed = RegExp(
+  '$_lead(?:(?:mark|tick|check|complete|finish|close)\\b.*\\b$_task\\b|'
+  '(?:the\\s+|my\\s+)?task\\s+(?!add\\b|create\\b|to\\b))',
+  caseSensitive: false,
+);
+
+/// "Don't mark the task … as done".
+final _dontTick = RegExp(
+  '$_lead(?:don\'?t|do not)\\s+(?:mark|tick|check|complete|finish|close)\\b'
+  '.*\\b$_task\\b',
+  caseSensitive: false,
+);
+
+/// "Check the task for Suresh" is looking: "check" ticks off only with "off"
+/// or "done".
+final _justLooking = RegExp(
+  '${_lead}check\\b(?!\\s+off\\b)(?!.*\\s(?:$_finished|off)\\s*[.!]*\$)',
+  caseSensitive: false,
+);
+
+/// "…as done, please".
+final _thanks = RegExp(
+  r'[\s,]+(?:please|now|thanks|thank you)\s*[.!]*$',
+  caseSensitive: false,
+);
+
 /// The task command in [text], or null when it is about something else.
 SpokenTask? readTask(String text, DateTime now) {
   final s = text.trim();
   if (s.isEmpty) return null;
-  for (final p in _done) {
-    final m = p.firstMatch(s);
-    if (m != null) return SpokenTaskDone(_tidy(m[1] ?? ''));
+  final state = s.replaceFirst(_thanks, '');
+  if (_dontTick.hasMatch(state) ||
+      _notDone.hasMatch(state) && _aboutListed.hasMatch(state)) {
+    return const SpokenTaskKept();
+  }
+  if (!_justLooking.hasMatch(state)) {
+    for (final p in _done) {
+      final m = p.firstMatch(state);
+      if (m != null) return SpokenTaskDone(_tidy(m[1] ?? ''));
+    }
   }
   final to = _addTo.firstMatch(s);
   if (to != null) return SpokenNewTask(readTaskDetails(to[1]!, now));
@@ -123,13 +170,15 @@ final _inSome = _re(
   r'\b(?:in|after)\s+(\d{1,3}|a|an|one|half an)\s+'
   r'(minutes?|mins?|hours?|days?|weeks?|months?)\b',
 );
+// Not "on today" ("turn it on today"), and not "tomorrow's list".
 final _date = _re(
-  '\\b(?:(?:on|by|for|before|from)\\s+)?(?:the\\s+)?(?:'
+  '\\b(?:(?:on(?!\\s+(?:today|tonight|tomorrow)\\b)|by|for|before|from)'
+  '\\s+)?(?:the\\s+)?(?:'
   'day after tomorrow|today|tonight|tomorrow|'
-  '(?:(?:this|next|coming)\\s+)?$_weekday|next week|'
+  '(?:(?:this|next|coming)\\s+)?$_weekday|next week|next month|'
   '\\d{1,2}(?:\\s?(?:st|nd|rd|th))?(?:\\s+of)?\\s+$_month|'
   '$_month\\s+\\d{1,2}(?:\\s?(?:st|nd|rd|th))?'
-  ')\\b(?!:)',
+  ")\\b(?![:'’])",
 );
 
 /// A clock time: with am / pm / o'clock anywhere, or "at 5" with nothing
@@ -193,7 +242,7 @@ TaskDetails readTaskDetails(String text, DateTime now) {
     } else if (unit.startsWith('week')) {
       day = DateTime(today.year, today.month, today.day + 7 * n);
     } else {
-      day = DateTime(today.year, today.month + n, today.day);
+      day = _monthsOn(today, n);
     }
   }
 
@@ -205,6 +254,8 @@ TaskDetails readTaskDetails(String text, DateTime now) {
       part = 'night';
     } else if (date.endsWith('next week')) {
       day = DateTime(today.year, today.month, today.day + 7);
+    } else if (date.endsWith('next month')) {
+      day = _monthsOn(today, 1);
     } else {
       day = VoiceCommand.parse(
         date.replaceFirst(RegExp(r'^(on|by|for|before|from)\s+'), ''),
@@ -274,6 +325,18 @@ TaskDetails readTaskDetails(String text, DateTime now) {
   return (h, min);
 }
 
+/// [n] months after [d], or that month's last day when it is shorter.
+DateTime _monthsOn(DateTime d, int n) {
+  final last = DateTime(d.year, d.month + n + 1, 0).day;
+  return DateTime(d.year, d.month + n, d.day < last ? d.day : last);
+}
+
+/// Verbs whose "on" belongs to them: "turn the autoclave on".
+final _switching = RegExp(
+  r'\b(?:turn|switch|put|keep|leave|log|sign)\b',
+  caseSensitive: false,
+);
+
 /// The words left as a title: no joining word in front, no stray stops,
 /// a capital first.
 String _tidy(String s) {
@@ -295,11 +358,14 @@ String _tidy(String s) {
         )
         .replaceFirst(
           RegExp(
-            r'^(?:to|that|called|for|about)$|\s+(?:at|on|by|and)$',
+            r'^(?:to|that|called|for|about)$|\s+(?:at|by|and)$',
             caseSensitive: false,
           ),
           '',
         );
+    if (t.toLowerCase().endsWith(' on') && !_switching.hasMatch(t)) {
+      t = t.substring(0, t.length - 3);
+    }
   } while (t != was);
   if (t.length > 200) t = t.substring(0, 200).trim();
   return t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
@@ -317,6 +383,13 @@ Set<String> _keys(String s) => {
   ).allMatches(s.toLowerCase()))
     if (!_plain.contains(m[0])) m[0]!,
 };
+
+/// Whether every word of [said] is in [task]'s title. Only then is it ticked
+/// off unasked: a word that isn't may be another person's name.
+bool saidInFull(String said, Todo task) {
+  final want = _keys(said);
+  return want.isNotEmpty && want.every(_keys(task.title).contains);
+}
 
 /// The open tasks [said] may mean, best first; all of them when nothing was
 /// said. One alone is only returned when most of what was said is in it.

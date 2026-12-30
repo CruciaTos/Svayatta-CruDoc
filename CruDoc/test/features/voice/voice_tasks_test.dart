@@ -215,4 +215,28 @@ void main() {
     await hear(t, 'mark the task buy a car done');
     expect(voice.understood.value, 'No open task called "Buy a car"');
   });
+
+  testWidgets('a half match is asked about, never ticked off', (t) async {
+    await start(t);
+    // "Order gloves" is on the list; small ones were never asked for.
+    for (final (answer, ticked) in [('no', 0), ('yes', 1)]) {
+      await hear(t, 'mark the task order small gloves as done');
+      expect(voice.asking.value?.prompt, 'Did you mean this task?');
+      expect(todos.done, isEmpty);
+      await hear(t, answer);
+      expect(todos.done, hasLength(ticked), reason: answer);
+    }
+    expect(todos.done, ['Order gloves']);
+  });
+
+  testWidgets('"not done" and "check" tick nothing off', (t) async {
+    await start(t);
+    await hear(t, 'mark the task order gloves as not done');
+    expect(voice.understood.value, 'Left as it is · nothing ticked off');
+    await hear(t, 'check task for gloves');
+    await t.pump(const Duration(seconds: 5));
+    expect(todos.done, isEmpty);
+    // The AI helper's idle timer.
+    await t.pump(const Duration(minutes: 3));
+  });
 }

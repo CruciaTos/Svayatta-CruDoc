@@ -90,6 +90,77 @@ void main() {
     });
   });
 
+  test('said not to be done, nothing is ticked off', () {
+    for (final s in [
+      'mark the task order gloves as not done',
+      'mark the task order gloves not done yet',
+      'mark order gloves task as pending',
+      'the task pay rent is not done',
+      "don't mark the task order gloves as done",
+    ]) {
+      expect(readTask(s, now), isA<SpokenTaskKept>(), reason: s);
+    }
+  });
+
+  test('checking on a task does not tick it off', () {
+    for (final s in [
+      'check task for Suresh',
+      'check the task list',
+      'check my to do list',
+    ]) {
+      expect(readTask(s, now), isNull, reason: s);
+    }
+    for (final s in [
+      'check off the task order gloves',
+      'check the task order gloves off',
+      'mark the task order gloves as done please',
+    ]) {
+      final t = readTask(s, now);
+      expect((t! as SpokenTaskDone).title, 'Order gloves', reason: s);
+    }
+  });
+
+  test('next month, "turn on" and "tomorrow\'s"', () {
+    (String, DateTime?) read(String s, [DateTime? at]) {
+      final d = (readTask(s, at ?? now)! as SpokenNewTask).details;
+      return (d.title, d.due);
+    }
+
+    expect(read('remind me to order gloves next month'), (
+      'Order gloves',
+      DateTime(2027, 1, 30, 9),
+    ));
+    // February is shorter.
+    expect(read('add task pay rent next month', DateTime(2027, 1, 31, 10)), (
+      'Pay rent',
+      DateTime(2027, 2, 28, 9),
+    ));
+    expect(read('remind me to turn the autoclave on'), (
+      'Turn the autoclave on',
+      null,
+    ));
+    expect(read('remind me to turn the autoclave on tomorrow'), (
+      'Turn the autoclave on',
+      DateTime(2026, 12, 31, 9),
+    ));
+    expect(read("remind me to print tomorrow's list"), (
+      "Print tomorrow's list",
+      null,
+    ));
+  });
+
+  test('another name is not the same task', () {
+    const t = Todo(
+      id: 'a',
+      title: 'Call Suresh about payment',
+      createdBy: 'me',
+      assignedTo: 'me',
+    );
+    expect(saidInFull('call Suresh payment', t), isTrue);
+    expect(saidInFull('call Ramesh about payment', t), isFalse);
+    expect(saidInFull('', t), isFalse);
+  });
+
   test('everything else is left alone', () {
     for (final s in [
       'add patient Riya Shah',

@@ -57,6 +57,25 @@ List<EarlyDecision> _replay(
 ];
 
 void main() {
+  group('a clear command opens, however it is worded', () {
+    for (final (said, tab) in [
+      ('show unpaid bills', DesktopTab.revenue),
+      ('show overdue invoices', DesktopTab.revenue),
+      ('show cash payments', DesktopTab.revenue),
+      ('show me the revenue report for last month', DesktopTab.revenue),
+      ('i want to see pending bills', DesktopTab.revenue),
+      ('can you show me how much stock we have left', DesktopTab.inventory),
+      ('open archived patients', DesktopTab.patients),
+      ('take me back home', DesktopTab.dashboard),
+      ('go back home', DesktopTab.dashboard),
+    ]) {
+      test('"$said"', () {
+        final d = _replay(_policy(onPhone: false), [('final', said)]).single;
+        expect(d.nav?.tab, tab, reason: '$d');
+      });
+    }
+  });
+
   group('words that only hold a screen name open nothing', () {
     for (final onPhone in [true, false]) {
       for (final said in [
@@ -72,6 +91,7 @@ void main() {
         'the patient',
         'medicine',
         'money',
+        'show her how to take the medicine',
       ]) {
         test('"$said" ${onPhone ? 'on the phone' : 'on Windows'}', () {
           final p = _policy(onPhone: onPhone);
@@ -648,7 +668,13 @@ void main() {
     });
 
     test('too short, not after a verb, or not only a screen: waits', () {
-      for (final t in ['Open in', 'Open pa', 'Inven', 'the inven', 'Open abcde']) {
+      for (final t in [
+        'Open in',
+        'Open pa',
+        'Inven',
+        'the inven',
+        'Open abcde',
+      ]) {
         expect(live(t).acts, isFalse, reason: t);
       }
       expect(live('Open inven', phone: false).acts, isFalse);

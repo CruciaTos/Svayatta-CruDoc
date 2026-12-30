@@ -650,6 +650,8 @@ class EarlyActionPolicy {
     final next = i + 1 < w.length ? w[i + 1] : '';
     final clear =
         _clearVerbs.contains(w[i]) ||
+        // "I want to see…", not "see you…".
+        w[i] == 'see' && i > 0 && w[i - 1] == 'to' ||
         w[i] == 'take' && (next == 'me' || next == 'us') ||
         (w[i] == 'bring' || w[i] == 'pull') && next == 'up';
     if (!clear) return null;
@@ -681,21 +683,29 @@ class EarlyActionPolicy {
       ];
       return !(said.length == 1 && _everyday.contains(said.single));
     }
-    // "Show the stock of gloves", "open patients with diabetes": the place
-    // straight after the verb, and only a little more.
+    // "Show unpaid bills", "show me the revenue report for last month", "take
+    // me back home": after a clear verb, whatever the resolver found in a
+    // short command. It is only loose verbs that need the words to be all
+    // about the place.
     final after = verbLed ? _afterClearVerb(w) : null;
     if (after == null ||
         after.isEmpty ||
-        after.length > 4 ||
-        // "Open patients Ramesh": a name we don't know, not the list.
-        cmd.name.isNotEmpty && target.tab == DesktopTab.patients ||
-        _everyday.contains(after.first)) {
+        after.length > 8 ||
+        // "Open patients Ramesh": a name we don't know, not the list. A word
+        // before it describes the list: "open archived patients".
+        cmd.name.isNotEmpty &&
+            target.tab == DesktopTab.patients &&
+            (after.first == 'patient' || after.first == 'patients')) {
       return false;
     }
-    return {
-      ...?_byTarget[id],
-      ...?_byTab[target.tab],
-    }.any((p) => p.length > 3 && samePlaceWord(after.first, p));
+    // "Show her how to take the medicine", "go and call the patient": only an
+    // everyday word, and said in passing.
+    final names = {...?_byTarget[id], ...?_byTab[target.tab]};
+    bool named(String said) =>
+        names.any((p) => p.length > 3 && samePlaceWord(said, p));
+    final held = after.where(named);
+    return !_everyday.contains(after.first) &&
+        (held.isEmpty || held.any((x) => !_everyday.contains(x)));
   }
 
   /// Whether every word of a bare screen name's utterance belongs to that

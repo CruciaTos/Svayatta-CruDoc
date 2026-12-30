@@ -27,6 +27,7 @@
  *   SARVAM_STT_MODEL                 default saaras:v4
  *   SARVAM_LANGUAGE                  dictation; default en-IN ("unknown" auto-detects)
  *   SARVAM_COMMAND_LANGUAGE          spoken commands; default unknown (any language)
+ *   SARVAM_FORM_MODEL                reads spoken forms; default sarvam-105b-conversations
  *   GEMINI_MODELS                    comma-separated allowlist
  *   PORT                             set by Cloud Run
  */
@@ -158,6 +159,8 @@ async function main(): Promise<void> {
       commandLanguage: (process.env.SARVAM_COMMAND_LANGUAGE ?? "unknown").trim(),
       restUrl: "https://api.sarvam.ai/speech-to-text",
       wsUrl: "wss://api.sarvam.ai/speech-to-text-realtime/ws",
+      chatUrl: "https://api.sarvam.ai/v1/chat/completions",
+      formModel: (process.env.SARVAM_FORM_MODEL ?? "sarvam-105b-conversations").trim(),
       connect: (url, headers) => new WebSocket(url, {headers, handshakeTimeout: 8_000}),
     },
     gemini: {

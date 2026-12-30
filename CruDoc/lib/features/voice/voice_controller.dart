@@ -53,6 +53,7 @@ import 'package:doctor_management_app/features/therapy/data/supplies_used.dart';
 import 'package:doctor_management_app/features/voice/domain/early_action.dart';
 import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
+import 'package:doctor_management_app/features/voice/domain/spoken_fields.dart';
 import 'package:doctor_management_app/features/voice/domain/spoken_words.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_navigation.dart';
@@ -305,6 +306,11 @@ class VoiceController {
   /// Voice is filling a form it didn't open.
   bool _adopted = false;
 
+  /// The item or payment form's values before this utterance, and what the
+  /// rules last read into it.
+  Map<String, Object?>? _fieldsBefore;
+  String? _fieldsSent;
+
   /// The question already answered live in this utterance.
   String? _answeredLive;
 
@@ -357,6 +363,8 @@ class VoiceController {
   /// Call on talk-key down.
   Future<void> beginUtterance() async {
     _acted = false;
+    _fieldsBefore = null;
+    _fieldsSent = null;
     _answeredLive = null;
     // A fresh command starts with a clean response line; with a form or a
     // question open, what's been understood so far stays as context.
@@ -383,6 +391,8 @@ class VoiceController {
       _notesBefore = _joinNotes(_notesBefore, _notesNow!);
       _notesNow = null;
     }
+    // Before anything is waited for: a screen's name may be the first word.
+    _prepareGate();
     try {
       _patients = await _ref.read(patientsStreamProvider.future);
     } catch (_) {
@@ -393,7 +403,6 @@ class VoiceController {
     SpeechEngine.instance.hints = [
       for (final p in _patients) p.fullName.trim(),
     ];
-    _prepareGate();
     unawaited(_prepareSupplies());
     final added = _focusName?.toLowerCase();
     if (added != null) {
@@ -419,6 +428,7 @@ class VoiceController {
 
   Future<void> onTranscript(VoiceTranscript t) async {
     VoiceTiming.transcript(t);
+    SpeechEngine.instance.finishSoon = false;
     // A consultation the scribe is writing down, not a command.
     if (t.dictation || VoiceBus.perioListening.value) return;
     // Hindi, Tamil, Marathi… or a mix: from here on in the parsers' words.

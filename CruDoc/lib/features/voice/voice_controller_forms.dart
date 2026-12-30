@@ -8,7 +8,7 @@ extension _VoiceControllerForms on VoiceController {
 
   /// Reads [text] for the open patient or appointment form and sends the
   /// result as a corrected fill. [rule] is what the keyword rules made of
-  /// it; Gemini's values win, the rules' fill the gaps, and if Gemini
+  /// it; the model's values win, the rules' fill the gaps, and if the model
   /// can't answer the rules' fill is re-sent as final.
   void _readCarefully(VoiceCommand rule, String text) {
     final open = _open;
@@ -36,7 +36,7 @@ extension _VoiceControllerForms on VoiceController {
     });
   }
 
-  /// [rule] with Gemini's reading laid over it.
+  /// [rule] with the model's reading laid over it.
   VoiceCommand _withAi(
     VoiceCommand rule,
     Map<String, dynamic> ai,
@@ -48,7 +48,7 @@ extension _VoiceControllerForms on VoiceController {
     final last = AiValue.str(ai['lastName']);
     return VoiceCommand(
       intent: rule.intent,
-      // Left-over words are only a name when Gemini found none: "her
+      // Left-over words are only a name when the model found none: "her
       // phone is…" mustn't rename anyone.
       name: patient ? '' : rule.name,
       corrected: rule.corrected,
@@ -56,7 +56,8 @@ extension _VoiceControllerForms on VoiceController {
       otherNames: rule.otherNames,
       firstName: patient ? first : rule.firstName,
       lastName: patient ? last : rule.lastName,
-      date: AiValue.date(ai['date']) ?? rule.date,
+      // Days are worked out on the phone; the model only fills a gap.
+      date: rule.date ?? AiValue.date(ai['date']),
       time: time == null
           ? rule.time
           : TimeOfDay(hour: time.$1, minute: time.$2),
@@ -98,9 +99,17 @@ extension _VoiceControllerForms on VoiceController {
   }
 
   Future<void> _onFieldsTranscript(VoiceForm form, VoiceTranscript t) async {
-    // Live words only show that it's listening; the form fills from the
-    // accurate final words.
-    if (!t.isFinal || t.source == 'fast') return;
+    if (t.source == 'fast') return;
+    // What is said with its own cue fills in while it is being said; the
+    // final words are read again below.
+    if (!t.isFinal) {
+      if (_utteranceDone) return;
+      _armSettle(t);
+      _fillFromRules(form, t.text, live: !t.settled);
+      return;
+    }
+    _utteranceDone = true;
+    _settle?.cancel();
     final s = t.text.toLowerCase();
     if (RegExp(
       r'\b(stop listening|turn off hands ?free|hands ?free off|go to sleep|stop hands ?free)\b',
@@ -117,8 +126,43 @@ extension _VoiceControllerForms on VoiceController {
         VoiceBus.emit(const VoiceCancel());
         understood.value = null;
       default:
+        // The words that opened the form, and nothing for it yet.
+        if (form == VoiceForm.item &&
+            !EarlyActionPolicy.hasDetails(t.text, 'action.addItem')) {
+          return;
+        }
         _fillFields(form, t.text, thenSave: cmd.confirmAtEnd);
     }
+  }
+
+  /// Sends the open [form] what the on-device rules read in [text], if that is
+  /// more than they had already read. Returns what they read.
+  Map<String, dynamic> _fillFromRules(
+    VoiceForm form,
+    String text, {
+    bool live = false,
+  }) {
+    final before = _fieldsBefore ??= VoiceBus.formValues?.call() ?? const {};
+    final values = switch (form) {
+      VoiceForm.item => readItemFields(text, current: before, live: live),
+      VoiceForm.transaction => readPaymentFields(
+        text,
+        now: DateTime.now(),
+        current: before,
+        choices: VoiceBus.formChoices?.call() ?? const {},
+        live: live,
+      ),
+      // An invoice adds lines rather than replacing them: read once, whole.
+      _ => const <String, dynamic>{},
+    };
+    if (values.isEmpty) return values;
+    final key = jsonEncode(values);
+    if (key != _fieldsSent) {
+      _fieldsSent = key;
+      VoiceBus.emit(VoiceFields(values));
+      understood.value = [_formLabel(form), ..._summary(values)].join(' · ');
+    }
+    return values;
   }
 
   /// Reads [text] into the [form] on screen (or about to open).
@@ -132,6 +176,10 @@ extension _VoiceControllerForms on VoiceController {
       for (var i = 0; i < 40 && _fieldsForm != form; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 25));
       }
+      // On the form at once; the model's reading corrects it when it comes.
+      final rules = _fieldsForm == form
+          ? _fillFromRules(form, text)
+          : const <String, dynamic>{};
       final ai = await _ai.read(
         form,
         text,
@@ -141,19 +189,36 @@ extension _VoiceControllerForms on VoiceController {
       );
       if (id != _readingId) return;
       if (ai == null) {
-        understood.value = "$label · couldn't read that, try again or type it";
+        // Only the rules' reading: never saved without a look.
+        understood.value = rules.isEmpty
+            ? "$label · couldn't read that, try again or type it"
+            : [
+                label,
+                ..._summary(rules),
+                if (thenSave) 'check it, then say confirm',
+              ].join(' · ');
         return;
       }
       final values = {
         for (final e in ai.entries)
           if (_isSaid(e.value)) e.key: e.value,
+        // Heard with its own cue: the phone's reading stands.
+        for (final key in const ['unit', 'expiryDate', 'date'])
+          if (rules.containsKey(key)) key: rules[key],
       };
+      if (values.isEmpty && rules.isNotEmpty) {
+        understood.value = [label, ..._summary(rules)].join(' · ');
+        return;
+      }
       if (values.isEmpty) {
         understood.value = '$label · no details heard';
         return;
       }
       VoiceBus.emit(VoiceFields(values));
-      understood.value = [label, ..._summary(values)].join(' · ');
+      understood.value = [
+        label,
+        ..._summary({...rules, ...values}),
+      ].join(' · ');
       if (thenSave) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         _reading = null;
@@ -385,6 +450,7 @@ extension _VoiceControllerForms on VoiceController {
     bool isFinal = false,
     String? rawText,
     bool corrected = false,
+    bool settled = false,
   }) {
     final open = _open!;
     var date = cmd.date;
@@ -483,6 +549,7 @@ extension _VoiceControllerForms on VoiceController {
       VoiceFill(
         rawText: rawText,
         isFinal: isFinal,
+        settled: settled,
         date: date,
         time: time,
         firstName: first,

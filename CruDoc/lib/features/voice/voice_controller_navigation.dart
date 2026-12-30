@@ -38,6 +38,8 @@ extension _VoiceControllerNavigation on VoiceController {
     // What opens now, if anything: the quick model's gate, the partials seen
     // so far and the screen already opened this utterance (EarlyActionPolicy).
     final early = _decide(t);
+    SpeechEngine.instance.finishSoon =
+        !t.isFinal && asking.value == null && early.wholeCommand;
     _noteFastMiss(t, result);
     // Questions first: "when is Rahul's next appointment?" names a patient.
     if (result is NavAsk) {
@@ -94,7 +96,8 @@ extension _VoiceControllerNavigation on VoiceController {
             who: early.patient,
             amount: cmd.payment,
           );
-          if (form != null && _hasDetails(t.text, action!)) {
+          // Live words fill it themselves once it is up.
+          if (t.isFinal && form != null && _hasDetails(t.text, action!)) {
             unawaited(
               opened.then(
                 (_) => _fillFields(form, t.text, thenSave: cmd.confirmAtEnd),
@@ -218,6 +221,7 @@ extension _VoiceControllerNavigation on VoiceController {
   /// Opens [target]. When a sidebar item or nav tab leads there, the live
   /// cursor glides to it and taps it first; the screen changes as it lands.
   /// Completes once the screen has changed (at once without a cursor).
+  /// On a phone the screen changes at once, while the cursor glides.
   Future<void> _navigate(NavTarget target, {Patient? who, double? amount}) {
     final done = Completer<void>();
     void go() {
@@ -233,7 +237,13 @@ extension _VoiceControllerNavigation on VoiceController {
     if (cursor == null) {
       go();
     } else {
-      unawaited(LiveCursor.pressOn(cursor, go));
+      unawaited(
+        LiveCursor.pressOn(
+          cursor,
+          go,
+          wait: _ref.read(shellNavigatorProvider) != null,
+        ),
+      );
     }
     return done.future;
   }
@@ -505,7 +515,11 @@ extension _VoiceControllerNavigation on VoiceController {
         home();
       } else {
         unawaited(
-          LiveCursor.pressOn(LiveCursorIds.mobileTab(MobileTab.home), home),
+          LiveCursor.pressOn(
+            LiveCursorIds.mobileTab(MobileTab.home),
+            home,
+            wait: false,
+          ),
         );
       }
       understood.value = 'Back to Home';

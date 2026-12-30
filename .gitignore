@@ -21,6 +21,9 @@ GoogleService-Info.plist
 !CruDoc/firebase.json
 !CruDoc/firestore.indexes.json
 !CruDoc/lifecycle.json
+!CruDoc/tool/voice_relay/package.json
+!CruDoc/tool/voice_relay/package-lock.json
+!CruDoc/tool/voice_relay/tsconfig.json
 # The muscle chart can't load without it.
 !CruDoc/assets/muscle_viewer/catalog.json
 # The physio 3D body can't load without these.

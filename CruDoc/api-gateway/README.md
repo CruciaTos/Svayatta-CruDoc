@@ -14,6 +14,7 @@ Gemini. WhatsApp, Gmail/OAuth, Places and the inbound webhooks are phase 2.
 | `GET /healthz` | `{"ok": true}` |
 | `POST /v1/sarvam/stt` | One clip → transcript. Same contract as the PC voice server's `POST /transcribe` |
 | `wss /v1/sarvam/stt-stream` | One utterance, live. Same protocol as the PC voice server's port 8766 |
+| `POST /v1/sarvam/form` | One spoken sentence → a form's fields, read by Sarvam's chat model (`SARVAM_FORM_MODEL`). Same contract as `POST /form` in `tool/voice_relay` |
 | `POST /v1/gemini/generate` | Gemini `generateContent` |
 | `POST /v1/gemini/stream` | Gemini `streamGenerateContent`, server-sent events passed through unbuffered |
 

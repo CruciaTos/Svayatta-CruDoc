@@ -66,6 +66,16 @@ class EarlyDecision {
   /// Why, for logs and tests.
   final String why;
 
+  /// The words so far are a whole "go there" command, whether it has been
+  /// carried out already or waits for the speaker to finish. A form isn't:
+  /// "record payment" may go on "…of 500 from Rahul".
+  bool get wholeCommand =>
+      kind == EarlyKind.navigate ||
+      (kind == EarlyKind.none &&
+          (why == 'bare' || why == 'same') &&
+          target != null &&
+          !target!.startsWith('spot:action.'));
+
   /// Something happens now (rather than nothing or waiting).
   bool get acts => switch (kind) {
     EarlyKind.navigate ||
@@ -217,12 +227,18 @@ class EarlyActionPolicy {
     _gate = FastIntentGate(phrases, usage: usage);
     _byTarget.clear();
     _byTab.clear();
+    _placeWords.clear();
+    _screenWords.clear();
     for (final g in phrases) {
       final words = {
         for (final m in RegExp(r'[a-z0-9]+').allMatches(g.phrase.toLowerCase()))
           m[0]!,
       };
       _byTarget.putIfAbsent(g.target, () => {}).addAll(words);
+      _placeWords.addAll(words);
+      if (g.screen && words.length == 1) {
+        _screenWords.addAll(words);
+      }
       if (g.tab != null) _byTab.putIfAbsent(g.tab!, () => {}).addAll(words);
     }
   }
@@ -230,6 +246,10 @@ class EarlyActionPolicy {
   /// The words that name each place, by place id and by screen.
   final _byTarget = <String, Set<String>>{};
   final _byTab = <int, Set<String>>{};
+
+  /// Every word in any place's name, and the words that name a screen alone.
+  final _placeWords = <String>{};
+  final _screenWords = <String>{};
 
   /// A new utterance starts.
   void reset() {
@@ -319,6 +339,8 @@ class EarlyActionPolicy {
     // The phone's English model mishears a few command words the same way
     // every time: read them as what they were meant to be.
     if (fast && onPhone) text = _aliased(text, done: done);
+    if (!fast && onPhone && !isFinal) text = _livePatients(text);
+    if (onPhone && !done) text = _completed(text);
     final cmd = VoiceCommand.parse(text, now);
     // The quick model's partials: only a sure place opens, after the gate
     // has seen it on enough partials in a row.
@@ -467,6 +489,56 @@ class EarlyActionPolicy {
       }
     }
     return out.join(' ');
+  }
+
+  /// Sarvam's live words write "patients" as "patience" and put it right only
+  /// in the final ones: read as the screen when it is all that was said, or
+  /// follows a go-there verb.
+  static String _livePatients(String text) {
+    final w = _words(text);
+    if (w.isEmpty || w.last != 'patience') return text;
+    final before = w.sublist(0, w.length - 1);
+    final command = before.every(
+      (x) =>
+          _navVerbWords.contains(x) || _lead.contains(x) || _glue.contains(x),
+    );
+    return command && (before.isEmpty || _verbLed(before))
+        ? [...before, 'patients'].join(' ')
+        : text;
+  }
+
+  /// Live words arrive cut off ("open inven"), a third of a second before the
+  /// rest. After a go-there verb, one that can only be a single screen's name
+  /// is taken as that name; never when a patient's name starts like it.
+  String _completed(String text) {
+    final w = _words(text);
+    if (w.length < 2 || w.last.length < 5) return text;
+    final cut = w.last;
+    if (_placeWords.contains(cut)) return text;
+    final before = w.sublist(0, w.length - 1);
+    if (!_verbLed(before) ||
+        !before.every(
+          (x) =>
+              _navVerbWords.contains(x) ||
+              _lead.contains(x) ||
+              _glue.contains(x),
+        )) {
+      return text;
+    }
+    String one(String x) =>
+        x.endsWith('s') ? x.substring(0, x.length - 1) : x;
+    final fits = [
+      for (final p in _placeWords)
+        if (p.startsWith(cut)) p,
+    ];
+    if (fits.map(one).toSet().length != 1) return text;
+    final screen = fits.where(_screenWords.contains).firstOrNull;
+    if (screen == null) return text;
+    final named = _patients.any(
+      (p) =>
+          p.fullName.toLowerCase().split(' ').any((n) => n.startsWith(cut)),
+    );
+    return named ? text : [...before, screen].join(' ');
   }
 
   static bool _sameTail(List<String> w, List<String> tail) {
@@ -674,8 +746,10 @@ class EarlyActionPolicy {
           );
         }
         // A form waits for the last word: "record payment" may still go on
-        // "…for Rahul".
-        if (action != null && !isFinal) {
+        // "…for Rahul". An item takes no patient: on the phone its form opens
+        // at once, and the rest of the sentence fills it as it is said.
+        final item = onPhone && action == 'action.addItem';
+        if (action != null && !isFinal && !item) {
           return EarlyDecision(
             EarlyKind.waitForFinal,
             target: id,
@@ -695,7 +769,8 @@ class EarlyActionPolicy {
         if (!target.sameAs(_navTarget) || fill) {
           final redirect = _navTarget != null && !fill;
           _navTarget = target;
-          if (!fill) _navForm = false;
+          // Opened mid-sentence: the final words may still bring details.
+          if (!fill) _navForm = item && !isFinal;
           return EarlyDecision(
             fill
                 ? EarlyKind.fillForm

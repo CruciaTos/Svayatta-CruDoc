@@ -5,10 +5,28 @@ Cloud Run WebSocket relay for phone voice streaming to Sarvam's realtime STT API
 ## Deploy
 
 ```bash
-gcloud run deploy voice-relay --source . --region asia-south1 --set-secrets SARVAM_API_KEY=SARVAM_API_KEY:latest --allow-unauthenticated --timeout 3600
+gcloud run deploy voice-relay --source . --region asia-south1 --set-secrets SARVAM_API_KEY=SARVAM_API_KEY:latest --allow-unauthenticated --timeout 3600 --min-instances 1
 ```
 
+`--min-instances 1` keeps one relay awake. Without it the first command after a
+quiet spell waits for a cold start (over 30 s was seen on 2026-12-30), and the
+phone falls back to sending the whole clip.
+
 Pass the deployed `wss://...` URL to mobile builds via `--dart-define=VOICE_RELAY_URL=wss://...`.
+
+## Forms
+
+`POST /form` reads one spoken sentence into a form's fields with Sarvam's chat
+model (`SARVAM_FORM_MODEL`, default `sarvam-105b-conversations`), using the same
+key. Header `Authorization: Bearer <Firebase ID token>`, body
+`{"system":"...","prompt":"...","maxTokens":1024}`, reply
+`{"text":"{...}","inputTokens":1,"outputTokens":1}`. 48 KB and 30 sentences a
+minute per person. Sentences and replies are never logged.
+
+Deploy the relay before an app build that uses it: an older relay answers 404
+and forms are then filled by the on-phone rules alone.
+
+`npm ci && npm test` runs the tests.
 
 ## Protocol
 

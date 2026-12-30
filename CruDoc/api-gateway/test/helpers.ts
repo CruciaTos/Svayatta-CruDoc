@@ -149,6 +149,8 @@ export async function makeApp(opts: {
       commandLanguage: "unknown",
       restUrl: "https://sarvam.test/speech-to-text",
       wsUrl: opts.sarvamWsUrl ?? "ws://127.0.0.1:9/never",
+      chatUrl: "https://sarvam.test/chat",
+      formModel: "form-test-model",
       connect: (url, headers) => new WebSocket(url, {headers}),
     },
     gemini: {

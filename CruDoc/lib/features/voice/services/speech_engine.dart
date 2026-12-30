@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:record/record.dart';
 
+import 'package:doctor_management_app/features/voice/domain/voice_pause.dart';
 import 'package:doctor_management_app/features/voice/services/voice_timing.dart';
 import 'package:doctor_management_app/core/services/api_gateway.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -498,10 +499,12 @@ class SpeechEngine {
   /// The final pass in progress, so a second caller waits for the same one.
   Future<void>? _ending;
 
-  Future<void> _end({bool? dictation}) {
+  Future<void> _end({bool? dictation, bool tail = true}) {
     if (!_listening) return _ending ?? Future<void>.value();
     if (onPhone) {
-      return _ending ??= _finishOnPhone().whenComplete(() => _ending = null);
+      return _ending ??= _finishOnPhone(
+        tail: tail,
+      ).whenComplete(() => _ending = null);
     }
     return _ending ??= _finish(
       dictation ?? _dictating,
@@ -894,6 +897,10 @@ class SpeechEngine {
     defaultValue: 'wss://voice-relay-474729174031.asia-south1.run.app',
   );
 
+  /// The relay's address for ordinary requests.
+  static String get relayHttpUrl =>
+      _relayUrl.replaceFirst(RegExp('^ws'), 'http');
+
   bool _phoneReady = false;
 
   /// The island is still held; false after a tap ([listenOnce]), which ends
@@ -902,7 +909,14 @@ class SpeechEngine {
 
   /// How long a quiet ends the utterance; null while a finger decides.
   Duration? _phoneEndSilence;
-  bool _heardVoice = false;
+  final _pause = VoicePause();
+
+  /// What has been heard is a whole command ("open schedule"): a short quiet
+  /// is enough to end it. Sarvam's final words come about 0.1 s after the end
+  /// is called, so most of the wait for them is this silence. The controller
+  /// sets it on each partial; only for listening that ends at a pause.
+  bool finishSoon = false;
+  static const _wholeEndSilence = Duration(milliseconds: 350);
   StreamSubscription<Uint8List>? _phoneMic;
   Future<void>? _micStopping;
 
@@ -917,6 +931,30 @@ class SpeechEngine {
       throw StateError('Allow the microphone to talk to CruDoc');
     }
     _phoneReady = true;
+  }
+
+  DateTime? _wokenAt;
+
+  /// Phones: the app came to the front. The relay sleeps when nobody talks
+  /// and can take many seconds to start, which the first command would
+  /// otherwise wait for. An empty request: nothing about the doctor is sent.
+  Future<void> wake() async {
+    if (!voiceInputSupported || !onPhone || ApiGateway.enabled) return;
+    if (_relayUrl.isEmpty) return;
+    final now = DateTime.now();
+    final last = _wokenAt;
+    if (last != null && now.difference(last) < const Duration(minutes: 5)) {
+      return;
+    }
+    if (!await AiConsent.granted) return;
+    _wokenAt = now;
+    try {
+      await _http
+          .get(Uri.parse('$relayHttpUrl/health'))
+          .timeout(const Duration(seconds: 60));
+    } catch (_) {
+      _wokenAt = null; // offline: tried again next time
+    }
   }
 
   /// A connection opened ahead of the utterance that will use it.
@@ -954,8 +992,8 @@ class SpeechEngine {
     if (_listening || (held && !_phoneHeld)) return;
     _utterance++;
     _began = DateTime.now();
-    _lastVoice = null;
-    _heardVoice = false;
+    _pause.reset();
+    finishSoon = false;
     _phoneEndSilence = endSilence;
     _starts.add(null);
     _audio.clear();
@@ -1006,29 +1044,28 @@ class SpeechEngine {
     // Whatever the hold, an utterance has a limit (Sarvam's, 30 s).
     var over = now.difference(_began ?? now) > const Duration(seconds: 29);
     final endSilence = _phoneEndSilence;
+    var paused = false;
     if (endSilence != null) {
       // Listens until the speaker pauses.
-      final rms = f.isEmpty ? 0.0 : math.sqrt(sum / f.length);
-      if (rms > math.max(0.012, _noise * 3)) {
-        _lastVoice = now;
-        _heardVoice = true;
-      } else {
-        _noise = _noise * 0.95 + rms * 0.05;
-      }
+      _pause.add(f.isEmpty ? 0.0 : math.sqrt(sum / f.length), now);
+      paused =
+          _pause.heard &&
+          _pause.quietFor(now) > (finishSoon ? _wholeEndSilence : endSilence);
       over =
           over ||
-          (_heardVoice
-              ? now.difference(_lastVoice ?? now) > endSilence
-              : now.difference(_began ?? now) > const Duration(seconds: 5));
+          paused ||
+          (!_pause.heard &&
+              now.difference(_began ?? now) > const Duration(seconds: 5));
     }
-    if (over) unawaited(_end());
+    // After a pause there is no last syllable left to wait for.
+    if (over) unawaited(_end(tail: !paused));
   }
 
   /// The island is let go: the rest of the audio is sent, and the final
   /// words come back from Sarvam.
-  Future<void> _finishOnPhone() async {
+  Future<void> _finishOnPhone({bool tail = true}) async {
     final utterance = _utterance;
-    await Future<void>.delayed(_tail);
+    if (tail) await Future<void>.delayed(_tail);
     if (utterance != _utterance) return;
     _listening = false;
     _phoneHeld = false;

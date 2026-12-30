@@ -57,7 +57,13 @@ abstract final class LiveCursor {
   /// runs [action] (the real navigation). With no cursor to show (switched
   /// off, reduced motion, the button isn't registered or on screen) it runs
   /// [action] straight away. Never delays it by more than about 400 ms.
-  static Future<void> pressOn(String targetId, VoidCallback action) async {
+  ///
+  /// [wait] off: [action] runs at once and the cursor glides meanwhile.
+  static Future<void> pressOn(
+    String targetId,
+    VoidCallback action, {
+    bool wait = true,
+  }) async {
     final host = _host;
     final key = kLiveCursorEnabled && host != null ? _find(targetId) : null;
     Offset? center;
@@ -70,6 +76,11 @@ abstract final class LiveCursor {
     }
     if (host == null || center == null) {
       action();
+      return;
+    }
+    if (!wait) {
+      action();
+      await host.pressAt(center, () {});
       return;
     }
     await host.pressAt(center, action);

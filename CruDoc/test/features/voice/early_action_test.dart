@@ -581,6 +581,134 @@ void main() {
     });
   });
 
+  // Partials as Sarvam's live stream really writes them (measured).
+  group('phone: Sarvam\'s live words', () {
+    EarlyDecision live(String text, {bool phone = true}) => _policy(
+      onPhone: phone,
+    ).onTranscript(text, source: 'accurate', isFinal: false);
+
+    test('a cut-off screen name after a verb opens at once', () {
+      for (final (text, tab) in [
+        ('Open inven', DesktopTab.inventory),
+        ('Go to sched', DesktopTab.appointments),
+        ('Open revenu', DesktopTab.revenue),
+        ('Take me to setti', DesktopTab.settings),
+      ]) {
+        final d = live(text);
+        expect(d.kind, EarlyKind.navigate, reason: text);
+        expect(d.target, 'tab:$tab', reason: text);
+      }
+    });
+
+    test('too short, not after a verb, or not only a screen: waits', () {
+      for (final t in ['Open in', 'Open pa', 'Inven', 'the inven', 'Open abcde']) {
+        expect(live(t).acts, isFalse, reason: t);
+      }
+      expect(live('Open inven', phone: false).acts, isFalse);
+    });
+
+    test('a patient whose name starts the same way blocks the guess', () {
+      final p = EarlyActionPolicy(
+        [_p('s', 'Schedler', 'Roy')],
+        onPhone: true,
+        visible: _visible,
+        clock: () => DateTime(2026, 10, 15, 10),
+      );
+      final d = p.onTranscript(
+        'open sched',
+        source: 'accurate',
+        isFinal: false,
+      );
+      expect(d.kind, isNot(EarlyKind.navigate));
+    });
+
+    test('"patience" is Patients as a command, not in a sentence', () {
+      expect(live('Open patience').target, 'tab:${DesktopTab.patients}');
+      expect(live('Patience').wholeCommand, isTrue);
+      expect(live('have some patience').wholeCommand, isFalse);
+    });
+
+    test('a whole command may end at a short pause; a form may not', () {
+      expect(live('Schedule').acts, isFalse);
+      expect(live('Schedule').wholeCommand, isTrue);
+      expect(live('Go to schedule').wholeCommand, isTrue);
+      for (final t in [
+        'Record payment',
+        'Add item',
+        'Book Riya Shah',
+        'Open Riya Shah',
+        'the schedule was really busy today',
+      ]) {
+        expect(live(t).wholeCommand, isFalse, reason: t);
+      }
+    });
+
+    // Live words, then what must open, and at which of them.
+    for (final (heard, target, at) in [
+      (['Go to', 'Go to inven', 'Go to inventory'], DesktopTab.inventory, 1),
+      (['Open', 'Open inven', 'Open inventory'], DesktopTab.inventory, 1),
+      (['Open', 'Open appointment'], DesktopTab.appointments, 1),
+      (['Go to', 'Go to appoint'], DesktopTab.appointments, 1),
+      (['Show', 'Show appointments'], DesktopTab.appointments, 1),
+      (['Open sched', 'Open schedule'], DesktopTab.appointments, 0),
+      (['Open', 'Open pa', 'Open patience'], DesktopTab.patients, 2),
+      (['Open re', 'Open revenue'], DesktopTab.revenue, 1),
+      (['Open', 'Open setting'], DesktopTab.settings, 1),
+      (['Go to', 'Go to home'], DesktopTab.dashboard, 1),
+      (['Open', 'Open Q'], DesktopTab.queue, 1),
+    ]) {
+      test('"${heard.last}" opens on live word ${at + 1}, and only once', () {
+        final d = _replay(_policy(onPhone: true), [
+          for (final h in heard) ('accurate', h),
+          ('final', '${heard.last}.'),
+        ]);
+        expect(d.indexWhere((e) => e.acts), at);
+        expect(d[at].target, 'tab:$target');
+        // The final "patience" really comes as "patients": not checked here.
+        expect(d.where((e) => e.acts).length, 1);
+      });
+    }
+
+    test('"add item" opens at once on the phone; a payment still waits', () {
+      final p = _policy(onPhone: true);
+      final d = _replay(p, [
+        ('accurate', 'Add'),
+        ('accurate', 'Add item'),
+        ('accurate', 'Add item paracetamol'),
+      ]);
+      expect(d.map((e) => e.kind), [
+        EarlyKind.none,
+        EarlyKind.openForm,
+        EarlyKind.none,
+      ]);
+      expect(d[1].spot, 'action.addItem');
+      expect(live('Record payment').kind, EarlyKind.waitForFinal);
+      expect(live('Add item', phone: false).kind, EarlyKind.waitForFinal);
+    });
+
+    test('"add patient" opens its form from the live words', () {
+      for (final heard in [
+        ['Add pa', 'Add patient'],
+        ['Add', 'Add new', 'Add new patient'],
+        ['New pa', 'New patient'],
+      ]) {
+        final d = _replay(_policy(onPhone: true), [
+          for (final h in heard) ('accurate', h),
+        ]);
+        expect(d.where((e) => e.acts).length, 1, reason: '$heard');
+        expect(d.last.kind, EarlyKind.openForm, reason: '$heard');
+        expect(d.last.intent, VoiceIntent.addPatient, reason: '$heard');
+      }
+    });
+
+    test('"Q." is the queue', () {
+      final d = _policy(
+        onPhone: true,
+      ).onTranscript('Q.', source: 'accurate', isFinal: true);
+      expect(d.target, 'tab:${DesktopTab.queue}');
+    });
+  });
+
   test('a lookalike name on the list blocks the quick lane', () {
     final people = [_p('neha', 'Neha', 'Gupta'), _p('sneha', 'Sneha', 'Gupta')];
     EarlyActionPolicy mk() => EarlyActionPolicy(

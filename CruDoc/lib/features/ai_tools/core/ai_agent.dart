@@ -149,6 +149,9 @@ class AiAgent {
   final GeminiJsonClient _modelSource;
 
   final List<Content> _history = [];
+
+  /// The last [send] got as far as running a tool.
+  bool ranTool = false;
   final _mask = AiNameMask();
 
   void reset() {
@@ -183,6 +186,7 @@ Rules:
 - If a search returns more than one match, ask the user which one. Never guess.
 - Never invent clinical facts, doses, fees or dates the user did not give.
 - If a tool says the user declined, stop and say so.
+- The request was spoken and may be misheard. If it is unclear or not a request, call no tool and open no screen: say you couldn't understand and ask them to say it again.
 - If you lack a tool for something, say what the user can open instead.
 - Answer in one or two short sentences, in the user's language, whichever Indian language or English that is.
 - Times are 24-hour HH:MM in tool calls; dates are YYYY-MM-DD.
@@ -196,6 +200,7 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
     String userText, {
     Set<AiToolGroup>? groups,
   }) async {
+    ranTool = false;
     if (!await AiConsent.granted) throw const AiConsentRequired();
     await _learnPatients(ctx);
 
@@ -247,6 +252,7 @@ ${ctx.openPatientId == null ? '' : 'The open patient has id ${ctx.openPatientId}
       final responses = <FunctionResponse>[];
       for (final call in calls) {
         final args = _mask.backArgs(call.args);
+        ranTool = true;
         final result = await executor.execute(ctx, call.name, args);
         steps.add(AiAgentStep(call.name, args, result));
         responses.add(

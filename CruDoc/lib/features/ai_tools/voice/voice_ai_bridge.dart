@@ -82,12 +82,19 @@ class VoiceAiBridge {
     reset();
   }
 
-  /// Runs [text] through the agent. Does nothing for short phrases, when a
-  /// request is already running, or when this login may not use AI.
+  /// What is said when nobody made sense of the words.
+  static const notUnderstood = "Couldn't understand that. Try again";
+
+  /// Runs [text] through the agent. Short phrases, and any login that may
+  /// not use AI, get [notUnderstood]; does nothing while another request is
+  /// running.
   Future<void> handle(String text) async {
     if (_busy || _disposed) return;
-    if (text.trim().split(RegExp(r'\s+')).length < _minWords) return;
-    if (!_ref.read(clinicCanProvider(ClinicPermission.ai))) return;
+    if (text.trim().split(RegExp(r'\s+')).length < _minWords ||
+        !_ref.read(clinicCanProvider(ClinicPermission.ai))) {
+      _say(notUnderstood);
+      return;
+    }
 
     _busy = true;
     _idleTimer?.cancel();
@@ -111,7 +118,15 @@ class VoiceAiBridge {
       if (!_disposed) _say(e.toString());
     } catch (e, st) {
       debugPrint('[VoiceAiBridge] $e\n$st');
-      if (!_disposed) _say("Couldn't do that");
+      // Nothing was done and no rule knew the words. After a tool ran, it
+      // may have half worked: don't ask for it twice.
+      if (!_disposed) {
+        _say(
+          _agent?.ranTool ?? false
+              ? "Couldn't finish that. Check what changed"
+              : notUnderstood,
+        );
+      }
     } finally {
       _busy = false;
       if (!_disposed) _idleTimer = Timer(_idle, reset);

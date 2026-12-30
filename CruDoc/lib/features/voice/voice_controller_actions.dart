@@ -559,7 +559,7 @@ extension _VoiceControllerActions on VoiceController {
       return;
     }
     _lastAction = null;
-    final visits = _ref.read(visitRepositoryProvider);
+    late final visits = _ref.read(visitRepositoryProvider);
     try {
       switch (a.kind) {
         case 'booked':
@@ -587,6 +587,8 @@ extension _VoiceControllerActions on VoiceController {
               .read(patientRepositoryProvider)
               .updateDoctorsNote(a.patientId!, _undoText ?? '');
           understood.value = 'Undone · ${a.who}\'s note removed';
+        case 'task':
+          await _undoTask?.call();
         case 'supplies':
           final undo = _undoSupplies;
           _undoSupplies = null;

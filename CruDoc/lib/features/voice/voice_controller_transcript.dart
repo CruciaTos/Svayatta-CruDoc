@@ -10,7 +10,7 @@ extension _VoiceControllerTranscript on VoiceController {
     final kind = VoiceBus.openKind.value;
     if (_open == null && kind != null) _adopt(kind);
 
-    if (_trySupplies(t)) return;
+    if (_tryTask(t) || _trySupplies(t)) return;
 
     // With a form open, a question on the pill (a spelling) is answered first.
     final pendingAsk = asking.value;
@@ -157,7 +157,7 @@ extension _VoiceControllerTranscript on VoiceController {
     final kind = VoiceBus.openKind.value;
     if (_open == null && kind != null) _adopt(kind);
 
-    if (_trySupplies(t)) return;
+    if (_tryTask(t) || _trySupplies(t)) return;
 
     // With a question or ask-card showing on the pill:
     final pendingAsk = asking.value;
@@ -356,14 +356,30 @@ extension _VoiceControllerTranscript on VoiceController {
 
     switch (intent) {
       case VoiceIntent.none:
-        final knownName =
-            cmd.name.isNotEmpty &&
-            matchPatient(cmd.name, _patients).score >= 0.6;
-        if (t.isFinal && !knownName) {
-          _acted = true;
-          if (!await _semanticNavigate(t.text)) {
-            unawaited(_aiAgent.handle(t.text));
-          }
+        if (!t.isFinal) return;
+        if (t.text.trim().isEmpty) {
+          _nothingHeard(t);
+          return;
+        }
+        _acted = true;
+        final named = cmd.name.isEmpty
+            ? null
+            : matchPatient(cmd.name, _patients);
+        if (named != null && named.score >= 0.6) {
+          // Someone's name, and nothing to do with them.
+          understood.value = named.isSure
+              ? 'What about ${named.best!.fullName}? '
+                    'Say "open", "book" or "edit" first'
+              : VoiceAiBridge.notUnderstood;
+          return;
+        }
+        // Hands-free also hears the room: a stray "oh" gets no answer.
+        if (SpeechEngine.instance.handsFree &&
+            t.text.trim().split(RegExp(r'\s+')).length < 3) {
+          return;
+        }
+        if (!await _semanticNavigate(t.text)) {
+          unawaited(_aiAgent.handle(t.text));
         }
         return;
       case VoiceIntent.confirm:
@@ -412,6 +428,13 @@ extension _VoiceControllerTranscript on VoiceController {
           unawaited(_confirmWhenReady());
         }
     }
+  }
+
+  /// Talked, but no words came of it. Not for a tap on the talk key (never
+  /// sent off, so it has no timing) or a noise while hands-free.
+  void _nothingHeard(VoiceTranscript t) {
+    if (t.latencyMs == null || SpeechEngine.instance.handsFree) return;
+    understood.value = "Didn't catch that. Try again";
   }
 
   /// [to]: [EarlyActionPolicy] saw later words resolve to someone else than

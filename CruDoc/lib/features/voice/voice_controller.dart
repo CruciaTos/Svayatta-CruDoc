@@ -50,10 +50,14 @@ import 'package:doctor_management_app/shared/widgets/live_cursor/live_cursor.dar
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/therapy/data/spoken_supplies.dart';
 import 'package:doctor_management_app/features/therapy/data/supplies_used.dart';
+import 'package:doctor_management_app/features/todos/data/todo.dart';
+import 'package:doctor_management_app/features/todos/data/todo_repository.dart';
+import 'package:doctor_management_app/features/todos/presentation/todo_dialog.dart';
 import 'package:doctor_management_app/features/voice/domain/early_action.dart';
 import 'package:doctor_management_app/features/voice/domain/fast_intent_gate.dart';
 import 'package:doctor_management_app/features/voice/domain/name_matcher.dart';
 import 'package:doctor_management_app/features/voice/domain/spoken_fields.dart';
+import 'package:doctor_management_app/features/voice/domain/spoken_task.dart';
 import 'package:doctor_management_app/features/voice/domain/spoken_words.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_command.dart';
 import 'package:doctor_management_app/features/voice/domain/voice_navigation.dart';
@@ -72,6 +76,7 @@ part 'voice_controller_forms.dart';
 part 'voice_controller_navigation.dart';
 part 'voice_controller_patient.dart';
 part 'voice_controller_supplies.dart';
+part 'voice_controller_tasks.dart';
 part 'voice_controller_transcript.dart';
 
 /// One answer the pill offers: said or tapped.
@@ -300,6 +305,9 @@ class VoiceController {
   /// Takes back the supplies just recorded.
   Future<void> Function()? _undoSupplies;
 
+  /// Puts back the task just ticked off.
+  Future<void> Function()? _undoTask;
+
   /// Name parts already asked about, so each is asked once.
   final _spellAsked = <String>{};
 
@@ -444,6 +452,10 @@ class VoiceController {
       await _onFieldsTranscript(form, t);
       return;
     }
+    if (VoiceBus.openKind.value == _taskKind) {
+      _onTaskTranscript(t);
+      return;
+    }
     if (t.source == 'fast') {
       // Nothing from the quick lane after the final words.
       if (_utteranceDone) return;
@@ -482,6 +494,7 @@ class VoiceController {
       return;
     }
     final kind = VoiceBus.openKind.value;
+    if (kind == _taskKind) return _confirmTask();
     if (_open == null && kind != null) _adopt(kind);
     if (_open != null) {
       _confirm();

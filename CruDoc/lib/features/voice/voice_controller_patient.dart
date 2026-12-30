@@ -75,7 +75,11 @@ extension _VoiceControllerPatient on VoiceController {
         unawaited(ApptActions.newAppointment(_context(), _ref, day: cmd.date));
         return false;
       }
-      understood.value = '$label…';
+      understood.value = !isFinal
+          ? '$label…'
+          : intent == VoiceIntent.openPatient
+          ? VoiceAiBridge.notUnderstood
+          : '$label · say it again with the patient\'s name';
       return false;
     }
     final match = matchPatient(cmd.name, _patients);

@@ -102,7 +102,13 @@ void main() {
       final p = EarlyActionPolicy(const [], onPhone: true, visible: v);
       final said = plainSpeech(s);
       final a = p.onTranscript(said, source: 'accurate', isFinal: false);
-      final b = p.onTranscript(said, source: 'accurate', isFinal: false);
+      // "Show patient" may go on with a name: it opens once the words hold.
+      final b = p.onTranscript(
+        said,
+        source: 'accurate',
+        isFinal: false,
+        settled: true,
+      );
       if (!a.acts && !b.acts) missed.add('$s => $said');
     }
     expect(missed, isEmpty);

@@ -57,6 +57,73 @@ List<EarlyDecision> _replay(
 ];
 
 void main() {
+  group('a clear command opens, however it is worded', () {
+    for (final (said, tab) in [
+      ('show unpaid bills', DesktopTab.revenue),
+      ('show overdue invoices', DesktopTab.revenue),
+      ('show cash payments', DesktopTab.revenue),
+      ('show me the revenue report for last month', DesktopTab.revenue),
+      ('i want to see pending bills', DesktopTab.revenue),
+      ('can you show me how much stock we have left', DesktopTab.inventory),
+      ('open archived patients', DesktopTab.patients),
+      ('take me back home', DesktopTab.dashboard),
+      ('go back home', DesktopTab.dashboard),
+    ]) {
+      test('"$said"', () {
+        final d = _replay(_policy(onPhone: false), [('final', said)]).single;
+        expect(d.nav?.tab, tab, reason: '$d');
+      });
+    }
+  });
+
+  group('words that only hold a screen name open nothing', () {
+    for (final onPhone in [true, false]) {
+      for (final said in [
+        'open patient ramesh',
+        'take the medicine after food',
+        'use the stick',
+        'open the stick',
+        'check if the patient is okay',
+        'go and call the patient',
+        'see you tomorrow patient',
+        'take the patient to the room',
+        'list the medicines he takes',
+        'the patient',
+        'medicine',
+        'money',
+        'show her how to take the medicine',
+      ]) {
+        test('"$said" ${onPhone ? 'on the phone' : 'on Windows'}', () {
+          final p = _policy(onPhone: onPhone);
+          // Word by word, as it is said.
+          final w = said.split(' ');
+          final live = [
+            for (var i = 1; i <= w.length; i++)
+              ('accurate', w.take(i).join(' ')),
+          ];
+          for (final d in _replay(p, [...live, ('final', said)])) {
+            expect(d.nav, isNull, reason: '$d');
+          }
+        });
+      }
+    }
+
+    test('the real commands still do', () {
+      for (final (said, tab) in [
+        ('open patients', DesktopTab.patients),
+        ('open patient', DesktopTab.patients),
+        ('open the inventory please', DesktopTab.inventory),
+        ('show me the stock of gloves', DesktopTab.inventory),
+        ('inventory kholo', DesktopTab.inventory),
+        ('I want to see patients', DesktopTab.patients),
+        ('go to the patients list right now', DesktopTab.patients),
+      ]) {
+        final d = _replay(_policy(onPhone: true), [('final', said)]).single;
+        expect(d.nav?.tab, tab, reason: said);
+      }
+    });
+  });
+
   group('the phone quick lane needs a stable, sure patient', () {
     test('one sighting is not enough, the second opens', () {
       final d = _replay(_policy(onPhone: true), [
@@ -601,7 +668,13 @@ void main() {
     });
 
     test('too short, not after a verb, or not only a screen: waits', () {
-      for (final t in ['Open in', 'Open pa', 'Inven', 'the inven', 'Open abcde']) {
+      for (final t in [
+        'Open in',
+        'Open pa',
+        'Inven',
+        'the inven',
+        'Open abcde',
+      ]) {
         expect(live(t).acts, isFalse, reason: t);
       }
       expect(live('Open inven', phone: false).acts, isFalse);

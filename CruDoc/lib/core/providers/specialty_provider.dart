@@ -91,6 +91,13 @@ final isPhysiotherapyProvider = Provider<bool>(
       DoctorSpecialtyType.physiotherapy,
 );
 
+/// The signed-in doctor is a homeopath.
+final isHomeopathyProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(activeDoctorSpecialtyProvider).value?.type ==
+      DoctorSpecialtyType.homeopathy,
+);
+
 /// The signed-in doctor is a dentist (any dental features).
 final isDentalProvider = Provider<bool>((ref) {
   final s = ref.watch(activeDoctorSpecialtyProvider).value;

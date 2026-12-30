@@ -1,3 +1,5 @@
+import 'package:doctor_management_app/features/homeopathy/data/homeopathy_questions.dart';
+import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/domain/patient_completeness.dart';
 import 'package:doctor_management_app/features/therapy/data/first_assessment.dart';
@@ -11,6 +13,8 @@ enum ConsultPart {
   story('What brings them in'),
   health('Health check'),
   safety('Safety questions'),
+  nature('Body and mind'),
+  past('Past and family health'),
   papers('Reports and papers');
 
   const ConsultPart(this.label);
@@ -32,6 +36,8 @@ List<ConsultPart> consultGaps({
   required bool physio,
   FirstAssessment? story,
   HealthCheck? health,
+  bool homeopath = false,
+  HomeopathyCaseSheet? sheet,
 }) => [
   if (missingDetails(patient).isNotEmpty) ConsultPart.details,
   if (physio) ...[
@@ -41,6 +47,13 @@ List<ConsultPart> consultGaps({
       ConsultPart.health,
     if (unaskedFlags(health?.screening, story).isNotEmpty) ConsultPart.safety,
   ],
+  if (homeopath)
+    for (final t in homeoTalksLeft(sheet))
+      switch (t) {
+        HomeoTalk.story => ConsultPart.story,
+        HomeoTalk.nature => ConsultPart.nature,
+        HomeoTalk.past => ConsultPart.past,
+      },
 ];
 
 /// The red and yellow flags without an answer that belong to this problem.

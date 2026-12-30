@@ -446,6 +446,12 @@ class Release(unittest.TestCase):
         r = self.reader([([0.4, 0.4, 0.5, 0.5], 0.39, 3), ([0.01, 0.4, 0.05, 0.5], 0.9, 3), ([0.4, 0.6, 0.5, 0.7], 0.9, 2)])
         self.assertEqual(r.read(Image.new("L", (1000, 1000))), [])
 
+    def test_one_box_for_one_tooth_and_no_hopeless_guess(self):
+        a, inside, beside = [0.4, 0.4, 0.5, 0.6], [0.42, 0.45, 0.49, 0.58], [0.51, 0.4, 0.6, 0.6]
+        r = self.reader([(inside, 0.5, 3), (a, 0.9, 3), (beside, 0.5, 3)])
+        self.assertEqual([f["confidence"] for f in r.read(Image.new("L", (2000, 1000)))], [0.8, 0.5])
+        self.assertEqual(self.reader([(a, 0.9, 3)], points=[[0.4, 0.02]]).read(Image.new("L", (2000, 1000))), [])
+
     def test_unproven_is_said_and_without_leave_nothing_is_sent(self):
         spot = [([0.4, 0.4, 0.5, 0.5], 0.9, 3)]
         self.assertTrue(self.reader(spot).status()["unproven"])

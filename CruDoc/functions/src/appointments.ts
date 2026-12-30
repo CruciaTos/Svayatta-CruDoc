@@ -2,6 +2,10 @@ import * as functions from "firebase-functions/v2/https";
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import {defineSecret} from "firebase-functions/params";
+import {
+  decryptField, encryptField, PatientKeyring, patientKekPepperSecret, phoneIndexOf,
+} from "./crypto/patientCipher";
+import {normalisePhone} from "./whatsapp/format";
 
 
 export const voiceBotApiKeySecret = defineSecret("VOICE_BOT_API_KEY");
@@ -310,7 +314,7 @@ export const createAppointment = functions.onRequest(
     region: "asia-south1",
     maxInstances: 10,
     cors: true,
-    secrets: [voiceBotApiKeySecret],
+    secrets: [voiceBotApiKeySecret, patientKekPepperSecret],
   },
   async (req, res) => {
     if (req.method !== "POST") {
@@ -863,55 +867,61 @@ export async function bookFollowUpAppointment(params: {
   });
 }
 
-/**
- * Looks up a patient by phone number for this doctor. If not found,
- * creates a minimal patient record.
- *
- * Phone numbers are stored encrypted in production, but the AI
- * receptionist creates its own records with a plaintext `phone` field so
- * it can look them up. These records are tagged with
- * `source: "ai_receptionist"` so they're distinguishable.
- */
-async function findOrCreatePatient(
-  doctorId: string,
-  name: string,
-  phone: string,
-): Promise<string> {
-  const existing = await getDb()
-    .collection("patients")
-    .where("doctorId", "==", doctorId)
-    .where("phone", "==", phone)
-    .where("source", "==", "ai_receptionist")
-    .limit(1)
-    .get();
+let sharedKeyring: PatientKeyring | null = null;
 
-  if (!existing.empty) {
-    return existing.docs[0].id;
+/**
+ * The clinic's patient with this phone and first name, or a new one, stored
+ * encrypted like the app's own (see `book` in voice/routes.ts). A family often
+ * shares one phone, so the phone alone is not enough.
+ */
+export async function findOrCreatePatient(
+  clinicId: string,
+  name: string,
+  rawPhone: string,
+  keyring: PatientKeyring = (sharedKeyring ??= new PatientKeyring(getDb())),
+): Promise<string> {
+  const dek = await keyring.getOrCreateDek(clinicId);
+  const index = phoneIndexOf(rawPhone, dek);
+  const [first, ...rest] = name.split(/\s+/).filter(Boolean);
+  const patients = getDb().collection("patients");
+
+  if (index) {
+    const found = await patients
+      .where("doctorId", "==", clinicId)
+      .where("phoneIndex", "==", index)
+      .limit(10)
+      .get();
+    const match = found.docs.find((d) => {
+      const p = d.data();
+      // Patients this endpoint made before had one plain `fullName`.
+      const known = decryptField(p.firstName, dek) || decryptField(p.fullName, dek) || "";
+      return p.isDeleted !== true &&
+        known.trim().split(/\s+/)[0].toLowerCase() === first.toLowerCase();
+    });
+    if (match) return match.id;
   }
 
-  // Create a minimal patient record
   const now = admin.firestore.Timestamp.now();
-  const patientData: Record<string, unknown> = {
-    doctorId: doctorId,
-    fullName: name,
-    phone: phone,
-    gender: null,
-    dob: null,
-    email: null,
-    address: null,
-    diagnosis: null,
+  // The app keeps an Indian mobile as its 10 digits.
+  const phone = normalisePhone(rawPhone)?.slice(2) ?? rawPhone;
+  const ref = await patients.add({
+    doctorId: clinicId,
+    firstName: encryptField(first, dek),
+    lastName: encryptField(rest.join(" "), dek),
+    phone: encryptField(phone, dek),
+    ...(index ? {phoneIndex: index} : {}),
+    email: "",
+    gender: "",
+    diagnosis: "[]",
+    notes: "",
+    packageBalance: 0,
     isArchived: false,
-    isDeleted: false,
     source: "ai_receptionist",
     createdAt: now,
     updatedAt: now,
-  };
-
-  const patientRef = await getDb().collection("patients").add(patientData);
-  console.log(
-    `AI receptionist created patient ${patientRef.id}`,
-  );
-  return patientRef.id;
+  });
+  console.log(`AI receptionist created patient ${ref.id}`);
+  return ref.id;
 }
 
 // ============================================================

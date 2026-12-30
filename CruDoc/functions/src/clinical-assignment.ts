@@ -21,7 +21,9 @@ import {FieldValue} from "firebase-admin/firestore";
  */
 
 /** Collections holding a patient's clinical records. Keep in sync with
- * isClinicalRecord() in firestore.rules. */
+ * isClinicalRecord() in firestore.rules, except consultation_notes: the app only
+ * reads those one patient at a time, so they need no copy, and it saves them
+ * whole, which would drop one and be refused. */
 export const CLINICAL_COLLECTIONS = [
   "dental_records",
   "radiology_docs",

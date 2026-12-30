@@ -413,14 +413,16 @@ test('signature check: no secret configured means refuse, not accept', () => {
 
 section('test payments');
 
-/** Runs [fn] with test payments switched on for [project]. */
-async function withMock(fn, project = 'svayatta-crudoc-dev') {
+/** Runs [fn] with test payments switched on for [uids] in [project]. */
+async function withMock(fn, project = 'svayatta-crudoc-dev', uids = `x, ${DR}`) {
   const saved = {mock: process.env.PLAN_PAYMENTS_MOCK, project: process.env.GCLOUD_PROJECT};
   process.env.PLAN_PAYMENTS_MOCK = 'true';
+  process.env.PLAN_PAYMENTS_MOCK_UIDS = uids;
   process.env.GCLOUD_PROJECT = project;
   try {
     await fn();
   } finally {
+    delete process.env.PLAN_PAYMENTS_MOCK_UIDS;
     if (saved.mock === undefined) delete process.env.PLAN_PAYMENTS_MOCK;
     else process.env.PLAN_PAYMENTS_MOCK = saved.mock;
     if (saved.project === undefined) delete process.env.GCLOUD_PROJECT;
@@ -429,14 +431,28 @@ async function withMock(fn, project = 'svayatta-crudoc-dev') {
 }
 
 test('off by default, and off on any project not on the list', async () => {
-  assert.strictEqual(mockPaymentsEnabled(), false);
+  assert.strictEqual(mockPaymentsEnabled(DR), false);
   await withMock(async () => {
-    assert.strictEqual(mockPaymentsEnabled(), false);
+    assert.strictEqual(mockPaymentsEnabled(DR), false);
     const r = await started();
     assert.ok(r.checkoutUrl, 'went to the real gateway');
     await rejects('failed-precondition', call({action: 'mockPay', orderId: r.orderId}));
     assert.strictEqual(user().status, 'expired');
   }, 'svayatta-crudoc-prod');
+});
+
+test('a doctor who is not a listed test account pays for real', async () => {
+  for (const uids of ['', 'someone-else', `${DR}-2`]) {
+    await withMock(async () => {
+      const r = await started();
+      assert.ok(r.checkoutUrl, 'went to the real gateway');
+      assert.strictEqual(r.mock, undefined);
+      await rejects('failed-precondition', call({action: 'mockPay', orderId: r.orderId}));
+      assert.strictEqual(user().status, 'expired');
+    }, 'svayatta-crudoc-dev', uids);
+  }
+  // The emulator needs no list.
+  await withMock(async () => assert.strictEqual(mockPaymentsEnabled(DR), true), 'demo-crudoc', '');
 });
 
 test('a test checkout skips the gateway, then mockPay unlocks the plan with a marked receipt', async () => {
@@ -454,7 +470,7 @@ test('a test checkout skips the gateway, then mockPay unlocks the plan with a ma
     assert.strictEqual(gateway.calls.length, 0);
     assert.strictEqual(order(r.orderId).status, 'pending');
 
-    await rejects('not-found', call({action: 'mockPay', orderId: r.orderId}, 'someone-else'));
+    await rejects('not-found', call({action: 'mockPay', orderId: r.orderId}, 'x'));
     const out = await call({action: 'mockPay', orderId: r.orderId});
     assert.strictEqual(out.status, 'paid');
 

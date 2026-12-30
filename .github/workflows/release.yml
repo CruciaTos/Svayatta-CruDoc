@@ -15,9 +15,10 @@ name: Release
 #     Tag a commit:   git tag v1.1.0 && git push origin v1.1.0
 #     or run it from GitHub: Actions > Release > Run workflow.
 #
-# A release is only published when the analyzer finds no errors and both the
-# Windows and Android builds succeed. The tag the release creates does not
-# start this workflow again (GitHub ignores pushes made with its own token).
+# A release is only published when the analyzer finds no errors, the
+# authorization tests pass, and both the Windows and Android builds succeed.
+# The tag the release creates does not start this workflow again (GitHub
+# ignores pushes made with its own token).
 #
 # One-time setup of the secrets: CruDoc/tool/setup_release_secrets.ps1
 
@@ -172,9 +173,17 @@ jobs:
       # Errors stop the release; warnings and hints do not.
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
 
+  # Nor unless the access rules, server and app tests pass.
+  tests:
+    name: Tests
+    needs: prepare
+    uses: ./.github/workflows/authorization_tests.yml
+    permissions:
+      contents: read
+
   windows:
     name: Windows installer
-    needs: [prepare, check]
+    needs: [prepare, check, tests]
     runs-on: windows-latest
     defaults:
       run:
@@ -240,7 +249,7 @@ jobs:
 
   android:
     name: Android APK
-    needs: [prepare, check]
+    needs: [prepare, check, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:

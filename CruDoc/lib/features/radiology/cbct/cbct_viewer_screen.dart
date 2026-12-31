@@ -245,9 +245,18 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
     }
   }
 
-  /// Asks the page to save fresh posters and its view state (it answers within
-  /// 300 ms), then leaves. System back, Esc and the page's back button all end here.
-  Future<void> _leave() async {
+  /// How long the page may take to save before it is closed: it gives the plan
+  /// 1.5 s and the posters 0.3 s, and is usually done in under 0.1 s.
+  static const _saveTime = Duration(seconds: 2);
+
+  Future<void>? _leaving;
+
+  /// Asks the page to save the plan and fresh posters, then leaves. System back,
+  /// Esc and the page's back button all end here; a second press waits for the
+  /// same save instead of cutting it off.
+  Future<void> _leave() => _leaving ??= _saveAndLeave();
+
+  Future<void> _saveAndLeave() async {
     if (!_saved) {
       _saved = true;
       try {
@@ -256,9 +265,9 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
               functionBody:
                   'if (window.CbctViewer) await window.CbctViewer.prepareClose();',
             )
-            .timeout(const Duration(milliseconds: 600));
+            .timeout(_saveTime);
       } on Object {
-        // Leaving anyway: the next open just starts from the older posters.
+        // Leaving anyway: the page also saves 2 s after every change.
       }
     }
     if (mounted) Navigator.of(context).pop();
@@ -510,7 +519,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
             functionBody:
                 'if (window.CbctViewer) await window.CbctViewer.prepareClose();',
           )
-          .timeout(const Duration(milliseconds: 1500));
+          .timeout(_saveTime);
     } on Object {
       // The marks were also saved while they were made.
     }

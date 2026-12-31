@@ -123,7 +123,7 @@ Handling per message type:
 
 ## 5. `state.json` Schema
 
-Saved automatically via debounced autosave (2 s after state change) and upon viewer exit (`prepareClose()`):
+Saved automatically via debounced autosave (2 s after state change) and upon viewer exit (`prepareClose()`, which saves the plan first and waits up to 1.5 s for it, then gives the posters 0.3 s; Flutter waits 2 s):
 
 ```json
 {

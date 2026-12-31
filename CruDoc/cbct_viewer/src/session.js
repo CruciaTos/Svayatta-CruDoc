@@ -266,9 +266,12 @@ export const sessionFiles = {
   },
 };
 
-async function saveState() {
-  if (!sessionOpen || !core.volumeId) return false;
-  return put('state.json', JSON.stringify(snapshotState()));
+// One at a time, so an older save does not land on top of a newer one. One that never
+// answers is given up after 5 s, or no later change would be saved.
+let saving = Promise.resolve();
+function saveState() {
+  saving = saving.then(() => (sessionOpen && core.volumeId ? within(put('state.json', JSON.stringify(snapshotState())), 5000) : false)).catch(() => false);
+  return saving;
 }
 
 function wireAutosave() {
@@ -283,23 +286,29 @@ function wireAutosave() {
 
 const toBlob = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 
-// Called before the viewer closes: fresh posters of what is on screen plus the state.
+const within = (work, ms) => Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))]);
+
+// Called before the viewer closes. The plan is saved first and waited for; the posters
+// of what is on screen only get a moment, because without them nothing is lost.
+// The app waits a little longer than both together (cbct_viewer_screen.dart).
 export async function prepareClose() {
   if (!sessionOpen || !core.volumeId) return;
-  const work = (async () => {
-    const posters = {};
+  clearTimeout(saveTimer);
+  await within(saveState(), 1500);
+  const posters = (async () => {
+    const fresh = {};
     await Promise.all(IDS.map(async (id) => {
       const canvas = vp(id).getCanvas();
       // A view hidden by the single layout is only a few pixels wide: keep its older poster.
       if (!canvas || !canvas.width || core.hosts[id].clientWidth < 80 || core.hosts[id].clientHeight < 80) return;
       const blob = await toBlob(canvas);
       // Flutter reads the 3D view under the key "3d".
-    if (blob && (await put(POSTER_FILE[id], blob))) posters[id === 'threeD' ? '3d' : id] = { kind: 'canvas', w: core.hosts[id].clientWidth, h: core.hosts[id].clientHeight };
+      if (blob && (await put(POSTER_FILE[id], blob))) fresh[id === 'threeD' ? '3d' : id] = { kind: 'canvas', w: core.hosts[id].clientWidth, h: core.hosts[id].clientHeight };
     }));
-    savedPosters = { ...savedPosters, ...posters };
+    savedPosters = { ...savedPosters, ...fresh };
     await saveState();
   })();
-  await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 300))]);
+  await within(posters, 300);
 }
 
 export function close() {

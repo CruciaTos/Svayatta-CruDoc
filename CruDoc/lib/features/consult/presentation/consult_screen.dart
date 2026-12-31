@@ -23,8 +23,11 @@ import 'package:doctor_management_app/features/files/data/file_models.dart';
 import 'package:doctor_management_app/features/files/data/files_providers.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
 import 'package:doctor_management_app/features/files/presentation/files_actions.dart';
+import 'package:doctor_management_app/features/homeopathy/data/homeopathy_questions.dart';
+import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
 import 'package:doctor_management_app/features/homeopathy/presentation/homeopathy_case_taking_sheet.dart';
+import 'package:doctor_management_app/features/homeopathy/presentation/widgets/homeopathy_talk_form.dart';
 import 'package:doctor_management_app/features/mobile/grow_card.dart';
 import 'package:doctor_management_app/features/mobile/mobile_ink.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -144,6 +147,15 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
   Patient? _patient;
   Patient get patient => _patient ?? widget.patient;
 
+  /// The case sheet as just saved, before the stream has it.
+  HomeopathyCaseSheet? _sheet;
+
+  /// Without a signal a new patient's case sheet is looked for in vain, and
+  /// the session does not wait for that. Answers are still added to whatever
+  /// sheet there turns out to be.
+  bool _sheetLate = false;
+  late final Timer _sheetWait;
+
   /// The patient was with the doctor: once they are not, this is over.
   late bool _serving = _entry?.status == QueueStatus.inConsultation;
   bool _busy = false;
@@ -155,6 +167,10 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
     _life;
     _save;
     _serving;
+    _sheetWait = Timer(const Duration(seconds: 4), () {
+      _sheetLate = true;
+      if (mounted && _homeopath && _stage == null) setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final start = widget.start;
       if (start == null) return;
@@ -167,6 +183,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
 
   @override
   void dispose() {
+    _sheetWait.cancel();
     _life.dispose();
     _today.dispose();
     _after.dispose();
@@ -197,6 +214,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
       widget.homeVisit?.id ?? _entry?.linkedVisitId ?? widget.entryId;
 
   bool get _physio => ref.read(isPhysiotherapyProvider);
+  bool get _homeopath => ref.read(isHomeopathyProvider);
 
   /// Null while it loads; what cannot be read counts as not there.
   List<DentalRecord>? _records(String kind) {
@@ -215,7 +233,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
     final first = isFirstConsult(
       finishedVisits: k.finished,
       earlierSession: k.earlierSession,
-      hasStory: k.story != null,
+      hasStory: k.story != null || homeoStoryTaken(k.sheet),
     );
     if (first && widget.begins) {
       _ask([...k.gaps, ConsultPart.papers]);
@@ -295,6 +313,9 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
       ask: _lacking,
       onSaved: (after) => _patient = after,
     ),
+    ConsultPart.story when _homeopath => _homeoTalk(HomeoTalk.story, k),
+    ConsultPart.nature => _homeoTalk(HomeoTalk.nature, k),
+    ConsultPart.past => _homeoTalk(HomeoTalk.past, k),
     ConsultPart.story => FirstAssessmentForm(
       patient: patient,
       existing: k.story,
@@ -314,6 +335,13 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           PapersForm(files: _files(ref), onAdd: _addPapers, onOpen: _openPaper),
     ),
   };
+
+  Widget _homeoTalk(HomeoTalk talk, _Known k) => HomeopathyTalkForm(
+    patient: patient,
+    talk: talk,
+    sheet: k.sheet,
+    onSaved: (after) => _sheet = after,
+  );
 
   /// Saves whatever is typed or tapped and not saved yet. False when it
   /// could not. Both begin at once: this screen may be gone a moment later.
@@ -636,6 +664,17 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
         plans == null) {
       return null;
     }
+    HomeopathyCaseSheet? sheet;
+    final homeopath = ref.watch(isHomeopathyProvider);
+    if (homeopath) {
+      final s = ref.watch(homeopathyCaseSheetProvider(patient.id));
+      if (!s.hasValue && !s.hasError && !_sheetLate) return null;
+      // The newer of the two: the full sheet can be edited from here too.
+      sheet = [?s.value, ?_sheet].fold(
+        null,
+        (a, b) => a == null || b.updatedAt.isAfter(a.updatedAt) ? b : a,
+      );
+    }
     final story = firstAssessments(intake).firstOrNull;
     final check = HealthCheck.of(
       patient,
@@ -669,13 +708,20 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
         physio: physio,
         story: story,
         health: check,
+        homeopath: homeopath,
+        sheet: sheet,
       ),
+      sheet: sheet,
     );
   }
 
   Widget _header(CruColors c, _Known? k, {required bool tight}) {
     final allergies = KnownAllergies.parse(
-      _physio || ref.watch(isDentistProvider) ? k?.health.allergyText : null,
+      ref.watch(isHomeopathyProvider)
+          ? k?.sheet?.medicalHistory.allergies
+          : _physio || ref.watch(isDentistProvider)
+          ? k?.health.allergyText
+          : null,
     );
     final red = k?.health.screening.hasRed ?? false;
     final undone = !_physio && ref.watch(isDentistProvider)
@@ -961,19 +1007,17 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
             ),
           ),
       if (specialty == DoctorSpecialtyType.homeopathy)
-        if (ref.watch(homeopathyCaseSheetProvider(patient.id)).value
-            case final sheet)
-          PhysioLinkRow(
-            label: 'Case sheet',
-            line: sheet == null ? 'Not taken yet' : null,
-            onTap: () => unawaited(
-              HomeopathyCaseTakingSheet.show(
-                outer,
-                patient: patient,
-                initialCaseSheet: sheet,
-              ),
+        PhysioLinkRow(
+          label: 'Case sheet',
+          line: k.sheet == null ? 'Not taken yet' : null,
+          onTap: () => unawaited(
+            HomeopathyCaseTakingSheet.show(
+              outer,
+              patient: patient,
+              initialCaseSheet: k.sheet,
             ),
           ),
+        ),
       PhysioLinkRow(
         label: ConsultPart.papers.label,
         line: files.isEmpty
@@ -1016,6 +1060,7 @@ class _Known {
     required this.next,
     required this.earlierSession,
     required this.gaps,
+    required this.sheet,
   });
 
   final List<DentalRecord> plans;
@@ -1028,6 +1073,9 @@ class _Known {
   final Visit? next;
   final bool earlierSession;
   final List<ConsultPart> gaps;
+
+  /// The homeopathy case sheet; null when there is none, or for others.
+  final HomeopathyCaseSheet? sheet;
 }
 
 /// A plan being read and written, and as it was last saved.

@@ -9,8 +9,12 @@ const viewerRoot = fileURLToPath(new URL('..', import.meta.url));
 
 let outArg = null;
 let N = 96;
+let sinus = false; // --sinus: an upper jaw too, its sinus open on the left and full of fluid on the right
 for (let i = 2; i < process.argv.length; i++) {
-  if (process.argv[i] === '--size' && process.argv[i + 1]) {
+  if (process.argv[i] === '--sinus') {
+    sinus = true;
+    N = 128;
+  } else if (process.argv[i] === '--size' && process.argv[i + 1]) {
     N = parseInt(process.argv[++i], 10);
   } else if (!outArg) {
     outArg = process.argv[i];
@@ -19,7 +23,7 @@ for (let i = 2; i < process.argv.length; i++) {
 
 const out = outArg
   ? (path.isAbsolute(outArg) ? outArg : path.resolve(viewerRoot, outArg))
-  : path.join(viewerRoot, 'dev', N === 400 ? 'phantom_big' : 'phantom');
+  : path.join(viewerRoot, 'dev', N === 400 ? 'phantom_big' : sinus ? 'phantom_sinus' : 'phantom');
 
 fs.mkdirSync(out, { recursive: true });
 
@@ -84,6 +88,14 @@ for (let z = 0; z < N; z++) {
             v = d < 0.8 ? 300 : (Z > 5 ? 3000 : 2300);
           }
         }
+      }
+
+      // Upper jaw: mouth air, gum, 10.5 mm of bone, then the sinus
+      if (sinus && Z >= 7 && Math.abs(X) < 15 && Math.abs(Y) < 14) {
+        v = Z < 9 ? -600 : 180;
+        const ridge = inYMandible && r > 5 && r < 13;
+        if (ridge && Z >= 9.5 && Z <= 20) v = r < 6 || r > 12 || Z < 10.5 || Z > 19 ? 1800 : 700 + 300 * rnd();
+        else if (r > 4 && r < 14 && Z > 20 && X > 0) v = -600;
       }
 
       // Metal crown + orientation bead
@@ -236,8 +248,8 @@ lodList.push({
 
 const meta = {
   packVersion: 3,
-  seriesKey: N === 400 ? 'phantom_big' : 'phantom',
-  source: { fingerprint: N === 400 ? 'phantom_big' : 'phantom' },
+  seriesKey: N === 400 ? 'phantom_big' : sinus ? 'phantom_sinus' : 'phantom',
+  source: { fingerprint: N === 400 ? 'phantom_big' : sinus ? 'phantom_sinus' : 'phantom' },
   geometry: {
     dims: [N, N, N],
     spacing: [SP, SP, SP],

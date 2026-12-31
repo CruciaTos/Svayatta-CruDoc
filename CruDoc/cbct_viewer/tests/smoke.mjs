@@ -257,7 +257,7 @@ async function mouthScanJoin(browser) {
   // Down each column until a click lands on the arch. The first three stay well
   // spread when the last is undone below.
   const picked = () => page.evaluate(() => window.__cbct.joinDebug().points.length);
-  for (const fx of [0.12, 0.88, 0.5, 0.7]) {
+  for (const fx of [0.15, 0.85, 0.5, 0.7]) {
     const had = await picked();
     for (let fy = 0.3; fy < 0.85 && (await picked()) === had; fy += 0.02) {
       await page.mouse.click(sb.x + sb.width * fx, sb.y + sb.height * fy);

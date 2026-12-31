@@ -43,7 +43,7 @@ export function planSummary(plan, measures, found, reports) {
       const isUpper = im.jaw === 'upper';
       const hRoof = isUpper ? 'height to the sinus floor' : 'height to the canal roof';
       const hVal = isUpper
-        ? (m.heightToAir != null ? m.heightToAir.toFixed(1) : '–')
+        ? (m.heightToFloor != null ? m.heightToFloor.toFixed(1) : '–')
         : (m.heightToNerve != null ? m.heightToNerve.toFixed(1) : '–');
 
       lines.push(`  Bone width ${wc} mm near the crest, ${wm} mm at mid; ${hRoof} ${hVal} mm`);

@@ -5,6 +5,8 @@
 export const NERVE_RADIUS = 1.2; // mm: the inferior alveolar canal is about 2-3 mm wide
 export const SAFE_MM = 2; // the usual safety margin between an implant and the canal
 export const CLOSE_MM = 1;
+export const SINUS_SAFE_MM = 1; // bone to keep between an upper implant and the sinus or nose floor
+export const SINUS_CLOSE_MM = 0.5;
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -104,9 +106,9 @@ export function clearance(im, nerves, nerveRadius = NERVE_RADIUS) {
   return best === Infinity ? null : best - im.diameter / 2 - nerveRadius;
 }
 
-export function safety(mm) {
+export function safety(mm, safe = SAFE_MM, close = CLOSE_MM) {
   if (!Number.isFinite(mm)) return 'unknown';
-  return mm >= SAFE_MM ? 'safe' : mm >= CLOSE_MM ? 'close' : 'danger';
+  return mm >= safe ? 'safe' : mm >= close ? 'close' : 'danger';
 }
 
 // Two unit vectors at right angles to `t`.

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 import 'package:doctor_management_app/features/mobile/mobile_huddle.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
@@ -32,7 +33,14 @@ void main() {
     tester.view.physicalSize = const Size(1440, 1148);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      dashboardApp(evening: false, overrides: huddleOverrides()),
+      dashboardApp(
+        evening: false,
+        overrides: [
+          ...huddleOverrides(),
+          // Suggestions name real dates, so the picture would change every day.
+          adviceProvider.overrideWithValue(const []),
+        ],
+      ),
     );
     await settle(tester);
     await expectLater(

@@ -42,7 +42,8 @@ test('sinus gap takes the lowest part of a sloping floor under the rim', () => {
   const geo = GEOS.plain;
   const vox = volume(geo, (p) => (p[2] < -6 || p[2] > 6 + p[0] ? -1000 : 1500));
   const gap = sinusGap(vox, geo, upper([0, 0, -6], 8, 4), lv);
-  assert.ok(Math.abs(gap - 2) < 0.5, `gap ${gap}`); // floor at z = 4 under x = -2
+  // 2 mm straight up from the rim (floor at z = 4 under x = -2), 1.4 mm to the slope beside it.
+  assert.ok(Math.abs(gap - Math.SQRT2) < 0.3, `gap ${gap}`);
 });
 
 test('sinus gap stops at the bony floor, not at the air above a swollen lining', () => {

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:doctor_management_app/core/clinic/clinic_access.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -14,6 +16,10 @@ import 'package:doctor_management_app/features/dashboard/data/providers/wrap_up_
 import 'package:doctor_management_app/features/dental/presentation/providers/dental_desktop_providers.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/files/data/files_providers.dart';
+import 'package:doctor_management_app/features/homeopathy/data/homeopathy_questions.dart';
+import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy_case_sheet.dart';
+import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
+import 'package:doctor_management_app/features/homeopathy/data/repo/homeopathy_repository.dart';
 import 'package:doctor_management_app/features/inventory/data/providers/inventory_providers.dart';
 import 'package:doctor_management_app/features/mobile/activity/activity_feed.dart'
     show activityUnreadProvider;
@@ -73,6 +79,42 @@ class _Records extends Fake implements DentalRecordsRepository {
     }
     rows[r.id] = r;
     DentalRecordsRepository.notifyRecordsChanged();
+  }
+}
+
+/// One patient's case sheet, kept the way the phone keeps it.
+class _Sheets extends Fake implements HomeopathyRepository {
+  HomeopathyCaseSheet? sheet;
+  final _changes = StreamController<void>.broadcast();
+
+  /// No signal: the cloud never answers.
+  bool offline = false;
+  bool failsOnce = false;
+
+  @override
+  Future<HomeopathyCaseSheet?> getCaseSheetForPatient(String id) async => sheet;
+
+  @override
+  Stream<HomeopathyCaseSheet?> watchCaseSheetForPatient(String id) async* {
+    if (offline && sheet == null) await Completer<void>().future;
+    yield sheet;
+    await for (final _ in _changes.stream) {
+      yield sheet;
+    }
+  }
+
+  @override
+  Future<void> saveCaseSheet(HomeopathyCaseSheet s) async {
+    if (failsOnce) {
+      failsOnce = false;
+      throw StateError('disk full');
+    }
+    // Through the stored form, as it would be on the phone.
+    sheet = HomeopathyCaseSheet.fromMap(
+      s.copyWith(updatedAt: DateTime.now()).toMap(),
+    );
+    _changes.add(null);
+    if (offline) await Completer<void>().future;
   }
 }
 
@@ -180,6 +222,7 @@ class _World {
   final bool evening;
   final records = _Records();
   final patients = _Patients();
+  final sheets = _Sheets();
   final edge = GlobalKey();
   final token = ValueNotifier(
     QueueEntry(
@@ -209,6 +252,7 @@ class _World {
     required Patient patient,
     bool returning = false,
     bool physio = true,
+    bool homeopath = false,
     Size size = const Size(411, 913),
   }) async {
     SharedPreferences.setMockInitialValues({});
@@ -241,6 +285,11 @@ class _World {
           adviceProvider.overrideWithValue(const []),
           isPhysiotherapyProvider.overrideWithValue(physio),
           isDentistProvider.overrideWithValue(false),
+          if (homeopath)
+            activeDoctorSpecialtyProvider.overrideWith(
+              (_) => Stream.value(DoctorSpecialty.fromString('Homeopath')),
+            ),
+          homeopathyRepositoryProvider.overrideWithValue(sheets),
           dentalDoctorIdProvider.overrideWithValue('dr-deshpande'),
           dentalRecordsRepoProvider.overrideWithValue(records),
           patientRepositoryProvider.overrideWithValue(patients),
@@ -649,6 +698,149 @@ void main() {
     expect(field.bottom, lessThan(button.top));
     expect(field.top, greaterThan(40));
     t.view.resetViewInsets();
+    await w.close();
+  });
+
+  testWidgets('a new homeopathy patient is asked for the case sheet', (
+    t,
+  ) async {
+    final w = _World(t, name: 'homeopath');
+    await w.open(patient: _priya, physio: false, homeopath: true);
+    await w.start();
+    expect(find.text('What brings them in?'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'Itchy rash on both arms');
+    await w.settle(3);
+    await w.shot('01_problem');
+    await w.tap('Next');
+    await w.tap('Slowly');
+    await w.tap('A few months');
+    await w.shot('02_began');
+    await w.tap('Next');
+    await w.tap('Worry or stress');
+    await w.shot('03_cause');
+    await w.tap('Next');
+    await w.tap('Itching');
+    await w.shot('04_like');
+    await w.tap('Next');
+    await w.tap('Heat');
+    await w.shot('05_changes');
+    await w.tap('Next');
+    expect(w.sheets.sheet!.chiefComplaint.complaint, 'Itchy rash on both arms');
+    final id = w.sheets.sheet!.id;
+    expect(id, isNotEmpty);
+
+    expect(find.text('Heat and cold'), findsOneWidget);
+    await w.tap('Heat');
+    await w.shot('06_heat');
+    await w.tap('Next');
+    await w.tap('Drinks a lot at a time');
+    await w.shot('07_thirst');
+    await w.tap('Next');
+    await t.tap(find.text('Sweets').first);
+    await w.settle(8);
+    await w.shot('08_food');
+    await w.tap('Next');
+    await w.shot('09_sleep');
+    await w.tap('Next');
+    expect(find.text('How are their periods?'), findsOneWidget);
+    await w.shot('10_periods');
+    await w.tap('Next');
+    await w.tap('Anxious');
+    await w.shot('11_nature');
+    await w.tap('Next');
+    await w.tap('The dark');
+    await w.shot('12_fears');
+    await w.tap('Next');
+
+    expect(find.text('Any allergies?'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'Penicillin');
+    await w.settle(3);
+    await w.shot('13_allergies');
+    await w.tap('Next');
+    await w.tap('Typhoid');
+    await w.shot('14_past');
+    await w.tap('Next');
+    await w.tap('Asthma');
+    await w.shot('15_family');
+    await w.tap('Next');
+    expect(find.text('Any reports with them?'), findsOneWidget);
+    await w.tap('None with them');
+    await w.shot('16_session');
+
+    expect(find.text('Allergy: Penicillin'), findsOneWidget);
+    expect(find.text('Not asked yet'), findsNothing);
+    expect(find.text('Not taken yet'), findsNothing);
+    final s = w.sheets.sheet!;
+    expect(s.id, id);
+    expect(s.overview.chiefProblem, 'Itchy rash on both arms');
+    expect(s.chiefComplaint.onset, 'Slowly');
+    expect(s.chiefComplaint.duration, 'A few months');
+    expect(s.chiefComplaint.triggeringCauses, 'Worry or stress');
+    expect(s.chiefComplaint.sensationDescription, 'Itching');
+    expect(s.modalities.aggravatingFactors, 'Heat');
+    expect(s.medicalHistory.pastIllnesses, 'Typhoid');
+    expect(s.mentalEmotional.disposition, 'Anxious');
+    expect(s.generalSymptoms.thermalState, HomeopathyThermalState.hot);
+    expect(s.generalSymptoms.thirst, 'Thirsty - large quantities');
+    expect(s.generalSymptoms.cravingsDesires, ['Sweets / Sugar']);
+    expect(s.mentalEmotional.fears, ['Fear of Dark']);
+    expect(s.medicalHistory.familyHistory, 'Asthma');
+    expect(s.isCompleted, isFalse);
+    await w.close();
+  });
+
+  testWidgets('a case sheet is added to, and never written over', (t) async {
+    final w = _World(t, name: 'homeopath_more');
+    HomeopathyCaseSheet base() => HomeopathyCaseSheet.empty(
+      id: 's',
+      patientId: 'priya',
+      doctorId: 'dr-deshpande',
+    );
+    w.sheets.sheet = HomeoWords.problem.write(base(), 'Headache');
+    await w.open(
+      patient: _priya,
+      returning: true,
+      physio: false,
+      homeopath: true,
+    );
+    await w.start();
+    expect(find.text('What brings them in'), findsNothing);
+    expect(find.text('Past and family health'), findsOneWidget);
+    await w.tap('Body and mind');
+    await w.tap('Cold');
+    // Meanwhile a recording fills in something else.
+    w.sheets.sheet = w.sheets.sheet!.copyWith(additionalNotes: 'From Scribe');
+    w.sheets.failsOnce = true;
+    await w.tap('Ask the rest later');
+    expect(find.text('Heat and cold'), findsOneWidget);
+    await w.tap('Ask the rest later');
+    final s = w.sheets.sheet!;
+    expect(s.id, 's');
+    expect(s.generalSymptoms.thermalState, HomeopathyThermalState.chilly);
+    expect(s.additionalNotes, 'From Scribe');
+    expect(s.chiefComplaint.complaint, 'Headache');
+    await w.tap('Past and family health');
+    await w.tap('No allergies');
+    await w.back();
+    expect(w.sheets.sheet!.medicalHistory.allergies, 'None');
+    expect(find.textContaining('Allergy:'), findsNothing);
+    await w.close();
+  });
+
+  testWidgets('without a signal the homeopath can still ask and save', (
+    t,
+  ) async {
+    final w = _World(t, name: 'homeopath_offline');
+    w.sheets.offline = true;
+    await w.open(patient: _priya, physio: false, homeopath: true);
+    await w.start();
+    await w.settle(30);
+    expect(find.text('What brings them in?'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'Cough');
+    await w.tap('Ask the rest later');
+    await w.settle(30);
+    expect(find.text('Heat and cold'), findsOneWidget);
+    expect(w.sheets.sheet!.chiefComplaint.complaint, 'Cough');
     await w.close();
   });
 }

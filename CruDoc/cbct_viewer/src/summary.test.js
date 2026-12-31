@@ -57,7 +57,7 @@ test('measures format bone width and height to canal / sinus', () => {
     widthCrest: 6.8,
     widthMid: 7.1,
     heightToNerve: 12.0,
-    heightToAir: null,
+    heightToFloor: null,
   };
   const planLower = {
     nerves: { right: nerve, left: [] },
@@ -73,7 +73,7 @@ test('measures format bone width and height to canal / sinus', () => {
     widthCrest: 5.5,
     widthMid: 6.2,
     heightToNerve: null,
-    heightToAir: 9.3,
+    heightToFloor: 9.3,
   };
   const textUpper = planSummary({ nerves: {}, implants: [imUpper] }, [measureUpper], null);
   assert.ok(

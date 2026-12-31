@@ -3,6 +3,7 @@ node_modules/
 npm-debug.log*
 dev/phantom/
 dev/phantom_big/
+dev/phantom_sinus/
 tests/out/
 
 dev/mesh/

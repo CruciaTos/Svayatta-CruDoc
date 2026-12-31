@@ -3,11 +3,12 @@
 //   traceCanal   follows the nerve canal between two clicked points
 //   siteMeasure  bone crest, width and available height at an implant
 //   suggestSize  a standard implant that fits those measurements
+//   sinusClearance  free bone between an upper implant and the sinus or nose floor
 //   findDense    boxes around metal / very dense objects (implants, crowns, fillings)
 // Volumes: `voxels` (Int16Array, stored units) with `geo` { dims, spacing, origin,
 // direction }. Levels (`lv`) are in the same stored units: { air, soft, bone, ... }.
 import { worldToIndex, indexToWorld } from './core.js';
-import { implantAxis, smoothPath, NERVE_RADIUS, SAFE_MM } from './plan.js';
+import { implantAxis, smoothPath, NERVE_RADIUS, SAFE_MM, SINUS_SAFE_MM } from './plan.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -242,21 +243,112 @@ function boneWidth(val, c, dir, inBone) {
   return best === Infinity ? null : best;
 }
 
-// How far along `dir` from `s` the bone ends before the first air beyond it (mm), or
-// null when there is no bone or no air on the way. The end is the last bone, not the
-// first air, so a swollen sinus lining under the air is not counted as bone.
-export function boneEnd(val, s, dir, far, lv) {
-  const ridge = lv.soft + 0.5 * (lv.bone - lv.soft);
+// ───────────────────────── Sinus and nose floor ─────────────────────────
+
+const STEP = 0.2; // mm between samples along a line
+const REACH = 40; // mm searched above the crest
+const AIR_RUN = 1; // mm of air that counts as a cavity, not noise
+const MAX_GAP = 4; // mm without bone below the floor: the bone may have ended there
+
+// Where a line that has entered the upper jaw leaves the bone for a cavity: the last bone
+// before the first air, as mm from `start`. Not simply the first air: a swollen lining or
+// fluid lies between the two. Null when that place cannot be told: no air (a full sinus, or
+// the scan ends), or a long stretch without bone on the way (the bone may have ended there).
+function floorAlong(voxels, geo, start, dir, from, lv) {
+  const [nx, ny, nz] = geo.dims;
   const inBone = lv.soft + 0.3 * (lv.bone - lv.soft);
   const airLine = (lv.air + lv.soft) / 2;
-  let last = null; // air counts only beyond bone, not the mouth beside a sloping crest
-  let run = 0;
-  for (let t = 0; t <= far; t += 0.2) {
-    const x = val(add(s, mul(dir, t)));
-    if (x == null) return null; // out of the scan
-    if (x >= ridge || (last != null && x >= inBone)) last = t;
-    run = last != null && x < airLine ? run + 0.2 : 0;
-    if (run >= 1) return last + 0.2;
+  const q = worldToIndex(add(start, mul(dir, from)), geo);
+  const e = worldToIndex(add(start, mul(dir, from + STEP)), geo);
+  const d = [e[0] - q[0], e[1] - q[1], e[2] - q[2]];
+  let bone = null; // the last bone met
+  let gap = 0; // the longest stretch without bone between two bones
+  let air = 0;
+  for (let n = 0; n * STEP <= REACH; n++) {
+    const i = Math.round(q[0] + n * d[0]);
+    const j = Math.round(q[1] + n * d[1]);
+    const k = Math.round(q[2] + n * d[2]);
+    if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return null;
+    const x = voxels[i + nx * (j + ny * k)];
+    const t = from + n * STEP;
+    if (x >= inBone) {
+      if (bone != null) gap = Math.max(gap, t - bone - STEP);
+      bone = t;
+      air = 0;
+    } else if (bone != null && x < airLine) {
+      air += STEP;
+      if (air >= AIR_RUN - 1e-9) return gap >= MAX_GAP ? null : bone;
+    } else air = 0;
+  }
+  return null;
+}
+
+// Free bone in mm between an upper implant and the sinus or nose floor (negative = it goes
+// through), or null when the floor cannot be found: never read null as safe. Lines are cast
+// along the implant over its whole width and a little beside it, as the floor slopes.
+export function sinusClearance(voxels, geo, im, lv) {
+  const { top, dir } = implantAxis(im);
+  const crestT = crestAlong(sampler(voxels, geo), top, dir, im.length, lv, 'upper');
+  if (crestT == null) return null;
+  const middle = floorAlong(voxels, geo, top, dir, crestT, lv);
+  let best = middle == null ? Infinity : middle - im.length;
+  const r = im.diameter / 2;
+  const [u, w] = sideAxes(dir);
+  let inside = 0;
+  let found = 0;
+  const rings = Math.ceil((r + SINUS_SAFE_MM) / 0.5);
+  for (let ring = 1; ring <= rings; ring++) {
+    const rho = ((r + SINUS_SAFE_MM) * ring) / rings;
+    const count = Math.max(8, Math.ceil((2 * Math.PI * rho) / 0.6));
+    for (let a = 0; a < count; a++) {
+      const ang = (2 * Math.PI * a) / count;
+      const start = add(top, add(mul(u, rho * Math.cos(ang)), mul(w, rho * Math.sin(ang))));
+      const t = floorAlong(voxels, geo, start, dir, crestT, lv);
+      if (rho <= r) inside++;
+      if (t == null) continue;
+      if (rho <= r) found++;
+      // Beside the crest a line can clip the ridge and come out in the mouth again.
+      if (t < crestT + 2) continue;
+      const up = t - im.length;
+      best = Math.min(best, rho <= r ? up : Math.hypot(rho - r, Math.max(0, up)));
+    }
+  }
+  // Too close anywhere is always told; enough room only when most of the implant was measured.
+  if (best < SINUS_SAFE_MM) return best;
+  return middle != null && found * 2 >= inside ? best : null;
+}
+
+// How far along the axis the bone starts (mm from the implant top), or null.
+function crestAlong(val, top, dir, length, lv, jaw) {
+  const ridge = lv.soft + 0.5 * (lv.bone - lv.soft);
+  if (jaw === 'upper') {
+    // Back from the top to the mouth's air, so a lower tooth across the bite is not taken
+    // for the ridge.
+    const airLine = (lv.air + lv.soft) / 2;
+    const at = (t) => val(add(top, mul(dir, t)));
+    const inAir = at(0) != null && at(0) < airLine;
+    let first = null;
+    let air = 0;
+    for (let t = 0; t >= -12; t -= STEP) {
+      const x = at(t);
+      if (x == null) break;
+      if (x >= ridge) first = t;
+      air = x < airLine ? air + STEP : 0;
+      if (!inAir && air >= AIR_RUN - 1e-9) break;
+    }
+    // The top hangs in air with bone behind it: in the mouth over a lower tooth, or already
+    // inside the sinus. The two look alike, so it is left unanswered.
+    if (inAir && first != null) return null;
+    if (first != null) return first;
+    for (let t = 0; t <= length; t += STEP) {
+      const x = at(t);
+      if (x != null && x >= ridge) return t;
+    }
+    return null;
+  }
+  for (let t = -8; t <= length; t += STEP) {
+    const x = val(add(top, mul(dir, t)));
+    if (x != null && x >= ridge) return t;
   }
   return null;
 }
@@ -268,24 +360,16 @@ export function boneEnd(val, s, dir, far, lv) {
 //   widthMid       the same at the middle of the planned implant
 //   heightToNerve  from the crest along the axis to the canal's roof (lower jaw; null: no
 //                  traced canal under this site)
-//   heightToAir    from the crest along the axis to the end of the bone before the first
-//                  air (sinus or nose floor in the upper jaw; null: none within 40 mm)
+//   heightToFloor  from the crest along the axis to the sinus or nose floor (upper jaw;
+//                  null: not found)
 export function siteMeasure(voxels, geo, im, lv, nerves = []) {
   const val = sampler(voxels, geo);
   const { top, dir } = implantAxis(im);
-  const ridge = lv.soft + 0.5 * (lv.bone - lv.soft);
   const inBone = lv.soft + 0.3 * (lv.bone - lv.soft);
-  let crestT = null;
-  for (let t = -8; t <= im.length; t += 0.2) {
-    const x = val(add(top, mul(dir, t)));
-    if (x != null && x >= ridge) {
-      crestT = t;
-      break;
-    }
-  }
-  if (crestT == null) return { crest: null, crestOffset: null, widthCrest: null, widthMid: null, heightToNerve: null, heightToAir: null };
+  const crestT = crestAlong(val, top, dir, im.length, lv, im.jaw);
+  if (crestT == null) return { crest: null, crestOffset: null, widthCrest: null, widthMid: null, heightToNerve: null, heightToFloor: null };
   const crest = add(top, mul(dir, crestT));
-  const heightToAir = boneEnd(val, crest, dir, 40, lv);
+  const heightToFloor = im.jaw === 'upper' ? floorAlong(voxels, geo, crest, dir, 0, lv) : null;
   let heightToNerve = null;
   for (const pts of nerves) {
     if (!pts || pts.length < 2) continue;
@@ -302,7 +386,7 @@ export function siteMeasure(voxels, geo, im, lv, nerves = []) {
     widthCrest: boneWidth(val, add(crest, mul(dir, 2)), dir, inBone),
     widthMid: boneWidth(val, add(crest, mul(dir, Math.max(2, im.length / 2))), dir, inBone),
     heightToNerve,
-    heightToAir,
+    heightToFloor,
   };
 }
 
@@ -322,16 +406,28 @@ export function suggestSize(m, jaw) {
     if (!fit.length) notes.push('Narrow ridge: less than 1.5 mm of bone around the smallest implant.');
   } else notes.push('Bone width not found at this site.');
   let room = null;
-  if (jaw === 'upper' && m.heightToAir != null) room = m.heightToAir - 1;
+  if (jaw === 'upper' && m.heightToFloor != null) room = m.heightToFloor - SINUS_SAFE_MM;
   else if (jaw !== 'upper' && m.heightToNerve != null) room = m.heightToNerve - SAFE_MM;
   let length = 10;
-  if (room == null) notes.push(jaw === 'upper' ? 'No sinus floor found along the implant.' : 'Trace the nerve canal to size the length.');
+  if (room == null) notes.push(jaw === 'upper' ? 'Sinus floor not found: the length is not checked.' : 'Trace the nerve canal to size the length.');
   else {
     const fit = LENGTHS.filter((l) => l <= room + 1e-9);
     length = fit.length ? fit[fit.length - 1] : LENGTHS[0];
     if (!fit.length) notes.push(jaw === 'upper' ? 'Less than 7 mm under the sinus: consider a sinus lift.' : 'Less than 8 mm above the canal: very short bone.');
   }
   return { diameter, length, notes };
+}
+
+// The longest standard length, up to the implant's own, that keeps its margin to the sinus
+// over its whole width; the shortest when none does, and its own when the floor is unknown.
+export function fitUnderSinus(voxels, geo, im, lv) {
+  const mm = sinusClearance(voxels, geo, im, lv);
+  if (mm == null || mm >= SINUS_SAFE_MM) return im.length;
+  const fits = LENGTHS.filter((l) => l < im.length).reverse().find((length) => {
+    const x = sinusClearance(voxels, geo, { ...im, length }, lv);
+    return x != null && x >= SINUS_SAFE_MM;
+  });
+  return fits ?? LENGTHS[0];
 }
 
 // ───────────────────────── Dense objects ─────────────────────────

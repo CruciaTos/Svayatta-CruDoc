@@ -122,6 +122,14 @@ void main() {
       ]);
     });
 
+    test('the case sheet of a new homeopathy patient', () {
+      expect(consultGaps(patient: _patient(), physio: false, homeopath: true), [
+        ConsultPart.story,
+        ConsultPart.nature,
+        ConsultPart.past,
+      ]);
+    });
+
     test('nothing twice: an answered flag is left out', () {
       final all = unaskedFlags(null);
       final one = all.first;

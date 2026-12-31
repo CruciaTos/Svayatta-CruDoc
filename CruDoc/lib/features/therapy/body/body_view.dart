@@ -223,6 +223,20 @@ class BodyView extends StatefulWidget {
           Platform.isIOS ||
           Platform.isAndroid);
 
+  /// The drags the body takes for itself. Each is named by its own type:
+  /// Flutter allows one of a type, and refuses to draw the body otherwise.
+  @visibleForTesting
+  static Set<Factory<OneSequenceGestureRecognizer>> gestures({
+    required bool inPage,
+  }) => inPage
+      ? {
+          Factory<HorizontalDragGestureRecognizer>(
+            HorizontalDragGestureRecognizer.new,
+          ),
+          Factory<ScaleGestureRecognizer>(ScaleGestureRecognizer.new),
+        }
+      : {Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new)};
+
   @override
   State<BodyView> createState() => _BodyViewState();
 }
@@ -331,19 +345,9 @@ class _BodyViewState extends State<BodyView> {
                       isInspectable: kDebugMode,
                       supportZoom: false,
                     ),
-                    gestureRecognizers: {
-                      if (widget.inPage) ...{
-                        Factory<OneSequenceGestureRecognizer>(
-                          HorizontalDragGestureRecognizer.new,
-                        ),
-                        Factory<OneSequenceGestureRecognizer>(
-                          ScaleGestureRecognizer.new,
-                        ),
-                      } else
-                        Factory<OneSequenceGestureRecognizer>(
-                          EagerGestureRecognizer.new,
-                        ),
-                    },
+                    gestureRecognizers: BodyView.gestures(
+                      inPage: widget.inPage,
+                    ),
                     onWebViewCreated: body._attach,
                     onReceivedError: (_, request, _) {
                       if (request.isForMainFrame ?? false) body._fail();

@@ -63,6 +63,14 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
   /// The patient agreed to their details going to the other doctor.
   bool _consent = false;
 
+  /// A phone asks one section at a time: patient, contact, reason,
+  /// clinical details. On a desktop the whole form fits at once.
+  static const int _stepCount = 4;
+  int _step = 0;
+
+  /// Which way the last move went, so the new step slides in from there.
+  int _stepDir = 1;
+
   @override
   void initState() {
     super.initState();
@@ -193,6 +201,19 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
       !(widget.initialReferral?.isShared ?? false);
 
   Future<void> _save() async {
+    // Stepped: the fields of other steps aren't in the form, so check
+    // them here and go back to the first one that needs attention.
+    if (cruIsPhone(context)) {
+      final gap = _firstGap();
+      if (gap != null) {
+        _goToStep(gap.$1, dir: -1);
+        recToast(context, gap.$2);
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _form.currentState?.validate(),
+        );
+        return;
+      }
+    }
     if (_patient == null) {
       recToast(context, 'Please select a patient');
       return;
@@ -315,42 +336,64 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  // ───────────────────────────── Fields ─────────────────────────────
+  // Every part of the form is its own piece: a desktop dialog shows them
+  // all at once, a phone one step at a time.
+
+  Widget _directionControl() => CruSegmentedControl<ReferralDirection>(
+    semanticLabel: 'Referral direction',
+    segments: [
+      CruSegment(ReferralDirection.out, ReferralDirection.out.formLabel),
+      CruSegment(
+        ReferralDirection.inbound,
+        ReferralDirection.inbound.formLabel,
+      ),
+    ],
+    selected: _direction,
+    onChanged: (d) => setState(() => _direction = d),
+  );
+
+  Widget _patientField(BuildContext context, {String label = 'Patient'}) {
     final c = context.cru;
-    final contacts = ref.watch(referralContactsProvider);
+    return CruFieldFrame(
+      label: label,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _patient != null
+                  ? [
+                      _patient!.fullName,
+                      if (_patient!.age != null) '${_patient!.age}y',
+                      if (_patient!.gender.isNotEmpty)
+                        _patient!.gender.toUpperCase(),
+                    ].join(', ')
+                  : 'No patient selected',
+              style: CruType.body.tint(_patient != null ? c.label : c.label3),
+            ),
+          ),
+          CruCapsuleButton(
+            label: _patient != null ? 'Change' : 'Pick patient',
+            icon: CruIcons.search,
+            onPressed: _pickPatient,
+          ),
+        ],
+      ),
+    );
+  }
 
-    // Resolve contact selection if matching ID
-    if (_selectedContact == null && widget.initialReferral != null) {
-      final match = contacts
-          .where((cnt) => cnt.id == widget.initialReferral!.contactId)
-          .firstOrNull;
-      if (match != null) _selectedContact = match;
-    }
-    // The newest copy of the picked contact: matching to CruDoc can finish
-    // after it was picked.
-    final fresh = contacts
-        .where((cnt) => cnt.id == _selectedContact?.id)
-        .firstOrNull;
-    if (fresh != null) _selectedContact = fresh;
-
-    final dental = ref.watch(isDentalProvider);
-    final shared = widget.initialReferral?.isShared ?? false;
-    // A contact saved a moment ago may not be in the list yet; the dropdown
-    // needs the picked one among its items.
+  Widget _contactField(
+    BuildContext context,
+    List<ReferralContact> items, {
+    String? label,
+  }) {
+    final c = context.cru;
     final picked = _selectedContact;
-    final items = [
-      ...contacts,
-      if (picked != null && !contacts.any((cnt) => cnt.id == picked.id)) picked,
-    ];
-    final contactDropdown = DropdownButtonHideUnderline(
+    final dropdown = DropdownButtonHideUnderline(
       child: DropdownButton<String>(
         isExpanded: true,
         value: picked?.id,
-        hint: Text(
-          'Select contact / doctor',
-          style: CruType.body.tint(c.label3),
-        ),
+        hint: Text('Select contact / doctor', style: CruType.body.tint(c.label3)),
         items: [
           for (final cnt in items)
             DropdownMenuItem<String>(
@@ -369,7 +412,7 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
         },
       ),
     );
-    final contactButtons = [
+    final buttons = [
       CruCapsuleButton(
         label: 'CruDoc ID',
         semanticLabel: 'Find by CruDoc ID',
@@ -383,281 +426,359 @@ class _ReferralEditDialogState extends ConsumerState<ReferralEditDialog> {
         onPressed: _addNewContact,
       ),
     ];
+    return CruFieldFrame(
+      label:
+          label ??
+          (_direction == ReferralDirection.out
+              ? 'Referring to'
+              : 'Referred by'),
+      // A phone has no room for the buttons beside the list.
+      child: cruIsPhone(context)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                dropdown,
+                const SizedBox(height: CruSpace.s8),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: dropdown),
+                const SizedBox(width: CruSpace.s8),
+                ...buttons,
+              ],
+            ),
+    );
+  }
+
+  Widget _reasonField(bool dental) => CruTextField(
+    label: 'Reason for referral',
+    controller: _reason,
+    hint: dental
+        ? 'e.g. Retreatment 36, Apicoectomy, Orthodontic consult'
+        : 'e.g. Further examination of persistent knee pain',
+    validator: (v) =>
+        (v ?? '').trim().isEmpty ? 'Enter a reason for referral.' : null,
+  );
+
+  Widget _teethField() => CruTextField(
+    label: 'Teeth (FDI, comma-separated)',
+    controller: _teeth,
+    hint: 'e.g. 16, 26, 36 (always stored as FDI)',
+    validator: _checkTeeth,
+  );
+
+  Widget _findingsField() => CruTextField(
+    label: 'Clinical findings & history',
+    controller: _findings,
+    maxLines: 3,
+    hint:
+        'Relevant symptoms, examination and test findings, prior treatment...',
+  );
+
+  Widget _questionField(bool dental) => CruTextField(
+    label: 'Specific question or requested procedure',
+    controller: _question,
+    maxLines: 3,
+    hint: dental
+        ? 'e.g. Please evaluate for surgical extraction vs endodontic retreat'
+        : 'e.g. Please assess for ligament injury; MRI if needed',
+  );
+
+  Widget _urgencyField() => CruFieldFrame(
+    label: 'Urgency',
+    child: CruSegmentedControl<ReferralUrgency>(
+      semanticLabel: 'Urgency',
+      segments: [
+        for (final u in ReferralUrgency.values) CruSegment(u, u.label),
+      ],
+      selected: _urgency,
+      onChanged: (u) => setState(() => _urgency = u),
+    ),
+  );
+
+  Widget _attachmentsBody(BuildContext context) {
+    final c = context.cru;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Attachments (${_attachments.length})',
+              style: CruType.callout.w600.tint(c.label),
+            ),
+            CruCapsuleButton(
+              label: 'Add files',
+              icon: CruIcons.plus,
+              onPressed: _addAttachment,
+            ),
+          ],
+        ),
+        if (_attachments.isEmpty)
+          Text(
+            'No files attached yet (radiographs, photos, lab reports).',
+            style: CruType.caption.tint(c.label3),
+          )
+        else
+          Column(
+            children: [
+              for (final path in _attachments)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: CruSpace.s4),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s12,
+                      vertical: CruSpace.s6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(CruRadius.control),
+                      border: Border.all(color: c.hairline),
+                    ),
+                    child: Row(
+                      children: [
+                        CruIcon(CruIcons.box, size: 16, color: c.label2),
+                        const SizedBox(width: CruSpace.s8),
+                        Expanded(
+                          child: Text(
+                            p.basename(path),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: CruType.note.tint(c.label),
+                          ),
+                        ),
+                        CruIconButton(
+                          icon: CruIcons.arrowUpRight,
+                          size: CruSize.squareButton,
+                          semanticLabel: 'Open file',
+                          tooltip: 'Open file',
+                          onPressed: () => launchUrl(Uri.file(path)),
+                        ),
+                        CruIconButton(
+                          icon: CruIcons.close,
+                          size: CruSize.squareButton,
+                          semanticLabel: 'Remove file',
+                          tooltip: 'Remove',
+                          onPressed: () =>
+                              setState(() => _attachments.remove(path)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _notice(bool shared) => _CruDocNotice(
+    contact: _selectedContact,
+    shared: shared,
+    consent: _consent,
+    onConsent: (v) => setState(() => _consent = v),
+  );
+
+  // ───────────────────────────── Steps (phone) ─────────────────────────────
+
+  String _stepTitle() => switch (_step) {
+    0 => 'Patient',
+    1 => _direction == ReferralDirection.out
+        ? 'Referring to'
+        : 'Referred by',
+    2 => 'Reason',
+    _ => 'Clinical details',
+  };
+
+  String _stepHint() => switch (_step) {
+    0 => 'Who the referral is about.',
+    1 => _direction == ReferralDirection.out
+        ? 'The doctor or lab you are sending them to.'
+        : 'The doctor who sent them to you.',
+    2 => 'Why they are being referred, and how soon.',
+    _ => 'Findings, files and anything else. All optional.',
+  };
+
+  /// The fields of the step on screen.
+  List<Widget> _stepFields(
+    BuildContext context,
+    bool dental,
+    List<ReferralContact> items,
+  ) => switch (_step) {
+    0 => [_patientField(context, label: '')],
+    1 => [_contactField(context, items, label: '')],
+    2 => [
+      _reasonField(dental),
+      if (dental || _teeth.text.isNotEmpty) _teethField(),
+      _urgencyField(),
+    ],
+    _ => [_findingsField(), _questionField(dental), _attachmentsBody(context)],
+  };
+
+  /// The first step still missing something it needs, with what to say.
+  (int, String)? _firstGap() {
+    if (_patient == null) return (0, 'Pick a patient first');
+    if (_reason.text.trim().isEmpty) {
+      return (2, 'Enter a reason for referral.');
+    }
+    final teeth = _checkTeeth(_teeth.text);
+    if (teeth != null) return (2, teeth);
+    return null;
+  }
+
+  void _goToStep(int step, {required int dir}) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _stepDir = dir;
+      _step = step;
+    });
+  }
+
+  void _next() {
+    // Only the step on screen is in the form, so this checks just it.
+    if (!(_form.currentState?.validate() ?? true)) return;
+    if (_step == 0 && _patient == null) {
+      recToast(context, 'Pick a patient first');
+      return;
+    }
+    _goToStep(_step + 1, dir: 1);
+  }
+
+  void _back() => _goToStep(_step - 1, dir: -1);
+
+  @override
+  Widget build(BuildContext context) {
+    final contacts = ref.watch(referralContactsProvider);
+
+    // Resolve contact selection if matching ID
+    if (_selectedContact == null && widget.initialReferral != null) {
+      final match = contacts
+          .where((cnt) => cnt.id == widget.initialReferral!.contactId)
+          .firstOrNull;
+      if (match != null) _selectedContact = match;
+    }
+    // The newest copy of the picked contact: matching to CruDoc can finish
+    // after it was picked.
+    final fresh = contacts
+        .where((cnt) => cnt.id == _selectedContact?.id)
+        .firstOrNull;
+    if (fresh != null) _selectedContact = fresh;
+
+    final dental = ref.watch(isDentalProvider);
+    final shared = widget.initialReferral?.isShared ?? false;
+    final editing = widget.initialReferral != null;
+    // A contact saved a moment ago may not be in the list yet; the dropdown
+    // needs the picked one among its items.
+    final picked = _selectedContact;
+    final items = [
+      ...contacts,
+      if (picked != null && !contacts.any((cnt) => cnt.id == picked.id)) picked,
+    ];
+    final saveLabel = _sendsInCruDoc
+        ? 'Send referral'
+        : (editing ? 'Save changes' : 'Create referral');
+
+    if (cruIsPhone(context)) {
+      final last = _step == _stepCount - 1;
+      return CruFormDialog(
+        title: editing ? 'Edit referral' : 'New referral',
+        subtitle: 'Step ${_step + 1} of $_stepCount',
+        width: 580,
+        busy: _busy,
+        submitLabel: last ? saveLabel : 'Next',
+        onSubmit: last ? _save : _next,
+        cancelLabel: _step == 0 ? 'Cancel' : 'Back',
+        onCancel: _step == 0 ? null : _back,
+        // What happens on sending stays in view above the action.
+        banner: _direction == ReferralDirection.out && (_step == 1 || last)
+            ? _notice(shared)
+            : null,
+        body: Form(
+          key: _form,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: CruSpace.s8),
+              CruProgressBar(
+                value: (_step + 1) / _stepCount,
+                semanticLabel: 'Step ${_step + 1} of $_stepCount',
+              ),
+              if (_step == 0) ...[
+                const SizedBox(height: CruSpace.s16),
+                _directionControl(),
+              ],
+              // One step slides in where the last one was.
+              TweenAnimationBuilder<double>(
+                key: ValueKey(_step),
+                tween: Tween(begin: 0, end: 1),
+                duration: CruMotion.of(context),
+                curve: CruMotion.curve,
+                builder: (_, t, child) => Opacity(
+                  opacity: t,
+                  child: Transform.translate(
+                    offset: Offset((1 - t) * 16 * _stepDir, 0),
+                    child: child,
+                  ),
+                ),
+                child: CruFormSection(
+                  first: true,
+                  title: _stepTitle(),
+                  description: _stepHint(),
+                  children: _stepFields(context, dental, items),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return CruFormDialog(
-      title: widget.initialReferral == null ? 'New referral' : 'Edit referral',
+      title: editing ? 'Edit referral' : 'New referral',
       width: 580,
       busy: _busy,
-      submitLabel: _sendsInCruDoc
-          ? 'Send referral'
-          : (widget.initialReferral == null
-                ? 'Create referral'
-                : 'Save changes'),
+      submitLabel: saveLabel,
       onSubmit: _save,
       body: Form(
         key: _form,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Direction segment
-            CruSegmentedControl<ReferralDirection>(
-              semanticLabel: 'Referral direction',
-              segments: [
-                CruSegment(
-                  ReferralDirection.out,
-                  ReferralDirection.out.formLabel,
-                ),
-                CruSegment(
-                  ReferralDirection.inbound,
-                  ReferralDirection.inbound.formLabel,
-                ),
-              ],
-              selected: _direction,
-              onChanged: (d) => setState(() => _direction = d),
-            ),
+            _directionControl(),
             const SizedBox(height: CruSpace.s16),
-
-            // Patient selector
-            CruFieldFrame(
-              label: 'Patient',
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _patient != null
-                          ? [
-                              _patient!.fullName,
-                              if (_patient!.age != null) '${_patient!.age}y',
-                              if (_patient!.gender.isNotEmpty)
-                                _patient!.gender.toUpperCase(),
-                            ].join(', ')
-                          : 'No patient selected',
-                      style: CruType.body.tint(
-                        _patient != null ? c.label : c.label3,
-                      ),
-                    ),
-                  ),
-                  CruCapsuleButton(
-                    label: _patient != null ? 'Change' : 'Pick patient',
-                    icon: CruIcons.search,
-                    onPressed: _pickPatient,
-                  ),
-                ],
-              ),
-            ),
+            _patientField(context),
             const SizedBox(height: CruSpace.s12),
-
-            // Contact selector
-            CruFieldFrame(
-              label: _direction == ReferralDirection.out
-                  ? 'Referring to'
-                  : 'Referred by',
-              // A phone has no room for the buttons beside the list.
-              child: cruIsPhone(context)
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        contactDropdown,
-                        const SizedBox(height: CruSpace.s8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: contactButtons,
-                        ),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        Expanded(child: contactDropdown),
-                        const SizedBox(width: CruSpace.s8),
-                        ...contactButtons,
-                      ],
-                    ),
-            ),
+            _contactField(context, items),
             const SizedBox(height: CruSpace.s12),
-
-            // Reason
-            CruTextField(
-              label: 'Reason for referral',
-              controller: _reason,
-              hint: dental
-                  ? 'e.g. Retreatment 36, Apicoectomy, Orthodontic consult'
-                  : 'e.g. Further examination of persistent knee pain',
-              validator: (v) => (v ?? '').trim().isEmpty
-                  ? 'Enter a reason for referral.'
-                  : null,
-            ),
+            _reasonField(dental),
             const SizedBox(height: CruSpace.s12),
 
             // Teeth (FDI): dental practices only.
             if (dental || _teeth.text.isNotEmpty) ...[
-              CruTextField(
-                label: 'Teeth (FDI, comma-separated)',
-                controller: _teeth,
-                hint: 'e.g. 16, 26, 36 (always stored as FDI)',
-                validator: _checkTeeth,
-              ),
+              _teethField(),
               const SizedBox(height: CruSpace.s12),
             ],
 
-            // Findings and question: optional detail, folded away on a phone.
-            if (cruIsPhone(context))
-              CruMoreFields(
-                label: 'Clinical details',
-                open: _findings.text.isNotEmpty || _question.text.isNotEmpty,
-                children: [
-                  CruTextField(
-                    label: 'Clinical findings & history',
-                    controller: _findings,
-                    maxLines: 3,
-                    hint:
-                        'Relevant symptoms, examination and test findings, prior '
-                        'treatment...',
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-
-                  // Specific Question
-                  CruTextField(
-                    label: 'Specific question or requested procedure',
-                    controller: _question,
-                    maxLines: 3,
-                    hint: dental
-                        ? 'e.g. Please evaluate for surgical extraction vs endodontic retreat'
-                        : 'e.g. Please assess for ligament injury; MRI if needed',
-                  ),
-                  const SizedBox(height: CruSpace.s12),
-                ],
-              )
-            else ...[
-              // Findings
-              CruTextField(
-                label: 'Clinical findings & history',
-                controller: _findings,
-                maxLines: 3,
-                hint:
-                    'Relevant symptoms, examination and test findings, prior '
-                    'treatment...',
-              ),
-              const SizedBox(height: CruSpace.s12),
-
-              // Specific Question
-              CruTextField(
-                label: 'Specific question or requested procedure',
-                controller: _question,
-                maxLines: 3,
-                hint: dental
-                    ? 'e.g. Please evaluate for surgical extraction vs endodontic retreat'
-                    : 'e.g. Please assess for ligament injury; MRI if needed',
-              ),
-              const SizedBox(height: CruSpace.s12),
-            ],
+            _findingsField(),
             const SizedBox(height: CruSpace.s12),
+            _questionField(dental),
+            const SizedBox(height: CruSpace.s24),
 
-            // Urgency
-            CruFieldFrame(
-              label: 'Urgency',
-              child: CruSegmentedControl<ReferralUrgency>(
-                semanticLabel: 'Urgency',
-                segments: [
-                  for (final u in ReferralUrgency.values)
-                    CruSegment(u, u.label),
-                ],
-                selected: _urgency,
-                onChanged: (u) => setState(() => _urgency = u),
-              ),
-            ),
+            _urgencyField(),
             const SizedBox(height: CruSpace.s16),
 
-            // Attachments
             CruMoreFields(
               label: 'Attachments',
               open: _attachments.isNotEmpty,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Attachments (${_attachments.length})',
-                      style: CruType.callout.w600.tint(c.label),
-                    ),
-                    CruCapsuleButton(
-                      label: 'Add files',
-                      icon: CruIcons.plus,
-                      onPressed: _addAttachment,
-                    ),
-                  ],
-                ),
-                if (_attachments.isEmpty)
-                  Text(
-                    'No files attached yet (radiographs, photos, lab reports).',
-                    style: CruType.caption.tint(c.label3),
-                  )
-                else
-                  Column(
-                    children: [
-                      for (final path in _attachments)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: CruSpace.s4),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: CruSpace.s12,
-                              vertical: CruSpace.s6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: c.surface,
-                              borderRadius: BorderRadius.circular(
-                                CruRadius.control,
-                              ),
-                              border: Border.all(color: c.hairline),
-                            ),
-                            child: Row(
-                              children: [
-                                CruIcon(
-                                  CruIcons.box,
-                                  size: 16,
-                                  color: c.label2,
-                                ),
-                                const SizedBox(width: CruSpace.s8),
-                                Expanded(
-                                  child: Text(
-                                    p.basename(path),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: CruType.note.tint(c.label),
-                                  ),
-                                ),
-                                CruIconButton(
-                                  icon: CruIcons.arrowUpRight,
-                                  size: CruSize.squareButton,
-                                  semanticLabel: 'Open file',
-                                  tooltip: 'Open file',
-                                  onPressed: () => launchUrl(Uri.file(path)),
-                                ),
-                                CruIconButton(
-                                  icon: CruIcons.close,
-                                  size: CruSize.squareButton,
-                                  semanticLabel: 'Remove file',
-                                  tooltip: 'Remove',
-                                  onPressed: () =>
-                                      setState(() => _attachments.remove(path)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-              ],
+              children: [_attachmentsBody(context)],
             ),
             const SizedBox(height: CruSpace.s20),
 
             // How this referral reaches the other doctor.
-            if (_direction == ReferralDirection.out)
-              _CruDocNotice(
-                contact: _selectedContact,
-                shared: shared,
-                consent: _consent,
-                onConsent: (v) => setState(() => _consent = v),
-              ),
+            if (_direction == ReferralDirection.out) _notice(shared),
           ],
         ),
       ),

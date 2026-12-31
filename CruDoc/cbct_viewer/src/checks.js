@@ -1,8 +1,8 @@
 // Every warning about one implant: nerve canal, sinus / nose floor, the other
 // implants and the neighbouring roots. Plain numbers, unit-tested.
 // A check that could not be made reads 'unknown', never 'safe'.
-import { implantAxis, clearance, safety, segmentDistance, smoothPath, SAFE_MM } from './plan.js';
-import { sampler, boneEnd } from './assist.js';
+import { implantAxis, clearance, safety, segmentDistance, smoothPath, SAFE_MM, SINUS_SAFE_MM, SINUS_CLOSE_MM } from './plan.js';
+import { sinusClearance } from './assist.js';
 
 // Published spacing (mm):
 //   nerve canal 2 (plan.js SAFE_MM): Greenstein, Cavallaro, Romanos, Tarnow, J Periodontol 2008;79:1317-1329.
@@ -10,7 +10,7 @@ import { sampler, boneEnd } from './assist.js';
 //   implant to root 1.5: systematic review, https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12791176/
 // Sinus / nose floor 1: no published consensus was found. It is the margin this
 // viewer already uses in Suggest size; a dentist should confirm it.
-export const KEEP = { sinus: 1, implant: 3, root: 1.5 };
+export const KEEP = { sinus: SINUS_SAFE_MM, implant: 3, root: 1.5 };
 // Marked root points further than this from an implant belong to another site.
 const NEIGHBOUR_MM = 10;
 // A canal further than this from an implant is the other side's, or a piece traced
@@ -20,8 +20,6 @@ const OWN_CANAL_MM = 20;
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm = (a) => mul(a, 1 / (Math.hypot(...a) || 1));
 
 export const levelOf = (mm, keep) => (!Number.isFinite(mm) ? 'unknown' : mm <= 0 ? 'danger' : mm < keep ? 'close' : 'safe');
 
@@ -52,25 +50,15 @@ export function nerveCheck(im, nerves) {
   return ends ? { mm: null, why: 'the traced canal stops in front of this implant' } : { mm, why: '' };
 }
 
-// Free bone between the implant and the end of the bone before the first air
-// beyond it (sinus or nose floor), measured along the implant's direction on its
-// axis and eight lines on its surface. The bone's end, not the air: a swollen
-// sinus lining lies between them. Negative = through the floor. null = no air found.
+// Free bone between an upper implant and the sinus or nose floor (see sinusClearance).
+// Implants are replaced, never changed, so each is measured once.
+const sinusCache = new WeakMap();
 export function sinusGap(voxels, geo, im, lv) {
-  const val = sampler(voxels, geo);
-  const { top, dir } = implantAxis(im);
-  const u = norm(cross(dir, Math.abs(dir[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
-  const w = cross(dir, u);
-  const r = im.diameter / 2;
-  const starts = [top];
-  for (let a = 0; a < 8; a++) starts.push(add(top, add(mul(u, r * Math.cos((a * Math.PI) / 4)), mul(w, r * Math.sin((a * Math.PI) / 4)))));
-  let best = null;
-  for (const s of starts) {
-    // From the implant's top onwards, so the opposing jaw behind it is never read.
-    const end = boneEnd(val, s, dir, im.length + 40, lv);
-    if (end != null && (best == null || end - im.length < best)) best = end - im.length;
-  }
-  return best;
+  const old = sinusCache.get(im);
+  if (old && old.voxels === voxels) return old.mm;
+  const mm = sinusClearance(voxels, geo, im, lv);
+  sinusCache.set(im, { voxels, mm });
+  return mm;
 }
 
 // Free space between two implants' surfaces (capsules, so the ends err on the safe side).
@@ -146,10 +134,11 @@ export function implantReport(ctx, i) {
   // An upper implant is nowhere near this canal: say it only when something is wrong.
   if (!upper || (nerve.mm != null && safety(nerve.mm) !== 'safe')) push('nerve', 'To the nerve canal', nerve.mm, safety(nerve.mm), SAFE_MM, nerve.why);
   if (upper) {
-    const gap = ctx.voxels && ctx.geo && ctx.lv ? sinusGap(ctx.voxels, ctx.geo, im, ctx.lv) : null;
-    const level = levelOf(gap, KEEP.sinus);
-    push('sinus', 'To the sinus or nose floor', gap, level, KEEP.sinus, 'no floor found beyond the implant, check the slices');
-    if (level === 'danger') items[items.length - 1].word = 'goes into the sinus or nose';
+    const scan = ctx.voxels && ctx.geo && ctx.lv;
+    const gap = scan ? sinusGap(ctx.voxels, ctx.geo, im, ctx.lv) : null;
+    const level = safety(gap, KEEP.sinus, SINUS_CLOSE_MM);
+    push('sinus', 'To the sinus or nose floor', gap, level, KEEP.sinus, scan ? 'no floor found beyond the implant, check the slices' : 'the scan is still loading');
+    if (level === 'danger' && gap <= 0) items[items.length - 1].word = 'goes into the sinus or nose';
   }
   if (ctx.implants.length > 1) {
     let best = Infinity;

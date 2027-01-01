@@ -157,30 +157,33 @@ class RadPixelCache {
     while (_running < maxLoads && _queue.isNotEmpty) {
       final job = _queue.removeAt(0);
       _running++;
-      _load(job.studyId, job.imageId, job.frame).then(
-        (px) {
-          final f = _entries[job.key];
-          if (f != null && identical(f, job.done.future)) {
-            final b = px.values.lengthInBytes + (px.rgba?.lengthInBytes ?? 0);
-            _bytes[job.key] = b;
-            _totalBytes += b;
-          }
-          job.done.complete(px);
-        },
-        onError: (Object e, StackTrace st) {
-          // A failed decode isn't kept: the next try reads the file again.
-          if (identical(_entries[job.key], job.done.future)) {
-            _entries.remove(job.key);
-          }
-          job.done.completeError(e, st);
-          // Nobody may be waiting (a background load): don't report it.
-          job.done.future.ignore();
-        },
-      ).whenComplete(() {
-        _running--;
-        _trim();
-        _pump();
-      });
+      _load(job.studyId, job.imageId, job.frame)
+          .then(
+            (px) {
+              final f = _entries[job.key];
+              if (f != null && identical(f, job.done.future)) {
+                final b =
+                    px.values.lengthInBytes + (px.rgba?.lengthInBytes ?? 0);
+                _bytes[job.key] = b;
+                _totalBytes += b;
+              }
+              job.done.complete(px);
+            },
+            onError: (Object e, StackTrace st) {
+              // A failed decode isn't kept: the next try reads the file again.
+              if (identical(_entries[job.key], job.done.future)) {
+                _entries.remove(job.key);
+              }
+              job.done.completeError(e, st);
+              // Nobody may be waiting (a background load): don't report it.
+              job.done.future.ignore();
+            },
+          )
+          .whenComplete(() {
+            _running--;
+            _trim();
+            _pump();
+          });
     }
     _trim();
   }
@@ -220,10 +223,20 @@ class _RadPixelJob {
 /// rotation and flips, plus the rendered GPU image and what the pointer
 /// is doing over it. Painters listen to it, so hover and drags repaint
 /// only the pane.
+/// What the Register button presses while the cursor offset is on: the tool,
+/// at the ring above the finger. Made by the viewport showing the pane.
+abstract interface class RadPen {
+  bool get held;
+  void down(int pointer, Duration time);
+  void up(int pointer);
+  void cancel(int pointer);
+}
+
 class RadPane extends ChangeNotifier {
   RadPane({required this.studyId, required this.imageId, this.frame = 0});
 
   String studyId;
+  RadPen? pen;
 
   /// Empty when the pane shows nothing yet.
   String imageId;

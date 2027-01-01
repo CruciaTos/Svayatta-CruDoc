@@ -36,12 +36,15 @@ bool _samePatient(RadStudy a, RadStudy b) =>
 extension _RadViewerStudy on _RadViewerScreenState {
   Future<void> _loadPrefs() async {
     RadSettings? settings;
+    // Listened to, not just read: a refresh while loading would otherwise
+    // leave the read waiting, and the saved settings ignored.
+    final sub = ref.listenManual(radSettingsProvider.future, (_, _) {});
     try {
-      settings = await ref
-          .read(radSettingsProvider.future)
-          .timeout(const Duration(seconds: 2));
+      settings = await sub.read().timeout(const Duration(seconds: 2));
     } catch (_) {
       // Defaults are fine when settings can't be read.
+    } finally {
+      sub.close();
     }
     if (!mounted) return;
     _set(() {
@@ -686,6 +689,12 @@ extension _RadViewerStudy on _RadViewerScreenState {
   }
 
   void _undoStep() {
+    // Mid-drawing, the half-drawn shape goes first.
+    if (_pane.draft != null) {
+      _pane.draft = null;
+      _pane.draftHover = null;
+      return _pane.touch();
+    }
     if (_undo.isEmpty) return;
     final s = _undo.removeLast();
     if (s.mark case final mark?) return _unmark(mark);

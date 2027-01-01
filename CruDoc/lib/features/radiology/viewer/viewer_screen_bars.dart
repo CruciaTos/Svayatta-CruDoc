@@ -690,7 +690,7 @@ extension _RadViewerBars on _RadViewerScreenState {
     };
 
     return RadPhoneToolBar(
-      hint: _tool.hint,
+      hint: _aims ? _tool.offsetHint : _tool.hint,
       items: items,
       subItems: sub,
       onUndo: _undo.isEmpty ? null : _undoStep,
@@ -935,6 +935,73 @@ class _ToolHint extends StatelessWidget {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// The other hand's button while the cursor offset is on: pressing it is
+/// pressing the image at the ring, for as long as it is held.
+class _RegisterButton extends StatelessWidget {
+  const _RegisterButton({required this.pane, required this.enabled});
+
+  final RadPane pane;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: 'Register',
+      excludeSemantics: true,
+      onTap: enabled
+          ? () => pane.pen
+              ?..down(-1, Duration.zero)
+              ..up(-1)
+          : null,
+      child: VoiceHoldOff(
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: enabled
+              ? (e) => pane.pen?.down(e.pointer, e.timeStamp)
+              : null,
+          onPointerUp: (e) => pane.pen?.up(e.pointer),
+          onPointerCancel: (e) => pane.pen?.cancel(e.pointer),
+          child: ListenableBuilder(
+            listenable: pane,
+            builder: (context, _) {
+              final held = pane.pen?.held ?? false;
+              return AnimatedContainer(
+                duration: CruMotion.of(context, CruMotion.fast),
+                curve: CruMotion.curve,
+                // Tall, to be found by a thumb without looking.
+                height: CruSpace.s24 * 2,
+                padding: const EdgeInsets.symmetric(horizontal: CruSpace.s20),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: !enabled
+                      ? c.inset
+                      : held
+                      ? c.label
+                      : c.accent,
+                  borderRadius: BorderRadius.circular(CruRadius.control),
+                ),
+                child: Text(
+                  'Register',
+                  style: CruType.callout.w600.tint(
+                    !enabled
+                        ? c.label3
+                        : held
+                        ? c.surface
+                        : c.onAccent,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
     );
   }
 }

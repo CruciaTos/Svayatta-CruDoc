@@ -196,52 +196,17 @@ extension _RadViewerActions on _RadViewerScreenState {
     _savePrefs({RadViewerPrefs.cursorOffsetKey: next});
     radToast(
       context,
-      next ? 'Cursor offset enabled' : 'Cursor offset disabled',
+      !next
+          ? 'Cursor offset off'
+          : _tool.draws
+          ? 'Cursor offset on: aim with a finger, press Register to draw'
+          : 'Cursor offset on: pick Measure or Draw to use it',
     );
   }
 
   void _setCursorOffsetDistance(double v) {
     _set(() => _prefs = _prefs.copyWith(cursorOffsetDistance: v));
     _savePrefs({RadViewerPrefs.cursorOffsetDistKey: v});
-  }
-
-  /// Drops the start or end of a length at the crosshair. Needs a finger
-  /// down (the other thumb aims), so it does nothing without a crosshair.
-  void _registerPoint() {
-    final p = _pane;
-    final cur = p.cursor;
-    if (cur == null || !p.hasImage) return;
-    final img = p.toImage(cur);
-    final pt = RadPoint(img.dx, img.dy);
-    final d = p.draft;
-    if (d == null || d.kind != RadAnnoKind.length) {
-      _set(() {
-        p.draft = RadAnnotation(
-          id: radId('ann_'),
-          kind: RadAnnoKind.length,
-          points: [pt, pt],
-        );
-        p.touch();
-      });
-    } else {
-      final fin = d.copyWith(points: [d.points.first, pt]);
-      _set(() {
-        p.draft = null;
-        p.draftHover = null;
-        p.touch();
-      });
-      commitDraft(p, fin, RadTool.length);
-    }
-  }
-
-  /// Abandons a half-placed length.
-  void _clearRegister() {
-    if (_pane.draft == null) return;
-    _set(() {
-      _pane.draft = null;
-      _pane.draftHover = null;
-      _pane.touch();
-    });
   }
 
   Future<void> _openShortcuts() => showRadShortcuts(

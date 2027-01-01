@@ -54,6 +54,7 @@ import 'package:doctor_management_app/features/radiology/viewer/viewport.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/ceph/ceph_screen.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/image_filters.dart';
 import 'package:doctor_management_app/features/radiology/viewer_plus/subtraction/subtraction_screen.dart';
+import 'package:doctor_management_app/features/voice/presentation/voice_hold.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 part 'viewer_screen_actions.dart';
@@ -626,10 +627,16 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
 
   // ───────────────────────────── Build ─────────────────────────────
 
-  /// Offset slider, Clear and Register, just above the phone tool bar.
+  /// Cursor offset is for fingers; a Windows touch screen draws directly.
+  bool get _aims =>
+      _prefs.cursorOffset &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  /// How far the ring is above the finger, and Register, which presses the
+  /// tool down there. Just above the phone tool bar.
   Widget _offsetControls() {
     final c = context.cru;
-    final pending = _pane.draft?.kind == RadAnnoKind.length;
     return Container(
       decoration: BoxDecoration(
         color: c.surface,
@@ -671,21 +678,10 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
               ],
             ),
           ),
-          if (pending) ...[
-            const SizedBox(width: CruSpace.s8),
-            CruButton(
-              label: 'Clear',
-              kind: CruButtonKind.inset,
-              large: true,
-              onPressed: _clearRegister,
-            ),
-          ],
-          const SizedBox(width: CruSpace.s8),
-          CruButton(
-            label: pending ? 'Register end' : 'Register start',
-            icon: RadViewerIcons.cursorOffset,
-            large: true,
-            onPressed: _registerPoint,
+          const SizedBox(width: CruSpace.s16),
+          _RegisterButton(
+            pane: _pane,
+            enabled: _tool.draws && _pane.studyId == _study?.id && _mayEdit,
           ),
         ],
       ),
@@ -719,6 +715,7 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
       pane: p,
       host: this,
       tool: _tool,
+      aims: _aims,
       annotations: _annotationsFor(p),
       selectedId: i == _active ? _selectedId : null,
       mmPerPx: _mmPerPxFor(p),
@@ -1114,10 +1111,9 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
                   ],
                 ),
               ),
-              if (!_reading && phone) ...[
-                if (_prefs.cursorOffset) _offsetControls(),
-                _phoneBar(s, others),
-              ],
+              if (_aims && (_tool.draws || (phone && !_reading)))
+                _offsetControls(),
+              if (!_reading && phone) _phoneBar(s, others),
             ],
           ),
         ),

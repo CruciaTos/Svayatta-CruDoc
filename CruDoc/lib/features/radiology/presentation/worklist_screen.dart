@@ -216,7 +216,7 @@ class _RadWorklistScreenState extends ConsumerState<RadWorklistScreen> {
                         radToast(
                           context,
                           next
-                              ? 'Cursor offset enabled (48 px above touch)'
+                              ? 'Cursor offset enabled'
                               : 'Cursor offset disabled',
                         );
                       },

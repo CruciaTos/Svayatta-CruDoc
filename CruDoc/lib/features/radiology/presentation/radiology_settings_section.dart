@@ -120,8 +120,8 @@ class RadSettingsSection extends ConsumerWidget {
             SettingsRow(
               title: 'Cursor offset on touch screens',
               detail:
-                  'Offset the cursor 48 px above your finger so drawing and '
-                  'measuring are not blocked.',
+                  'Draw and measure a little above your finger, so it never '
+                  'covers the spot.',
               on: viewer.cursorOffset,
               onTap: () => ref.read(radiologyProvider).saveViewerPrefs({
                 RadViewerPrefs.cursorOffsetKey: !viewer.cursorOffset,

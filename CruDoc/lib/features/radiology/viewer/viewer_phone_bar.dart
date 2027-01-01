@@ -50,6 +50,21 @@ extension RadToolText on RadTool {
     RadTool.calibrate => 'Drag along something of known length',
   };
 
+  /// The same hints while the cursor offset is on.
+  String get offsetHint => switch (this) {
+    RadTool.angle => 'Aim, then tap Register at each of the three points',
+    RadTool.boneLevel =>
+      'Aim, then tap Register at the enamel edge, the bone and the root tip',
+    RadTool.polygon =>
+      'Aim, then tap Register at each corner · the first point closes it',
+    RadTool.polyline =>
+      'Aim, then tap Register at each point · tap it twice to finish',
+    RadTool.text || RadTool.tooth => 'Aim, then tap Register',
+    RadTool.freehand => 'Aim, then hold Register while you draw',
+    _ when draws => 'Aim, then hold Register and slide · or tap it at each end',
+    _ => hint,
+  };
+
   /// The same hints for a mouse, shown at the foot of the image on the
   /// desktop.
   String get mouseHint => switch (this) {

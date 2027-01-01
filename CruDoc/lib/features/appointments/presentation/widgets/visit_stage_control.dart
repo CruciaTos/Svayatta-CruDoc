@@ -125,12 +125,17 @@ class VisitStageControl extends ConsumerStatefulWidget {
     super.key,
     required this.visit,
     this.without = const {},
+    this.outer,
   });
 
   final Visit visit;
 
   /// Stages the screen offers in another way; still shown when current.
   final Set<VisitStage> without;
+
+  /// Where a question is asked from, on a page with colours of its own: what
+  /// opens over it keeps the app's.
+  final BuildContext? outer;
 
   @override
   ConsumerState<VisitStageControl> createState() => _VisitStageControlState();
@@ -142,7 +147,12 @@ class _VisitStageControlState extends ConsumerState<VisitStageControl> {
 
   Future<void> _move(VisitStage stage) async {
     setState(() => _moving = stage);
-    await changeVisitStage(context, ref, visit: widget.visit, stage: stage);
+    await changeVisitStage(
+      widget.outer ?? context,
+      ref,
+      visit: widget.visit,
+      stage: stage,
+    );
     if (mounted) setState(() => _moving = null);
   }
 
@@ -185,7 +195,11 @@ class _VisitStageControlState extends ConsumerState<VisitStageControl> {
                 decoration: ShapeDecoration(
                   color: s == current
                       ? _fill(s, c).$1
-                      : (hovered ? c.hoverFill : c.surface),
+                      : (hovered
+                            ? c.hoverFill
+                            : widget.outer != null
+                            ? c.surface.withValues(alpha: 0)
+                            : c.surface),
                   shape: StadiumBorder(
                     side: BorderSide(
                       color: s == current ? _fill(s, c).$2 : c.track,

@@ -21,9 +21,11 @@ import 'package:doctor_management_app/features/homeopathy/data/models/homeopathy
 import 'package:doctor_management_app/features/homeopathy/data/providers/homeopathy_providers.dart';
 import 'package:doctor_management_app/features/homeopathy/data/repo/homeopathy_repository.dart';
 import 'package:doctor_management_app/features/inventory/data/providers/inventory_providers.dart';
+import 'package:doctor_management_app/features/messaging/data/providers/whatsapp_providers.dart';
 import 'package:doctor_management_app/features/mobile/activity/activity_feed.dart'
     show activityUnreadProvider;
 import 'package:doctor_management_app/features/mobile/mobile_home.dart';
+import 'package:doctor_management_app/features/mobile/mobile_schedule.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/data/repo/patient_repository.dart';
@@ -171,6 +173,8 @@ Visit _visit(String id, DateTime at, VisitStatus status) => Visit(
   address: '',
   status: status,
   treatmentType: 'Knee pain',
+  isPaid: status == VisitStatus.completed,
+  amountCharged: 500,
   createdAt: at,
   updatedAt: at,
 );
@@ -253,6 +257,7 @@ class _World {
     bool returning = false,
     bool physio = true,
     bool homeopath = false,
+    VisitStatus? schedule,
     Size size = const Size(411, 913),
   }) async {
     SharedPreferences.setMockInitialValues({});
@@ -264,7 +269,7 @@ class _World {
     addTearDown(t.view.reset);
     await loadGoldenFonts();
     final visits = [
-      _visit('v', _now, VisitStatus.scheduled),
+      _visit('v', _now, schedule ?? VisitStatus.scheduled),
       if (returning) _visit('old', _daysAgo(7), VisitStatus.completed),
     ];
     await t.pumpWidget(
@@ -296,6 +301,8 @@ class _World {
           queueRepositoryProvider.overrideWithValue(queue),
           patientFilesProvider.overrideWith((_, _) async => []),
           allVisitsProvider.overrideWith((_) => Stream.value(visits)),
+          visitsForPatientProvider.overrideWith((_, _) => Stream.value(visits)),
+          visitWhatsAppStatusProvider.overrideWith((_, _) => Stream.value(null)),
           patientsStreamProvider.overrideWith((_) => Stream.value([patient])),
           todaysQueueProvider.overrideWith((_) => _tokens()),
           allQueueProvider.overrideWith((_) => _tokens()),
@@ -309,7 +316,9 @@ class _World {
               backgroundColor: evening
                   ? CruColors.evening.canvas
                   : const Color(0xFFDCE8FF),
-              body: const MobileHomeScreen(enabledModules: ['appointments']),
+              body: schedule != null
+                  ? const MobileScheduleScreen()
+                  : const MobileHomeScreen(enabledModules: ['appointments']),
             ),
           ),
         ),
@@ -320,6 +329,7 @@ class _World {
       await t.tap(find.text('Not now'));
       await settle();
     }
+    if (schedule != null) return;
     await t.ensureVisible(find.text('Start consultation'));
     await settle(4);
     await shot('0_home');
@@ -510,6 +520,106 @@ void main() {
     await w.settle();
     expect(w.isOpen, isFalse);
     expect(w.records.of(RecKind.sessionPlan), hasLength(1));
+    await w.close();
+  });
+
+  testWidgets('Open visit in Schedule opens the session without starting it', (
+    t,
+  ) async {
+    final w = _World(t, name: 'schedule');
+    w.token.value = w.token.value.copyWith(linkedVisitId: 'other');
+    for (final r in _asked()) {
+      w.records.rows[r.id] = r;
+    }
+    await w.open(
+      patient: _priya,
+      returning: true,
+      schedule: VisitStatus.scheduled,
+    );
+    await w.tap(_priya.fullName);
+    await w.shot('0_row');
+    await t.tap(find.text('Open visit'));
+    await t.pump();
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 40));
+      await w.shot('1_grow_$i');
+    }
+    await w.settle(14);
+    expect(w.isOpen, isTrue);
+    expect(find.text('Finish session'), findsNothing);
+    expect(find.byTooltip('Payment Pending'), findsOneWidget);
+    expect(find.text('Done'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'TENS');
+    await w.shot('2_session');
+    await w.tap('Save');
+    await w.settle();
+    expect(w.isOpen, isFalse);
+    expect(w.token.value.status, QueueStatus.waiting);
+    final plan = w.records.of(RecKind.sessionPlan).single;
+    expect((plan.str('treatment'), plan.str('session')), ('TENS', 'v'));
+    await w.shot('3_back');
+    await w.tap('Open visit');
+    await w.settle();
+    expect(find.text('TENS'), findsOneWidget);
+    await w.close();
+  });
+
+  testWidgets('a finished visit shows its own session and the next plan', (
+    t,
+  ) async {
+    final w = _World(t, name: 'done');
+    w.token.value = w.token.value.copyWith(status: QueueStatus.completed);
+    for (final r in [
+      ..._asked(),
+      _record('own', RecKind.sessionPlan, {
+        'session': 'v',
+        'from': 'old',
+        'treatment': 'IFT',
+      }, 0),
+      _record('other', RecKind.sessionPlan, {
+        'session': '',
+        'from': 'old',
+        'treatment': 'Not this one',
+      }, 0),
+      _record('after', RecKind.sessionPlan, {
+        'session': '',
+        'from': 'v',
+        'treatment': 'Ultrasound',
+      }, 0),
+    ]) {
+      w.records.rows[r.id] = r;
+    }
+    // A long name: the pill and the payment go under it.
+    final patient = _priya.copyWith(lastName: 'Venkataraman Subramanian');
+    await w.open(
+      patient: patient,
+      returning: true,
+      schedule: VisitStatus.completed,
+    );
+    await w.tap(patient.fullName);
+    await w.tap('Open visit');
+    await w.settle();
+    await w.shot('1_session');
+    expect(find.byTooltip('Paid'), findsOneWidget);
+    expect(find.text('IFT'), findsOneWidget);
+    expect(find.text('Ultrasound'), findsOneWidget);
+    expect(find.text('Not this one'), findsNothing);
+    await t.enterText(find.byType(TextField).first, 'IFT, 10 min');
+    await w.tap('Save');
+    await w.settle();
+    expect(w.isOpen, isFalse);
+    expect(w.records.rows['own']!.str('treatment'), 'IFT, 10 min');
+    expect(w.records.rows['own']!.str('session'), 'v');
+    expect(w.records.rows['other']!.str('session'), '');
+    expect(w.token.value.status, QueueStatus.completed);
+
+    // Nothing written for it: the plan waiting is not taken for its own.
+    w.records.rows.remove('own');
+    DentalRecordsRepository.notifyRecordsChanged();
+    await w.settle();
+    await w.tap('Open visit');
+    await w.settle();
+    expect(find.text('Not this one'), findsNothing);
     await w.close();
   });
 

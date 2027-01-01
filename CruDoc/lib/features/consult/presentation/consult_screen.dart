@@ -9,6 +9,9 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
+import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
+import 'package:doctor_management_app/features/appointments/presentation/session_details_sheet.dart';
+import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
 import 'package:doctor_management_app/features/consult/data/consult_parts.dart';
 import 'package:doctor_management_app/features/consult/data/session_plan.dart';
 import 'package:doctor_management_app/features/consult/presentation/consult_forms.dart';
@@ -64,7 +67,8 @@ bool canOpenConsult(WidgetRef ref, Patient? patient) =>
 /// Opens the consultation of the token [entryId]: the card grows into it.
 /// [start] calls the patient in, once the screen is on its way; when it
 /// fails the screen goes back. [card] is the card tapped, when it is neither
-/// this visit's own nor the plain Up next card.
+/// this visit's own nor the plain Up next card; [from] is for a screen other
+/// than Home, whose cards are still there behind it.
 Future<void> openConsult(
   BuildContext context, {
   required String entryId,
@@ -74,12 +78,13 @@ Future<void> openConsult(
   int? token,
   Visit? homeVisit,
   String? card,
+  List<String>? from,
   Future<bool> Function()? start,
   bool replace = false,
 }) => openGrowCard<void>(
   context,
   replace: replace,
-  from: [?homeVisit?.id, ?card, kUpNextCard],
+  from: from ?? [?homeVisit?.id, ?card, kUpNextCard],
   page: ConsultScreen(
     entryId: entryId,
     name: name,
@@ -89,6 +94,32 @@ Future<void> openConsult(
     homeVisit: homeVisit,
     start: start,
     begins: start != null || replace,
+  ),
+);
+
+/// Opens the session of [visit] out of [card] to read or change, whatever
+/// stage the visit is at; the visit itself is not started or finished.
+/// [over]: it is done, missed or from an earlier day.
+Future<void> openVisitSession(
+  BuildContext context, {
+  required Visit visit,
+  required String name,
+  required Patient patient,
+  required bool over,
+  required String card,
+  String? reason,
+}) => openGrowCard<void>(
+  context,
+  from: [card],
+  page: ConsultScreen(
+    entryId: visit.id,
+    name: name,
+    patient: patient,
+    reason: reason,
+    homeVisit: visit.visitType == VisitType.home ? visit : null,
+    viewing: visit,
+    over: over,
+    begins: false,
   ),
 );
 
@@ -109,6 +140,8 @@ class ConsultScreen extends ConsumerStatefulWidget {
     this.homeVisit,
     this.start,
     this.begins = true,
+    this.viewing,
+    this.over = false,
   });
 
   final String entryId;
@@ -122,6 +155,12 @@ class ConsultScreen extends ConsumerStatefulWidget {
   /// Just called in, not gone back to: only then is a new patient walked
   /// through the questions. After that the session lists what is left.
   final bool begins;
+
+  /// Opened to read or change, not as the consultation in progress.
+  final Visit? viewing;
+
+  /// [viewing] is behind them: only what was written for it is shown.
+  final bool over;
 
   @override
   ConsumerState<ConsultScreen> createState() => _ConsultScreenState();
@@ -211,7 +250,9 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
 
   /// The visit, or for a walk-in the token itself.
   String get _key =>
-      widget.homeVisit?.id ?? _entry?.linkedVisitId ?? widget.entryId;
+      (widget.viewing ?? widget.homeVisit)?.id ??
+      _entry?.linkedVisitId ??
+      widget.entryId;
 
   bool get _physio => ref.read(isPhysiotherapyProvider);
   bool get _homeopath => ref.read(isHomeopathyProvider);
@@ -226,7 +267,15 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
 
   void _begin(_Known k) {
     _today.show(
-      planFor(k.plans, _key, lastSeen: k.lastSeen, body: k.body) ??
+      planFor(
+            // The plan still waiting is for the next session, not this one.
+            widget.over
+                ? k.plans.where((r) => r.str('session') == _key)
+                : k.plans,
+            _key,
+            lastSeen: widget.over ? null : k.lastSeen,
+            body: k.body,
+          ) ??
           const SessionPlan(),
     );
     _after.show(planAfter(k.plans, _key) ?? const SessionPlan());
@@ -386,6 +435,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
   // ───────────────────────────── Papers ─────────────────────────────
 
   Visit? _visit(WidgetRef ref) =>
+      widget.viewing ??
       widget.homeVisit ??
       ref
           .watch(patientSummaryProvider(patient.id))
@@ -508,9 +558,14 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
         PatientFormat.ageSexLong(p)
       else
         ?PatientFormat.sexWord(p.gender),
-      if (widget.reason?.trim() case final r? when r.isNotEmpty) r,
+      ?_reason,
     ].join(' · ');
   }
+
+  String? get _reason => switch (widget.reason?.trim()) {
+    final r? when r.isNotEmpty => r,
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -715,6 +770,18 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
     );
   }
 
+  /// The visit opened to read or change, as it is now.
+  Visit? get _viewing => switch (widget.viewing) {
+    null => null,
+    final v =>
+      ref
+              .watch(visitsForPatientProvider(v.patientId))
+              .value
+              ?.where((e) => e.id == v.id)
+              .firstOrNull ??
+          v,
+  };
+
   Widget _header(CruColors c, _Known? k, {required bool tight}) {
     final allergies = KnownAllergies.parse(
       ref.watch(isHomeopathyProvider)
@@ -723,6 +790,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           ? k?.health.allergyText
           : null,
     );
+    final viewing = _viewing;
     final red = k?.health.screening.hasRed ?? false;
     final undone = !_physio && ref.watch(isDentistProvider)
         ? ref.watch(patientUntreatedProvider(patient.id))
@@ -735,22 +803,35 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           if (!tight) ...[
             Text(
               [
-                'With you',
+                viewing == null ? 'With you' : 'Appointment',
                 if (widget.homeVisit != null)
                   'Home visit'
                 else if (widget.token != null)
                   'Token ${widget.token}',
+                if (viewing != null) ?_reason,
               ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: MobileType.subhead.w600.tabular.tint(c.label2),
             ),
             const SizedBox(height: CruSpace.s4),
           ],
-          MorphTag.text(
-            id: 'name:$_tag',
-            text: widget.name,
-            style: MobileType.title.tint(c.label),
+          // Beside the name; under it when the name needs the room.
+          Wrap(
+            spacing: CruSpace.s8,
+            runSpacing: CruSpace.s8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              MorphTag.text(
+                id: 'name:$_tag',
+                text: widget.name,
+                style: MobileType.title.tint(c.label),
+              ),
+              if (viewing != null && !tight)
+                VisitPaymentIcon(visit: viewing, patient: patient),
+            ],
           ),
-          if (_about.isNotEmpty && !tight) ...[
+          if (viewing == null && _about.isNotEmpty && !tight) ...[
             const SizedBox(height: CruSpace.s4),
             Text(
               _about,
@@ -854,6 +935,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
 
   Widget _page({
     required CruColors c,
+    List<Widget> above = const [],
     required String title,
     String? line,
     required List<Widget> children,
@@ -869,6 +951,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                ...above,
                 Semantics(
                   header: true,
                   child: Text(title, style: CruType.title.tint(c.label)),
@@ -893,26 +976,61 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
   Widget _session(CruColors c, _Known k) {
     final p = _today.plan;
     final at = p.record?.recordedAt;
-    final planned = !p.isEmpty && p.from != _key;
+    final planned = !widget.over && !p.isEmpty && p.from != _key;
+    final day = widget.viewing?.scheduledStart;
+    final on = day == null || DateUtils.isSameDay(day, DateTime.now())
+        ? null
+        : DentalFormat.shortDate(day);
     return _page(
       c: c,
-      title: planned ? 'Planned for today' : 'Today’s session',
+      above: [
+        if (_viewing case final v?) ...[
+          VisitStageControl(visit: v, outer: context),
+          const SizedBox(height: CruSpace.s20),
+          VisitDetailsCard(visit: v, patient: patient),
+          const SizedBox(height: CruSpace.s32),
+        ],
+      ],
+      title: planned
+          ? 'Planned for ${on ?? 'today'}'
+          : on == null
+          ? 'Today’s session'
+          : 'Session on $on',
       line: planned && at != null && !DateUtils.isSameDay(at, DateTime.now())
           ? 'Written ${DentalFormat.date(at)}'
           : null,
       children: [
         ..._today.fields(c, physio: _physio),
+        // Written when it was finished, and not used yet.
+        if (widget.over && !_after.plan.isEmpty) ...[
+          const SizedBox(height: CruSpace.s32),
+          Semantics(
+            header: true,
+            child: Text('Next session', style: CruType.title.tint(c.label)),
+          ),
+          const SizedBox(height: CruSpace.s20),
+          ..._after.fields(c, physio: _physio),
+        ],
         const SizedBox(height: CruSpace.s16),
         ...physioRows(_rows(k)),
       ],
-      foot: _button(
-        'Finish session',
-        () => unawaited(
-          _keep().then((ok) {
-            if (ok && mounted) setState(() => _stage = _Stage.next);
-          }),
-        ),
-      ),
+      foot: widget.viewing != null
+          ? _button(
+              'Save',
+              () => unawaited(
+                _keep().then((ok) {
+                  if (ok) _leave();
+                }),
+              ),
+            )
+          : _button(
+              'Finish session',
+              () => unawaited(
+                _keep().then((ok) {
+                  if (ok && mounted) setState(() => _stage = _Stage.next);
+                }),
+              ),
+            ),
     );
   }
 
@@ -954,6 +1072,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
     }
 
     final confirm =
+        !widget.over &&
         !k.gaps.contains(ConsultPart.health) &&
         _physio &&
         healthNeedsConfirming(k.health, now);
@@ -1022,7 +1141,9 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
         label: ConsultPart.papers.label,
         line: files.isEmpty
             ? 'Scan or add'
-            : '${DashFormat.plural(files.length, 'file')} from today',
+            : widget.viewing == null
+            ? '${DashFormat.plural(files.length, 'file')} from today'
+            : DashFormat.plural(files.length, 'file'),
         onTap: _addPapers,
       ),
       if (_physio)

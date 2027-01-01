@@ -202,7 +202,11 @@ class _TimelineTile extends StatefulWidget {
     this.swipe,
     this.more,
     this.map,
+    this.growId,
   });
+
+  /// The card as a [GrowCard], for a screen that opens out of it.
+  final String? growId;
 
   /// Where a home visit is: the opened card shows the map behind its text.
   final VisitPlace? map;
@@ -257,7 +261,7 @@ class _TimelineTileState extends State<_TimelineTile> {
 
     // The card: its own rounded white box with a soft shadow, holding the
     // name, tags, status, chevron and the opened details.
-    final card = Material(
+    Widget face({bool map = true}) => Material(
       color: now ? c.accentWash : c.surface,
       child: InkWell(
         onTap: w.more == null
@@ -275,7 +279,7 @@ class _TimelineTileState extends State<_TimelineTile> {
         child: Stack(
           children: [
             // Behind the text, down to the buttons.
-            if (_open && w.map != null)
+            if (map && _open && w.map != null)
               Positioned.fill(
                 bottom: _mapFoot,
                 child: _TileMap(place: w.map!, fill: now ? c.accentWash : c.surface),
@@ -376,6 +380,16 @@ class _TimelineTileState extends State<_TimelineTile> {
         ),
       ),
     );
+
+    final card = switch (w.growId) {
+      final id? => GrowCard(
+        id: id,
+        face: (_) => face(),
+        // One live map at a time.
+        copy: (_) => face(map: false),
+      ),
+      null => face(),
+    };
 
     final cardRadius = BorderRadius.circular(MobileCard.radius);
     final row = IntrinsicHeight(

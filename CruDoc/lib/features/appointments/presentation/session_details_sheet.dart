@@ -208,28 +208,6 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
     }
   }
 
-  Future<void> _callPatient() async {
-    final phone = _patient?.phone.trim();
-    if (phone == null || phone.isEmpty) return;
-    try {
-      final uri = Uri(scheme: 'tel', path: phone);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri);
-      } else if (mounted) {
-        ScaffoldMessenger.of(context).showIsland(
-          const SnackBar(content: Text('Could not open the dialer')),
-        );
-      }
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showIsland(
-        const SnackBar(
-          content: Text('Unable to place the call. Please try again.'),
-        ),
-      );
-    }
-  }
-
   String get _destinationUrl {
     final link = _visit.mapsLink?.trim();
     if (link != null && link.isNotEmpty) {
@@ -278,7 +256,6 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
       }
     });
     final patient = _patient;
-    final isPaid = _visit.isPaid;
 
     return KeyboardInset(
       extra: CruSpace.s24,
@@ -316,84 +293,11 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: CruSpace.s12),
-              Wrap(
-                spacing: CruSpace.s8,
-                runSpacing: CruSpace.s8,
-                children: [
-                  if (patient != null)
-                    _InfoPill(
-                      icon: PhosphorIconsRegular.user,
-                      label: [
-                        if (patient.gender.isNotEmpty) patient.gender,
-                        if (patient.age != null) '${patient.age} yrs',
-                      ].join(', '),
-                    ),
-                  _InfoPill(
-                    icon: isPaid
-                        ? PhosphorIconsRegular.checkCircle
-                        : PhosphorIconsRegular.warningCircle,
-                    iconColor: isPaid ? c.green : c.amber,
-                    label: !isPaid
-                        ? 'Payment Pending'
-                        : _visit.amountCharged == 0 &&
-                              (_visit.packageId ?? '').isEmpty
-                        ? 'No charge'
-                        : 'Paid',
-                  ),
-                ],
-              ),
+              VisitPills(visit: _visit, patient: patient),
               const SizedBox(height: CruSpace.s20),
               VisitStageControl(visit: _visit),
               const SizedBox(height: CruSpace.s20),
-              // One card: when, how long, the phone, and the WhatsApp state.
-              Container(
-                decoration: BoxDecoration(
-                  color: c.inset,
-                  borderRadius: BorderRadius.circular(CruRadius.card),
-                ),
-                child: Column(
-                  children: [
-                    _DetailRow(
-                      icon: CruIcons.calendar,
-                      text: DateFormat(
-                        'EEEE, d MMM yyyy',
-                      ).format(_visit.scheduledStart),
-                    ),
-                    const _RowDivider(),
-                    _DetailRow(
-                      icon: CruIcons.clock,
-                      text:
-                          '${DateFormat('h:mm a').format(_visit.scheduledStart)} – '
-                          '${DateFormat('h:mm a').format(_visit.scheduledEnd)}'
-                          ' · ${_visit.durationMinutes} min',
-                    ),
-                    const _RowDivider(),
-                    _DetailRow(
-                      icon: CruIcons.phone,
-                      text: (patient?.phone.trim().isNotEmpty ?? false)
-                          ? patient!.phone.trim()
-                          : 'No phone number on file',
-                      muted: !(patient?.phone.trim().isNotEmpty ?? false),
-                      onTap: (patient?.phone.trim().isNotEmpty ?? false)
-                          ? _callPatient
-                          : null,
-                      trailing: (patient?.phone.trim().isNotEmpty ?? false)
-                          ? CruIcon(
-                              CruIcons.chevronRight,
-                              size: 16,
-                              strokeWidth: 2,
-                              color: c.label3,
-                            )
-                          : null,
-                    ),
-                    const _RowDivider(),
-                    _WhatsAppNotificationSection(
-                      visit: _visit,
-                      patient: patient,
-                    ),
-                  ],
-                ),
-              ),
+              VisitDetailsCard(visit: _visit, patient: patient),
 
               if (_isVisitation) ...[
                 const SizedBox(height: CruSpace.s20),
@@ -547,6 +451,292 @@ class _SessionDetailsSheetState extends ConsumerState<_SessionDetailsSheet> {
           ],
         ),
       ],
+    );
+  }
+}
+
+// ---------- Shared with the visit's session page ----------
+
+/// Who the patient is, and whether the visit is paid.
+class VisitPills extends StatelessWidget {
+  const VisitPills({super.key, required this.visit, required this.patient});
+
+  final Visit visit;
+  final Patient? patient;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final patient = this.patient;
+    final isPaid = visit.isPaid;
+    return Wrap(
+      spacing: CruSpace.s8,
+      runSpacing: CruSpace.s8,
+      children: [
+        if (patient != null) PatientPill(patient: patient),
+        _InfoPill(
+          icon: isPaid
+              ? PhosphorIconsRegular.checkCircle
+              : PhosphorIconsRegular.warningCircle,
+          iconColor: isPaid ? c.green : c.amber,
+          label: _paymentWord(visit),
+        ),
+      ],
+    );
+  }
+}
+
+bool _noCharge(Visit v) =>
+    v.isPaid && v.amountCharged == 0 && (v.packageId ?? '').isEmpty;
+
+String _paymentWord(Visit v) => !v.isPaid
+    ? 'Payment Pending'
+    : _noCharge(v)
+    ? 'No charge'
+    : 'Paid';
+
+/// Sex and age; nothing when neither is known.
+class PatientPill extends StatelessWidget {
+  const PatientPill({super.key, required this.patient});
+
+  final Patient patient;
+
+  String get label => [
+    if (patient.gender.isNotEmpty) patient.gender,
+    if (patient.age != null) '${patient.age} yrs',
+  ].join(', ');
+
+  @override
+  Widget build(BuildContext context) {
+    return label.isEmpty
+        ? const SizedBox.shrink()
+        : _InfoPill(icon: PhosphorIconsRegular.user, label: label);
+  }
+}
+
+/// Whether the visit is paid, as a rupee coin: amber with a clock while it is
+/// due, green with a tick once paid, hollow and struck through when nothing
+/// was charged. It sits on the bottom right corner of the sex and age pill; a
+/// tap on either says it in words.
+class VisitPaymentIcon extends StatelessWidget {
+  const VisitPaymentIcon({
+    super.key,
+    required this.visit,
+    required this.patient,
+  });
+
+  final Visit visit;
+  final Patient patient;
+
+  static const _coin = 20.0;
+  static const _badge = 11.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final free = _noCharge(visit);
+    final tone = visit.isPaid ? c.green : c.amber;
+    final pill = PatientPill(patient: patient);
+    final coin = SizedBox(
+      width: _coin + CruSpace.s4,
+      height: _coin + CruSpace.s4,
+      child: ExcludeSemantics(
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: CruSpace.s2,
+              child: Container(
+                width: _coin,
+                height: _coin,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  // Solid, so the pill's edge does not show through.
+                  color: free ? c.surface : tone,
+                  shape: CircleBorder(
+                    side: BorderSide(color: c.label, width: 1.5),
+                  ),
+                ),
+                child: Text(
+                  '₹',
+                  textScaler: TextScaler.noScaling,
+                  style: CruType.caption.w700.copyWith(height: 1).tint(c.label),
+                ),
+              ),
+            ),
+            if (free)
+              Positioned(
+                left: 0,
+                top: CruSpace.s2,
+                child: CustomPaint(
+                  size: const Size.square(_coin),
+                  painter: _PaymentMark(_Mark.strike, c.label),
+                ),
+              )
+            else
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  width: _badge,
+                  height: _badge,
+                  decoration: ShapeDecoration(
+                    color: c.label,
+                    shape: CircleBorder(
+                      side: BorderSide(
+                        color: c.surface,
+                        strokeAlign: BorderSide.strokeAlignOutside,
+                      ),
+                    ),
+                  ),
+                  child: CustomPaint(
+                    painter: _PaymentMark(
+                      visit.isPaid ? _Mark.tick : _Mark.clock,
+                      c.surface,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    return Tooltip(
+      message: _paymentWord(visit),
+      triggerMode: TooltipTriggerMode.tap,
+      child: pill.label.isEmpty
+          ? coin
+          // Over the pill's end padding only, never its words.
+          : Padding(
+              padding: const EdgeInsets.only(right: CruSpace.s12),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  pill,
+                  Positioned(
+                    right: -CruSpace.s12 - CruSpace.s2,
+                    bottom: -CruSpace.s6,
+                    child: coin,
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+enum _Mark { clock, tick, strike }
+
+/// Drawn, not set from the icon font: its lines are too thin this small.
+class _PaymentMark extends CustomPainter {
+  const _PaymentMark(this.mark, this.color);
+
+  final _Mark mark;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    Offset at(double x, double y) => Offset(size.width * x, size.height * y);
+    final points = switch (mark) {
+      _Mark.clock => [at(0.5, 0.22), at(0.5, 0.53), at(0.71, 0.66)],
+      _Mark.tick => [at(0.27, 0.52), at(0.44, 0.69), at(0.74, 0.34)],
+      _Mark.strike => [at(0.15, 0.85), at(0.85, 0.15)],
+    };
+    canvas.drawPath(
+      Path()..addPolygon(points, false),
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PaymentMark old) =>
+      mark != old.mark || color != old.color;
+}
+
+/// One card: when, how long, the phone, and the WhatsApp state.
+class VisitDetailsCard extends StatelessWidget {
+  const VisitDetailsCard({
+    super.key,
+    required this.visit,
+    required this.patient,
+  });
+
+  final Visit visit;
+  final Patient? patient;
+
+  Future<void> _callPatient(BuildContext context) async {
+    final phone = patient?.phone.trim();
+    if (phone == null || phone.isEmpty) return;
+    try {
+      final uri = Uri(scheme: 'tel', path: phone);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri);
+      } else if (context.mounted) {
+        ScaffoldMessenger.of(context).showIsland(
+          const SnackBar(content: Text('Could not open the dialer')),
+        );
+      }
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showIsland(
+        const SnackBar(
+          content: Text('Unable to place the call. Please try again.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    final patient = this.patient;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.inset,
+        borderRadius: BorderRadius.circular(CruRadius.card),
+      ),
+      child: Column(
+        children: [
+          _DetailRow(
+            icon: CruIcons.calendar,
+            text: DateFormat('EEEE, d MMM yyyy').format(visit.scheduledStart),
+          ),
+          const _RowDivider(),
+          _DetailRow(
+            icon: CruIcons.clock,
+            text:
+                '${DateFormat('h:mm a').format(visit.scheduledStart)} – '
+                '${DateFormat('h:mm a').format(visit.scheduledEnd)}'
+                ' · ${visit.durationMinutes} min',
+          ),
+          const _RowDivider(),
+          _DetailRow(
+            icon: CruIcons.phone,
+            text: (patient?.phone.trim().isNotEmpty ?? false)
+                ? patient!.phone.trim()
+                : 'No phone number on file',
+            muted: !(patient?.phone.trim().isNotEmpty ?? false),
+            onTap: (patient?.phone.trim().isNotEmpty ?? false)
+                ? () => _callPatient(context)
+                : null,
+            trailing: (patient?.phone.trim().isNotEmpty ?? false)
+                ? CruIcon(
+                    CruIcons.chevronRight,
+                    size: 16,
+                    strokeWidth: 2,
+                    color: c.label3,
+                  )
+                : null,
+          ),
+          const _RowDivider(),
+          _WhatsAppNotificationSection(visit: visit, patient: patient),
+        ],
+      ),
     );
   }
 }

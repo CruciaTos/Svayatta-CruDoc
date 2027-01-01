@@ -316,6 +316,51 @@ class _ApptRow extends ConsumerWidget {
     return null;
   }
 
+  String get _card => 'schedule:${item.id}';
+
+  /// The card grows into the visit's session: the consultation itself while
+  /// they are with the doctor, else the same page to read or change. Someone
+  /// who may not write clinical records gets the visit's details.
+  void _openSession(BuildContext context, WidgetRef ref) {
+    // Seen together: the one who leads.
+    final it = item.isGroup ? item.members.first : item;
+    final patient = it.patient;
+    if (patient == null || !canOpenConsult(ref, patient)) {
+      ApptActions.openVisit(context, item);
+      return;
+    }
+    final entry = today && it.status == ApptStatus.inConsultation
+        ? _entry(ref)
+        : null;
+    if (entry != null) {
+      openConsult(
+        context,
+        entryId: entry.id,
+        name: it.name,
+        patient: patient,
+        reason: it.reason,
+        token: it.tokenNumber,
+        homeVisit: it.isHomeVisit ? it.visit : null,
+        from: [_card],
+      );
+      return;
+    }
+    openVisitSession(
+      context,
+      visit: it.visit,
+      name: it.name,
+      patient: patient,
+      reason: it.reason,
+      over:
+          it.status == ApptStatus.done ||
+          it.status == ApptStatus.missed ||
+          ApptsBuilder.dateOnly(
+            it.start,
+          ).isBefore(ApptsBuilder.dateOnly(ref.read(apptsNowProvider))),
+      card: _card,
+    );
+  }
+
   /// The next step for this row, if a swipe can take it.
   MobileSwipeAction? _swipe(BuildContext context, WidgetRef ref) {
     if (!today) return null;
@@ -497,8 +542,9 @@ class _ApptRow extends ConsumerWidget {
       map: item.isHomeVisit ? visitPlaceOf(item.visit) : null,
       more: _ApptMore(
         item: item,
-        onOpen: () => ApptActions.openVisit(context, item),
+        onOpen: () => _openSession(context, ref),
       ),
+      growId: _card,
       // Only a first visit is tagged; everyone else carries nothing.
       badge: item.isNewPatient ? const _NewPatientTag() : null,
       detail: [

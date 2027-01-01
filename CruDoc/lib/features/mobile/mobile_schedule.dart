@@ -20,9 +20,11 @@ import 'package:doctor_management_app/features/appointments/presentation/home_vi
 import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
 import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
+import 'package:doctor_management_app/features/consult/presentation/consult_screen.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
+import 'package:doctor_management_app/features/mobile/grow_card.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_schedule_backdrop.dart';

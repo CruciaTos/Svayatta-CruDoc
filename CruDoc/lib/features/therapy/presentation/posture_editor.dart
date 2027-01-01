@@ -33,12 +33,16 @@ class PostureEditor extends StatefulWidget {
     super.key,
     required this.path,
     required this.view,
+    required this.detector,
     this.saved,
   });
 
   final String path;
   final PostureView view;
   final PostureReading? saved;
+
+  /// Null where there is none. The caller closes it.
+  final PostureDetector? detector;
 
   @override
   State<PostureEditor> createState() => _PostureEditorState();
@@ -83,25 +87,19 @@ class _PostureEditorState extends State<PostureEditor> {
     }
 
     PostureReading? found;
-    final detector = createPostureDetector();
+    final detector = widget.detector;
     if (detector != null) {
       try {
         found = await detector.read(widget.path, widget.view, width, height);
       } catch (e) {
         debugPrint('posture detection failed: $e');
       }
-      // Closing must not keep the physio from the points.
-      unawaited(
-        detector.close().catchError(
-          (Object e) => debugPrint('posture detector close failed: $e'),
-        ),
-      );
     }
     if (!mounted) return;
     setState(() {
       _reading = found ?? PostureReading.blank(widget.view, width, height);
       _message = found != null
-          ? null
+          ? 'Check that each point is in its place, then save.'
           : detector == null
           ? 'Drag each point to its place on the body.'
           : 'No one was found on this photo. Drag the points into place, or '
@@ -171,18 +169,33 @@ class _PostureEditorState extends State<PostureEditor> {
             ),
           )
         : r == null
-        ? Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: CruSpace.s12),
-                Text(
-                  'Finding the points…',
-                  style: CruType.body.tint(c.label2),
+        ? Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.file(
+                File(widget.path),
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const SizedBox(),
+              ),
+              Center(
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: c.surface,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CruSpace.s16,
+                      vertical: CruSpace.s8,
+                    ),
+                    child: Text(
+                      'Finding the points…',
+                      style: CruType.body.tint(c.label),
+                    ),
+                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
           )
         : _photo(r);
 

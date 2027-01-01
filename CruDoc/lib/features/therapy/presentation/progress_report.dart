@@ -19,6 +19,7 @@ import 'package:doctor_management_app/features/therapy/domain/modality_models.da
 import 'package:doctor_management_app/features/therapy/domain/outcome_score_models.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_assess_models.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
+import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 
 /// Builds the progress report from what is saved for [patient] and shares it
 /// (share sheet on phones, save/share on PC).
@@ -32,6 +33,7 @@ Future<void> shareProgressReport(
   );
   final progress = progressEntries(await load(RecKind.physioProgress));
   final rom = romAssessments(await load(RecKind.physioRom));
+  final photos = await load(RecKind.physioPhotoSet);
   final programs = [
     for (final r in await load(RecKind.physioHep)) HepProgram.fromRecord(r),
   ]..sort((a, b) => b.date.compareTo(a.date));
@@ -50,6 +52,7 @@ Future<void> shareProgressReport(
     patient: patient,
     progress: progress,
     rom: rom,
+    photos: photos,
     program: programs.firstOrNull,
     package: packages.firstOrNull,
     goals: goals,
@@ -120,6 +123,7 @@ Future<Uint8List> buildProgressReportPdf({
   required List<RomAssessment> rom,
   required HepProgram? program,
   required SessionPackage? package,
+  List<DentalRecord> photos = const [],
   List<PhysioGoal> goals = const [],
   List<ModalityApplication> modalities = const [],
   List<List<ScaleResult>> scaleTrends = const [],
@@ -264,6 +268,34 @@ Future<Uint8List> buildProgressReportPdf({
         ),
       )
       ..add(table(['Movement', 'First', 'Latest', 'Change'], rows));
+  }
+
+  // Posture photos: what was measured, and what moved since the first ones.
+  final posture = latestPosture(photos);
+  if (posture.isNotEmpty) {
+    final notes = postureNotes(posture.values);
+    final changes = postureChanges(firstPosture(photos), posture);
+    body.add(heading('Posture photos'));
+    for (final line in notes.isEmpty ? const ['Nothing stands out.'] : notes) {
+      body.add(pw.Text(line, style: small));
+    }
+    if (changes.isNotEmpty) {
+      body
+        ..add(pw.SizedBox(height: 6))
+        ..add(pw.Text('Since the first photos', style: bold));
+      for (final line in changes) {
+        body.add(pw.Text(line, style: small));
+      }
+    }
+    body
+      ..add(pw.SizedBox(height: 4))
+      ..add(
+        pw.Text(
+          'A photo shows how someone stood at that moment. It is a guide, '
+          'not a diagnosis.',
+          style: const pw.TextStyle(fontSize: 8),
+        ),
+      );
   }
 
   // Current home program.

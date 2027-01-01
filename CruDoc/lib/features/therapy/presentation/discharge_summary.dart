@@ -65,6 +65,7 @@ Future<bool> shareDischargeSummary(
   );
   final progress = progressEntries(await load(RecKind.physioProgress));
   final rom = romAssessments(await load(RecKind.physioRom));
+  final photos = await load(RecKind.physioPhotoSet);
   final programs = [
     for (final r in await load(RecKind.physioHep)) HepProgram.fromRecord(r),
   ]..sort((a, b) => b.date.compareTo(a.date));
@@ -92,6 +93,7 @@ Future<bool> shareDischargeSummary(
     patient: patient,
     progress: progress,
     rom: rom,
+    photos: photos,
     program: programs.firstOrNull,
     package: packages.firstOrNull,
     goals: goals,

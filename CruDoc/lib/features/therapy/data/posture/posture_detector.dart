@@ -3,14 +3,22 @@
 library;
 
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
+import 'package:doctor_management_app/features/therapy/data/posture/page_posture_detector.dart';
 import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 
 abstract interface class PostureDetector {
+  /// Gets ready ahead of the first photo, where that takes time.
+  void warmUp();
+
   /// The points of the person on the photo at [path], which is
   /// [width]×[height] the right way up. Null when nobody was found.
   Future<PostureReading?> read(
@@ -23,11 +31,12 @@ abstract interface class PostureDetector {
   Future<void> close();
 }
 
-/// The detector for this device, or null where there is none (Windows): the
-/// physio then places the points by hand. The caller closes it.
+/// The detector for this device, or null where there is none: the physio then
+/// places the points by hand. The caller closes it.
 PostureDetector? createPostureDetector() {
   if (kIsWeb) return null;
   if (Platform.isAndroid || Platform.isIOS) return MlKitPostureDetector();
+  if (Platform.isWindows) return PagePostureDetector();
   return null;
 }
 
@@ -40,6 +49,9 @@ class MlKitPostureDetector implements PostureDetector {
   );
 
   @override
+  void warmUp() {}
+
+  @override
   Future<PostureReading?> read(
     String path,
     PostureView view,
@@ -47,19 +59,10 @@ class MlKitPostureDetector implements PostureDetector {
     double height,
   ) async {
     try {
-      final poses = await _detector
-          .processImage(InputImage.fromFilePath(path))
-          .timeout(const Duration(seconds: 30));
-      if (poses.isEmpty) return null;
+      final plain = await _find(path, 1);
+      if (plain == null) return null;
       return postureFromMarks(
-        {
-          for (final e in poses.first.landmarks.entries)
-            e.key.name: (
-              x: e.value.x,
-              y: e.value.y,
-              sure: e.value.likelihood >= 0.6,
-            ),
-        },
+        await _steadied(plain, path, width, height),
         view,
         width,
         height,
@@ -72,15 +75,136 @@ class MlKitPostureDetector implements PostureDetector {
     }
   }
 
+  Future<Map<String, PostureMark>?> _find(String path, double scale) async {
+    final poses = await _detector
+        .processImage(InputImage.fromFilePath(path))
+        .timeout(const Duration(seconds: 30));
+    if (poses.isEmpty) return null;
+    return {
+      for (final e in poses.first.landmarks.entries)
+        e.key.name: (
+          x: e.value.x / scale,
+          y: e.value.y / scale,
+          sure: e.value.likelihood >= 0.6,
+        ),
+    };
+  }
+
+  /// [plain] with a second look at the photo, mirrored. Without one, [plain]
+  /// as it is.
+  Future<Map<String, PostureMark>> _steadied(
+    Map<String, PostureMark> plain,
+    String path,
+    double width,
+    double height,
+  ) async {
+    File? copy;
+    try {
+      final scale = math.min(1.0, 1600 / math.max(width, height));
+      copy = File(
+        p.join(
+          (await getTemporaryDirectory()).path,
+          'posture_${DateTime.now().microsecondsSinceEpoch}.png',
+        ),
+      );
+      await copy.writeAsBytes(
+        await _mirrored(
+          path,
+          (width * scale).round(),
+          (height * scale).round(),
+        ),
+      );
+      return steadyMarks(plain, await _find(copy.path, scale), width, height);
+    } catch (e) {
+      debugPrint('[Posture] no second look: $e');
+      return plain;
+    } finally {
+      try {
+        await copy?.delete();
+      } on FileSystemException {
+        // It was never written.
+      }
+    }
+  }
+
+  static Future<Uint8List> _mirrored(String path, int width, int height) async {
+    final codec = await ui.instantiateImageCodec(
+      await File(path).readAsBytes(),
+      targetWidth: width,
+      targetHeight: height,
+    );
+    final image = (await codec.getNextFrame()).image;
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..translate(width.toDouble(), 0)
+      ..scale(-1, 1)
+      ..drawImage(image, ui.Offset.zero, ui.Paint());
+    final picture = recorder.endRecording();
+    final flipped = await picture.toImage(width, height);
+    final bytes = await flipped.toByteData(format: ui.ImageByteFormat.png);
+    flipped.dispose();
+    picture.dispose();
+    image.dispose();
+    codec.dispose();
+    return bytes!.buffer.asUint8List();
+  }
+
   @override
   Future<void> close() => _detector.close();
 }
 
 typedef PostureMark = ({double x, double y, bool sure});
 
-/// Turns ML Kit's [marks] (by landmark name, in pixels) into the points this
-/// app measures.
-@visibleForTesting
+/// What was found on a photo ([plain]) and on the same photo mirrored
+/// ([mirror]), put together, in pixels of the photo as it is.
+///
+/// A detector leans a little to one side: on a test photo of someone standing
+/// it put one hip 2 degrees too high, and the limit is 3. The mirrored photo
+/// leans the other way, so the middle of the two is level. Where the two
+/// do not agree, or nobody was found the second time, the point is a guess.
+Map<String, PostureMark> steadyMarks(
+  Map<String, PostureMark> plain,
+  Map<String, PostureMark>? mirror,
+  double width,
+  double height,
+) {
+  if (mirror == null) {
+    return {
+      for (final e in plain.entries)
+        e.key: (x: e.value.x, y: e.value.y, sure: false),
+    };
+  }
+  // In a mirror the left ear is the right one.
+  String other(String name) => name.startsWith('left')
+      ? 'right${name.substring(4)}'
+      : name.startsWith('right')
+      ? 'left${name.substring(5)}'
+      : name;
+  final xs = plain.values.map((m) => m.x), ys = plain.values.map((m) => m.y);
+  final wide = xs.isEmpty ? 0.0 : xs.reduce(math.max) - xs.reduce(math.min);
+  final tall = ys.isEmpty ? 0.0 : ys.reduce(math.max) - ys.reduce(math.min);
+  // About 9 cm on a grown person. Clear photos stay well under it.
+  final apart = 0.05 * math.sqrt(wide * wide + tall * tall);
+  return {
+    for (final MapEntry(key: name, value: a) in plain.entries)
+      name: switch (mirror[other(name)]) {
+        final b?
+            when math.sqrt(
+                  math.pow(width - b.x - a.x, 2) + math.pow(b.y - a.y, 2),
+                ) <=
+                apart =>
+          (
+            x: (a.x + width - b.x) / 2,
+            y: (a.y + b.y) / 2,
+            sure: a.sure && b.sure,
+          ),
+        _ => (x: a.x, y: a.y, sure: false),
+      },
+  };
+}
+
+/// Turns a detector's [marks] (by ML Kit's landmark names, in pixels) into
+/// the points this app measures.
 PostureReading postureFromMarks(
   Map<String, PostureMark> marks,
   PostureView view,

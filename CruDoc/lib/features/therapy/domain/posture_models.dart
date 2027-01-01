@@ -612,11 +612,20 @@ Map<String, dynamic> withPosture(
 }
 
 /// The newest reading of each view in [sets].
-Map<PostureView, PostureReading> latestPosture(Iterable<DentalRecord> sets) {
-  final newest = [...sets]
-    ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+Map<PostureView, PostureReading> latestPosture(Iterable<DentalRecord> sets) =>
+    _firstOfEach(
+      [...sets]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt)),
+    );
+
+/// The oldest reading of each view in [sets].
+Map<PostureView, PostureReading> firstPosture(Iterable<DentalRecord> sets) =>
+    _firstOfEach(
+      [...sets]..sort((a, b) => a.recordedAt.compareTo(b.recordedAt)),
+    );
+
+Map<PostureView, PostureReading> _firstOfEach(Iterable<DentalRecord> sets) {
   final out = <PostureView, PostureReading>{};
-  for (final s in newest) {
+  for (final s in sets) {
     for (final r in postureReadings(s)) {
       out.putIfAbsent(r.view, () => r);
     }

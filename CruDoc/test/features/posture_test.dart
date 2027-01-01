@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
@@ -6,6 +8,7 @@ import 'package:doctor_management_app/features/therapy/data/first_assessment.dar
 import 'package:doctor_management_app/features/therapy/data/health_check.dart';
 import 'package:doctor_management_app/features/therapy/data/opinion.dart';
 import 'package:doctor_management_app/features/therapy/data/opinion_summary.dart';
+import 'package:doctor_management_app/features/therapy/data/posture/page_posture_detector.dart';
 import 'package:doctor_management_app/features/therapy/data/posture/posture_detector.dart';
 import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 
@@ -269,6 +272,108 @@ void main() {
       expect(r.points[PosturePart.kneeL]!.sure, isFalse);
       expect(r.points[PosturePart.ankleL]!.sure, isFalse);
     });
+  });
+
+  group('a second look, mirrored', () {
+    PostureMark m(double x, double y, {bool sure = true}) =>
+        (x: x, y: y, sure: sure);
+    // Head to ankle, so 5% of it is about 80 pixels.
+    final plain = {
+      'nose': m(500, 200),
+      'leftHip': m(600, 1000),
+      'rightHip': m(400, 1010),
+      'leftAnkle': m(560, 1800),
+    };
+
+    test('a lean to one side is taken out', () {
+      // Level hips, seen 10 pixels lower on the left of the photo each time.
+      final r = steadyMarks(
+        plain,
+        {
+          'nose': m(500, 200),
+          'rightHip': m(400, 1010),
+          'leftHip': m(600, 1000),
+          'rightAnkle': m(440, 1800),
+        },
+        1000,
+        2000,
+      );
+      expect(r['leftHip'], m(600, 1005));
+      expect(r['rightHip'], m(400, 1005));
+      expect(r.values.every((p) => p.sure), isTrue);
+    });
+
+    test('a point the two looks do not agree on is a guess', () {
+      final r = steadyMarks(
+        plain,
+        {
+          'nose': m(500, 200),
+          'rightHip': m(400, 1000),
+          'leftHip': m(600, 1010),
+          'rightAnkle': m(700, 1800),
+        },
+        1000,
+        2000,
+      );
+      expect(r['leftAnkle'], m(560, 1800, sure: false));
+      expect(r['leftHip']!.sure, isTrue);
+    });
+
+    test('nobody found the second time leaves guesses', () {
+      final r = steadyMarks(plain, null, 1000, 2000);
+      expect(r['leftHip'], m(600, 1000, sure: false));
+      expect(r.values.any((p) => p.sure), isFalse);
+    });
+
+    test('reads what the page answers', () {
+      String look(double lx, double rx) => jsonEncode([
+        for (var i = 0; i < 33; i++)
+          switch (i) {
+            11 => [lx, 0.25, 0.99],
+            12 => [rx, 0.26, 0.4],
+            28 => [0.5, 0.9, 0.99],
+            _ => [0.5, 0.5, 0.99],
+          },
+      ]);
+      final r = marksFromPage(
+        '{"plain":${look(0.6, 0.4)},"mirror":${look(0.6, 0.4)}}',
+        1000,
+        2000,
+      )!;
+      expect(r['leftShoulder']!.x, closeTo(600, 0.01));
+      expect(r['leftShoulder']!.y, closeTo(510, 0.01));
+      // Hidden on one look is hidden.
+      expect(r['leftShoulder']!.sure, isFalse);
+      expect(r['nose']!.sure, isTrue);
+      expect(marksFromPage('{"plain":null,"mirror":null}', 1, 1), isNull);
+      expect(() => marksFromPage('{"error":"x"}', 1, 1), throwsStateError);
+    });
+  });
+
+  test('the report compares the first photos with the latest', () {
+    DentalRecord set(DateTime at, double ear) {
+      final r = _reading(PostureView.rightSide, {
+        PosturePart.c7: (400, 400),
+        PosturePart.ear: (ear, 300),
+      });
+      return DentalRecord.create(
+        'p',
+        RecKind.physioPhotoSet,
+        withPosture({}, r.view.slot.name, r),
+        at: at,
+      );
+    }
+
+    final sets = [
+      set(DateTime(2026, 12, 20), 480),
+      set(DateTime(2026, 11), 520),
+      set(DateTime(2026, 12), 500),
+    ];
+    expect(
+      postureChanges(firstPosture(sets), latestPosture(sets)).single,
+      'Right side. Head forward angle: head carried forward (40°), '
+      'now head over the shoulders (51°)',
+    );
   });
 
   group('opinion', () {

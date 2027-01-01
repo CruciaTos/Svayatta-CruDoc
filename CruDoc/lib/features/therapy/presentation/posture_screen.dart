@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -11,6 +12,7 @@ import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/therapy/data/posture/posture_detector.dart';
 import 'package:doctor_management_app/features/therapy/data/posture/posture_store.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_photos_models.dart';
 import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
@@ -44,6 +46,24 @@ class PostureScreen extends ConsumerStatefulWidget {
 class _PostureScreenState extends ConsumerState<PostureScreen> {
   String? _setId;
   bool _busy = false;
+
+  final _detector = createPostureDetector();
+
+  @override
+  void initState() {
+    super.initState();
+    _detector?.warmUp();
+  }
+
+  @override
+  void dispose() {
+    unawaited(
+      _detector?.close().catchError(
+        (Object e) => debugPrint('posture detector close failed: $e'),
+      ),
+    );
+    super.dispose();
+  }
 
   /// The path of a new photo, from the camera or from the device.
   Future<String?> _pick() async {
@@ -113,6 +133,7 @@ class _PostureScreenState extends ConsumerState<PostureScreen> {
           child: PostureEditor(
             path: path,
             view: view,
+            detector: _detector,
             saved: postureReadings(
               set.record,
             ).where((r) => r.view == view).firstOrNull,

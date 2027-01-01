@@ -166,6 +166,11 @@ flutter:
     # How to stand for a posture photo, rendered from the physio 3D body
     # (Z-Anatomy, CC BY-SA 4.0, see LICENSE.txt in the folder).
     - assets/images/posture/
+    # Finds the body points on a posture photo on Windows, where there is no
+    # ML Kit (Google MediaPipe, Apache 2.0, see LICENSE.txt in the folder).
+    - path: assets/pose_finder/
+      platforms:
+        - windows
     # Sarvam AI's mark (black for light, white for dark), the button that
     # reads a visit's pictures with Sarvam.
     - assets/images/sarvam/

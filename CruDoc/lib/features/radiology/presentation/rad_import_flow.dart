@@ -12,6 +12,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/devices/device_folders.dart';
+import 'package:doctor_management_app/features/devices/presentation/devices_dialog.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_store.dart';
@@ -32,6 +34,9 @@ Future<int> runRadImport(
   BuildContext context,
   WidgetRef ref, {
   List<String>? paths,
+
+  /// Used when the scan carries no patient name.
+  String? suggestedName,
 }) async {
   var picked = paths;
   if (picked == null) {
@@ -72,6 +77,7 @@ Future<int> runRadImport(
       context: context,
       builder: (_) => RadStudyFormDialog(
         group: scan.groups[i],
+        suggestedName: suggestedName,
         stepLabel: scan.groups.length > 1
             ? 'Study ${i + 1} of ${scan.groups.length}'
             : null,
@@ -151,6 +157,16 @@ class _SourceDialog extends StatelessWidget {
                   'Every scan inside, sub-folders included (DICOMDIR discs work)',
               onTap: () => _folder(context),
             ),
+            if (devicesSupported)
+              _SourceTile(
+                icon: RadIcons.folder,
+                title: 'From a scanner folder',
+                body: 'New files from your mouth scanner or X-ray program',
+                onTap: () {
+                  Navigator.of(context).pop();
+                  showDevicesDialog(context);
+                },
+              ),
             _SourceTile(
               icon: RadIcons.server,
               title: 'From a PACS',
@@ -288,11 +304,13 @@ class RadStudyFormDialog extends ConsumerStatefulWidget {
     this.group,
     this.existing,
     this.stepLabel,
+    this.suggestedName,
   }) : assert(group != null || existing != null);
 
   final RadImportGroup? group;
   final RadStudy? existing;
   final String? stepLabel;
+  final String? suggestedName;
 
   @override
   ConsumerState<RadStudyFormDialog> createState() => _RadStudyFormDialogState();
@@ -327,7 +345,12 @@ class _RadStudyFormDialogState extends ConsumerState<RadStudyFormDialog> {
     super.initState();
     final g = widget.group;
     final e = widget.existing;
-    _name = TextEditingController(text: e?.patientName ?? g?.patientName ?? '');
+    final scanned = g?.patientName ?? '';
+    _name = TextEditingController(
+      text:
+          e?.patientName ??
+          (scanned.isEmpty ? widget.suggestedName ?? '' : scanned),
+    );
     _question = TextEditingController(text: e?.clinicalQuestion ?? '');
     _description = TextEditingController(
       text: e?.description ?? g?.description ?? '',
@@ -396,7 +419,9 @@ class _RadStudyFormDialogState extends ConsumerState<RadStudyFormDialog> {
   }
 
   static String _norm(String s) =>
-      s.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+      // Letters of any script: dropping them would match one name in Hindi
+      // with every other.
+      s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{M}]', unicode: true), '');
 
   /// Clinic patients whose name (either order) matches the scan's name,
   /// date of birth breaking ties.

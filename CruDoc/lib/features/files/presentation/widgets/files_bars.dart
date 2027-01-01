@@ -25,6 +25,7 @@ class FilesHeader extends StatelessWidget {
     required this.view,
     required this.onNewFolder,
     required this.onAddFiles,
+    this.onScan,
     this.onTransfers,
     this.waitingTransfers = 0,
   });
@@ -35,6 +36,9 @@ class FilesHeader extends StatelessWidget {
   /// Null for people who may only look (no clinical edit): no buttons.
   final VoidCallback? onNewFolder;
   final VoidCallback? onAddFiles;
+
+  /// Takes pictures from a scanner on this PC; null where there is none.
+  final VoidCallback? onScan;
 
   /// Opens received and sent files. Null with no colleagues (solo doctor).
   final VoidCallback? onTransfers;
@@ -156,6 +160,15 @@ class FilesHeader extends StatelessWidget {
           SizedBox(width: onTransfers != null ? CruSpace.s10 : CruSpace.s24),
           newFolder,
           const SizedBox(width: CruSpace.s10),
+          if (onScan != null) ...[
+            CruButton(
+              label: 'Scan',
+              kind: CruButtonKind.secondary,
+              icon: CruIcons.scan,
+              onPressed: onScan,
+            ),
+            const SizedBox(width: CruSpace.s10),
+          ],
           addFiles,
         ],
       ],

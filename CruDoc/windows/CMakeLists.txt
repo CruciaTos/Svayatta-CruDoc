@@ -61,6 +61,32 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# The sensor helper (sensor_helper/main.cpp), for X-ray sensors and scanners.
+# Built for 32-bit and 64-bit drivers; each loads only in its own kind.
+include(ExternalProject)
+foreach(SENSOR_BITS 32 64)
+  if(SENSOR_BITS EQUAL 32)
+    set(SENSOR_PLATFORM Win32)
+  else()
+    set(SENSOR_PLATFORM x64)
+  endif()
+  set(SENSOR_DIR "${CMAKE_BINARY_DIR}/sensor${SENSOR_BITS}")
+  ExternalProject_Add(crudoc_sensor${SENSOR_BITS}
+    PREFIX "${SENSOR_DIR}"
+    SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/sensor_helper"
+    BINARY_DIR "${SENSOR_DIR}/b"
+    CMAKE_GENERATOR "${CMAKE_GENERATOR}"
+    CMAKE_GENERATOR_PLATFORM ${SENSOR_PLATFORM}
+    CMAKE_GENERATOR_INSTANCE "${CMAKE_GENERATOR_INSTANCE}"
+    BUILD_COMMAND "${CMAKE_COMMAND}" --build . --config Release
+    INSTALL_COMMAND ""
+    BUILD_ALWAYS ON
+  )
+  list(APPEND SENSOR_HELPERS
+    "${SENSOR_DIR}/b/Release/crudoc_sensor${SENSOR_BITS}.exe")
+endforeach()
+
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
@@ -87,6 +113,9 @@ set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime)
+
+install(PROGRAMS ${SENSOR_HELPERS} DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"

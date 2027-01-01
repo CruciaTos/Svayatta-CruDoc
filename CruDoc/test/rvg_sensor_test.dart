@@ -3,43 +3,57 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:doctor_management_app/features/devices/twain_helper.dart';
 import 'package:doctor_management_app/features/radiology/services/rvg_sensor_service.dart';
 
 void main() {
   group('RvgSensorService', () {
-    test('lists devices correctly from bridge response', () async {
-      final mockClient = MockClient((request) async {
-        if (request.url.path == '/health') {
-          return http.Response(jsonEncode({'ok': true}), 200);
-        }
-        if (request.url.path == '/devices') {
-          return http.Response(
+    // Installed drivers come from TwainHelper (twain_helper_test.dart); the
+    // bridge is only the simulator, whatever it claims.
+    test('a device the bridge names is never offered as a real one', () async {
+      final service = RvgSensorService(
+        httpClient: MockClient(
+          (_) async => http.Response(
             jsonEncode({
-              'devices': [
-                'Vatech EzSensor Classic',
-                'Virtual Dental RVG Simulator',
-              ],
+              'devices': ['Vatech EzSensor Classic'],
             }),
             200,
-          );
-        }
-        return http.Response('Not found', 404);
-      });
-
-      final service = RvgSensorService(
-        baseUrl: 'http://127.0.0.1:8766',
-        httpClient: mockClient,
+          ),
+        ),
+        twain: TwainHelper(folder: 'nowhere'),
       );
 
       final devices = await service.listDevices();
-      expect(devices.length, 2);
-      expect(devices[0].name, 'Vatech EzSensor Classic');
-      expect(devices[0].isSimulator, false);
-      expect(devices[1].name, 'Virtual Dental RVG Simulator');
-      expect(devices[1].isSimulator, true);
+      expect(devices.single.isSimulator, true);
     });
 
-    test('arms sensor and posts tooth metadata', () async {
+    test('a real sensor never gets a drawn picture', () async {
+      var calls = 0;
+      final service = RvgSensorService(
+        httpClient: MockClient((_) async {
+          calls++;
+          return http.Response('{}', 200);
+        }),
+        twain: TwainHelper(folder: 'nowhere'),
+      );
+      const device = RvgDevice(
+        name: 'Vatech EzSensor Classic',
+        source: TwainSource(name: 'Vatech EzSensor Classic'),
+      );
+      final last = service.statusStream.firstWhere(
+        (s) => s.state == RvgState.error,
+      );
+
+      expect(await service.armSensor(device: device, toothNumber: 36), false);
+      expect((await last).hasImage, false);
+      expect(
+        await service.fetchLatestImage(toothNumber: 36, device: device),
+        isNull,
+      );
+      expect(calls, 0);
+    });
+
+    test('arms the simulator and posts tooth metadata', () async {
       var armPosted = false;
       final mockClient = MockClient((request) async {
         if (request.url.path == '/health') {
@@ -49,7 +63,7 @@ void main() {
           armPosted = true;
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           expect(body['tooth'], 36);
-          expect(body['device'], 'Vatech EzSensor Classic');
+          expect(body['device'], RvgSensorService.simulator.name);
           return http.Response(
             jsonEncode({'ok': true, 'status': 'arming'}),
             200,
@@ -76,7 +90,7 @@ void main() {
       );
 
       final success = await service.armSensor(
-        deviceName: 'Vatech EzSensor Classic',
+        device: RvgSensorService.simulator,
         toothNumber: 36,
         patientName: 'Test Patient',
       );
@@ -97,7 +111,7 @@ void main() {
 
       final result = await service.fetchLatestImage(
         toothNumber: 36,
-        deviceName: 'Fallback Dental Sensor',
+        device: RvgSensorService.simulator,
       );
 
       expect(result, isNotNull);

@@ -12,6 +12,7 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/features/files/data/files_providers.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/features/files/data/colleague_send.dart';
+import 'package:doctor_management_app/features/devices/twain_helper.dart';
 import 'package:doctor_management_app/features/files/data/file_models.dart';
 import 'package:doctor_management_app/features/files/data/files_repository.dart';
 import 'package:doctor_management_app/features/files/domain/files_models.dart';
@@ -314,6 +315,12 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
     folderId: _targetFolder,
   );
 
+  void _scan() => FilesActions.scanFromDevice(
+    context,
+    patientId: ref.read(filesControllerProvider).patientId,
+    folderId: _targetFolder,
+  );
+
   void _newFolder() => FilesActions.newFolder(context, parentId: _targetFolder);
 
   void _onDropped(List<String> paths) {
@@ -414,6 +421,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
         view: view,
         onNewFolder: canEdit ? _newFolder : null,
         onAddFiles: canEdit ? _addFiles : null,
+        onScan: canEdit && TwainHelper.instance.available ? _scan : null,
         onTransfers: () => showTransfersSheet(context),
         waitingTransfers: ref.watch(waitingTransfersProvider),
       ),
@@ -717,6 +725,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
       );
       return _EmptyFiles(
         onAdd: canEdit ? _addFiles : null,
+        onScan: canEdit && TwainHelper.instance.available ? _scan : null,
         onNewFolder: canEdit && cruIsPhone(context) ? _newFolder : null,
       );
     }
@@ -931,10 +940,13 @@ class _NoMatches extends StatelessWidget {
 }
 
 class _EmptyFiles extends StatelessWidget {
-  const _EmptyFiles({required this.onAdd, this.onNewFolder});
+  const _EmptyFiles({required this.onAdd, this.onScan, this.onNewFolder});
 
   /// Null for people who may only look.
   final VoidCallback? onAdd;
+
+  /// Beside Add files on a PC with a scanner.
+  final VoidCallback? onScan;
 
   /// New folder under Add files (phones only).
   final VoidCallback? onNewFolder;
@@ -982,11 +994,24 @@ class _EmptyFiles extends StatelessWidget {
           Text(text, style: CruType.text.tint(c.label2)),
           if (onAdd != null) ...[
             const SizedBox(height: CruSpace.s16),
-            CruButton(
-              label: 'Add files',
-              kind: CruButtonKind.inset,
-              icon: FileIcons.upload,
-              onPressed: onAdd,
+            Wrap(
+              spacing: CruSpace.s8,
+              runSpacing: CruSpace.s8,
+              children: [
+                CruButton(
+                  label: 'Add files',
+                  kind: CruButtonKind.inset,
+                  icon: FileIcons.upload,
+                  onPressed: onAdd,
+                ),
+                if (onScan != null)
+                  CruButton(
+                    label: 'Scan',
+                    kind: CruButtonKind.inset,
+                    icon: CruIcons.scan,
+                    onPressed: onScan,
+                  ),
+              ],
             ),
           ],
         ],

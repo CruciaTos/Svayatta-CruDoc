@@ -900,4 +900,27 @@ extension _RadViewerActions on _RadViewerScreenState {
     _flushPrefs();
     if (mounted) Navigator.of(context).maybePop();
   }
+
+  Widget _moveToScreen(RadStudy s, RadPane shown) {
+    final studyId = s.id;
+    final imageId = shown.studyId == s.id && shown.imageId.isNotEmpty
+        ? shown.imageId
+        : null;
+    return MoveToScreenButton(
+      id: 'xray:$studyId',
+      title: 'X-ray: ${s.patientName}',
+      size: CruSize.control,
+      page: (_) => RadViewerScreen(studyId: studyId, initialImageId: imageId),
+      leave: () async {
+        await _flush();
+        await _saving;
+        // Not saved yet: stay, so nothing is lost (the viewer says so).
+        if (!mounted || (_mayEdit && (_dirty || _lookEdits.isNotEmpty))) {
+          return false;
+        }
+        _flushPrefs();
+        return leaveRoute(context);
+      },
+    );
+  }
 }

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:doctor_management_app/core/screens/screen_windows.dart';
+
 /// Something was changed again after the action, so undoing it would
 /// overwrite that newer change.
 class UndoStaleException implements Exception {
@@ -78,7 +80,7 @@ class AppNotice {
     if (error != null) debugPrint('AppNotice.error: $message | $error');
     if (stack != null) debugPrint('$stack');
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (AppNotices.hosted) {
+    if (AppNotices.hostedFor(context)) {
       AppNotices.show(
         AppNotice(
           text: message,
@@ -117,6 +119,11 @@ abstract final class AppNotices {
     _lead?.cancel();
     _waiting.clear();
   }
+
+  /// The island is in the main window: a page on another monitor says it on
+  /// its own window instead.
+  static bool hostedFor(BuildContext? context) =>
+      hosted && (context == null || !ScreenWindowScope.has(context));
 
   static Timer? _timer;
   static Timer? _lead;
@@ -160,8 +167,11 @@ abstract final class AppNotices {
     String? from,
     String? to,
   }) {
+    final island = hostedFor(
+      messenger?.mounted ?? false ? messenger!.context : null,
+    );
     void say(String text) {
-      if (hosted) {
+      if (island) {
         show(AppNotice(text: text));
       } else if (messenger?.mounted ?? false) {
         messenger!.showSnackBar(SnackBar(content: Text(text)));
@@ -179,7 +189,7 @@ abstract final class AppNotices {
       }
     }
 
-    if (hosted) {
+    if (island) {
       show(
         AppNotice(
           text: text,
@@ -227,7 +237,7 @@ extension IslandSnackBar on ScaffoldMessengerState {
     final text = content is Text
         ? (content.data ?? content.textSpan?.toPlainText())
         : null;
-    if (text == null || !AppNotices.hosted) {
+    if (text == null || !AppNotices.hostedFor(context)) {
       showSnackBar(bar);
       return;
     }

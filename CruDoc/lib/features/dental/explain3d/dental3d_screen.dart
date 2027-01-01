@@ -12,6 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
+import 'package:doctor_management_app/core/screens/screen_windows.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -625,6 +627,7 @@ Future<void> openDental3d(
   required Patient patient,
   GlobalKey? cardKey,
 }) async {
+  if (ScreenWindows.showIfOpen(context, 'teeth:${patient.id}')) return;
   final theme = Theme.of(context);
   final box = cardKey?.currentContext?.findRenderObject() as RenderBox?;
   final grows =
@@ -942,6 +945,13 @@ class _Dental3dScreenState extends ConsumerState<Dental3dScreen> {
                           now: now,
                           onSelected: _load,
                         ),
+                      // Not while marking teeth for the scan viewer, which
+                      // waits for the answer.
+                      if (widget.fitRequest == null &&
+                          MoveToScreenButton.shownIn(context)) ...[
+                        const SizedBox(width: CruSpace.s8),
+                        _moveToScreen(name),
+                      ],
                     ],
                   ),
                 ),
@@ -953,6 +963,27 @@ class _Dental3dScreenState extends ConsumerState<Dental3dScreen> {
       );
     }
     return widget.cardKey == null ? screen : _growing(context, screen);
+  }
+
+  Widget _moveToScreen(String name) {
+    final patientId = widget.patientId;
+    final patientName = widget.patientName;
+    final patient = widget.patient;
+    final showPlan = widget.showPlan;
+    return MoveToScreenButton(
+      id: 'teeth:$patientId',
+      title: name.isEmpty ? '3D teeth' : '3D teeth: $name',
+      page: (_) => Dental3dScreen(
+        patientId: patientId,
+        patientName: patientName,
+        patient: patient,
+        showPlan: showPlan,
+      ),
+      leave: () async {
+        await _records.idle;
+        return mounted && await leaveRoute(context);
+      },
+    );
   }
 
   Widget _back(BuildContext context) => CruIconButton(

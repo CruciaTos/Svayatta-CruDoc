@@ -17,18 +17,21 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// "Add files": what was chosen or dropped, the patient each file is for
 /// (optional: saved under the doctor's id if no patient is chosen) and
 /// the folder. Each file can go to a different patient. Returns how many
-/// were added, or null when cancelled.
+/// were added, or null when cancelled. [onAdded] gets the files as they are
+/// saved, each one copied, so its original may then be removed.
 Future<int?> showAddFilesDialog(
   BuildContext context, {
   required List<FileSource> sources,
   String? patientId,
   String folderId = '',
+  void Function(List<FileSource> added)? onAdded,
 }) => showDialog<int>(
   context: context,
   builder: (_) => _AddFilesDialog(
     sources: sources,
     patientId: patientId,
     folderId: folderId,
+    onAdded: onAdded,
   ),
 );
 
@@ -37,11 +40,13 @@ class _AddFilesDialog extends ConsumerStatefulWidget {
     required this.sources,
     required this.patientId,
     required this.folderId,
+    this.onAdded,
   });
 
   final List<FileSource> sources;
   final String? patientId;
   final String folderId;
+  final void Function(List<FileSource> added)? onAdded;
 
   @override
   ConsumerState<_AddFilesDialog> createState() => _AddFilesDialogState();
@@ -161,6 +166,7 @@ class _AddFilesDialogState extends ConsumerState<_AddFilesDialog> {
           patientId: entry.key,
           folderId: _folderId,
         );
+        widget.onAdded?.call([for (final i in entry.value) i.source]);
         // Saved: drop them, so a retry after an error doesn't add them twice.
         _items.removeWhere(entry.value.contains);
       }

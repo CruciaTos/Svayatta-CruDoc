@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as pkg_path;
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
+import 'package:doctor_management_app/core/screens/screen_windows.dart';
 import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/abdm/presentation/abha_actions.dart';
 import 'package:doctor_management_app/core/services/access_audit_service.dart';
@@ -346,6 +348,19 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
   void _go(_Tab tab) {
     if (_open != null) _close();
     if (tab != _tab) setState(() => _tab = tab);
+  }
+
+  Widget _moveToScreen(Patient patient) {
+    final id = patient.id;
+    return MoveToScreenButton(
+      id: 'patient:$id',
+      title: 'Patient: ${patient.fullName}',
+      page: (_) => PatientDetailsScreen(patientId: id),
+      leave: () async {
+        widget.onBack();
+        return true;
+      },
+    );
   }
 
   @override
@@ -874,7 +889,12 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                     summary: s,
                     allergies: allergies,
                     onBack: open == null ? widget.onBack : _close,
-                    backLabel: open == null ? null : 'Overview',
+                    // In its own window Back closes it; it goes to no tab.
+                    backLabel: open != null
+                        ? 'Overview'
+                        : ScreenWindowScope.has(context)
+                        ? 'Back'
+                        : null,
                     menu: menu,
                     onNewVisit: canBook ? newVisit : null,
                     actions: (compact) => [
@@ -885,6 +905,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody>
                       if (canPhysio)
                         _PhysioButton(patient: p, compact: compact),
                       if (isPhysio) _RecallButton(patient: p, compact: compact),
+                      if (open == null && MoveToScreenButton.shownIn(context))
+                        _moveToScreen(p),
                     ],
                     tabs: tabsControl,
                   ),

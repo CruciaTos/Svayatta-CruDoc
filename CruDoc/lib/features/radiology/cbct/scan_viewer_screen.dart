@@ -8,10 +8,12 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_device.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_poster_layer.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_server.dart';
 import 'package:doctor_management_app/core/ui/cru_route.dart';
+import 'package:doctor_management_app/features/radiology/cbct/web_bar_button.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens one surface mesh in 3D: an intraoral scan, a lab design or a model
@@ -78,9 +80,11 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
         );
         return;
       }
-      unawaited(cbctPageBackground().then((c) {
-        if (mounted) setState(() => _background = c);
-      }));
+      unawaited(
+        cbctPageBackground().then((c) {
+          if (mounted) setState(() => _background = c);
+        }),
+      );
       final opened = await CbctServer.instance.openMesh(file);
       await _arrived;
       if (!mounted) {
@@ -179,6 +183,8 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
                         handlerName: 'cbct',
                         callback: _onMessage,
                       ),
+                  onLoadStop: (controller, _) =>
+                      reserveWebBarRoom(context, controller),
                   onConsoleMessage: kDebugMode
                       ? (_, m) => debugPrint('[scan web] ${m.message}')
                       : null,
@@ -193,9 +199,28 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
                   child: ColoredBox(color: _background ?? c.canvas),
                 ),
               ),
+              if (url != null && MoveToScreenButton.shownIn(context))
+                _moveToScreen(context),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _moveToScreen(BuildContext context) {
+    final path = widget.filePath;
+    final name = widget.fileName;
+    final title = widget.title;
+    return WebBarButton(
+      child: MoveToScreenButton(
+        id: 'scan:$path',
+        title: 'Scan: ${title?.isNotEmpty == true ? title : name}',
+        size: CruSize.control,
+        page: (_) =>
+            ScanViewerScreen(filePath: path, fileName: name, title: title),
+        // The State's context: the route to leave is this screen's.
+        leave: () => leaveRoute(this.context),
       ),
     );
   }
@@ -206,7 +231,10 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
     final c = context.cru;
     final file = File(widget.filePath);
     final exists = file.existsSync();
-    final ext = p.extension(widget.filePath).replaceFirst('.', '').toUpperCase();
+    final ext = p
+        .extension(widget.filePath)
+        .replaceFirst('.', '')
+        .toUpperCase();
 
     return Scaffold(
       backgroundColor: c.canvas,
@@ -235,9 +263,7 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const CruIconTile(
-                          icon: CruIcons.box,
-                        ),
+                        const CruIconTile(icon: CruIcons.box),
                         const SizedBox(height: CruSpace.s16),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -272,7 +298,8 @@ class _ScanViewerScreenState extends State<ScanViewerScreen> {
                             label: 'Open with default app',
                             icon: CruIcons.arrowUpRight,
                             kind: CruButtonKind.primary,
-                            onPressed: () => launchUrl(Uri.file(widget.filePath)),
+                            onPressed: () =>
+                                launchUrl(Uri.file(widget.filePath)),
                           ),
                         ],
                       ],

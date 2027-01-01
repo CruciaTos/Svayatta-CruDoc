@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
 import 'package:doctor_management_app/core/services/auth_providers.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
@@ -370,6 +371,14 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
   Future<void> _leave() async {
     if (_dirty) await _save();
     if (mounted) Navigator.of(context).pop();
+  }
+
+  /// [_leave] for moving to another monitor: stays when the save failed.
+  Future<bool> _leaveForScreen() async {
+    await (_dirty ? _save() : _inFlight);
+    if (!mounted || _dirty) return false;
+    Navigator.of(context).pop();
+    return true;
   }
 
   /// Controllers still attached to fields on screen are let go after the
@@ -759,11 +768,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
       _teeth = radWithoutXray(_teeth, x.label, wrote: wrote);
       for (final s in _sections) {
         if (s.body.text.contains(radFromTag(x.label))) {
-          s.body.text = radWithoutXrayLines(
-            s.body.text,
-            x.label,
-            wrote: wrote,
-          );
+          s.body.text = radWithoutXrayLines(s.body.text, x.label, wrote: wrote);
         }
       }
       _written = {..._written}..removeWhere((k, _) => isTheirs(k));
@@ -797,8 +802,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
   Widget? _xrayBlock(CruColors c, RadStudy study) {
     final visit = radSameVisit(study, _studies);
     final ids = {for (final x in _included) x.studyId};
-    int count(RadStudy s) =>
-        radToothMarks(s).where((m) => m.confirmed).length;
+    int count(RadStudy s) => radToothMarks(s).where((m) => m.confirmed).length;
     final offered = [
       for (final s in visit)
         if (!ids.contains(s.id) &&
@@ -816,28 +820,28 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
       VoidCallback onTap, {
       Color? tint,
     }) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: CruType.callout.tabular.tint(c.label)),
-                    Text(
-                      detail,
-                      style: CruType.caption.tabular.tint(tint ?? c.label2),
-                    ),
-                  ],
+      padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: CruType.callout.tabular.tint(c.label)),
+                Text(
+                  detail,
+                  style: CruType.caption.tabular.tint(tint ?? c.label2),
                 ),
-              ),
-              if (action != null) ...[
-                const SizedBox(width: CruSpace.s12),
-                CruCapsuleButton(label: action, onPressed: onTap),
               ],
-            ],
+            ),
           ),
-        );
+          if (action != null) ...[
+            const SizedBox(width: CruSpace.s12),
+            CruCapsuleButton(label: action, onPressed: onTap),
+          ],
+        ],
+      ),
+    );
     Widget included(RadIncludedXray x) {
       final s = _studies.where((s) => s.id == x.studyId).firstOrNull;
       final moved = s != null && !radSamePatient(study, s);
@@ -1128,6 +1132,19 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
       RadFormat.date(s.studyDate),
       if (referrer != null) 'from ${referrer.name}',
     ].where((e) => e.isNotEmpty).join(' · ');
+    final studyId = s.id;
+    final toScreen = [
+      if (MoveToScreenButton.shownIn(context)) ...[
+        MoveToScreenButton(
+          id: 'report:$studyId',
+          title: 'Report: ${s.patientName}',
+          size: CruSize.control,
+          page: (_) => RadReportEditorScreen(studyId: studyId),
+          leave: _leaveForScreen,
+        ),
+        const SizedBox(width: CruSpace.s8),
+      ],
+    ];
     return Container(
       height: 64 + inset,
       padding: EdgeInsets.fromLTRB(
@@ -1218,6 +1235,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
               tooltip: 'History',
               onPressed: () => showRadVersionHistory(context, _report!),
             ),
+            ...toScreen,
             CruIconButton(
               icon: RadIcons.share,
               size: CruSize.control,
@@ -1239,6 +1257,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
               onPressed: () => showRadVersionHistory(context, _report!),
             ),
             const SizedBox(width: CruSpace.s8),
+            ...toScreen,
             // Same place in every state; the one filled action once signed.
             CruButton(
               label: 'Share',
@@ -1284,8 +1303,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
         switch (r.status) {
           RadReportStatus.finalised =>
             '${['Signed', if (r.signedBy.isNotEmpty) 'by ${r.signedBy}', if (r.signedAt != null) RadFormat.dateTime(r.signedAt!)].join(' ')}. Locked; an addendum adds to it.',
-          _ when !_mayEdit =>
-            'You can look at this report, but not change it.',
+          _ when !_mayEdit => 'You can look at this report, but not change it.',
           RadReportStatus.draft => 'Saves as you type. Ctrl + S saves now.',
           RadReportStatus.preliminary =>
             'Preliminary: still editable. Sign it when final.',
@@ -1405,22 +1423,22 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
                   const SizedBox(width: CruSpace.s8),
                 ],
                 if (!_locked || (r.isSigned && _mayEdit && _stale == null))
-                Expanded(
-                  child: _locked
-                      ? CruButton(
-                          label: 'Add addendum',
-                          icon: RadReportIcons.addendum,
-                          kind: CruButtonKind.inset,
-                          expand: true,
-                          onPressed: _addendum,
-                        )
-                      : CruButton(
-                          label: 'Sign & finalise',
-                          icon: RadIcons.signature,
-                          expand: true,
-                          onPressed: _sign,
-                        ),
-                ),
+                  Expanded(
+                    child: _locked
+                        ? CruButton(
+                            label: 'Add addendum',
+                            icon: RadReportIcons.addendum,
+                            kind: CruButtonKind.inset,
+                            expand: true,
+                            onPressed: _addendum,
+                          )
+                        : CruButton(
+                            label: 'Sign & finalise',
+                            icon: RadIcons.signature,
+                            expand: true,
+                            onPressed: _sign,
+                          ),
+                  ),
               ],
             ),
           ],
@@ -1487,9 +1505,7 @@ class _RadReportEditorScreenState extends ConsumerState<RadReportEditorScreen> {
       if (!locked || _teeth.isNotEmpty)
         RadBlock(
           title: const Text('Teeth'),
-          trailing: [
-            if (!locked) ?_findingsButton(study),
-          ],
+          trailing: [if (!locked) ?_findingsButton(study)],
           child: RadToothFindings(
             findings: _teeth,
             readOnly: locked,

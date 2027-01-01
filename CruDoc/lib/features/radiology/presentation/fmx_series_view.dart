@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
@@ -103,6 +105,15 @@ class FmxSeriesViewScreen extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (MoveToScreenButton.shownIn(context)) ...[
+                    const SizedBox(width: CruSpace.s12),
+                    MoveToScreenButton(
+                      id: 'xray:${study.id}',
+                      title: 'X-ray: ${study.patientName}',
+                      page: (_) => FmxSeriesViewScreen(study: study),
+                      leave: () => leaveRoute(context),
+                    ),
+                  ],
                 ],
               ),
             ),

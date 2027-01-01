@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
+import 'package:doctor_management_app/features/appointments/presentation/schedule_window_page.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/shell/appt_format.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
@@ -92,6 +94,7 @@ class ScheduleHeaderFrame extends StatelessWidget {
               _AwayButton(),
               _MonthYearButton(),
               _ScribeButton(),
+              _ScreenButton(),
             ],
           ),
         ),
@@ -376,6 +379,24 @@ class _ScribeButton extends ConsumerWidget {
   }
 }
 
+class _ScreenButton extends StatelessWidget {
+  const _ScreenButton();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!MoveToScreenButton.shownIn(context)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(right: CruSpace.s10),
+      child: MoveToScreenButton(
+        id: 'schedule',
+        title: 'Schedule',
+        size: CruSize.control,
+        page: (_) => const ScheduleWindowPage(),
+      ),
+    );
+  }
+}
+
 /// Title (22/600) over a one-line 13.5 px summary. The summary line has a
 /// fixed height so the header never jumps while data loads.
 class ScheduleTitle extends StatelessWidget {
@@ -437,10 +458,7 @@ class ScheduleTitle extends StatelessWidget {
           switchOutCurve: CruMotion.curve,
           layoutBuilder: (currentChild, previousChildren) => Stack(
             alignment: Alignment.centerLeft,
-            children: [
-              ...previousChildren,
-              ?currentChild,
-            ],
+            children: [...previousChildren, ?currentChild],
           ),
           transitionBuilder: (child, animation) =>
               FadeTransition(opacity: animation, child: child),
@@ -457,10 +475,7 @@ class ScheduleTitle extends StatelessWidget {
             switchOutCurve: CruMotion.curve,
             layoutBuilder: (currentChild, previousChildren) => Stack(
               alignment: Alignment.centerLeft,
-              children: [
-                ...previousChildren,
-                ?currentChild,
-              ],
+              children: [...previousChildren, ?currentChild],
             ),
             transitionBuilder: (child, animation) =>
                 FadeTransition(opacity: animation, child: child),

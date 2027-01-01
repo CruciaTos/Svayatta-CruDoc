@@ -6,6 +6,7 @@ import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/dental/albums/album_screen.dart';
+import 'package:doctor_management_app/features/devices/twain_helper.dart';
 import 'package:doctor_management_app/features/files/data/file_types.dart';
 import 'package:doctor_management_app/features/patients/data/providers/session_files_provider.dart';
 import 'package:doctor_management_app/shared/widgets/lazy_rows.dart';
@@ -344,6 +345,18 @@ class _PatientFilesCardState extends ConsumerState<PatientFilesCard> {
                         patientId: patient.id,
                       ),
                     ),
+                  if (canEdit && TwainHelper.instance.available) ...[
+                    const SizedBox(width: CruSpace.s8),
+                    CruSquareButton(
+                      icon: CruIcons.scan,
+                      semanticLabel: 'Scan',
+                      tooltip: 'Scan',
+                      onPressed: () => FilesActions.scanFromDevice(
+                        context,
+                        patientId: patient.id,
+                      ),
+                    ),
+                  ],
                   if (showExtraActions && canEdit && ScanCapture.hasCamera) ...[
                     const SizedBox(width: CruSpace.s8),
                     CruSquareButton(

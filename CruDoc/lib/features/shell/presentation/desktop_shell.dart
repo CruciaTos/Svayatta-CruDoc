@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/screens/screen_windows.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +27,7 @@ import 'package:doctor_management_app/features/patients/presentation/patients_sc
 import 'package:doctor_management_app/features/revenue/presentation/revenue_overview_screen.dart';
 import 'package:doctor_management_app/features/inventory/presentation/inventory_screen.dart';
 import 'package:doctor_management_app/features/inventory/presentation/inventory_alert_listener.dart';
+import 'package:doctor_management_app/features/devices/presentation/device_inbox_listener.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointments_screen.dart';
 import 'package:doctor_management_app/features/campaigns/presentation/desktop_campaigns_screen.dart';
 import 'package:doctor_management_app/features/dental/specialties/pedo/large_mode.dart';
@@ -149,6 +151,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       ref.read(shellNavigatorProvider.notifier).state = (tab) {
         if (!mounted) return false;
         _onNavTap(tab);
+        // Asked from a page on another monitor: the tab is here.
+        unawaited(ScreenWindows.showMain());
         return true;
       };
     });
@@ -657,31 +661,33 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
         final appearance = ref.watch(resolvedAppearanceProvider);
 
         return InventoryAlertListener(
-          child: AnimatedTheme(
-            data: CruTheme.of(appearance),
-            duration: CruMotion.of(context),
-            curve: CruMotion.curve,
-            child: Builder(
-              builder: (context) => Scaffold(
-                backgroundColor: context.cru.canvas,
-                // Clicks and drags feed the Day dots, as touches do on
-                // the phone; the listener only listens.
-                body: Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerDown: MobileDotsFx.instance.down,
-                  onPointerMove: MobileDotsFx.instance.move,
-                  onPointerUp: MobileDotsFx.instance.up,
-                  onPointerCancel: MobileDotsFx.instance.cancel,
-                  child: DesktopShellLayout(
-                    // The same background as the phone, Day and Evening.
-                    background: const MobileBackdrop(),
-                    sidebar: CruSidebar(
-                      currentTab: shown,
-                      collapsed: collapsed,
-                      canExpand: !forcedCompact,
-                      callbacks: _sidebarCallbacks(context),
+          child: DeviceInboxListener(
+            child: AnimatedTheme(
+              data: CruTheme.of(appearance),
+              duration: CruMotion.of(context),
+              curve: CruMotion.curve,
+              child: Builder(
+                builder: (context) => Scaffold(
+                  backgroundColor: context.cru.canvas,
+                  // Clicks and drags feed the Day dots, as touches do on
+                  // the phone; the listener only listens.
+                  body: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: MobileDotsFx.instance.down,
+                    onPointerMove: MobileDotsFx.instance.move,
+                    onPointerUp: MobileDotsFx.instance.up,
+                    onPointerCancel: MobileDotsFx.instance.cancel,
+                    child: DesktopShellLayout(
+                      // The same background as the phone, Day and Evening.
+                      background: const MobileBackdrop(),
+                      sidebar: CruSidebar(
+                        currentTab: shown,
+                        collapsed: collapsed,
+                        canExpand: !forcedCompact,
+                        callbacks: _sidebarCallbacks(context),
+                      ),
+                      content: content,
                     ),
-                    content: content,
                   ),
                 ),
               ),

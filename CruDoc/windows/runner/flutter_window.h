@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "ocr_channel.h"
+#include "screen_windows.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -32,6 +33,9 @@ class FlutterWindow : public Win32Window {
 
   // The on-device page reader. Must go before the engine it answers.
   std::unique_ptr<OcrChannel> ocr_channel_;
+
+  // The windows on the other monitors. Must also go before the engine.
+  std::unique_ptr<ScreenWindows> screens_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

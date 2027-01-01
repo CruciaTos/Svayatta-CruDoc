@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
+import 'package:doctor_management_app/core/screens/screen_windows.dart';
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -110,6 +112,7 @@ Future<void> openBodyStudio(
   String? visitId,
   BodyCardHandover? card,
 }) async {
+  if (ScreenWindows.showIfOpen(context, 'body:${patient.id}')) return;
   if (card != null) {
     final theme = Theme.of(context);
     bodyStudioOpen.value = true;
@@ -709,9 +712,25 @@ class _BodyStudioScreenState extends ConsumerState<BodyStudioScreen> {
                 selected: _session,
                 onSelected: _choose,
               ),
+            if (MoveToScreenButton.shownIn(context)) ...[
+              const SizedBox(width: CruSpace.s8),
+              _moveToScreen(),
+            ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _moveToScreen() {
+    final patient = widget.patient;
+    // The session on screen, not only the one it was opened on.
+    final visitId = _key;
+    return MoveToScreenButton(
+      id: 'body:${patient.id}',
+      title: '3D body: ${patient.fullName}',
+      page: (_) => BodyStudioScreen(patient: patient, visitId: visitId),
+      leave: () => leaveRoute(context),
     );
   }
 

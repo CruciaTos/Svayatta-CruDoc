@@ -216,3 +216,12 @@ Future<T?> showCruSheet<T>({
     ),
   );
 }
+
+/// Goes back from the page at [context], as its Back does; false when it
+/// stayed (a PopScope refused, or it is closing a part of itself).
+Future<bool> leaveRoute(BuildContext context) async {
+  if (!context.mounted) return false;
+  final route = ModalRoute.of(context);
+  await Navigator.of(context).maybePop();
+  return route?.isCurrent != true;
+}

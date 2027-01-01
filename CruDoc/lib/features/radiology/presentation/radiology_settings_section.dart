@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:doctor_management_app/features/devices/device_folders.dart';
+import 'package:doctor_management_app/features/devices/presentation/devices_dialog.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/radiology/data/pacs_connection.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
@@ -57,6 +59,18 @@ class RadSettingsSection extends ConsumerWidget {
               chevron: true,
               onTap: () => showRadPacsServersDialog(context),
             ),
+            if (devicesSupported)
+              SettingsRow(
+                icon: const CruIconData.glyph(PhosphorIconsRegular.plugs),
+                title: 'Scanners and sensors',
+                detail: devicesDetail(
+                  ref.watch(
+                    deviceFoldersProvider.select((s) => s.folders.length),
+                  ),
+                ),
+                chevron: true,
+                onTap: () => showDevicesDialog(context),
+              ),
             SettingsRow(
               icon: const CruIconData.glyph(PhosphorIconsRegular.scan),
               title: 'Receive from scanners',

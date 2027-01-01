@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:doctor_management_app/core/clinic/clinic_access.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_models.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
+import 'package:doctor_management_app/core/screens/screen_windows.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
 import 'package:doctor_management_app/features/dental/domain/dental_chart.dart';
 import 'package:doctor_management_app/features/dental/domain/tooth_numbering.dart';
@@ -203,7 +205,10 @@ void main() {
       'f',
       (f) => f.copyWith(status: 'accepted'),
     );
-    expect((accepted.aiReads.single['findings'] as List).single['kind'], 'cyst');
+    expect(
+      (accepted.aiReads.single['findings'] as List).single['kind'],
+      'cyst',
+    );
   });
 
   test('an accepted AI guess of mm never reaches the gum chart', () {
@@ -249,15 +254,18 @@ void main() {
     expect(RadAiKind.inText('Short root filling'), [
       RadAiKind.shortRootFilling,
     ]);
-    expect(
-      radDetailPlain('Bone loss, grade: mild; Bone loss, grade: severe'),
-      [RadBoneGrade.severe.plain],
-    );
+    expect(radDetailPlain('Bone loss, grade: mild; Bone loss, grade: severe'), [
+      RadBoneGrade.severe.plain,
+    ]);
   });
 
   test('a line follows its finding, and the dentist\'s words stay', () {
     RadStudy with_(List<RadAiFinding> hand) => study('m', hand: hand);
-    ({Map<String, String> teeth, List<String> bodies, Map<String, RadWritten> w})
+    ({
+      Map<String, String> teeth,
+      List<String> bodies,
+      Map<String, RadWritten> w,
+    })
     run(
       RadStudy s,
       Map<String, String> teeth,
@@ -347,6 +355,22 @@ void main() {
       radWithoutXrayLines('Calculus (from IOPA), scaling advised', 'IOPA'),
       'scaling advised',
     );
+  });
+
+  testWidgets('on Windows the report can go to another screen', (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    ScreenWindows.supported = true;
+    try {
+      await _open(
+        t,
+        _app(_Repo([study('m')]), const RadReportEditorScreen(studyId: 'm')),
+      );
+      expect(find.bySemanticsLabel('Open on another screen'), findsOneWidget);
+      await _close(t);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+      ScreenWindows.supported = false;
+    }
   });
 
   testWidgets('the open tooth box follows a change made under it', (t) async {
@@ -562,13 +586,7 @@ void main() {
       's',
       hand: [
         mark('a', RadAiKind.caries, '36', depth: 'nearPulp'),
-        mark(
-          'b',
-          RadAiKind.boneLoss,
-          '46',
-          grade: 'severe',
-          shape: 'vertical',
-        ),
+        mark('b', RadAiKind.boneLoss, '46', grade: 'severe', shape: 'vertical'),
       ],
     );
     final text = radReportText(s).teeth;
@@ -651,15 +669,9 @@ void main() {
       'Caries (from IOPA 2); Caries',
     );
 
-    expect(
-      radWithoutXray(teeth, a)['36'],
-      'Caries; Caries (from IOPA 2)',
-    );
+    expect(radWithoutXray(teeth, a)['36'], 'Caries; Caries (from IOPA 2)');
     expect(radWithoutXray(first.teeth, a)['36'], 'Caries');
-    expect(
-      radWithoutXrayLines('Kept\nCalculus (from IOPA 1)', a),
-      'Kept',
-    );
+    expect(radWithoutXrayLines('Kept\nCalculus (from IOPA 1)', a), 'Kept');
   });
 
   test('an old report opens; included X-rays round-trip', () {

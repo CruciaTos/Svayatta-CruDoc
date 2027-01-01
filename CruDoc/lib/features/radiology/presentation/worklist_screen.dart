@@ -1,5 +1,6 @@
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,8 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_format
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/glance_card.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/skeleton.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/devices/device_folders.dart';
+import 'package:doctor_management_app/features/devices/presentation/device_inbox_dialog.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_device.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_viewer_screen.dart';
 import 'package:doctor_management_app/features/radiology/data/pacs_connection.dart';
@@ -21,6 +24,7 @@ import 'package:doctor_management_app/features/radiology/presentation/radiology_
 import 'package:doctor_management_app/features/radiology/presentation/rvg_capture_dialog.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_icons.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_prefs.dart';
+import 'package:doctor_management_app/features/shell/components/screen_page.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 enum _Show { all, toRead, inReport, signed }
@@ -102,6 +106,9 @@ class _RadWorklistScreenState extends ConsumerState<RadWorklistScreen> {
     final referrers = ref.watch(radReferrerByIdProvider);
     // Watching also keeps the scanner receiver listening.
     final received = ref.watch(radReceiverProvider);
+    final fromDevices = ref.watch(
+      deviceFoldersProvider.select((s) => s.pending.length),
+    );
     final now = DateTime.now();
 
     final open =
@@ -234,6 +241,13 @@ class _RadWorklistScreenState extends ConsumerState<RadWorklistScreen> {
                 kind: CruButtonKind.secondary,
                 onPressed: studies == null ? null : () => _openNext(studies),
               ),
+              if (MoveToScreenButton.shownIn(context))
+                MoveToScreenButton(
+                  id: 'worklist',
+                  title: 'X-ray worklist',
+                  page: (_) =>
+                      const ShellScreenPage(child: RadWorklistScreen()),
+                ),
               CruButton(
                 label: 'Import scans',
                 icon: RadIcons.import,
@@ -305,6 +319,38 @@ class _RadWorklistScreenState extends ConsumerState<RadWorklistScreen> {
                     label: 'Add to worklist',
                     kind: CruButtonKind.inset,
                     onPressed: () => importRadReceived(context, ref),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: CruSpace.cardGap),
+          ],
+          if (fromDevices > 0) ...[
+            CruCard(
+              semanticLabel: 'Files from your devices',
+              padding: const EdgeInsets.symmetric(
+                horizontal: CruSpace.s20,
+                vertical: CruSpace.s12,
+              ),
+              child: Row(
+                children: [
+                  const CruIconTile(icon: RadIcons.import),
+                  const SizedBox(width: CruSpace.s12),
+                  Expanded(
+                    child: Text(
+                      fromDevices == 1
+                          ? '1 file from your devices'
+                          : '$fromDevices files from your devices',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: CruType.callout.tabular.tint(c.label),
+                    ),
+                  ),
+                  const SizedBox(width: CruSpace.s12),
+                  CruButton(
+                    label: 'Add to a patient',
+                    kind: CruButtonKind.inset,
+                    onPressed: () => showDeviceInboxDialog(context, ref),
                   ),
                 ],
               ),

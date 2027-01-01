@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
+import 'package:doctor_management_app/core/screens/screen_windows.dart';
+import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/health_check_card.dart';
 import 'package:doctor_management_app/features/dental/presentation/procedure_health.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
@@ -149,6 +152,9 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
   );
   late final StateController<bool> _shellFocus;
 
+  /// On another monitor: the main window keeps its sidebar.
+  late final bool _ownWindow;
+
   /// Everything under the title row; perio fills it.
   final GlobalKey _area = GlobalKey(debugLabel: 'charting area');
   final GlobalKey _perioTile = GlobalKey(debugLabel: 'perio button');
@@ -167,6 +173,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
       }
     });
     _shellFocus = ref.read(shellFocusProvider.notifier);
+    _ownWindow = ScreenWindowScope.has(context);
     _morph.addStatusListener((_) {
       if (mounted) setState(() {});
     });
@@ -188,13 +195,43 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
   @override
   void dispose() {
     // Left Charting with perio open: give the sidebar back.
-    if (_perio) {
+    if (_perio && !_ownWindow) {
       final focus = _shellFocus;
       Future.microtask(() => focus.state = false);
     }
     _t.dispose();
     _morph.dispose();
     super.dispose();
+  }
+
+  Widget _moveToScreen(Patient patient) {
+    final tab = _tab;
+    return MoveToScreenButton(
+      id: 'chart:${patient.id}',
+      title: 'Chart: ${patient.fullName}',
+      page: (_) => Consumer(
+        // Always this patient, as their record is now.
+        builder: (_, ref, _) => ChartingScreen(
+          patient:
+              ref
+                  .watch(patientsStreamProvider)
+                  .value
+                  ?.where((x) => x.id == patient.id)
+                  .firstOrNull ??
+              patient,
+          initialTab: tab,
+        ),
+      ),
+      leave: () async {
+        if (widget.picker == null) return leaveRoute(context);
+        // The sidebar page: what Back does.
+        final go = ref.read(shellNavigatorProvider);
+        if (go == null) return false;
+        go(DesktopTab.patients);
+        await WidgetsBinding.instance.endOfFrame;
+        return true;
+      },
+    );
   }
 
   Rect? _tileRect() {
@@ -215,7 +252,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
     // opening frames.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_perio) return;
-      _shellFocus.state = true;
+      if (!_ownWindow) _shellFocus.state = true;
       _morph.duration = CruMotion.of(context, _perioMotion);
       _morph.forward(from: 0);
     });
@@ -230,7 +267,7 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
     await _morph.reverse();
     if (!mounted) return;
     setState(() => _perio = false);
-    _shellFocus.state = false;
+    if (!_ownWindow) _shellFocus.state = false;
   }
 
   void _go(ChartingTab tab) {
@@ -507,6 +544,10 @@ class _ChartingScreenState extends ConsumerState<ChartingScreen>
                             const SizedBox(width: CruSpace.s10),
                           ],
                           ChartRecallChip(patient: p),
+                          if (MoveToScreenButton.shownIn(context)) ...[
+                            const SizedBox(width: CruSpace.s10),
+                            _moveToScreen(p),
+                          ],
                         ],
                       ),
                     ),

@@ -15,7 +15,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/devices/device_folders.dart';
+import 'package:doctor_management_app/features/devices/presentation/scan_to_files_dialog.dart';
 import 'package:doctor_management_app/features/files/data/file_models.dart';
 import 'package:doctor_management_app/features/files/data/file_types.dart';
 import 'package:doctor_management_app/features/files/data/files_providers.dart';
@@ -123,9 +126,11 @@ abstract final class FilesActions {
         );
         if (shown) return;
       }
-      if (const ['.stl', '.ply', '.obj'].contains(
-            p.extension(file.name).toLowerCase(),
-          ) &&
+      if (const [
+            '.stl',
+            '.ply',
+            '.obj',
+          ].contains(p.extension(file.name).toLowerCase()) &&
           !kIsWeb &&
           context.mounted) {
         await Navigator.of(context).push(
@@ -298,6 +303,72 @@ abstract final class FilesActions {
     );
   }
 
+  /// Pictures from a TWAIN scanner or sensor on this PC, named like
+  /// [_scanAndAdd]'s pages.
+  static Future<void> scanFromDevice(
+    BuildContext context, {
+    String? patientId,
+    String folderId = '',
+  }) async {
+    final providers = ProviderScope.containerOf(context, listen: false);
+    // Outlives the card or screen the button was on.
+    final root = _root(context);
+    // A dentist's pictures wait with the other new device files until they
+    // are added, so an X-ray is never lost. Held back while this is open.
+    final inbox = providers.read(isDentalProvider)
+        ? providers.read(deviceFoldersProvider.notifier)
+        : null;
+    inbox?.holdCaptures(true);
+    try {
+      final files = await showTwainScanDialog(root);
+      if (files == null) return;
+      try {
+        final now = DateTime.now();
+        String two(int n) => n.toString().padLeft(2, '0');
+        final base =
+            'Scan ${now.year}-${two(now.month)}-${two(now.day)} '
+            '${two(now.hour)}.${two(now.minute)}.${two(now.second)}';
+        final sources = [
+          for (var i = 0; i < files.length; i++)
+            FileSource(
+              name: files.length == 1
+                  ? '$base.png'
+                  : '$base (${i + 1} of ${files.length}).png',
+              sizeBytes: await files[i].length(),
+              path: files[i].path,
+            ),
+        ];
+        if (!root.mounted) return;
+        await addSources(
+          root,
+          sources,
+          patientId: patientId,
+          folderId: folderId,
+          onAdded: inbox == null ? null : _deleteAdded,
+        );
+      } finally {
+        // No inbox: the whole temporary folder goes, added or not.
+        if (inbox == null) await _delete(files.first.parent);
+      }
+    } finally {
+      inbox?.holdCaptures(false);
+    }
+  }
+
+  static void _deleteAdded(List<FileSource> added) {
+    for (final s in added) {
+      unawaited(_delete(File(s.path!)));
+    }
+  }
+
+  static Future<void> _delete(FileSystemEntity entity) async {
+    try {
+      await entity.delete(recursive: true);
+    } on FileSystemException catch (e) {
+      debugPrint('[Files] removing a scan: $e');
+    }
+  }
+
   static Future<void> _takePhotoAndAdd(
     BuildContext context, {
     String? patientId,
@@ -362,12 +433,14 @@ abstract final class FilesActions {
     List<FileSource> sources, {
     String? patientId,
     String folderId = '',
+    void Function(List<FileSource> added)? onAdded,
   }) async {
     final added = await showAddFilesDialog(
       _root(context),
       sources: sources,
       patientId: patientId,
       folderId: folderId,
+      onAdded: onAdded,
     );
     if (added != null && added > 0 && context.mounted) {
       say(context, added == 1 ? 'File added.' : '$added files added.');

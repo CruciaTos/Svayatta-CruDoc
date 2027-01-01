@@ -1,5 +1,4 @@
 import 'package:doctor_management_app/core/layout/device_layout.dart';
-import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
@@ -24,6 +23,8 @@ import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/features/dental/dental_features.dart';
 import 'package:doctor_management_app/core/router/app_router.dart';
+import 'package:doctor_management_app/core/screens/screen_frame.dart';
+import 'package:doctor_management_app/core/screens/screen_windows.dart';
 import 'package:doctor_management_app/core/startup/startup_cover.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_background.dart';
 import 'package:doctor_management_app/features/app_lock/app_lock_gate.dart';
@@ -96,7 +97,11 @@ Future<void> main() async {
   // settled, and fades away over it (see StartupHost).
   runApp(
     ProviderScope(
-      child: StartupHost(boot: _boot(), app: const MoodyDashboardApp()),
+      child: ScreenWindowsHost(
+        frame: (window) =>
+            ScreenFrame(window: window, onSignOut: _signOutFromLock),
+        child: StartupHost(boot: _boot(), app: const MoodyDashboardApp()),
+      ),
     ),
   );
 }
@@ -105,6 +110,7 @@ Future<void> main() async {
 /// data layer's wiring, and the feature sync registrations.
 Future<void> _boot() async {
   await MapSdk.load();
+  await ScreenWindows.prepare();
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
@@ -586,9 +592,6 @@ Future<void> _signOutFromLock() async {
   appRouter.go('/auth');
 }
 
-ThemeData _withPageMotion(ThemeData t) =>
-    t.copyWith(pageTransitionsTheme: CruPageMotion.theme);
-
 class MoodyDashboardApp extends ConsumerWidget {
   const MoodyDashboardApp({super.key});
 
@@ -605,13 +608,11 @@ class MoodyDashboardApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       title: 'CruDoc',
       // Starts in Calm Clinical Night (Evening) theme by default, fully toggleable across the app
-      theme: _withPageMotion(CruTheme.day()),
-      darkTheme: _withPageMotion(CruTheme.evening()),
+      theme: withPageMotion(CruTheme.day()),
+      darkTheme: withPageMotion(CruTheme.evening()),
       themeMode: isEvening ? ThemeMode.dark : ThemeMode.light,
       routerConfig: appRouter,
       builder: (context, child) {
-        final mediaQuery = MediaQuery.of(context);
-        final systemScale = mediaQuery.textScaler.scale(1);
         // The first-run tour dims everything, the voice pill included.
         final app = TutorialHost(
           // The live cursor floats above everything, the voice pill and
@@ -626,23 +627,17 @@ class MoodyDashboardApp extends ConsumerWidget {
         );
         // Low-end mode reads as "animations off" to everything below, the
         // backdrop, island and CruMotion.of included.
-        return ValueListenableBuilder<bool>(
-          valueListenable: LowEndMode.enabled,
-          builder: (context, lowEnd, _) => MediaQuery(
-            data: mediaQuery.copyWith(
-              textScaler: TextScaler.linear(systemScale * textSize.scale),
-              disableAnimations: lowEnd || mediaQuery.disableAnimations,
-            ),
-            // App lock sits over everything, the tour, voice and cursor
-            // included.
-            child: AppLockGate(
-              onSignOut: _signOutFromLock,
-              // Tablets and PCs get the PC layout; narrower than 1024 it is
-              // scaled down, routes, dialogs and sheets included.
-              child: usesDesktopLayout(context)
-                  ? ScaleToMinWidth(child: app)
-                  : app,
-            ),
+        return ReadingComfort(
+          textScale: textSize.scale,
+          // App lock sits over everything, the tour, voice and cursor
+          // included.
+          child: AppLockGate(
+            onSignOut: _signOutFromLock,
+            // Tablets and PCs get the PC layout; narrower than 1024 it is
+            // scaled down, routes, dialogs and sheets included.
+            child: usesDesktopLayout(context)
+                ? ScaleToMinWidth(child: app)
+                : app,
           ),
         );
       },

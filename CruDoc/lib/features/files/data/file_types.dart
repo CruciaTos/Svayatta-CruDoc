@@ -27,7 +27,7 @@ abstract final class PatientFileTypes {
   /// Most files.
   static const int maxBytes = 50 * mb;
 
-  /// DICOM and TIFF originals, which are often large.
+  /// DICOM and TIFF originals and 3D scans, which are often large.
   static const int maxImagingBytes = 250 * mb;
 
   static const String dicom = 'application/dicom';
@@ -90,7 +90,11 @@ abstract final class PatientFileTypes {
   }
 
   static int maxBytesFor(String contentType) =>
-      contentType == dicom || contentType == tiff ? maxImagingBytes : maxBytes;
+      contentType == dicom ||
+          contentType == tiff ||
+          contentType.startsWith('model/')
+      ? maxImagingBytes
+      : maxBytes;
 
   static FileKind kindOf(String contentType) {
     if (contentType == dicom || contentType.startsWith('model/')) {

@@ -1,3 +1,5 @@
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
+import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'dart:async';
@@ -114,6 +116,18 @@ class FileViewerPage extends StatelessWidget {
                           kind: CruButtonKind.secondary,
                           icon: CruIcons.arrowUpRight,
                           onPressed: () => _openElsewhere(context),
+                        ),
+                      ],
+                      if (MoveToScreenButton.shownIn(context)) ...[
+                        const SizedBox(width: CruSpace.s12),
+                        MoveToScreenButton(
+                          id: 'file:${file.id}',
+                          title: '${file.name} - $patientName',
+                          page: (_) => FileViewerPage(
+                            file: file,
+                            patientName: patientName,
+                          ),
+                          leave: () => leaveRoute(context),
                         ),
                       ],
                     ],

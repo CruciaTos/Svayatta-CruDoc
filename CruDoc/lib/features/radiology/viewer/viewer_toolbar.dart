@@ -244,6 +244,7 @@ class RadViewerTopBar extends StatelessWidget {
     required this.shortcutsKey,
     this.onOpen3d,
     this.saveState,
+    this.moveToScreen,
   });
 
   final RadStudy study;
@@ -259,6 +260,9 @@ class RadViewerTopBar extends StatelessWidget {
 
   /// Whether the doctor's work is saved and synced; null hides it.
   final ValueListenable<RadSaveState>? saveState;
+
+  /// Puts the viewer on another monitor; null where that can't be done.
+  final Widget? moveToScreen;
 
   @override
   Widget build(BuildContext context) {
@@ -387,6 +391,10 @@ class RadViewerTopBar extends StatelessWidget {
                   : 'Shortcuts ($shortcutsKey)',
               onPressed: onShortcuts,
             ),
+            const SizedBox(width: CruSpace.s8),
+          ],
+          if (moveToScreen != null) ...[
+            moveToScreen!,
             const SizedBox(width: CruSpace.s8),
           ],
           CruButton(

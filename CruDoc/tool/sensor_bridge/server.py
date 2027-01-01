@@ -1,11 +1,12 @@
-"""CruDoc RVG Intraoral Sensor TWAIN Bridge Server
+"""CruDoc X-ray sensor SIMULATOR, for testing without hardware.
 
-Provides a local HTTP/REST interface between CruDoc and Windows TWAIN
-drivers for dental RVG sensors (Vatech, Carestream, Woodpecker, Dexis, etc.).
+It draws its pictures. Real sensors never go through here: the app reaches
+their drivers with windows/sensor_helper, and this server refuses any device
+that isn't the simulator.
 
 Endpoints:
     GET  /health           -> {"ok": true, "sources": [...], "status": "idle"|"armed"|...}
-    GET  /devices          -> {"devices": ["Vatech EzSensor", "Carestream RVG 5200", ...]}
+    GET  /devices          -> {"devices": ["Virtual Dental RVG Simulator ..."]}
     POST /arm              -> {"device": "...", "tooth": 36, "patientId": "..."}
     GET  /status           -> {"state": "idle"|"arming"|"armed"|"exposed"|"transferring"|"done", "elapsed": ...}
     POST /disarm           -> Cancel active arming
@@ -15,8 +16,6 @@ Endpoints:
 Port: 8766 (default)
 """
 
-import ctypes
-from ctypes import wintypes
 import io
 import json
 import math
@@ -52,39 +51,7 @@ state_lock = threading.Lock()
 active_cancel_event = threading.Event()
 
 
-# ==============================================================================
-# TWAIN Detection & Device Enumeration
-# ==============================================================================
-
-def get_installed_twain_devices():
-    """Enumerates real TWAIN drivers in C:\\Windows\\twain_32 or twain_64."""
-    devices = []
-    
-    # Check filesystem for registered Data Sources (.ds files)
-    twain_paths = [
-        r"C:\Windows\twain_32",
-        r"C:\Windows\twain_64",
-        r"C:\Windows\SysWOW64\twain_32",
-    ]
-    for p in twain_paths:
-        if os.path.isdir(p):
-            try:
-                for entry in os.listdir(p):
-                    full = os.path.join(p, entry)
-                    if entry.lower().endswith(".ds") or (os.path.isdir(full) and any(f.endswith(".ds") for f in os.listdir(full))):
-                        clean_name = os.path.splitext(entry)[0]
-                        if clean_name.lower() == "wiatwain":
-                            clean_name = "Windows WIA TWAIN Bridge"
-                        devices.append(clean_name)
-            except Exception:
-                pass
-
-    # Always ensure Virtual Dental RVG Simulator is available for demo/offline testing
-    sim_name = "Virtual Dental RVG Simulator (Vatech/Carestream Emulation)"
-    if sim_name not in devices:
-        devices.insert(0, sim_name)
-
-    return list(dict.fromkeys(devices))
+SIMULATOR = "Virtual Dental RVG Simulator (Vatech/Carestream)"
 
 
 # ==============================================================================
@@ -246,12 +213,9 @@ def _arm_worker(device_name: str, tooth_number: int, patient_id: str, patient_na
         current_state["state"] = "armed"
         current_state["message"] = "Sensor armed. Waiting for X-ray exposure..."
 
-    # If it's the simulator device, automatically trigger exposure after a realistic delay (e.g. 4.5s)
-    # or wait until manual trigger/cancel
-    is_simulator = "simulator" in device_name.lower() or not os.path.exists(r"C:\Windows\twain_32.dll")
-
+    # Fires by itself after a realistic delay, or on /trigger.
     start_wait = time.time()
-    auto_trigger_time = 4.5 if is_simulator else 60.0  # Real sensor waits up to 60s for tube fire
+    auto_trigger_time = 4.5
 
     while not active_cancel_event.is_set():
         elapsed = time.time() - start_wait
@@ -333,14 +297,13 @@ class SensorBridgeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            devices = get_installed_twain_devices()
             with state_lock:
                 st = current_state["state"]
                 msg = current_state["message"]
-            self._send_json({"ok": True, "status": st, "message": msg, "devices": devices})
+            self._send_json({"ok": True, "status": st, "message": msg, "devices": [SIMULATOR]})
 
         elif self.path == "/devices":
-            self._send_json({"devices": get_installed_twain_devices()})
+            self._send_json({"devices": [SIMULATOR]})
 
         elif self.path == "/status":
             with state_lock:
@@ -390,7 +353,10 @@ class SensorBridgeHandler(BaseHTTPRequestHandler):
                     self._send_json({"ok": False, "error": "Sensor is already armed or capturing"}, 400)
                     return
 
-            device = req.get("device") or get_installed_twain_devices()[0]
+            device = req.get("device") or SIMULATOR
+            if "simulator" not in device.lower():
+                self._send_json({"ok": False, "error": "Only the simulator runs here"}, 400)
+                return
             tooth = req.get("tooth", 36)
             p_id = req.get("patientId", "")
             p_name = req.get("patientName", "")

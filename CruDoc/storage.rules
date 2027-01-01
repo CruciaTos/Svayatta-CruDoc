@@ -183,8 +183,10 @@ service firebase.storage {
           'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/ogg'
         ]
         && request.resource.size <= (
-          request.resource.contentType in ['application/dicom', 'image/tiff']
-            ? 250 : 50) * 1024 * 1024;
+          request.resource.contentType in [
+            'application/dicom', 'image/tiff',
+            'model/stl', 'model/ply', 'model/obj'
+          ] ? 250 : 50) * 1024 * 1024;
       allow delete: if can(doctorId, 'clinical.edit')
         && (!firestore.exists(/databases/(default)/documents/patient_files/$(fileId))
           || fileRecord().ownerUid == request.auth.uid
@@ -224,8 +226,10 @@ service firebase.storage {
               'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/ogg'
             ]
             && request.resource.size <= (
-              request.resource.contentType in ['application/dicom', 'image/tiff']
-                ? 250 : 50) * 1024 * 1024)
+              request.resource.contentType in [
+                'application/dicom', 'image/tiff',
+                'model/stl', 'model/ply', 'model/obj'
+              ] ? 250 : 50) * 1024 * 1024)
         );
     }
 

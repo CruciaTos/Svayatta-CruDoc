@@ -8,6 +8,7 @@ import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:doctor_management_app/features/devices/device_folders.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_cloud_sync.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
@@ -83,6 +84,9 @@ class FmxSeriesScreen extends ConsumerStatefulWidget {
 
 class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
   final _service = RvgSensorService.instance;
+  // As in the capture window: an unsaved picture waits with the new files
+  // once this screen closes.
+  late final _folders = ref.read(deviceFoldersProvider.notifier);
   final _seriesId = radId('fmx_');
   // The whole series is one study; each capture adds or replaces an image.
   final _studyId = radId('study_');
@@ -100,6 +104,7 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
   RvgDevice? _device;
   bool _loading = true;
   Completer<bool>? _wait;
+  String? _failure;
   StreamSubscription<RvgStatus>? _sub;
 
   List<FmxSlot> get _slots => _template.slots;
@@ -111,24 +116,32 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
   void initState() {
     super.initState();
     _patient = widget.patient;
+    _folders.holdCaptures(true);
     _sub = _service.statusStream.listen((s) {
       if (!mounted || !_busy) return;
       setState(() => _message = s.message);
+      _failure = s.state == RvgState.error ? s.message : null;
       final w = _wait;
       if (w == null || w.isCompleted) return;
       if (s.state == RvgState.done && s.hasImage) w.complete(true);
-      if (s.state == RvgState.error) w.complete(false);
+      // A real sensor goes idle when its own window was closed; the
+      // simulator is also idle before it starts.
+      if (s.state == RvgState.error ||
+          s.state == RvgState.idle && !(_device?.isSimulator ?? true)) {
+        w.complete(false);
+      }
     });
     _init();
   }
 
   Future<void> _init() async {
-    await _service.ensureBridgeRunning();
+    unawaited(_service.ensureBridgeRunning());
     final devs = await _service.listDevices();
+    final device = await _service.preferred(devs);
     if (!mounted) return;
     setState(() {
       _devices = devs;
-      _device = devs.firstOrNull;
+      _device = device;
       _loading = false;
     });
   }
@@ -137,6 +150,7 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
   void dispose() {
     _sub?.cancel();
     if (_busy) _service.disarm();
+    Future.microtask(() => _folders.holdCaptures(false));
     super.dispose();
   }
 
@@ -190,7 +204,7 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
       if (picked == null || !mounted) return;
       _patient = picked;
     }
-    final device = _device?.name ?? 'RVG Sensor';
+    final device = _device!;
     final wait = Completer<bool>();
     setState(() {
       _busy = true;
@@ -198,27 +212,33 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
       _message = 'Arming sensor...';
     });
     try {
-      await _service.armSensor(
-        deviceName: device,
+      final armed = await _service.armSensor(
+        device: device,
         toothNumber: slot.teeth.first,
         patientId: _patient!.id,
         patientName: _patient!.fullName,
       );
-      final ok = await wait.future.timeout(
-        const Duration(seconds: 120),
-        onTimeout: () => false,
-      );
+      // A real sensor waits as long as the dentist needs to place it.
+      final ok =
+          armed &&
+          await wait.future.timeout(
+            Duration(minutes: device.isSimulator ? 2 : 15),
+            onTimeout: () => false,
+          );
       if (!ok) {
+        final failed = _failure;
         await _service.disarm();
-        if (mounted) setState(() => _message = 'Capture cancelled.');
+        if (mounted) {
+          setState(() => _message = failed ?? 'Capture cancelled.');
+        }
         return;
       }
       final res = await _service.fetchLatestImage(
         toothNumber: slot.teeth.first,
-        deviceName: device,
+        device: device,
       );
       if (res == null || !mounted) return;
-      await _store(slot, res, device);
+      await _store(slot, res, device.name);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -328,6 +348,8 @@ class _FmxSeriesScreenState extends ConsumerState<FmxSeriesScreen> {
       auditAction: 'RVG FMX capture',
       detail: '$desc · ${slot.label}',
     );
+    // Saved. Any further picture the driver sent stays with the new files.
+    if (res.files.isNotEmpty) await res.files.first.delete();
     unawaited(
       RadiologyCloudSync.enqueueStudyImages(
         ctrl: ctrl,

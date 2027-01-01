@@ -7,6 +7,7 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/core/models/doctor_specialty.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
 import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/core/ui/pop_from_below.dart';
 import 'package:doctor_management_app/core/utils/doctor_profile_helper.dart';
@@ -140,6 +141,24 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
   void _goPhone(_PhonePhysioTab tab) {
     if (_phoneTab == tab) return;
     setState(() => _phoneTab = tab);
+  }
+
+  Widget _moveToScreen(Patient patient) {
+    final tab = _tab;
+    return MoveToScreenButton(
+      id: 'physio:${patient.id}',
+      title: 'Physio: ${patient.fullName}',
+      page: (_) => PhysioScreen(patient: patient, initialTab: tab),
+      leave: () async {
+        if (widget.picker == null) return leaveRoute(context);
+        // The sidebar page: what Back does.
+        final go = ref.read(shellNavigatorProvider);
+        if (go == null) return false;
+        go(DesktopTab.patients);
+        await WidgetsBinding.instance.endOfFrame;
+        return true;
+      },
+    );
   }
 
   @override
@@ -281,6 +300,10 @@ class _PhysioScreenState extends ConsumerState<PhysioScreen> {
                 ],
                 const SizedBox(width: CruSpace.s10),
                 ChartRecallChip(patient: p),
+                if (MoveToScreenButton.shownIn(context)) ...[
+                  const SizedBox(width: CruSpace.s10),
+                  _moveToScreen(p),
+                ],
               ],
             ),
           ),

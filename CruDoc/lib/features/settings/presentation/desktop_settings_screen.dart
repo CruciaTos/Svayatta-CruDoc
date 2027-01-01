@@ -64,6 +64,8 @@ import 'package:doctor_management_app/features/settings/presentation/note_headin
 import 'package:doctor_management_app/features/settings/presentation/online_payments_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/receive_money_section.dart';
 import 'package:doctor_management_app/features/settings/presentation/settings_kit.dart';
+import 'package:doctor_management_app/features/devices/device_folders.dart';
+import 'package:doctor_management_app/features/devices/presentation/devices_dialog.dart';
 import 'package:doctor_management_app/features/advisor/presentation/hours_editor.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
@@ -1090,6 +1092,22 @@ class _DentalSection extends ConsumerWidget {
         selected: dentalFeatures,
         onChanged: (features) => saveDentalFeatures(features),
       ),
+      if (devicesSupported)
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              icon: const CruIconData.glyph(PhosphorIconsRegular.plugs),
+              title: 'Scanners and sensors',
+              detail: devicesDetail(
+                ref.watch(
+                  deviceFoldersProvider.select((s) => s.folders.length),
+                ),
+              ),
+              chevron: true,
+              onTap: () => showDevicesDialog(context),
+            ),
+          ],
+        ),
       // Set up once, so they live here rather than in the sidebar.
       if (tabs.contains(DesktopTab.procedures) ||
           tabs.contains(DesktopTab.oralMedForms))

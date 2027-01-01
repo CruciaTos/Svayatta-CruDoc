@@ -205,6 +205,9 @@ abstract final class CruIcons {
   static const help = CruIconData.glyph(PhosphorIconsRegular.question);
   static const logout = CruIconData.glyph(PhosphorIconsRegular.signOut);
   static const sidebar = CruIconData.glyph(PhosphorIconsRegular.sidebarSimple);
+  static const otherScreen = CruIconData.glyph(
+    PhosphorIconsRegular.monitorArrowUp,
+  );
   static const whatsapp = CruIconData.glyph(PhosphorIconsRegular.whatsappLogo);
   static const share = CruIconData.glyph(PhosphorIconsRegular.shareNetwork);
   static const close = CruIconData.glyph(PhosphorIconsRegular.x);

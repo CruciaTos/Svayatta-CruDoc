@@ -122,6 +122,48 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final lock = _lock;
     if (lock == null) return widget.child;
+    return _Covered(
+      lock: lock,
+      onSignOut: widget.onSignOut,
+      child: widget.child,
+    );
+  }
+}
+
+/// The same lock over a window on another monitor. The gate in the main
+/// window is the one that decides.
+class AppLockCover extends StatelessWidget {
+  const AppLockCover({super.key, required this.child, required this.onSignOut});
+
+  final Widget child;
+  final Future<void> Function() onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final lock = AppLockController.active;
+    if (lock == null) return child;
+    return ListenableBuilder(
+      listenable: lock,
+      builder: (context, child) =>
+          _Covered(lock: lock, onSignOut: onSignOut, child: child!),
+      child: child,
+    );
+  }
+}
+
+class _Covered extends StatelessWidget {
+  const _Covered({
+    required this.lock,
+    required this.onSignOut,
+    required this.child,
+  });
+
+  final AppLockController lock;
+  final Future<void> Function() onSignOut;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
     final locked = lock.locked;
     final shown = lock.showCover;
     return Stack(
@@ -131,12 +173,12 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
           excluding: shown,
           child: ExcludeFocus(
             excluding: locked,
-            child: IgnorePointer(ignoring: shown, child: widget.child),
+            child: IgnorePointer(ignoring: shown, child: child),
           ),
         ),
         if (shown)
           BlockSemantics(
-            child: _LockScreen(lock: lock, onSignOut: widget.onSignOut),
+            child: _LockScreen(lock: lock, onSignOut: onSignOut),
           ),
       ],
     );

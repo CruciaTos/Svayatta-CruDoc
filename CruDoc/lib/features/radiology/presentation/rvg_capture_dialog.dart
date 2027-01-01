@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
+import 'package:doctor_management_app/features/devices/device_folders.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_cloud_sync.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
@@ -46,6 +47,9 @@ class _RvgCaptureDialog extends ConsumerStatefulWidget {
 class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
     with SingleTickerProviderStateMixin {
   final _service = RvgSensorService.instance;
+  // Unsaved pictures are this window's own while it is open; if it closes
+  // without saving them, they wait with the other new files.
+  late final _folders = ref.read(deviceFoldersProvider.notifier);
   StreamSubscription<RvgStatus>? _sub;
 
   Patient? _patient;
@@ -59,6 +63,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
     message: 'Select tooth and device to arm',
   );
   RvgCaptureResult? _result;
+  RvgCaptureResult? _beforeRetake;
   bool _saving = false;
 
   late final AnimationController _pulseController = AnimationController(
@@ -71,6 +76,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
     super.initState();
     _patient = widget.initialPatient;
     _tooth = widget.initialTooth;
+    _folders.holdCaptures(true);
     _initBridgeAndDevices();
 
     _sub = _service.statusStream.listen((s) {
@@ -90,34 +96,43 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
     if (_status.state.isCapturing) {
       _service.disarm();
     }
+    Future.microtask(() => _folders.holdCaptures(false));
     super.dispose();
   }
 
   Future<void> _initBridgeAndDevices() async {
-    await _service.ensureBridgeRunning();
+    unawaited(_service.ensureBridgeRunning());
     final devs = await _service.listDevices();
+    final device = await _service.preferred(devs);
     if (!mounted) return;
     setState(() {
       _devices = devs;
-      _selectedDevice = devs.firstOrNull;
+      _selectedDevice = device;
       _loadingDevices = false;
     });
   }
 
   Future<void> _onCaptureDone() async {
+    final device = _selectedDevice;
+    if (device == null) return;
     final res = await _service.fetchLatestImage(
       toothNumber: _tooth,
-      deviceName: _selectedDevice?.name ?? 'RVG Sensor',
+      device: device,
     );
-    if (!mounted) return;
+    if (!mounted || res == null) return;
+    // Only now: a retake that failed must not cost the picture before it.
+    _beforeRetake?.discardFiles();
+    _beforeRetake = null;
     setState(() {
       _result = res;
+      _tooth = res.tooth;
     });
   }
 
   Future<void> _arm() async {
     if (_selectedDevice == null) return;
     setState(() {
+      _beforeRetake = _result ?? _beforeRetake;
       _result = null;
       _status = const RvgStatus(
         state: RvgState.arming,
@@ -126,7 +141,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
     });
 
     await _service.armSensor(
-      deviceName: _selectedDevice!.name,
+      device: _selectedDevice!,
       toothNumber: _tooth,
       patientId: _patient?.id ?? '',
       patientName: _patient?.fullName ?? 'Unnamed Patient',
@@ -135,7 +150,9 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
 
   Future<void> _disarm() async {
     await _service.disarm();
-    if (!mounted) return;
+    // A real sensor says itself when it has closed, or that a picture was
+    // already on its way.
+    if (!mounted || !(_selectedDevice?.isSimulator ?? true)) return;
     setState(() {
       _status = const RvgStatus(
         state: RvgState.idle,
@@ -158,18 +175,28 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
     final studyDir = dir.path;
     Directory(studyDir).createSync(recursive: true);
 
-    const storedName = 'img_0000.png';
-    final filePath = p.join(studyDir, storedName);
-    File(filePath).writeAsBytesSync(_result!.imageBytes);
-
-    final imgRef = RadImageRef(
-      id: 'img_0',
-      path: storedName,
-      kind: RadFileKind.raster,
-      width: _result!.width,
-      height: _result!.height,
-      dicomModality: 'IO',
-    );
+    final result = _result!;
+    // A driver may send more than one picture for an exposure: all are kept.
+    final more = result.files.skip(1).toList();
+    final images = <RadImageRef>[];
+    for (var i = 0; i <= more.length; i++) {
+      final storedName = 'img_${i.toString().padLeft(4, '0')}.png';
+      final file = File(p.join(studyDir, storedName));
+      i == 0
+          ? file.writeAsBytesSync(result.imageBytes, flush: true)
+          : more[i - 1].copySync(file.path);
+      images.add(
+        RadImageRef(
+          id: 'img_$i',
+          path: storedName,
+          kind: RadFileKind.raster,
+          instanceNumber: i + 1,
+          width: i == 0 ? result.width : 0,
+          height: i == 0 ? result.height : 0,
+          dicomModality: 'IO',
+        ),
+      );
+    }
 
     final now = DateTime.now();
     final patientName = _patient?.fullName ?? 'Direct RVG Patient';
@@ -184,7 +211,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
       studyDate: now,
       receivedAt: now,
       description: 'IOPA Periapical Tooth #$_tooth',
-      images: [imgRef],
+      images: images,
       bodyPart: 'Mouth / Tooth #$_tooth',
       equipment: _selectedDevice?.name ?? 'RVG Intraoral Sensor',
       extras: {'tooth': _tooth},
@@ -197,6 +224,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
       auditAction: 'RVG direct capture',
       detail: 'Tooth #$_tooth on ${_selectedDevice?.name}',
     );
+    result.discardFiles();
 
     // The study is safe locally; the image goes to the cloud in the
     // background and its storage path is written back into the study.
@@ -244,13 +272,15 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           if (_status.state.isArmed) ...[
-            CruButton(
-              label: 'Trigger exposure',
-              icon: RadIcons.dose,
-              kind: CruButtonKind.secondary,
-              onPressed: _simulateTrigger,
-            ),
-            const SizedBox(width: CruSpace.s8),
+            if (_selectedDevice?.isSimulator ?? false) ...[
+              CruButton(
+                label: 'Trigger exposure',
+                icon: RadIcons.dose,
+                kind: CruButtonKind.secondary,
+                onPressed: _simulateTrigger,
+              ),
+              const SizedBox(width: CruSpace.s8),
+            ],
             CruButton(
               label: 'Disarm / Cancel',
               kind: CruButtonKind.secondary,
@@ -352,15 +382,21 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
           const SizedBox(width: CruSpace.s12),
           Expanded(
             child: _loadingDevices
-                ? const Row(
+                ? Row(
                     children: [
-                      SizedBox(
+                      const SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       ),
-                      SizedBox(width: 8),
-                      Text('Scanning for sensors...'),
+                      const SizedBox(width: CruSpace.s8),
+                      Expanded(
+                        child: Text(
+                          'Looking for sensors…',
+                          style: CruType.text.tint(context.cru.label2),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ],
                   )
                 : DropdownButtonHideUnderline(
@@ -547,6 +583,7 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
     }
 
     if (_status.state.isArmed) {
+      final real = !(_selectedDevice?.isSimulator ?? true);
       return AnimatedBuilder(
         animation: _pulseController,
         builder: (context, _) {
@@ -593,19 +630,27 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  'SENSOR ARMED · READY FOR EXPOSURE',
+                  real
+                      ? 'Waiting for the X-ray'
+                      : 'SENSOR ARMED · READY FOR EXPOSURE',
                   style: CruType.headline.w600.tint(context.cru.amberText),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Position X-ray tube at Tooth #$_tooth and press exposure switch',
+                  // Only the maker's program knows when the sensor is ready.
+                  real
+                      ? 'Tooth $_tooth. Expose only when the sensor\'s own window says it is ready.'
+                      : 'Position X-ray tube at Tooth #$_tooth and press exposure switch',
+                  textAlign: TextAlign.center,
                   style: CruType.body.tint(context.cru.label),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  'Listening for radiation... (${_status.elapsed}s)',
-                  style: CruType.caption.tint(context.cru.label2),
-                ),
+                if (!real) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Listening for radiation... (${_status.elapsed}s)',
+                    style: CruType.caption.tint(context.cru.label2),
+                  ),
+                ],
               ],
             ),
           );
@@ -635,7 +680,9 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
             ),
             const SizedBox(height: 20),
             Text(
-              'RADIATION DETECTED!',
+              _selectedDevice?.isSimulator ?? true
+                  ? 'RADIATION DETECTED!'
+                  : 'X-ray taken',
               style: CruType.headline.w600.tint(context.cru.accentText),
             ),
             const SizedBox(height: 6),
@@ -673,14 +720,26 @@ class _RvgCaptureDialogState extends ConsumerState<_RvgCaptureDialog>
           ),
           const SizedBox(height: 14),
           Text(
-            'Sensor Standby',
+            _status.state == RvgState.error
+                ? 'No X-ray received'
+                : 'Sensor Standby',
             style: CruType.headline.w600.tint(context.cru.label),
           ),
           const SizedBox(height: 4),
-          Text(
-            'Tooth #$_tooth selected · Ready to arm ${_selectedDevice?.name ?? 'sensor'}',
-            style: CruType.caption.tint(context.cru.label2),
-          ),
+          if (_status.state == RvgState.error)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: CruSpace.s24),
+              child: Text(
+                _status.message,
+                textAlign: TextAlign.center,
+                style: CruType.callout.tint(context.cru.amberText),
+              ),
+            )
+          else
+            Text(
+              'Tooth #$_tooth selected · Ready to arm ${_selectedDevice?.name ?? 'sensor'}',
+              style: CruType.caption.tint(context.cru.label2),
+            ),
           const SizedBox(height: 18),
           CruButton(
             label: 'Arm Sensor for Tooth #$_tooth',

@@ -552,10 +552,13 @@ describe('patient-files (Files screen)', () => {
     }
   });
 
-  it('caps size at 50 MB, 250 MB for DICOM', async () => {
+  it('caps size at 50 MB, 250 MB for DICOM and 3D scans', async () => {
     await assertFails(uploadBytes(ref(as(A), path('big')), bytes(50 * MB + 1), jpeg));
     await assertSucceeds(
       uploadBytes(ref(as(A), path('dcm')), bytes(50 * MB + 1), { contentType: 'application/dicom' }),
+    );
+    await assertSucceeds(
+      uploadBytes(ref(as(A), path('stl')), bytes(50 * MB + 1), { contentType: 'model/stl' }),
     );
   });
 
@@ -736,7 +739,8 @@ describe('clinic-blobs (Deduplicated shared files)', () => {
     await assertFails(uploadBytes(ref(as(A), blobPath('original')), bytes(), { contentType: 'application/x-msdownload' }));
     await assertFails(uploadBytes(ref(as(A), blobPath('original')), bytes(), { contentType: 'text/html' }));
 
-    // size limits: 50 MB for normal, 250 MB for DICOM
+    // size limits: 50 MB for normal, 250 MB for DICOM and 3D scans
+    await assertSucceeds(uploadBytes(ref(as(A), `clinic-blobs/${A}/stl/original`), bytes(50 * MB + 1), { contentType: 'model/stl' }));
     await assertFails(uploadBytes(ref(as(A), `clinic-blobs/${A}/big/original`), bytes(50 * MB + 1), pdf));
     await assertSucceeds(uploadBytes(ref(as(A), `clinic-blobs/${A}/dcm/original`), bytes(50 * MB + 1), { contentType: 'application/dicom' }));
   });

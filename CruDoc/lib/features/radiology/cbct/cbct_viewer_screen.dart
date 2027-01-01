@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
 import 'package:doctor_management_app/core/services/ai_consent.dart';
 import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/explain3d/dental3d_screen.dart';
@@ -30,6 +31,7 @@ import 'package:doctor_management_app/features/radiology/cbct/cbct_poster_layer.
 import 'package:doctor_management_app/features/radiology/cbct/cbct_server.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_snapshot.dart';
 import 'package:doctor_management_app/features/radiology/cbct/cbct_store.dart';
+import 'package:doctor_management_app/features/radiology/cbct/web_bar_button.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/dicom/dicom_file.dart';
@@ -119,8 +121,11 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
 
   static const _maxMouthScanBytes = 512 * 1024 * 1024;
 
-  static bool _isMouthScanFile(PatientFile f) =>
-      const ['.stl', '.ply', '.obj'].contains(p.extension(f.name).toLowerCase());
+  static bool _isMouthScanFile(PatientFile f) => const [
+    '.stl',
+    '.ply',
+    '.obj',
+  ].contains(p.extension(f.name).toLowerCase());
 
   Future<void> _sendMouthScans() async {
     try {
@@ -271,6 +276,11 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
       }
     }
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<bool> _leaveForScreen() async {
+    await _leave();
+    return true;
   }
 
   /// "Anonymized" when the DICOM says the identity was removed, else "On this device".
@@ -467,10 +477,9 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
   /// Also kept, so a page that was reloaded can be told again.
   void _tellPage(Map<String, Object?> shown) {
     _splitShown = shown;
-    _callPage(
-      'if (window.CbctViewer) window.CbctViewer.partsState?.(shown);',
-      {'shown': shown},
-    );
+    _callPage('if (window.CbctViewer) window.CbctViewer.partsState?.(shown);', {
+      'shown': shown,
+    });
   }
 
   void _callPage(String body, [Map<String, dynamic> arguments = const {}]) {
@@ -672,10 +681,7 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
     if (created == null || created.images.isEmpty || !mounted) return;
     await Navigator.of(context, rootNavigator: true).push(
       radRoute<void>(
-        RadCephScreen(
-          studyId: created.id,
-          imageId: created.images.first.id,
-        ),
+        RadCephScreen(studyId: created.id, imageId: created.images.first.id),
       ),
     );
   }
@@ -803,6 +809,8 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
                     callback: _onMessage,
                   );
                 },
+                onLoadStop: (controller, _) =>
+                    reserveWebBarRoom(context, controller),
                 onConsoleMessage: kDebugMode
                     ? (_, m) => debugPrint('[cbct web] ${m.message}')
                     : null,
@@ -814,9 +822,23 @@ class _CbctViewerScreenState extends ConsumerState<CbctViewerScreen> {
                   visible: !_shown,
                   background: _background,
                 ),
+              if (MoveToScreenButton.shownIn(context)) _moveToScreen(),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _moveToScreen() {
+    final studyId = widget.studyId;
+    return WebBarButton(
+      child: MoveToScreenButton(
+        id: 'cbct:$studyId',
+        title: _patientName.isEmpty ? '3D scan' : '3D scan: $_patientName',
+        size: CruSize.control,
+        page: (_) => CbctViewerScreen(studyId: studyId),
+        leave: _leaveForScreen,
       ),
     );
   }
@@ -888,11 +910,16 @@ bool radIsVolume(RadStudy s) {
 
   // --- CT / MR path: any DICOM series whose per-image modality tag is CT or MR ---
   final dicom = s.images.where((i) => i.kind == RadFileKind.dicom).toList();
-  final ctOrMr = dicom.where((i) => i.dicomModality == 'CT' || i.dicomModality == 'MR');
+  final ctOrMr = dicom.where(
+    (i) => i.dicomModality == 'CT' || i.dicomModality == 'MR',
+  );
   if (ctOrMr.isEmpty) return false;
 
   // Count total frames.
-  final totalFrames = dicom.fold<int>(0, (n, i) => n + (i.frames < 1 ? 1 : i.frames));
+  final totalFrames = dicom.fold<int>(
+    0,
+    (n, i) => n + (i.frames < 1 ? 1 : i.frames),
+  );
   if (totalFrames < 30) return false;
 
   // All images with a known size must share the same dimensions.

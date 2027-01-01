@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/core/utils/lifecycle_timer.dart';
+import 'package:doctor_management_app/features/devices/twain_helper.dart';
 
 /// State of the RVG intraoral sensor hardware.
 enum RvgState {
@@ -28,10 +30,13 @@ enum RvgState {
 
 /// Metadata about a detected sensor device.
 class RvgDevice {
-  const RvgDevice({required this.name, this.isSimulator = false});
+  const RvgDevice({required this.name, this.isSimulator = false, this.source});
 
   final String name;
   final bool isSimulator;
+
+  /// The installed driver behind it; null for the simulator.
+  final TwainSource? source;
 
   @override
   String toString() => name;
@@ -67,6 +72,7 @@ class RvgCaptureResult {
     required this.tooth,
     required this.device,
     required this.capturedAt,
+    this.files = const [],
   });
 
   final Uint8List imageBytes;
@@ -75,21 +81,42 @@ class RvgCaptureResult {
   final int tooth;
   final String device;
   final DateTime capturedAt;
+
+  /// Where a real sensor's pictures wait until they are saved on a patient,
+  /// this one first. Empty for the simulator.
+  final List<File> files;
+
+  /// Call once the picture is saved, or thrown away on purpose.
+  void discardFiles() {
+    for (final f in files) {
+      try {
+        f.deleteSync();
+      } catch (_) {}
+    }
+  }
 }
 
-/// Manages communication with physical RVG sensors (via TWAIN bridge)
-/// or high-fidelity simulated sensor hardware.
+/// Takes X-rays from the sensors installed on this PC (through
+/// [TwainHelper]), or from the simulator used for testing.
+///
+/// The two never mix: a real sensor that fails gives an error, never the
+/// simulator's drawn picture.
 class RvgSensorService {
   RvgSensorService({
     String baseUrl = 'http://127.0.0.1:8766',
     http.Client? httpClient,
+    TwainHelper? twain,
   }) : _baseUrl = baseUrl,
-       _http = httpClient ?? http.Client();
+       _http = httpClient ?? http.Client(),
+       _twain = twain ?? TwainHelper.instance;
 
-  static final instance = RvgSensorService();
+  static RvgSensorService instance = RvgSensorService();
 
   final String _baseUrl;
   final http.Client _http;
+  final TwainHelper _twain;
+  TwainCapture? _capture;
+  RvgCaptureResult? _captured;
 
   final _statusController = StreamController<RvgStatus>.broadcast();
   Stream<RvgStatus> get statusStream => _statusController.stream;
@@ -145,42 +172,47 @@ class RvgSensorService {
     return false;
   }
 
-  /// Lists all installed dental sensors (Vatech, Carestream, Woodpecker, etc.)
-  Future<List<RvgDevice>> listDevices() async {
-    try {
-      if (await isBridgeRunning()) {
-        final res = await _http.get(Uri.parse('$_baseUrl/devices'));
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body) as Map<String, dynamic>;
-          final list =
-              (data['devices'] as List<dynamic>?)?.cast<String>() ?? [];
-          return list.map((name) {
-            final isSim = name.toLowerCase().contains('simulator');
-            return RvgDevice(name: name, isSimulator: isSim);
-          }).toList();
-        }
-      }
-    } catch (e) {
-      debugPrint('[RvgSensorService] Error listing devices: $e');
-    }
+  static const simulator = RvgDevice(
+    name: 'Virtual Dental RVG Simulator (Vatech/Carestream)',
+    isSimulator: true,
+  );
 
-    // Default fallback sensors
-    return const [
-      RvgDevice(
-        name: 'Virtual Dental RVG Simulator (Vatech/Carestream)',
-        isSimulator: true,
-      ),
-      RvgDevice(name: 'Windows TWAIN RVG Driver', isSimulator: false),
-    ];
+  /// The sensors and scanners installed on this PC, then the simulator.
+  Future<List<RvgDevice>> listDevices() async => [
+    for (final s in await _twain.list()) RvgDevice(name: s.name, source: s),
+    simulator,
+  ];
+
+  static const _lastDeviceKey = 'rvg_last_device';
+
+  /// The one used last on this PC, else the first real one.
+  Future<RvgDevice> preferred(List<RvgDevice> devices) async {
+    String? last;
+    try {
+      last = (await SharedPreferences.getInstance()).getString(_lastDeviceKey);
+    } catch (_) {}
+    return devices.where((d) => d.name == last).firstOrNull ?? devices.first;
+  }
+
+  Future<void> _remember(RvgDevice device) async {
+    try {
+      await (await SharedPreferences.getInstance()).setString(
+        _lastDeviceKey,
+        device.name,
+      );
+    } catch (_) {}
   }
 
   /// Arms the sensor to listen for X-ray exposure on a specific tooth.
   Future<bool> armSensor({
-    required String deviceName,
+    required RvgDevice device,
     required int toothNumber,
     String patientId = '',
     String patientName = '',
   }) async {
+    final deviceName = device.name;
+    _captured = null;
+    if (!device.isSimulator) return _armReal(device, toothNumber);
     _startPolling();
 
     if (await isBridgeRunning()) {
@@ -206,8 +238,91 @@ class RvgSensorService {
     return true;
   }
 
+  Future<bool> _armReal(RvgDevice device, int tooth) async {
+    void say(RvgState state, String message) => _emitStatus(
+      RvgStatus(
+        state: state,
+        message: message,
+        device: device.name,
+        tooth: tooth,
+        hasImage: state == RvgState.done,
+      ),
+    );
+    if (_capture != null) {
+      say(
+        RvgState.error,
+        'The sensor is still closing. Try again in a moment.',
+      );
+      return false;
+    }
+    final source = device.source;
+    if (source == null) {
+      say(RvgState.error, 'This sensor isn\'t installed on this PC.');
+      return false;
+    }
+    unawaited(_remember(device));
+    say(RvgState.arming, 'Opening ${device.name}…');
+    final TwainCapture capture;
+    try {
+      capture = _capture = await _twain.capture(source);
+    } catch (e) {
+      debugPrint('[RvgSensorService] starting the helper: $e');
+      say(RvgState.error, 'The sensor couldn\'t be started. Try again.');
+      return false;
+    }
+    final sub = capture.stages.listen((stage) {
+      switch (stage) {
+        case TwainStage.opening:
+          break;
+        case TwainStage.waiting:
+          say(RvgState.armed, 'Waiting for the X-ray');
+        case TwainStage.receiving:
+          say(RvgState.transferring, 'Receiving the X-ray…');
+      }
+    });
+    unawaited(() async {
+      final r = await capture.result;
+      await sub.cancel();
+      if (_capture == capture) _capture = null;
+      if (r.files.isEmpty) {
+        r.cancelled
+            ? say(RvgState.idle, 'Cancelled. No X-ray was taken.')
+            : say(RvgState.error, r.error!);
+        return;
+      }
+      try {
+        final bytes = await r.files.first.readAsBytes();
+        final info = img.PngDecoder().startDecode(bytes);
+        _captured = RvgCaptureResult(
+          imageBytes: bytes,
+          width: info?.width ?? 0,
+          height: info?.height ?? 0,
+          tooth: tooth,
+          device: device.name,
+          capturedAt: DateTime.now(),
+          files: r.files,
+        );
+        say(RvgState.done, 'X-ray received.');
+      } catch (e) {
+        debugPrint('[RvgSensorService] reading the X-ray: $e');
+        say(
+          RvgState.error,
+          'The X-ray was taken but couldn\'t be opened. It is kept in '
+          '${r.files.first.parent.path}.',
+        );
+      }
+    }());
+    return true;
+  }
+
   /// Disarms / cancels the sensor acquisition safely.
   Future<void> disarm() async {
+    final real = _capture;
+    if (real != null) {
+      // The driver has the last word: an X-ray already taken still arrives.
+      real.cancel();
+      return;
+    }
     _stopPolling();
     try {
       if (await isBridgeRunning()) {
@@ -232,8 +347,10 @@ class RvgSensorService {
   /// Fetches the latest acquired radiograph bytes.
   Future<RvgCaptureResult?> fetchLatestImage({
     required int toothNumber,
-    required String deviceName,
+    required RvgDevice device,
   }) async {
+    if (!device.isSimulator) return _captured;
+    final deviceName = device.name;
     try {
       if (await isBridgeRunning()) {
         final res = await _http.get(Uri.parse('$_baseUrl/image/latest'));
@@ -271,9 +388,9 @@ class RvgSensorService {
   void _startPolling() {
     _pollTimer?.cancel();
     _isPolling = true;
-    _pollTimer = LifecyclePeriodicTimer(
-      const Duration(milliseconds: 300),
-      (_) async {
+    _pollTimer = LifecyclePeriodicTimer(const Duration(milliseconds: 300), (
+      _,
+    ) async {
       if (!_isPolling) return;
       try {
         final res = await _http

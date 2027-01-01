@@ -292,8 +292,9 @@ void main() {
       expect(PatientFileTypes.contentTypeFor('noextension'), isNull);
     });
 
-    test('limits: 50 MB, 250 MB for DICOM and TIFF', () {
+    test('limits: 50 MB, 250 MB for DICOM, TIFF and 3D scans', () {
       expect(PatientFileTypes.maxBytesFor('image/jpeg'), 50 * 1024 * 1024);
+      expect(PatientFileTypes.maxBytesFor('model/stl'), 250 * 1024 * 1024);
       expect(
         PatientFileTypes.maxBytesFor(PatientFileTypes.dicom),
         250 * 1024 * 1024,

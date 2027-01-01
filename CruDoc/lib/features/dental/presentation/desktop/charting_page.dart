@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:doctor_management_app/core/screens/move_to_screen.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
@@ -70,11 +71,15 @@ class ChartingPage extends ConsumerWidget {
 
     return Padding(
       padding: padding,
-      child: ChartingScreen(
-        key: ValueKey(patient.id),
-        patient: patient,
-        embedded: true,
-        picker: picker,
+      child: UnlessOnOtherScreen(
+        id: 'chart:${patient.id}',
+        top: picker,
+        child: ChartingScreen(
+          key: ValueKey(patient.id),
+          patient: patient,
+          embedded: true,
+          picker: picker,
+        ),
       ),
     );
   }

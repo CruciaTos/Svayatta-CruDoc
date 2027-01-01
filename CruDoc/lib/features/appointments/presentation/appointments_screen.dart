@@ -102,6 +102,9 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         // Listener, so it never competes with taps below).
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) {
+          // With Schedule on a second monitor too, a fold plays where the
+          // click was.
+          controller.foldBackHook = ref.read(scheduleMorphProvider).foldBack;
           if (!_live && !_textFieldFocused()) _keys.requestFocus();
         },
         child: SwipePages<ApptsView>(

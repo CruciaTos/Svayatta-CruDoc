@@ -3,10 +3,10 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/features/therapy/data/posture/posture_detector.dart';
 import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/widgets/photo_points.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -51,42 +51,11 @@ class _PostureEditorState extends State<PostureEditor> {
   PostureReading? _reading;
   String? _message;
   bool _failed = false;
-  PosturePart? _held;
-
-  /// From the finger to the point it took hold of, so it does not jump.
-  Offset _grip = Offset.zero;
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
-  }
-
-  /// The photo's size the way it is shown, so a turned phone photo has its
-  /// width and height the right way round. Uses the very picture that
-  /// [Image.file] shows, so a large photo is opened once.
-  static Future<Size> _sizeOf(String path) {
-    final size = Completer<Size>();
-    final photo = FileImage(File(path)).resolve(ImageConfiguration.empty);
-    late final ImageStreamListener listener;
-    void done() => photo.removeListener(listener);
-    listener = ImageStreamListener(
-      (info, _) {
-        if (!size.isCompleted) {
-          size.complete(
-            Size(info.image.width.toDouble(), info.image.height.toDouble()),
-          );
-        }
-        info.dispose();
-        done();
-      },
-      onError: (e, _) {
-        if (!size.isCompleted) size.completeError(e);
-        done();
-      },
-    );
-    photo.addListener(listener);
-    return size.future;
   }
 
   Future<void> _load() async {
@@ -95,7 +64,7 @@ class _PostureEditorState extends State<PostureEditor> {
       return;
     }
     final detector = widget.detector;
-    final size = _sizeOf(widget.path);
+    final size = photoSize(widget.path);
     // Both at once: a phone's photo takes a while to open.
     final looking = detector?.read(widget.path, widget.view, size);
     final double width, height;
@@ -122,54 +91,6 @@ class _PostureEditorState extends State<PostureEditor> {
           : 'No one was found on this photo. Drag the points into place, or '
                 'take it again.';
     });
-  }
-
-  void _grab(Offset at, Size size) {
-    final r = _reading;
-    if (r == null) return;
-    PosturePart? best;
-    var near = 36.0;
-    for (final part in r.view.parts) {
-      final p = r.points[part];
-      if (p == null) continue;
-      final d = (Offset(p.x * size.width, p.y * size.height) - at).distance;
-      if (d < near) {
-        near = d;
-        best = part;
-      }
-    }
-    if (best == null) return;
-    final p = r.points[best]!;
-    HapticFeedback.selectionClick();
-    setState(() {
-      _held = best;
-      _grip = Offset(p.x * size.width, p.y * size.height) - at;
-    });
-  }
-
-  void _drag(Offset at, Size size) {
-    final r = _reading, part = _held;
-    if (r == null || part == null) return;
-    final to = at + _grip;
-    setState(() {
-      _reading = r.copyWith(
-        points: {
-          ...r.points,
-          part: r.points[part]!.moved(to.dx / size.width, to.dy / size.height),
-        },
-      );
-    });
-  }
-
-  void _drop() {
-    if (_held != null) setState(() => _held = null);
-  }
-
-  /// A tap says the point is right where it is.
-  void _confirm(Offset at, Size size) {
-    _grab(at, size);
-    _drag(at, size);
-    _drop();
   }
 
   @override
@@ -222,9 +143,7 @@ class _PostureEditorState extends State<PostureEditor> {
         Expanded(
           child: ListView(
             padding: const EdgeInsets.all(CruSpace.s16),
-            children: [
-              if (r != null) ..._panel(c, r, measures),
-            ],
+            children: [if (r != null) ..._panel(c, r, measures)],
           ),
         ),
         SafeArea(
@@ -400,87 +319,23 @@ class _PostureEditorState extends State<PostureEditor> {
     ];
   }
 
-  Widget _photo(PostureReading r) => LayoutBuilder(
-    builder: (context, box) {
-      final scale = math.min(
-        box.maxWidth / r.width,
-        box.maxHeight / r.height,
+  Widget _photo(PostureReading r) => PhotoPoints<PosturePart>(
+    path: widget.path,
+    photo: Size(r.width, r.height),
+    label: '${widget.view.label} photo with ${r.points.length} points',
+    points: {for (final part in r.view.parts) part: ?r.points[part]},
+    onMoved: (part, x, y) => setState(() {
+      _reading = r.copyWith(
+        points: {...r.points, part: r.points[part]!.moved(x, y)},
       );
-      final size = Size(r.width * scale, r.height * scale);
-      final held = _held == null ? null : r.points[_held!];
-      final at = held == null
-          ? null
-          : Offset(held.x * size.width, held.y * size.height);
-      const lens = 104.0;
-      return Center(
-        child: SizedBox.fromSize(
-          size: size,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapUp: (d) => _confirm(d.localPosition, size),
-            onPanDown: (d) => _grab(d.localPosition, size),
-            onPanUpdate: (d) => _drag(d.localPosition, size),
-            onPanEnd: (_) => _drop(),
-            onPanCancel: _drop,
-            child: Semantics(
-              label:
-                  '${widget.view.label} photo with ${r.points.length} points',
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: Image.file(File(widget.path), fit: BoxFit.fill),
-                  ),
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _PosturePainter(
-                        reading: r,
-                        measures: postureMeasures(r),
-                        held: _held,
-                        colors: context.cru,
-                        textScaler: MediaQuery.textScalerOf(
-                          context,
-                        ).clamp(maxScaleFactor: 1.3),
-                      ),
-                    ),
-                  ),
-                  // Under a finger the point cannot be seen, so it is shown
-                  // larger in the corner away from it.
-                  if (at != null)
-                    Positioned(
-                      left: at.dx > size.width / 2 ? CruSpace.s8 : null,
-                      right: at.dx > size.width / 2 ? null : CruSpace.s8,
-                      top: CruSpace.s8,
-                      child: IgnorePointer(
-                        child: RawMagnifier(
-                          size: const Size.square(lens),
-                          magnificationScale: 2,
-                          focalPointOffset:
-                              at -
-                              Offset(
-                                at.dx > size.width / 2
-                                    ? CruSpace.s8 + lens / 2
-                                    : size.width - CruSpace.s8 - lens / 2,
-                                CruSpace.s8 + lens / 2,
-                              ),
-                          decoration: const MagnifierDecoration(
-                            shape: CircleBorder(
-                              side: BorderSide(
-                                color: CruBrand.white,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    },
+    }),
+    painter: (held) => _PosturePainter(
+      reading: r,
+      measures: postureMeasures(r),
+      held: held,
+      colors: context.cru,
+      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
+    ),
   );
 }
 
@@ -610,8 +465,7 @@ class _PosturePainter extends CustomPainter {
           final from = (end - on[0]).direction;
           // The short way round from level up to the ear.
           final sweep =
-              ((on[1] - on[0]).direction - from + 3 * math.pi) %
-                  (2 * math.pi) -
+              ((on[1] - on[0]).direction - from + 3 * math.pi) % (2 * math.pi) -
               math.pi;
           canvas.drawArc(
             Rect.fromCircle(center: on[0], radius: reach * 0.55),
@@ -685,14 +539,10 @@ class _PosturePainter extends CustomPainter {
       textScaler: textScaler,
     )..layout();
     final w = text.width + CruSpace.s8 * 2, h = text.height + CruSpace.s4;
-    final x = way > 0
-        ? beside.dx + CruSpace.s10
-        : beside.dx - CruSpace.s10 - w;
+    final x = way > 0 ? beside.dx + CruSpace.s10 : beside.dx - CruSpace.s10 - w;
     final box = Rect.fromLTWH(
       x.clamp(0.0, math.max(0.0, size.width - w)).toDouble(),
-      (beside.dy - h / 2)
-          .clamp(0.0, math.max(0.0, size.height - h))
-          .toDouble(),
+      (beside.dy - h / 2).clamp(0.0, math.max(0.0, size.height - h)).toDouble(),
       w,
       h,
     );

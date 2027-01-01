@@ -72,11 +72,17 @@ Future<void> shareProgressReport(
   }
 }
 
-String _pair(int? l, int? r) => '${l ?? '-'} / ${r ?? '-'}';
+/// Degrees, with a star on those that were estimated from photos.
+String _degrees(RomRow r) =>
+    '${r.lDeg ?? '-'}${r.lDeg != null && r.lPhotos != null ? '*' : ''} / '
+    '${r.rDeg ?? '-'}${r.rDeg != null && r.rPhotos != null ? '*' : ''}';
 
-String _delta(int? a, int? b) {
+/// [photos] when either one was estimated from photos: a small change is then
+/// the photo and not the patient.
+String _delta(int? a, int? b, {bool photos = false}) {
   if (a == null || b == null) return '-';
   final d = b - a;
+  if (photos && d.abs() < 10) return 'about same';
   return d > 0 ? '+$d' : '$d';
 }
 
@@ -244,11 +250,12 @@ Future<Uint8List> buildProgressReportPdf({
       final single = seen.length == 1;
       rows.add([
         m.name,
-        single ? '-' : _pair(f.$2.lDeg, f.$2.rDeg),
-        _pair(l.$2.lDeg, l.$2.rDeg),
+        single ? '-' : _degrees(f.$2),
+        _degrees(l.$2),
         single
             ? '-'
-            : '${_delta(f.$2.lDeg, l.$2.lDeg)} / ${_delta(f.$2.rDeg, l.$2.rDeg)}',
+            : '${_delta(f.$2.lDeg, l.$2.lDeg, photos: f.$2.lPhotos != null || l.$2.lPhotos != null)} / '
+                  '${_delta(f.$2.rDeg, l.$2.rDeg, photos: f.$2.rPhotos != null || l.$2.rPhotos != null)}',
       ]);
     }
     if (rows.isEmpty) continue;
@@ -268,6 +275,11 @@ Future<Uint8List> buildProgressReportPdf({
         ),
       )
       ..add(table(['Movement', 'First', 'Latest', 'Change'], rows));
+  }
+  if (rom.any(
+    (a) => a.rows.any((r) => r.lPhotos != null || r.rPhotos != null),
+  )) {
+    body.add(pw.Text('* Estimated from photos.', style: small));
   }
 
   // Posture photos: what was measured, and what moved since the first ones.

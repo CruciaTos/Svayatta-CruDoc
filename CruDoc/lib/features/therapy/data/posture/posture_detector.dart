@@ -15,18 +15,26 @@ import 'package:path_provider/path_provider.dart';
 import 'package:doctor_management_app/features/therapy/data/posture/page_posture_detector.dart';
 import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 
-abstract interface class PostureDetector {
+abstract class PostureDetector {
   /// Gets ready ahead of the first photo, where that takes time.
   void warmUp();
 
-  /// The points of the person on the photo at [path]. Looks while the photo's
-  /// [size], the right way up, is still being found. Null when nobody was
-  /// found.
+  /// The points of the person on the photo at [path], in its pixels. Looks
+  /// while the photo's [size], the right way up, is still being found. Null
+  /// when nobody was found.
+  Future<Map<String, PostureMark>?> marks(String path, Future<ui.Size> size);
+
+  /// The same, as the points the posture check measures.
   Future<PostureReading?> read(
     String path,
     PostureView view,
     Future<ui.Size> size,
-  );
+  ) async {
+    final found = await marks(path, size);
+    if (found == null) return null;
+    final ui.Size(:width, :height) = await size;
+    return postureFromMarks(found, view, width, height);
+  }
 
   Future<void> close();
 }
@@ -40,7 +48,7 @@ PostureDetector? createPostureDetector() {
   return null;
 }
 
-class MlKitPostureDetector implements PostureDetector {
+class MlKitPostureDetector extends PostureDetector {
   final _detector = PoseDetector(
     options: PoseDetectorOptions(
       model: PoseDetectionModel.accurate,
@@ -52,9 +60,8 @@ class MlKitPostureDetector implements PostureDetector {
   void warmUp() {}
 
   @override
-  Future<PostureReading?> read(
+  Future<Map<String, PostureMark>?> marks(
     String path,
-    PostureView view,
     Future<ui.Size> size,
   ) async {
     try {
@@ -86,9 +93,7 @@ class MlKitPostureDetector implements PostureDetector {
           unawaited(_remove(mirror.file));
         }
       }
-      return marks == null
-          ? null
-          : postureFromMarks(marks, view, width, height);
+      return marks;
     } catch (e) {
       debugPrint('[Posture] ML Kit failed: $e');
       return null;

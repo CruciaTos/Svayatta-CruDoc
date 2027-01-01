@@ -6,7 +6,10 @@ import 'package:doctor_management_app/core/ui/cru_route.dart';
 import 'package:doctor_management_app/features/dental/presentation/desktop/dental_ui.dart';
 import 'package:doctor_management_app/features/dental/records/dental_records_repo.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
+import 'package:doctor_management_app/features/therapy/data/joint_photos_switch.dart';
+import 'package:doctor_management_app/features/therapy/domain/joint_angle.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_assess_models.dart';
+import 'package:doctor_management_app/features/therapy/presentation/joint_photo_screen.dart';
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_form.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -59,6 +62,10 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
   final Map<String, TextEditingController> _ctl = {};
   final Map<String, FocusNode> _focus = {};
   final _note = TextEditingController();
+
+  /// Degrees that were estimated from photos, by the same keys: the number
+  /// of photos. Typing over them makes them the physio's own.
+  final Map<String, int> _photos = {};
   bool _busy = false;
   bool _strength = false;
 
@@ -69,7 +76,10 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
     for (final c in _ctl.values) {
       c.clear();
     }
+    _photos.clear();
     for (final r in a.rows) {
+      if (r.lPhotos case final n?) _photos['${r.move}|lDeg'] = n;
+      if (r.rPhotos case final n?) _photos['${r.move}|rDeg'] = n;
       _c(r.move, 'lDeg').text = r.lDeg?.toString() ?? '';
       _c(r.move, 'rDeg').text = r.rDeg?.toString() ?? '';
       _c(r.move, 'lMmt').text = r.lMmt?.toString() ?? '';
@@ -83,8 +93,27 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
     for (final c in _ctl.values) {
       c.clear();
     }
+    _photos.clear();
     _note.clear();
     setState(() => _editing = null);
+  }
+
+  Future<void> _fromPhotos(JointMove joint, String move, String field) async {
+    FocusScope.of(context).unfocus();
+    final left = field == 'lDeg';
+    final found = await measureFromPhotos(
+      context,
+      move: joint,
+      left: left,
+      title:
+          '${left ? 'Left' : 'Right'} ${widget.region.label.toLowerCase()}, '
+          '${move.toLowerCase()}',
+    );
+    if (found == null || !mounted) return;
+    setState(() {
+      _c(move, field).text = '${found.degrees}';
+      _photos['$move|$field'] = found.photos;
+    });
   }
 
   TextEditingController _c(String move, String field) =>
@@ -116,6 +145,8 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
           rDeg: _val(m.name, 'rDeg'),
           lMmt: _val(m.name, 'lMmt'),
           rMmt: _val(m.name, 'rMmt'),
+          lPhotos: _photos['${m.name}|lDeg'],
+          rPhotos: _photos['${m.name}|rDeg'],
         ),
     ].where((r) => !r.isEmpty).toList();
     if (rows.isEmpty) {
@@ -146,15 +177,16 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
+    final photosOn = ref.watch(jointPhotosOnProvider).value ?? false;
     final recs = ref.watch(
       patientRecordsProvider((
         patientId: widget.patient.id,
         kind: RecKind.physioRom,
       )),
     );
-    final history = romAssessments(
-      recs.value ?? const <DentalRecord>[],
-    ).where((a) => a.regionId == widget.region.id).toList();
+    final history = romAssessments(recs.value ?? const <DentalRecord>[])
+        .where((a) => a.regionId == widget.region.id)
+        .toList();
     // The assessment before the one being edited (or the latest, for a new one).
     final editDate = history
         .where((a) => a.record.id == _editing?.id)
@@ -178,6 +210,12 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
       final now = _val(move, field);
       if (oldV == null || now == null) return null;
       final d = now - oldV;
+      // That close, it is the photo and not the patient.
+      if (d.abs() < 10 &&
+          (_photos.containsKey('$move|$field') ||
+              (field == 'lDeg' ? old?.lPhotos : old?.rPhotos) != null)) {
+        return 'About same';
+      }
       return d == 0 ? 'Same' : '${d > 0 ? '+' : ''}$d$unit';
     }
 
@@ -200,7 +238,7 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(3),
               ],
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() => _photos.remove('$move|$field')),
               style: CruType.headline.tabular.tint(c.label),
               decoration: InputDecoration(
                 isDense: true,
@@ -224,6 +262,20 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
             Padding(
               padding: const EdgeInsets.only(top: CruSpace.s4),
               child: Text(d, style: CruType.caption.tabular.tint(c.label2)),
+            ),
+          if (_photos.containsKey('$move|$field'))
+            Text('From photos', style: CruType.caption.tint(c.label2)),
+          if (JointMove.of(widget.region.id, move) case final joint?
+              when photosOn)
+            IconButton(
+              tooltip: 'Measure from photos',
+              icon: Icon(
+                PhosphorIconsRegular.camera,
+                size: 20,
+                color: c.label2,
+                semanticLabel: '$move, $side, measure from photos',
+              ),
+              onPressed: () => _fromPhotos(joint, move, field),
             ),
         ],
       ),
@@ -465,7 +517,11 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
                           );
                           if (!ok) return;
                           if (_editing?.id == a.record.id) _stopEditing();
-                          await deleteDentalRecord(ref, a.record, done: 'Assessment deleted');
+                          await deleteDentalRecord(
+                            ref,
+                            a.record,
+                            done: 'Assessment deleted',
+                          );
                         },
                       ),
                     ],
@@ -481,9 +537,14 @@ class _RomRegionScreenState extends ConsumerState<RomRegionScreen> {
 
 /// "Flexion: left 120° 4/5, right 135° 5/5".
 String _rowText(RomRow r) {
-  String side(String name, int? deg, int? mmt) => deg == null && mmt == null
+  String side(String name, int? deg, int? mmt, int? photos) =>
+      deg == null && mmt == null
       ? ''
-      : [name, if (deg != null) '$deg°', if (mmt != null) '$mmt/5'].join(' ');
+      : [
+          name,
+          if (deg != null) photos == null ? '$deg°' : '$deg° (from photos)',
+          if (mmt != null) '$mmt/5',
+        ].join(' ');
   return '${r.move}: '
-      '${[side('left', r.lDeg, r.lMmt), side('right', r.rDeg, r.rMmt)].where((t) => t.isNotEmpty).join(', ')}';
+      '${[side('left', r.lDeg, r.lMmt, r.lPhotos), side('right', r.rDeg, r.rMmt, r.rPhotos)].where((t) => t.isNotEmpty).join(', ')}';
 }

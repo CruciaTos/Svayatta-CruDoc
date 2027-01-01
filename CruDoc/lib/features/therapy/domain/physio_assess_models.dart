@@ -175,6 +175,8 @@ class RomRow {
     this.rDeg,
     this.lMmt,
     this.rMmt,
+    this.lPhotos,
+    this.rPhotos,
   });
 
   factory RomRow.fromJson(Map<String, dynamic> j) => RomRow(
@@ -183,6 +185,8 @@ class RomRow {
     rDeg: (j['rDeg'] as num?)?.toInt(),
     lMmt: (j['lMmt'] as num?)?.toInt(),
     rMmt: (j['rMmt'] as num?)?.toInt(),
+    lPhotos: (j['lPhotos'] as num?)?.toInt(),
+    rPhotos: (j['rPhotos'] as num?)?.toInt(),
   );
 
   final String move;
@@ -190,6 +194,11 @@ class RomRow {
   final int? rDeg;
   final int? lMmt;
   final int? rMmt;
+
+  /// On how many photos the degrees were estimated; null when they were
+  /// measured by hand.
+  final int? lPhotos;
+  final int? rPhotos;
 
   bool get isEmpty =>
       lDeg == null && rDeg == null && lMmt == null && rMmt == null;
@@ -200,6 +209,8 @@ class RomRow {
     'rDeg': ?rDeg,
     'lMmt': ?lMmt,
     'rMmt': ?rMmt,
+    if (lDeg != null) 'lPhotos': ?lPhotos,
+    if (rDeg != null) 'rPhotos': ?rPhotos,
   };
 }
 

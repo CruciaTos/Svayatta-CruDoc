@@ -160,7 +160,8 @@ abstract final class RecKind {
   static const physioProgress = 'physioProgress';
 
   /// Physiotherapy ROM and strength assessment
-  /// `{region, rows: [{move, lDeg, rDeg, lMmt, rMmt}], note}`
+  /// `{region, rows: [{move, lDeg, rDeg, lMmt, rMmt, lPhotos, rPhotos}],
+  /// note}`
   /// (patientId = patient).
   static const physioRom = 'physioRom';
 

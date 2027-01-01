@@ -18,9 +18,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:doctor_management_app/features/therapy/data/posture/posture_detector.dart';
-import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 
-class PagePostureDetector implements PostureDetector {
+class PagePostureDetector extends PostureDetector {
   PagePostureDetector._();
 
   /// The one finder of the app, for another screen to use. It stays ready for
@@ -64,9 +63,8 @@ class PagePostureDetector implements PostureDetector {
   );
 
   @override
-  Future<PostureReading?> read(
+  Future<Map<String, PostureMark>?> marks(
     String path,
-    PostureView view,
     Future<ui.Size> size,
   ) async {
     final id = ++_last;
@@ -83,10 +81,7 @@ class PagePostureDetector implements PostureDetector {
         answer = await _look(id);
       }
       final ui.Size(:width, :height) = await size;
-      final marks = marksFromPage(answer, width, height);
-      return marks == null
-          ? null
-          : postureFromMarks(marks, view, width, height);
+      return marksFromPage(answer, width, height);
     } catch (e) {
       debugPrint('[Posture] the page found nothing: $e');
       return null;
@@ -273,6 +268,10 @@ const _names = {
   8: 'rightEar',
   11: 'leftShoulder',
   12: 'rightShoulder',
+  13: 'leftElbow',
+  14: 'rightElbow',
+  15: 'leftWrist',
+  16: 'rightWrist',
   23: 'leftHip',
   24: 'rightHip',
   25: 'leftKnee',

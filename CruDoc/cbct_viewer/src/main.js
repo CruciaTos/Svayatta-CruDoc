@@ -11,6 +11,7 @@ import { initOverlays } from './overlays.js';
 import { initPlanning } from './planning.js';
 import { initAirway, airwayResult } from './airwayui.js';
 import { initJoin, joinDebug } from './joinui.js';
+import { initGuide, guideDebug } from './guideui.js';
 import { initOrtho, orthoDebug } from './orthoui.js';
 import { initTmj, tmjDebug } from './tmjui.js';
 import { initBite, biteDebug } from './biteui.js';
@@ -61,6 +62,7 @@ const engineStarted = initEngine(ui.hosts).then(() => {
   initPlanning(ui);
   initAirway(ui);
   initJoin(ui);
+  initGuide(ui, { ...sessionFiles, post });
   initOrtho(ui);
   initTmj(ui);
   initBite(ui);
@@ -75,7 +77,7 @@ installSession(ui, post, engineStarted);
 
 // Flutter opens the page with the scan in the query string (or calls CbctViewer.open itself).
 const params = new URLSearchParams(location.search);
-if (params.has('debug')) window.__cbct = { core, state, annotation, tuning, stillMs, debug3d, meshStats, partsDebug, foundBoxes, airwayResult, joinDebug, orthoDebug, tmjDebug, biteDebug, panoState, panoSelect, panoLocate, panoSetSlab, set };
+if (params.has('debug')) window.__cbct = { core, state, annotation, tuning, stillMs, debug3d, meshStats, partsDebug, foundBoxes, airwayResult, joinDebug, guideDebug, orthoDebug, tmjDebug, biteDebug, panoState, panoSelect, panoLocate, panoSetSlab, set };
 window.CbctViewer.open({
   base: params.get('base') || '/dev/phantom/',
   title: params.get('title') || 'CBCT',

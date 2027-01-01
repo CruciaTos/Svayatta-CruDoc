@@ -30,6 +30,7 @@ export const state = {
     ortho: { roll: 0, pitch: 0, yaw: 0 },
     tmj: { right: null, left: null, rightAngle: 0, leftAngle: 0, rightOffset: 0, leftOffset: 0 },
     bite: { points: {} },
+    guide: null, // surgical guide settings (guide.js), once one is changed
   },
   library: null, // the clinic's implant list, once the app has sent it
   mouthScans: null, // patient's STL/PLY/OBJ scans, once the app has sent them

@@ -550,3 +550,10 @@ html.reduced .aiwork, html.reduced .aiwork.busy .aibar i { animation: none; }
 @media (max-width: 640px) {
   .tmj-cols { grid-template-columns: 1fr; }
 }
+
+/* Surgical guide (guideui.js) */
+.guidefields { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; gap: 8px; align-items: center; color: var(--text2); font-size: var(--fs-ui); }
+.guidefields em { color: var(--text3); font-size: var(--fs-mono); font-style: normal; }
+.guide .prow label { width: 104px; }
+.guidefit { margin: 12px 0 10px; }
+.guidefit summary { cursor: pointer; color: var(--text2); font-size: var(--fs-ui); }

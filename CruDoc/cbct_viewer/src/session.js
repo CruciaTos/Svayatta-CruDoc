@@ -12,6 +12,7 @@ import { scheduleUpdate } from './overlays.js';
 import { restoreTeeth } from './teethmarks.js';
 import { chartMissing } from './teeth.js';
 import { restoreMouthScan } from './join.js';
+import { restoreGuide } from './guide.js';
 import { restoreOrtho } from './ortho.js';
 import { restoreTmj } from './tmj.js';
 import { restoreBite } from './bite.js';
@@ -167,9 +168,8 @@ function applySavedUi(saved, meta) {
   };
   // Anything a newer version saved in the plan is kept and saved again.
   patch.plan = { ...sp, ...patch.plan };
-  const ms = restoreMouthScan(sp && sp.mouthScan);
-  if (ms) patch.plan.mouthScan = ms;
-  else delete patch.plan.mouthScan;
+  patch.plan.mouthScan = restoreMouthScan(sp && sp.mouthScan); // undefined: none carries over from another scan
+  patch.plan.guide = restoreGuide(sp && sp.guide) || null; // null: none carries over from another scan
   patch.teeth = restoreTeeth(saved && saved.teeth, chartMissing);
   if (['nerve', 'root', 'airway', 'teeth', 'join', 'tmj-right', 'tmj-left'].includes(patch.tool)) patch.tool = 'crosshair'; // tracing is never left on between visits
   // A look this kind of scan does not have (an older save, or the default "bone" on an MR).

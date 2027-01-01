@@ -99,8 +99,7 @@ function updateMouthScan(patch) {
   const cur = ms() || { fileId: '', fileName: '', points: [], transform: null, visible: true, opacity: 70 };
   const next = { ...cur, ...patch };
   if (!next.fileId) {
-    const { mouthScan: _, ...rest } = state.plan;
-    set({ plan: rest });
+    set({ plan: { mouthScan: undefined } }); // set() merges: a key left out would stay
     return;
   }
   set({ plan: { ...state.plan, mouthScan: next } });
@@ -116,8 +115,7 @@ function clearMouthScan() {
   undoStack = [];
   fitResult = null;
   dropLoadedMesh();
-  const { mouthScan: _, ...rest } = state.plan;
-  set({ plan: rest, tool: state.tool === 'join' ? 'crosshair' : state.tool });
+  set({ plan: { mouthScan: undefined }, tool: state.tool === 'join' ? 'crosshair' : state.tool });
 }
 
 // ───────────────────────── Worker parsing + BVH ─────────────────────────
@@ -294,6 +292,15 @@ function clearPoints() {
   pushUndo();
   moveIdx = -1;
   setPointsAndFit([]);
+}
+
+// For the surgical guide (guideui.js): the scan only once it is loaded and placed.
+export function mouthScanForGuide() {
+  const cur = ms();
+  const transform = placed();
+  if (!transform || !loaded || loaded.fileId !== cur.fileId) return null;
+  const maxGap = fitResult && Number.isFinite(fitResult.maxGap) ? fitResult.maxGap : null;
+  return { fileId: loaded.fileId, name: loaded.name, mesh: loaded.mesh, transform, maxGap };
 }
 
 // ───────────────────────── Preview 3D viewport (panel) ─────────────────────────

@@ -230,7 +230,7 @@ async function mouthScanJoin(browser) {
   };
 
   const { ctx, page, logs, errors } = await open({ width: 1440, height: 913 });
-  const joinSec = page.locator('.psec', { hasText: 'Mouth scan' });
+  const joinSec = page.locator('.psec:not(.guide)', { hasText: 'Mouth scan' });
   await joinSec.scrollIntoViewIfNeeded();
   check('mouth scan section exists', (await joinSec.count()) === 1);
   check('mouth-scans requested on init', logs.some((l) => l.includes('"type":"mouth-scans"')));
@@ -333,10 +333,10 @@ async function mouthScanJoin(browser) {
       check('readonly hides mouth scan editing', await v.page.evaluate(() => ['Pick points', 'Clear points', 'Remove scan'].every((t) => ![...document.querySelectorAll('.chip')].some((b) => b.textContent === t && b.offsetParent))));
       await v.page.evaluate(() => window.CbctViewer.setMouthScanFile({ fileId: 'ms_1', error: 'This mouth scan file is missing.' }));
       await v.page.waitForTimeout(150);
-      check('missing mouth scan file shows plain message', (await v.page.locator('.psec', { hasText: 'Mouth scan' }).innerText()).includes('missing'));
+      check('missing mouth scan file shows plain message', (await v.page.locator('.psec:not(.guide)', { hasText: 'Mouth scan' }).innerText()).includes('missing'));
     }
     if (!(await v.page.evaluate(() => window.__cbct.state.panelOpen))) await v.page.keyboard.press(']');
-    await v.page.locator('.psec', { hasText: 'Mouth scan' }).scrollIntoViewIfNeeded();
+    await v.page.locator('.psec:not(.guide)', { hasText: 'Mouth scan' }).scrollIntoViewIfNeeded();
     await v.page.waitForTimeout(300);
     await v.page.screenshot({ path: path.join(outDir, `join-${name}.png`) });
     check(`${name}: no join page errors`, v.errors.filter((e) => !/Failed to load resource/.test(e)).length === 0, JSON.stringify(v.errors.slice(0, 3)));

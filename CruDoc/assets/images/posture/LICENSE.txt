@@ -1,9 +1,26 @@
-front.webp, back.webp and side.webp are pictures of the physio 3D body in
-assets/body_viewer/, posed and drawn in grey.
+Posture guide figure: front.webp, back.webp, side.webp
+======================================================
+Everything taken from others is CC0 1.0 (public domain dedication): free for commercial use, no credit needed.
+CC0 text: https://creativecommons.org/publicdomain/zero/1.0/
 
-Z-Anatomy, https://www.z-anatomy.com, CC BY-SA 4.0
-BodyParts3D, The Database Center for Life Science, CC BY-SA 2.1 Japan
-Modified. These pictures are shared under CC BY-SA 4.0:
-https://creativecommons.org/licenses/by-sa/4.0/
+1. Body shape, body targets, skeleton, skinning weights
+   From: MakeHuman, github.com/makehumancommunity/makehuman, commit a8bc2d54ff0ac92e78ff71431b1023eda42bf482
+         (makehuman/data/3dobjs/base.obj, data/targets/*, data/rigs/default.mhskel, default_weights.mhw)
+   Licence: CC0 1.0. Stated in LICENSE.md section C, LICENSE.ASSETS.md and in the headers of the files themselves.
+         Holders at release: Data Collection AB, Joel Palmius, Jonas Hauquier. LICENSE.md section D: renders carry no claim.
+   Changed: own mix of targets (slim adult), arms lowered, fingers relaxed, stance narrowed.
 
-The full notice is in assets/body_viewer/LICENSE-model.txt.
+2. Skin texture, eyes, eyebrows, eyelashes
+   From: MakeHuman system assets, as packed in the npm package ara3d-data 1.4.0 (assets/LICENSE.txt and package.json: CC0-1.0)
+         textures skin_young_caucasian_male_bare.jpg, skin_young_african_male_bare.jpg, eyes_darkbrown.png,
+         eyebrows_eyebrow001.png, eyelashes_eyelashes01.png
+         proxies eyes_high-poly, eyebrows_eyebrow001, eyelashes_eyelashes01
+   Licence: CC0 1.0, same holders. The skin textures also carry a printed CC0 mark.
+   Changed: the two skins mixed and re-toned to a medium brown; eye gloss lowered; brows and lashes darkened.
+   Not used: the motion-capture animations that the same package lists under other terms.
+
+3. Hair, sleeveless top, shorts, light, camera
+   Made for CruDoc by the scripts in tool/posture_figure/. Nothing taken from others.
+
+Tools (not part of the pictures): Blender 4.5 as the Python module bpy (GPL; its licence does not cover renders), NumPy, SciPy,
+OpenCV, Pillow. MakeHuman's AGPL program code was not used; only its CC0 data was read, by our own scripts.

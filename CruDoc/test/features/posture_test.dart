@@ -319,6 +319,22 @@ void main() {
       expect(r['leftHip']!.sure, isTrue);
     });
 
+    test('one look that takes the front for the back is put right', () {
+      final r = steadyMarks(
+        plain,
+        {
+          'nose': m(500, 200),
+          'leftHip': m(400, 1000),
+          'rightHip': m(600, 1010),
+          'leftAnkle': m(440, 1800),
+        },
+        1000,
+        2000,
+      );
+      expect(r['leftHip'], m(600, 1000));
+      expect(r.values.every((p) => p.sure), isTrue);
+    });
+
     test('nobody found the second time leaves guesses', () {
       final r = steadyMarks(plain, null, 1000, 2000);
       expect(r['leftHip'], m(600, 1000, sure: false));
@@ -326,17 +342,18 @@ void main() {
     });
 
     test('reads what the page answers', () {
-      String look(double lx, double rx) => jsonEncode([
+      // In the mirrored photo the right ankle is taken for the left one.
+      String look(int ankle) => jsonEncode([
         for (var i = 0; i < 33; i++)
           switch (i) {
-            11 => [lx, 0.25, 0.99],
-            12 => [rx, 0.26, 0.4],
-            28 => [0.5, 0.9, 0.99],
+            11 => [0.6, 0.25, 0.99],
+            12 => [0.4, 0.26, 0.4],
+            _ when i == ankle => [0.5, 0.9, 0.99],
             _ => [0.5, 0.5, 0.99],
           },
       ]);
       final r = marksFromPage(
-        '{"plain":${look(0.6, 0.4)},"mirror":${look(0.6, 0.4)}}',
+        '{"plain":${look(28)},"mirror":${look(27)}}',
         1000,
         2000,
       )!;

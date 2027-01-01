@@ -21,15 +21,22 @@ import 'package:doctor_management_app/features/therapy/presentation/widgets/phys
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens [patient]'s posture check.
-Future<void> openPosture(BuildContext context, Patient patient) =>
-    Navigator.of(context, rootNavigator: true).push<void>(
-      CruPageRoute(
-        builder: (_) => Theme(
-          data: Theme.of(context),
-          child: PostureScreen(patient: patient),
-        ),
+Future<void> openPosture(BuildContext context, Patient patient) {
+  // Ready by the time the screen has slid in.
+  for (final name in const ['front', 'back', 'side']) {
+    unawaited(precacheImage(AssetImage(_figure(name)), context));
+  }
+  return Navigator.of(context, rootNavigator: true).push<void>(
+    CruPageRoute(
+      builder: (_) => Theme(
+        data: Theme.of(context),
+        child: PostureScreen(patient: patient),
       ),
-    );
+    ),
+  );
+}
+
+String _figure(String name) => 'assets/images/posture/$name.webp';
 
 /// How the patient stands: a photo from the front, the back and each side,
 /// and what was measured on them. The photos are the session's own, shared
@@ -49,14 +56,22 @@ class _PostureScreenState extends ConsumerState<PostureScreen> {
 
   final _detector = createPostureDetector();
 
+  Timer? _warmUp;
+
   @override
   void initState() {
     super.initState();
-    _detector?.warmUp();
+    // Once the screen has slid in and is drawn: starting the finder holds
+    // Windows up for a moment.
+    _warmUp = Timer(
+      const Duration(milliseconds: 700),
+      () => _detector?.warmUp(),
+    );
   }
 
   @override
   void dispose() {
+    _warmUp?.cancel();
     unawaited(
       _detector?.close().catchError(
         (Object e) => debugPrint('posture detector close failed: $e'),
@@ -299,12 +314,6 @@ class _PostureScreenState extends ConsumerState<PostureScreen> {
             'the picture, feet flat, arms relaxed. Ask before you take it.',
             style: CruType.body.tint(c.label2),
           ),
-          const SizedBox(height: CruSpace.s12),
-          // Their licence asks for this wherever the figures are shown.
-          Text(
-            'Guide figures: Z-Anatomy, BodyParts3D, CC BY-SA 4.0, modified',
-            style: CruType.caption.tint(c.label3),
-          ),
         ],
       ],
     );
@@ -408,10 +417,10 @@ class _Guide extends StatelessWidget {
           Transform.flip(
             flipX: view == PostureView.leftSide,
             child: Image.asset(
-              'assets/images/posture/$name.webp',
+              _figure(name),
               fit: BoxFit.contain,
               excludeFromSemantics: true,
-              opacity: const AlwaysStoppedAnimation(0.7),
+              opacity: const AlwaysStoppedAnimation(0.9),
             ),
           ),
           PositionedDirectional(

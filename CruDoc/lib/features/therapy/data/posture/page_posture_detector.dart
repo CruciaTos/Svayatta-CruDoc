@@ -10,15 +10,32 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:doctor_management_app/features/therapy/data/posture/posture_detector.dart';
 import 'package:doctor_management_app/features/therapy/domain/posture_models.dart';
 
 class PagePostureDetector implements PostureDetector {
+  PagePostureDetector._();
+
+  /// The one finder of the app, for another screen to use. It stays ready for
+  /// a while after the last screen closed it: one started just after another
+  /// has ended takes Windows up to 10 seconds.
+  factory PagePostureDetector() {
+    _idle?.cancel();
+    _users++;
+    return _shared ??= PagePostureDetector._();
+  }
+
+  static PagePostureDetector? _shared;
+  static int _users = 0;
+  static Timer? _idle;
+
   static const _assets = 'assets/pose_finder/';
   static const _files = {
     'index.html': 'text/html; charset=utf-8',
@@ -29,8 +46,7 @@ class PagePostureDetector implements PostureDetector {
     'pose.task': 'application/octet-stream',
   };
 
-  /// The page once it can look. Starting one takes Windows up to 10 seconds,
-  /// so the same one reads every photo until [close].
+  /// The page once it can look.
   Future<InAppWebViewController>? _started;
   HttpServer? _server;
   HeadlessInAppWebView? _page;
@@ -51,16 +67,23 @@ class PagePostureDetector implements PostureDetector {
   Future<PostureReading?> read(
     String path,
     PostureView view,
-    double width,
-    double height,
+    Future<ui.Size> size,
   ) async {
     final id = ++_last;
     _photos[id] = path;
     try {
-      final web = await _ready();
-      await _ask(web, 'window.look($id)');
-      final answer = await _until(web, 'window.answers[$id]');
-      final marks = marksFromPage('$answer', width, height);
+      String answer;
+      try {
+        answer = await _look(id);
+      } catch (e) {
+        if (_closed) rethrow;
+        // The page broke, not the photo: once more with a new one.
+        debugPrint('[Posture] starting again: $e');
+        _started = null;
+        answer = await _look(id);
+      }
+      final ui.Size(:width, :height) = await size;
+      final marks = marksFromPage(answer, width, height);
       return marks == null
           ? null
           : postureFromMarks(marks, view, width, height);
@@ -70,6 +93,12 @@ class PagePostureDetector implements PostureDetector {
     } finally {
       _photos.remove(id);
     }
+  }
+
+  Future<String> _look(int id) async {
+    final web = await _ready();
+    await _ask(web, 'window.look($id)');
+    return '${await _until(web, 'window.answers[$id]', seconds: 15)}';
   }
 
   Future<InAppWebViewController> _ready() async {
@@ -85,6 +114,7 @@ class PagePostureDetector implements PostureDetector {
 
   Future<InAppWebViewController> _start() async {
     if (_closed) throw StateError('closed');
+    final time = Stopwatch()..start();
     await _stop();
     final random = math.Random.secure();
     final name = base64Url.encode(
@@ -108,6 +138,7 @@ class PagePostureDetector implements PostureDetector {
     await page.run().timeout(const Duration(seconds: 30));
     final web = await made.future.timeout(const Duration(seconds: 5));
     await _until(web, 'typeof window.look === "function" || null');
+    debugPrint('[Posture] started in ${time.elapsedMilliseconds} ms');
     return web;
   }
 
@@ -123,15 +154,28 @@ class PagePostureDetector implements PostureDetector {
         .then<void>((_) {}, onError: (_) {})
         .whenComplete(() => _asking.remove(asking));
     _asking.add(asking);
-    return said.timeout(const Duration(seconds: 30));
+    return said.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        // It hangs, or its browser is gone. Closing it while it owes an
+        // answer could crash the app, so it is left behind.
+        _asking.remove(asking);
+        _page = null;
+        throw TimeoutException('The page hangs.');
+      },
+    );
   }
 
   /// Asks [source] until it answers something.
-  Future<Object> _until(InAppWebViewController web, String source) async {
+  Future<Object> _until(
+    InAppWebViewController web,
+    String source, {
+    int seconds = 30,
+  }) async {
     final waited = Stopwatch()..start();
-    while (waited.elapsed < const Duration(seconds: 30)) {
+    while (waited.elapsed < Duration(seconds: seconds)) {
       if (await _ask(web, source) case final said?) return said;
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await Future<void>.delayed(const Duration(milliseconds: 15));
     }
     throw TimeoutException('The page did not answer.');
   }
@@ -152,11 +196,27 @@ class PagePostureDetector implements PostureDetector {
         res.headers.contentType = ContentType.binary;
         await res.addStream(File(photo).openRead());
       } else if (_files[file] case final type?) {
-        final data = await rootBundle.load('$_assets$file');
         res.headers.set(HttpHeaders.contentTypeHeader, type);
-        res.add(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        // Straight from the installed app's folder: 20 MB through rootBundle
+        // would hold the screen up.
+        final installed = File(
+          p.join(
+            p.dirname(Platform.resolvedExecutable),
+            'data',
+            'flutter_assets',
+            'assets',
+            'pose_finder',
+            file,
+          ),
         );
+        if (await installed.exists()) {
+          await res.addStream(installed.openRead());
+        } else {
+          final data = await rootBundle.load('$_assets$file');
+          res.add(
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          );
+        }
       } else {
         res.statusCode = HttpStatus.notFound;
       }
@@ -173,6 +233,15 @@ class PagePostureDetector implements PostureDetector {
 
   @override
   Future<void> close() async {
+    if (--_users > 0) return;
+    _idle?.cancel();
+    _idle = Timer(const Duration(minutes: 3), () {
+      _shared = null;
+      unawaited(_end());
+    });
+  }
+
+  Future<void> _end() async {
     _closed = true;
     try {
       // Closing it while it starts would leave it running.
@@ -189,9 +258,8 @@ class PagePostureDetector implements PostureDetector {
     _server = null;
     await server?.close(force: true);
     try {
-      await Future.wait([..._asking]).timeout(const Duration(seconds: 30));
+      await Future.wait([..._asking]).timeout(const Duration(seconds: 10));
     } on TimeoutException {
-      // Closing it now could crash the app; a page that hangs is left alone.
       return;
     }
     await page?.dispose();

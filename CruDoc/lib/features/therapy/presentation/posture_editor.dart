@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -63,37 +62,55 @@ class _PostureEditorState extends State<PostureEditor> {
     unawaited(_load());
   }
 
+  /// The photo's size the way it is shown, so a turned phone photo has its
+  /// width and height the right way round. Uses the very picture that
+  /// [Image.file] shows, so a large photo is opened once.
+  static Future<Size> _sizeOf(String path) {
+    final size = Completer<Size>();
+    final photo = FileImage(File(path)).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    void done() => photo.removeListener(listener);
+    listener = ImageStreamListener(
+      (info, _) {
+        if (!size.isCompleted) {
+          size.complete(
+            Size(info.image.width.toDouble(), info.image.height.toDouble()),
+          );
+        }
+        info.dispose();
+        done();
+      },
+      onError: (e, _) {
+        if (!size.isCompleted) size.completeError(e);
+        done();
+      },
+    );
+    photo.addListener(listener);
+    return size.future;
+  }
+
   Future<void> _load() async {
     if (widget.saved != null) {
       _reading = widget.saved;
       return;
     }
+    final detector = widget.detector;
+    final size = _sizeOf(widget.path);
+    // Both at once: a phone's photo takes a while to open.
+    final looking = detector?.read(widget.path, widget.view, size);
     final double width, height;
     try {
-      // Decoded the way it is shown, so a turned phone photo has its width
-      // and height the right way round.
-      final codec = await ui.instantiateImageCodec(
-        await File(widget.path).readAsBytes(),
-      );
-      final image = (await codec.getNextFrame()).image;
-      width = image.width.toDouble();
-      height = image.height.toDouble();
-      image.dispose();
-      codec.dispose();
+      Size(:width, :height) = await size;
     } catch (e) {
       debugPrint('posture photo unreadable: $e');
       if (mounted) setState(() => _failed = true);
       return;
     }
-
     PostureReading? found;
-    final detector = widget.detector;
-    if (detector != null) {
-      try {
-        found = await detector.read(widget.path, widget.view, width, height);
-      } catch (e) {
-        debugPrint('posture detection failed: $e');
-      }
+    try {
+      found = await looking;
+    } catch (e) {
+      debugPrint('posture detection failed: $e');
     }
     if (!mounted) return;
     setState(() {

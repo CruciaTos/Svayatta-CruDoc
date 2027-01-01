@@ -2,12 +2,12 @@
 /// part of the app; the photo is not sent anywhere for this.
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -19,13 +19,13 @@ abstract interface class PostureDetector {
   /// Gets ready ahead of the first photo, where that takes time.
   void warmUp();
 
-  /// The points of the person on the photo at [path], which is
-  /// [width]×[height] the right way up. Null when nobody was found.
+  /// The points of the person on the photo at [path]. Looks while the photo's
+  /// [size], the right way up, is still being found. Null when nobody was
+  /// found.
   Future<PostureReading?> read(
     String path,
     PostureView view,
-    double width,
-    double height,
+    Future<ui.Size> size,
   );
 
   Future<void> close();
@@ -55,22 +55,42 @@ class MlKitPostureDetector implements PostureDetector {
   Future<PostureReading?> read(
     String path,
     PostureView view,
-    double width,
-    double height,
+    Future<ui.Size> size,
   ) async {
     try {
-      final plain = await _find(path, 1);
-      if (plain == null) return null;
-      return postureFromMarks(
-        await _steadied(plain, path, width, height),
-        view,
-        width,
-        height,
-      );
-    } on PlatformException catch (e) {
-      debugPrint('[Posture] ML Kit failed: ${e.code}');
-      return null;
-    } on MissingPluginException {
+      // The second look is made ready during the first.
+      final copy = _mirrorFile(path, size);
+      final Map<String, PostureMark>? plain;
+      try {
+        plain = await _find(path, 1);
+      } catch (_) {
+        unawaited(copy.then((c) => _remove(c?.file)));
+        rethrow;
+      }
+      final mirror = await copy;
+      final ui.Size(:width, :height) = await size;
+      var marks = plain;
+      if (mirror != null) {
+        try {
+          if (plain != null) {
+            marks = steadyMarks(
+              plain,
+              await _find(mirror.file.path, mirror.scale),
+              width,
+              height,
+            );
+          }
+        } catch (e) {
+          debugPrint('[Posture] no second look: $e');
+        } finally {
+          unawaited(_remove(mirror.file));
+        }
+      }
+      return marks == null
+          ? null
+          : postureFromMarks(marks, view, width, height);
+    } catch (e) {
+      debugPrint('[Posture] ML Kit failed: $e');
       return null;
     }
   }
@@ -90,40 +110,40 @@ class MlKitPostureDetector implements PostureDetector {
     };
   }
 
-  /// [plain] with a second look at the photo, mirrored. Without one, [plain]
-  /// as it is.
-  Future<Map<String, PostureMark>> _steadied(
-    Map<String, PostureMark> plain,
-    String path,
-    double width,
-    double height,
-  ) async {
-    File? copy;
+  static Future<void> _remove(File? file) async {
     try {
-      final scale = math.min(1.0, 1600 / math.max(width, height));
-      copy = File(
+      await file?.delete();
+    } on FileSystemException {
+      // The system clears this folder itself.
+    }
+  }
+
+  /// The photo mirrored, in a file of its own, or null when that failed: the
+  /// first look then counts as it is.
+  Future<({File file, double scale})?> _mirrorFile(
+    String path,
+    Future<ui.Size> size,
+  ) async {
+    try {
+      final ui.Size(:width, :height) = await size;
+      final scale = math.min(1.0, 1280 / math.max(width, height));
+      final file = File(
         p.join(
           (await getTemporaryDirectory()).path,
           'posture_${DateTime.now().microsecondsSinceEpoch}.png',
         ),
       );
-      await copy.writeAsBytes(
+      await file.writeAsBytes(
         await _mirrored(
           path,
           (width * scale).round(),
           (height * scale).round(),
         ),
       );
-      return steadyMarks(plain, await _find(copy.path, scale), width, height);
+      return (file: file, scale: scale);
     } catch (e) {
-      debugPrint('[Posture] no second look: $e');
-      return plain;
-    } finally {
-      try {
-        await copy?.delete();
-      } on FileSystemException {
-        // It was never written.
-      }
+      debugPrint('[Posture] no mirrored photo: $e');
+      return null;
     }
   }
 
@@ -174,30 +194,34 @@ Map<String, PostureMark> steadyMarks(
         e.key: (x: e.value.x, y: e.value.y, sure: false),
     };
   }
-  // In a mirror the left ear is the right one.
   String other(String name) => name.startsWith('left')
       ? 'right${name.substring(4)}'
       : name.startsWith('right')
       ? 'left${name.substring(5)}'
       : name;
+  double gap(PostureMark a, PostureMark b) =>
+      math.sqrt(math.pow(width - b.x - a.x, 2) + math.pow(b.y - a.y, 2));
+  double gaps(String Function(String) as) => plain.entries.fold(0, (sum, e) {
+    final b = mirror[as(e.key)];
+    return b == null ? sum : sum + gap(e.value, b);
+  });
+  // In a mirror the left ear is the right one, unless one of the two looks
+  // took the front of the body for the back. Which is which is known from
+  // the view later on.
+  final name = gaps(other) <= gaps((n) => n) ? other : (String n) => n;
   final xs = plain.values.map((m) => m.x), ys = plain.values.map((m) => m.y);
   final wide = xs.isEmpty ? 0.0 : xs.reduce(math.max) - xs.reduce(math.min);
   final tall = ys.isEmpty ? 0.0 : ys.reduce(math.max) - ys.reduce(math.min);
   // About 9 cm on a grown person. Clear photos stay well under it.
   final apart = 0.05 * math.sqrt(wide * wide + tall * tall);
   return {
-    for (final MapEntry(key: name, value: a) in plain.entries)
-      name: switch (mirror[other(name)]) {
-        final b?
-            when math.sqrt(
-                  math.pow(width - b.x - a.x, 2) + math.pow(b.y - a.y, 2),
-                ) <=
-                apart =>
-          (
-            x: (a.x + width - b.x) / 2,
-            y: (a.y + b.y) / 2,
-            sure: a.sure && b.sure,
-          ),
+    for (final MapEntry(key: part, value: a) in plain.entries)
+      part: switch (mirror[name(part)]) {
+        final b? when gap(a, b) <= apart => (
+          x: (a.x + width - b.x) / 2,
+          y: (a.y + b.y) / 2,
+          sure: a.sure && b.sure,
+        ),
         _ => (x: a.x, y: a.y, sure: false),
       },
   };
@@ -230,9 +254,7 @@ PostureReading postureFromMarks(
     // Seen from the back the detector can mix the two up.
     final l = marks['leftShoulder'], r = marks['rightShoulder'];
     final swap =
-        l != null &&
-        r != null &&
-        (l.x > r.x) != (view == PostureView.front);
+        l != null && r != null && (l.x > r.x) != (view == PostureView.front);
     for (final (part, name) in const [
       ('ear', 'Ear'),
       ('shoulder', 'Shoulder'),

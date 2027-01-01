@@ -347,7 +347,7 @@ void main() {
     expect(find.textContaining('One photo alone said $alone°'), findsOneWidget);
     await tester.tap(find.text('Use $both°'));
     await settle();
-    expect(used, (degrees: both, photos: 2));
+    expect(used, (degrees: both, photos: 2, alone: alone));
     expect(finder.closed, isTrue);
     // On a computer the picked file is the clinic's own.
     expect(File(side).existsSync(), isTrue);

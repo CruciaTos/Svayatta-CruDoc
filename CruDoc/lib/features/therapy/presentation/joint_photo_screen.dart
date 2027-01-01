@@ -15,8 +15,9 @@ import 'package:doctor_management_app/features/therapy/presentation/widgets/phys
 import 'package:doctor_management_app/features/therapy/presentation/widgets/physio_photo_source.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
-/// An angle taken over from photos, and how many it was measured on.
-typedef JointPhotoAngle = ({int degrees, int photos});
+/// An angle taken over from photos, and how many it was measured on. [alone]
+/// is what the first one said by itself, when there are two.
+typedef JointPhotoAngle = ({int degrees, int photos, int? alone});
 
 /// Measures [move] on one side from one or two photos. Null when it was left
 /// without using an angle. The photos are not kept.
@@ -192,11 +193,15 @@ class _JointPhotoScreenState extends State<JointPhotoScreen> {
             move.view == JointView.front ? second : main,
           );
     final result = switch (pair) {
-      JointPairAngle(:final angle) => (degrees: angle.round(), photos: 2),
+      JointPairAngle(:final angle) => (
+        degrees: angle.round(),
+        photos: 2,
+        alone: one?.round(),
+      ),
       // Two photos that do not agree are not an answer, and neither is the
       // half of them that happens to give one.
       JointPairDiffers() => null,
-      _ => one == null ? null : (degrees: one.round(), photos: 1),
+      _ => one == null ? null : (degrees: one.round(), photos: 1, alone: null),
     };
     final photo = _photos[_view];
 

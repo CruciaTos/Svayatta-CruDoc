@@ -34,4 +34,6 @@ Known weak spots: hip flexion reads 7 to 15 degrees low, because the finder pull
 
 ## Before it is switched on
 
-**Not tried on a real person.** Follow part 2 of `camera_trial.md` with these photos: at least 20 volunteers, a physio and a goniometer, and go on only if 9 in 10 readings are within 10 degrees.
+**Not tried on a real person.** Follow part 2 of `camera_trial.md` with these photos: at least 20 volunteers, a physio and a goniometer, and go on only if 9 in 10 readings are within 10 degrees. `tool/joint_trial/` is a small app for that day: it takes the photos, asks for the goniometer's number and counts.
+
+Google's heavier version of the body-point model was tried on the same pictures (1 January 2027): 4.6 and 3.9 degrees off in place of 4.0 and 3.8, at three times the size. Not worth it.

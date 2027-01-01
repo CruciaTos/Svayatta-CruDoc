@@ -175,12 +175,29 @@ class FishCheer {
   static final _holds = <(double, double)>[];
   static double _held = 0;
 
+  /// The route coasts to a stop and picks up again over this long.
+  static const _coast = 0.5;
+
+  /// How much of a hold of [length] seconds has been waited out [e] seconds
+  /// into it. It eases in and out, so the fish never stops dead.
+  static double _waited(double e, double length) {
+    final r = math.min(_coast, length / 2);
+    double ramp(double x) {
+      final z = (x / r).clamp(0.0, 1.0);
+      return r * (z * z * z - z * z * z * z / 2) + math.max(0, x - r);
+    }
+
+    if (e <= 0) return 0;
+    if (e >= length) return length - r;
+    return e < length - r ? ramp(e) : length - r - ramp(length - e);
+  }
+
   /// The fish's seconds with the holds taken out: the route is a function of
   /// this, not of the clock.
   static double routeTime(double t) {
     var held = _held;
     for (final (from, length) in _holds) {
-      held += math.min(math.max(t - from, 0.0), length);
+      held += _waited(t - from, length);
     }
     return t - held;
   }
@@ -190,7 +207,7 @@ class FishCheer {
   static double clockTime(double route) {
     var held = _held;
     for (final (_, length) in _holds) {
-      held += length;
+      held += _waited(length, length);
     }
     return route + held;
   }
@@ -205,7 +222,7 @@ class FishCheer {
   }) {
     if (_holds.length >= 4) {
       final (_, old) = _holds.removeAt(0);
-      _held += old;
+      _held += _waited(old, old);
     }
     _holds.add((from, length));
     if (plan != null) {

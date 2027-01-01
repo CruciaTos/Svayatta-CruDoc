@@ -175,18 +175,57 @@ enum PlantVariety {
   }
 }
 
-/// A heart-shaped leaf of size 1, stalk at the origin, tip pointing down.
+/// A pothos leaf of size 1, stalk at the origin, tip pointing down: broad
+/// shoulders, one a little fuller than the other, drawn out into a fine tip
+/// that bends to the side.
 final Path _heart = Path()
-  ..moveTo(0, 0.08)
-  ..cubicTo(-0.2, -0.28, -0.72, -0.02, -0.5, 0.4)
-  ..cubicTo(-0.36, 0.7, -0.1, 0.78, 0, 1.05)
-  ..cubicTo(0.1, 0.78, 0.36, 0.7, 0.5, 0.4)
-  ..cubicTo(0.72, -0.02, 0.2, -0.28, 0, 0.08)
+  ..moveTo(0, 0.1)
+  ..cubicTo(-0.08, -0.16, -0.44, -0.26, -0.57, 0.04)
+  ..cubicTo(-0.7, 0.38, -0.34, 0.68, -0.13, 0.88)
+  ..quadraticBezierTo(-0.03, 0.98, 0.06, 1.13)
+  ..quadraticBezierTo(0.07, 0.97, 0.18, 0.82)
+  ..cubicTo(0.38, 0.6, 0.66, 0.38, 0.55, 0.07)
+  ..cubicTo(0.45, -0.2, 0.1, -0.16, 0, 0.1)
+  ..close();
+
+/// The half of the leaf that catches the light.
+final Path _lit = Path()
+  ..moveTo(0, 0.1)
+  ..quadraticBezierTo(0.08, 0.55, 0.06, 1.13)
+  ..quadraticBezierTo(0.07, 0.97, 0.18, 0.82)
+  ..cubicTo(0.38, 0.6, 0.66, 0.38, 0.55, 0.07)
+  ..cubicTo(0.45, -0.2, 0.1, -0.16, 0, 0.1)
   ..close();
 
 final Path _midrib = Path()
-  ..moveTo(0, 0.08)
-  ..quadraticBezierTo(0.07, 0.5, 0, 0.9);
+  ..moveTo(0, 0.1)
+  ..quadraticBezierTo(0.08, 0.55, 0.05, 1);
+
+/// The veins running out from it, curving toward the tip.
+final Path _veins = Path()
+  ..moveTo(0.02, 0.24)
+  ..quadraticBezierTo(0.24, 0.16, 0.42, 0.24)
+  ..moveTo(0.04, 0.44)
+  ..quadraticBezierTo(0.24, 0.4, 0.38, 0.5)
+  ..moveTo(0.05, 0.64)
+  ..quadraticBezierTo(0.15, 0.63, 0.24, 0.7)
+  ..moveTo(0.01, 0.2)
+  ..quadraticBezierTo(-0.24, 0.12, -0.44, 0.22)
+  ..moveTo(0.03, 0.4)
+  ..quadraticBezierTo(-0.2, 0.36, -0.38, 0.47)
+  ..moveTo(0.05, 0.6)
+  ..quadraticBezierTo(-0.1, 0.59, -0.22, 0.68);
+
+/// A brush stroke from the midrib out, pointed at both ends and [width]
+/// across, bowed a little toward the tip of the leaf.
+Path _stroke(double x0, double y0, double x1, double y1, double width) {
+  final mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  return Path()
+    ..moveTo(x0, y0)
+    ..quadraticBezierTo(mx, my - width, x1, y1)
+    ..quadraticBezierTo(mx, my + width, x0, y0)
+    ..close();
+}
 
 /// Draws one leaf of [variety] with its stalk at [at]; [turn] is which way
 /// the tip points (0 is down). [shade] picks the colour and [mark] the
@@ -207,10 +246,20 @@ void paintPlantLeaf(
       fade <= 0 ? c : Color.lerp(c, into, fade)!.withValues(alpha: c.a);
   Paint fill(Color c) => Paint()..color = far(c);
 
+  final wide = size * variety.width, long = size * variety.length;
+  if (fade <= 0) {
+    // A slight shadow on whatever is behind, so leaves that overlap part.
+    canvas.save();
+    canvas.translate(at.dx + size * 0.035, at.dy + size * 0.075);
+    canvas.rotate(turn);
+    canvas.scale(wide, long);
+    canvas.drawPath(_heart, Paint()..color = const Color(0x1F10281A));
+    canvas.restore();
+  }
   canvas.save();
   canvas.translate(at.dx, at.dy);
   canvas.rotate(turn);
-  canvas.scale(size * variety.width, size * variety.length);
+  canvas.scale(wide, long);
   canvas.drawPath(_heart, fill(variety.shades[shade]));
 
   if (_hasPattern(variety, mark)) {
@@ -222,14 +271,22 @@ void paintPlantLeaf(
     canvas.restore();
   }
 
-  canvas.drawPath(
-    _midrib,
-    Paint()
-      ..color = far(variety.vein)
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 0.9 / size,
-  );
+  canvas.drawPath(_lit, Paint()..color = const Color(0x1FFFFFFF));
+  final vein = Paint()
+    ..color = far(variety.vein)
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeWidth = 0.9 / size;
+  canvas.drawPath(_midrib, vein);
+  // The finer ones only where there is room for them to be seen.
+  if (size > 11 && variety != PlantVariety.cebuBlue) {
+    canvas.drawPath(
+      _veins,
+      vein
+        ..color = far(variety.vein.withValues(alpha: variety.vein.a * 0.5))
+        ..strokeWidth = 0.55 / size,
+    );
+  }
   final edge = variety.outline;
   if (edge != null) {
     canvas.drawPath(
@@ -270,46 +327,32 @@ void _pattern(
     case PlantVariety.neon:
       break;
     case PlantVariety.goldenPothos:
-      // Ragged streaks of cream-yellow running out from the midrib.
-      const gold = Color(0xE6E6E478);
-      const cream = Color(0xE6F4F0B0);
-      canvas.drawPath(
-        Path()
-          ..moveTo(0.03, 0.3)
-          ..cubicTo(0.16, 0.22, 0.2, 0.08, 0.46, 0.08)
-          ..cubicTo(0.34, 0.18, 0.44, 0.22, 0.58, 0.24)
-          ..cubicTo(0.34, 0.28, 0.26, 0.42, 0.03, 0.52)
-          ..close(),
-        fill(gold),
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(0.05, 0.38)
-          ..quadraticBezierTo(0.2, 0.28, 0.34, 0.2)
-          ..quadraticBezierTo(0.2, 0.36, 0.05, 0.46)
-          ..close(),
-        fill(cream),
-      );
-      // Some leaves have just the one.
-      if (mark == 2) break;
-      canvas.drawPath(
-        Path()
-          ..moveTo(-0.02, 0.46)
-          ..cubicTo(-0.16, 0.42, -0.26, 0.3, -0.56, 0.32)
-          ..cubicTo(-0.36, 0.4, -0.42, 0.46, -0.46, 0.54)
-          ..cubicTo(-0.24, 0.5, -0.16, 0.58, -0.02, 0.62)
-          ..close(),
-        fill(gold),
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(0.02, 0.6)
-          ..quadraticBezierTo(0.18, 0.56, 0.38, 0.5)
-          ..quadraticBezierTo(0.2, 0.68, 0.02, 0.76)
-          ..close(),
-        fill(gold),
-      );
-      oval(cream, -0.24, 0.18, 0.1, 0.07);
+      // Brush strokes of cream-yellow running out from the midrib, a
+      // different few on each leaf.
+      const gold = Color(0xF2E4E06C);
+      const cream = Color(0xF2F6F2BC);
+      for (final (x0, y0, x1, y1, w, pale) in switch (mark) {
+        0 => const [
+          (0.0, 0.3, 0.6, 0.1, 0.24, false),
+          (0.06, 0.29, 0.46, 0.16, 0.08, true),
+          (0.05, 0.54, -0.56, 0.38, 0.2, false),
+          (0.06, 0.66, 0.34, 0.6, 0.08, false),
+          (-0.2, 0.14, -0.4, 0.14, 0.05, true),
+        ],
+        1 => const [
+          (0.0, 0.28, 0.62, 0.3, 0.28, false),
+          (0.07, 0.3, 0.48, 0.32, 0.09, true),
+          (0.02, 0.28, -0.5, 0.06, 0.15, false),
+          (0.06, 0.62, -0.32, 0.64, 0.13, false),
+        ],
+        _ => const [
+          (0.02, 0.44, 0.56, 0.26, 0.22, false),
+          (0.08, 0.43, 0.42, 0.32, 0.07, true),
+          (-0.14, 0.34, -0.42, 0.28, 0.05, false),
+        ],
+      }) {
+        canvas.drawPath(_stroke(x0, y0, x1, y1, w), fill(pale ? cream : gold));
+      }
     case PlantVariety.marbleQueen:
       const cream = Color(0xFFF3EFD0);
       canvas.drawPath(
@@ -336,42 +379,47 @@ void _pattern(
       oval(const Color(0xB3C9DC9A), -0.14, 0.3, 0.12, 0.2);
       oval(const Color(0xB3C9DC9A), 0.08, 0.6, 0.08, 0.12);
     case PlantVariety.nJoy:
+      // White from the edge in, in soft bays.
       const white = Color(0xFFFAF9EF);
       canvas.drawPath(
         Path()
-          ..moveTo(-0.8, -0.2)
-          ..lineTo(-0.24, -0.1)
-          ..lineTo(-0.2, 0.22)
-          ..lineTo(-0.32, 0.3)
-          ..lineTo(-0.22, 0.56)
-          ..lineTo(-0.8, 0.66)
+          ..moveTo(-0.9, -0.3)
+          ..lineTo(-0.2, -0.3)
+          ..cubicTo(-0.16, -0.02, -0.34, 0.06, -0.26, 0.2)
+          ..cubicTo(-0.2, 0.32, -0.38, 0.34, -0.28, 0.48)
+          ..cubicTo(-0.2, 0.6, -0.26, 0.66, -0.2, 0.84)
+          ..lineTo(-0.9, 0.84)
           ..close(),
         fill(white),
       );
       canvas.drawPath(
         Path()
-          ..moveTo(0.8, 0.34)
-          ..lineTo(0.26, 0.44)
-          ..lineTo(0.26, 0.58)
-          ..lineTo(0.08, 0.7)
-          ..lineTo(0.02, 1.2)
-          ..lineTo(0.8, 1.2)
+          ..moveTo(0.9, 0.26)
+          ..cubicTo(0.52, 0.24, 0.5, 0.42, 0.34, 0.42)
+          ..cubicTo(0.2, 0.44, 0.3, 0.6, 0.17, 0.64)
+          ..cubicTo(0.06, 0.7, 0.13, 0.84, 0.05, 0.96)
+          ..lineTo(0.05, 1.3)
+          ..lineTo(0.9, 1.3)
           ..close(),
         fill(white),
       );
     case PlantVariety.globalGreen:
-      canvas.drawPath(
-        Path()
-          ..moveTo(0, 0.1)
-          ..cubicTo(-0.22, 0.04, -0.38, 0.22, -0.25, 0.36)
-          ..cubicTo(-0.36, 0.5, -0.12, 0.5, -0.13, 0.66)
-          ..cubicTo(-0.1, 0.8, -0.02, 0.72, 0.01, 0.9)
-          ..cubicTo(0.08, 0.68, 0.3, 0.64, 0.2, 0.47)
-          ..cubicTo(0.38, 0.36, 0.3, 0.12, 0.12, 0.2)
-          ..close(),
-        fill(const Color(0xFFB6D667)),
-      );
-      oval(const Color(0xFF86B351), -0.04, 0.38, 0.14, 0.34);
+      // A light heart feathering out along the veins.
+      const light = Color(0xFFA9CE62);
+      for (final (x0, y0, x1, y1, w) in const [
+        (0.0, 0.16, 0.42, 0.17, 0.24),
+        (0.0, 0.16, -0.44, 0.15, 0.24),
+        (0.02, 0.32, 0.4, 0.37, 0.25),
+        (0.02, 0.3, -0.4, 0.37, 0.25),
+        (0.04, 0.48, 0.28, 0.56, 0.2),
+        (0.04, 0.46, -0.28, 0.56, 0.2),
+        (0.05, 0.62, 0.17, 0.74, 0.12),
+        (0.05, 0.62, -0.13, 0.74, 0.12),
+      ]) {
+        canvas.drawPath(_stroke(x0, y0, x1, y1, w), fill(light));
+      }
+      oval(light, 0.03, 0.42, 0.2, 0.74);
+      oval(const Color(0xFFC3DF86), 0.03, 0.38, 0.08, 0.5);
     case PlantVariety.cebuBlue:
       final silver = stroke(const Color(0x8CD8ECE8), 0.045);
       for (final y in const [0.2, 0.4, 0.6]) {

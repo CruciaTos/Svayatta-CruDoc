@@ -51,7 +51,7 @@ class FishDirector {
   }
 
   /// A thing that is due this soon is started now.
-  static const _slack = 0.3;
+  static const _slack = 0.4;
 
   /// A dash every so many seconds along the route, the first after [_first].
   static const _dashEvery = 23.0, _first = 17.0;
@@ -281,11 +281,12 @@ class FishDirector {
     if (due != null && due - t <= 1.9 * natural) {
       final left = due - t;
       final beats = (left / natural).round();
-      if (left < 0.6 * natural || beats < 1) {
+      if (left < 0.45) {
         part = _Part.hold;
         length = left;
       } else {
-        length = left / beats;
+        // One quick beat rather than a fish that hangs there stiff.
+        length = left / math.max(1, beats);
       }
     }
     _part = part;

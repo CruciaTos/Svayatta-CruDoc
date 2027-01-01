@@ -197,6 +197,19 @@ void paintBowlBack(Canvas canvas, int stage, PlantBed bed) {
   );
   canvas.drawOval(_surface, _fill(const Color(0xA6D6F2F6)));
 
+  // Two shafts of light slanting down through it.
+  for (final (x, w) in const [(-17.0, 9.0), (1.0, 5.0)]) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(x, _level)
+        ..lineTo(x + w, _level)
+        ..lineTo(x + w * 1.7 + 15, 4)
+        ..lineTo(x + 12, 4)
+        ..close(),
+      _fill(const Color(0x21FFFFFF)),
+    );
+  }
+
   _paintRoots(canvas, stage);
 
   paintBed(canvas, bed);
@@ -222,27 +235,34 @@ void paintBowlBack(Canvas canvas, int stage, PlantBed bed) {
 /// The stems standing in the water, then the glass over them. [stem] is
 /// null while the bowl is still empty.
 void paintBowlFront(Canvas canvas, Color? stem, int stage) {
+  const rim = Rect.fromLTRB(-24, -69.8, 24, -62.4);
+  void lip(double from) {
+    canvas.drawArc(
+      rim,
+      from,
+      math.pi,
+      false,
+      _line(const Color(0xE686ACBD), 1.7),
+    );
+    canvas.drawArc(
+      rim.deflate(1.7),
+      from,
+      math.pi,
+      false,
+      _line(const Color(0xCCFFFFFF), 0.9),
+    );
+  }
+
+  // The far lip, behind the stems.
+  lip(math.pi);
   if (stem != null) {
-    final paint = _line(stem, 1.9);
-    canvas.drawPath(
-      Path()
-        ..moveTo(-1, -17)
-        ..quadraticBezierTo(-1, -44, -7, -66),
-      paint,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(1, -20)
-        ..quadraticBezierTo(4, -45, 4, -68),
-      paint,
-    );
-    if (stage >= 10) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(0, -24)
-          ..quadraticBezierTo(5, -48, 17, -65),
-        paint,
-      );
+    for (final (foot, bend, top) in [
+      (const Offset(-1, -14), const Offset(-1.5, -44), const Offset(-7, -66)),
+      (const Offset(1, -15), const Offset(4, -45), const Offset(4, -68)),
+      if (stage >= 10)
+        (const Offset(0.5, -18), const Offset(5, -48), const Offset(17, -65)),
+    ]) {
+      _stem(canvas, stem, foot, bend, top);
     }
   }
   // The edge of the glass, with a bright line just inside it.
@@ -267,14 +287,43 @@ void paintBowlFront(Canvas canvas, Color? stem, int stage) {
     _line(const Color(0xCCFFFFFF), 2),
   );
   canvas.drawCircle(
-    const Offset(-24, -52),
-    1.7,
+    const Offset(-19.4, -60.2),
+    1.4,
     _fill(const Color(0xF2FFFFFF)),
   );
-  // The rim.
-  const rim = Rect.fromLTRB(-24, -69.8, 24, -62.4);
-  canvas.drawOval(rim, _line(const Color(0xE686ACBD), 1.7));
-  canvas.drawOval(rim.deflate(1.7), _line(const Color(0xCCFFFFFF), 0.9));
+  // The thick foot of the glass, and the near lip.
+  canvas.drawArc(
+    const Rect.fromLTRB(-15, -3.6, 15, 0.2),
+    0.15,
+    math.pi - 0.3,
+    false,
+    _line(const Color(0x99FFFFFF), 1),
+  );
+  lip(0);
+}
+
+/// A stem from the mouth down into the water. Below the surface it takes on
+/// the water's colour, stands a little to one side as it does through glass,
+/// and thins out into pale root.
+void _stem(Canvas canvas, Color color, Offset foot, Offset bend, Offset top) {
+  const steps = 16;
+  final wet = Color.lerp(color, const Color(0xFF7CC0D0), 0.34)!;
+  const pale = Color(0xFFE3E0BE);
+  Offset at(double t) =>
+      top * ((1 - t) * (1 - t)) + bend * (2 * t * (1 - t)) + foot * (t * t);
+  var from = at(0);
+  for (var i = 1; i <= steps; i++) {
+    final to = at(i / steps);
+    final under = (from.dy + to.dy) / 2 > _level;
+    final shift = under ? const Offset(0.7, 0) : Offset.zero;
+    final tip = ((i / steps - 0.72) / 0.28).clamp(0.0, 1.0);
+    canvas.drawLine(
+      from + shift,
+      to + shift,
+      _line(under ? Color.lerp(wet, pale, tip * 0.8)! : color, 1.9 - 0.9 * tip),
+    );
+    from = to;
+  }
 }
 
 /// The leaves fanning out of the mouth, each on its own long stalk: stem
@@ -316,7 +365,8 @@ void _stalk(Canvas canvas, Offset from, Offset to, Color color, double width) {
 const double _unfolding = 22;
 
 /// A vine as long as [grown] pixels. [shift] moves each point by how far
-/// along the vine it is; [fade] sinks it into the wall, [into].
+/// along the vine it is, and [rock] tips the leaves there; [fade] sinks it
+/// into the wall, [into].
 void paintVine(
   Canvas canvas,
   PlantVine vine,
@@ -325,20 +375,25 @@ void paintVine(
   double fade = 0,
   Color into = Colors.white,
   Offset Function(double along)? shift,
+  double Function(double along)? rock,
 }) {
   if (grown <= 0) return;
   final stem = fade <= 0 ? variety.stem : Color.lerp(variety.stem, into, fade)!;
   for (final strand in vine.strands) {
     final shown = strand.shown(grown);
     if (shown <= 0) continue;
-    paintStem(
-      canvas,
-      strand,
-      0,
-      shown,
-      _line(stem, strand.birth == 0 ? 1.8 : 1.3),
-      shift: shift,
-    );
+    // Thinner toward its growing end.
+    final width = strand.birth == 0 ? 1.9 : 1.35;
+    for (final (part, k) in const [(1.0, 0.66), (0.72, 0.82), (0.42, 1.0)]) {
+      paintStem(
+        canvas,
+        strand,
+        0,
+        shown * part,
+        _line(stem, width * k),
+        shift: shift,
+      );
+    }
   }
   for (final strand in vine.strands) {
     final shown = strand.shown(grown);
@@ -354,6 +409,7 @@ void paintVine(
         variety,
         stem,
         offset: moved(leaf.at),
+        rock: rock?.call(strand.birth == 0 ? leaf.at : strand.birth) ?? 0,
         fade: fade,
         into: into,
       );
@@ -365,7 +421,9 @@ void paintVine(
         canvas,
         variety,
         strand.pointAt(shown) + moved(shown),
-        way.direction - math.pi / 2,
+        way.direction -
+            math.pi / 2 +
+            (rock?.call(strand.birth == 0 ? shown : strand.birth) ?? 0),
         math.min(8, 3.5 + shown * 0.3),
         3,
         2,
@@ -384,6 +442,7 @@ void paintVineLeaf(
   PlantVariety variety,
   Color stem, {
   Offset offset = Offset.zero,
+  double rock = 0,
   double fade = 0,
   Color into = Colors.white,
 }) {
@@ -395,7 +454,7 @@ void paintVineLeaf(
     canvas,
     variety,
     base,
-    leaf.turn,
+    leaf.turn + rock,
     leaf.size * grow,
     leaf.shade,
     leaf.mark,
@@ -557,13 +616,13 @@ const double _surge = 2 * math.pi / 5.3;
 /// How far along its route a dart carries it, in steps of [_route].
 const double _dartPush = 4.5;
 
-/// Its wander round the bowl, in steps of [u] along an unhurried route.
+/// Its wander round the bowl, in steps of [u] along an easy route.
 Offset _route(double u) => Offset(
-  -4 +
-      13 * math.sin(2 * math.pi * u / 17) +
+  -2.5 +
+      11.5 * math.sin(2 * math.pi * u / 15) +
       1.5 * math.sin(2 * math.pi * u / 7.7 + 1),
-  -29 +
-      5 * math.sin(2 * math.pi * u / 11.3 + 0.7) +
+  -28 +
+      4.5 * math.sin(2 * math.pi * u / 11.3 + 0.7) +
       2 * math.sin(2 * math.pi * u / 4.1),
 );
 

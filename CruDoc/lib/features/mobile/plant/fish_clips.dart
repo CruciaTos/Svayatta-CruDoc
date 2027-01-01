@@ -437,11 +437,11 @@ class FishClips {
 
   /// One beat of the tail is this much of the swim's steady count (see the
   /// route in plant_paint.dart).
-  static const beatSpan = 2 * math.pi / 4.2;
+  static const beatSpan = 2 * math.pi / 6;
 
   /// A turn runs from this many seconds before the route reverses to this
   /// many after: the head starts first and the tail finishes last.
-  static const turnFrom = -0.7, turnTo = 0.74;
+  static const turnFrom = -0.8, turnTo = 0.84;
 
   /// How long the runs that are not tied to the tail last.
   static const turnFor = turnTo - turnFrom;
@@ -451,15 +451,16 @@ class FishClips {
 
   /// Pictures in a run.
   static int frames(FishReel reel) => switch (reel) {
-    FishReel.cruise || FishReel.blink => 36,
-    FishReel.turn || FishReel.dart => 44,
-    FishReel.wiggle => 48,
-    FishReel.look => 72,
-    FishReel.cheer => 120,
-    FishReel.twirl => 60,
-    FishReel.leap => 96,
-    FishReel.startle => 30,
-    FishReel.circle => 90,
+    FishReel.cruise || FishReel.blink => 52,
+    FishReel.turn => 82,
+    FishReel.dart => 56,
+    FishReel.wiggle => 72,
+    FishReel.look => 84,
+    FishReel.cheer => 160,
+    FishReel.twirl => 90,
+    FishReel.leap => 130,
+    FishReel.startle => 45,
+    FishReel.circle => 144,
   };
 
   /// A looping run goes round and its last picture is followed by its first
@@ -495,12 +496,16 @@ class FishClips {
   };
 
   /// How far ahead of the middle each part turns; see the swim.
-  static const _leads = [0.2, 0.07, -0.08, -0.24];
+  static const _leads = [0.25, 0.08, -0.1, -0.29];
 
   /// A part's facing [x] seconds after the route reverses, turning from
   /// right to left.
-  static double _turnFace(double x) =>
-      x <= -0.5 ? 1 : (x >= 0.5 ? -1 : -math.sin(math.pi * x));
+  ///
+  /// It eases into the turn and out of it.
+  static double _turnFace(double x) {
+    final u = _smooth((x + 0.55) / 1.1);
+    return u <= 0 ? 1 : (u >= 1 ? -1 : math.cos(math.pi * u));
+  }
 
   static double _smooth(double x) {
     final c = x.clamp(0.0, 1.0).toDouble();
@@ -628,7 +633,9 @@ class FishClips {
       case FishReel.turn:
         final tau = turnFrom + turnFor * p;
         return FishPose(
-          cycle: _tau * p,
+          // Two strokes push it round, the second one harder.
+          cycle: _stroke(p, 2, 0.3),
+          effort: 0.5 + 0.3 * _bell(p),
           faces: [for (final lead in _leads) _turnFace(tau + lead)],
         );
       case FishReel.dart:

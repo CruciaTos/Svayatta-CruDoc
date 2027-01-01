@@ -50,14 +50,12 @@ class MoneyPlantArt extends StatefulWidget {
 class _MoneyPlantArtState extends State<MoneyPlantArt>
     with SingleTickerProviderStateMixin {
   late final _fall =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1100),
-      )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() => _pieces = const []);
-        }
-      });
+      AnimationController(vsync: this, duration: _FallPainter.length)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() => _pieces = const []);
+          }
+        });
   List<_Piece> _pieces = const [];
   PlantGeometry? _shape;
   bool _moving = false;
@@ -109,11 +107,12 @@ class _MoneyPlantArtState extends State<MoneyPlantArt>
               math.min(end, from + 40),
               end,
               drift: Offset(
-                (random.nextDouble() - 0.5) * 70,
-                -45 * random.nextDouble(),
+                (random.nextDouble() - 0.5) * 60,
+                -40 * random.nextDouble(),
               ),
-              spin: (random.nextDouble() - 0.5) * 4.5,
-              late: random.nextDouble() * 0.16,
+              spin: (random.nextDouble() - 0.5) * 2.4,
+              late: random.nextDouble() * 0.22,
+              flutter: random.nextDouble() * 2 * math.pi,
             ),
           );
         }
@@ -188,6 +187,7 @@ class _MoneyPlantArtState extends State<MoneyPlantArt>
                 painter: _SwayPainter(
                   scene,
                   AmbientClock.instance,
+                  _fall,
                   moving: _moving,
                 ),
               ),
@@ -245,6 +245,7 @@ class _Scene {
     Canvas canvas,
     bool Function(VinePlan plan) which, {
     Offset Function(VinePlan plan, double along, double length)? shift,
+    double Function(VinePlan plan, double along, double length)? rock,
   }) {
     final shape = this.shape;
     final plant = this.plant;
@@ -262,6 +263,7 @@ class _Scene {
         shift: shift == null
             ? null
             : (along) => shift(vine.plan, along, grown[i]),
+        rock: rock == null ? null : (along) => rock(vine.plan, along, grown[i]),
       );
     }
   }
@@ -382,17 +384,36 @@ class _FrontPainter extends CustomPainter {
   bool shouldRepaint(_FrontPainter old) => !old.scene.sameAs(scene);
 }
 
-/// The few vines that move, each at its own slow pace. The root stays put.
+/// The few vines that move, each at its own slow pace, as if in a light
+/// draught: the root stays put, the swing runs out along the vine to its
+/// tip, and the leaves rock a little after it. A snip makes them spring.
 class _SwayPainter extends CustomPainter {
-  _SwayPainter(this.scene, this.seconds, {required this.moving})
-    : super(repaint: moving ? seconds : null);
+  _SwayPainter(this.scene, this.seconds, this.snip, {required this.moving})
+    : super(repaint: moving ? Listenable.merge([seconds, snip]) : null);
 
   final _Scene scene;
   final ValueListenable<double> seconds;
+
+  /// Runs while cuttings fall.
+  final Animation<double> snip;
   final bool moving;
+
+  /// Where a vine's swing is, [late] radians behind its root: one slow wave
+  /// with a quicker, smaller one in it, so it never quite repeats.
+  double _wave(VineSway sway, double late) {
+    final a = 2 * math.pi * seconds.value / sway.seconds + sway.phase - late;
+    return 0.8 * math.sin(a) + 0.2 * math.sin(a * 2.3 + 1);
+  }
+
+  /// How far the spring from a snip has it, -1 to 1, soon over.
+  double get _spring {
+    final t = snip.value * _FallPainter.length.inMilliseconds / 1000;
+    return math.exp(-3.6 * t) * math.sin(13 * t);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    final spring = moving ? _spring : 0.0;
     paintDimmed(canvas, size, scene.night, () {
       scene.vines(
         canvas,
@@ -402,13 +423,19 @@ class _SwayPainter extends CustomPainter {
             : (plan, along, length) {
                 final sway = plan.sway!;
                 final free = length <= 0 ? 0.0 : along / length;
-                final swing = math.sin(
-                  2 * math.pi * seconds.value / sway.seconds + sway.phase,
-                );
                 // A long vine swings further than a shoot.
-                final size = sway.reach * math.min(1, length / 90);
-                return Offset(swing * size * free * free, 0);
+                final reach =
+                    sway.reach * math.min(1, length / 90) * free * free;
+                final swing = _wave(sway, free * 1.1);
+                return Offset(
+                  reach * (1.15 * swing + 0.8 * spring),
+                  reach * (0.3 * _wave(sway, free * 1.1 + 1.3) - 1.4 * spring),
+                );
               },
+        rock: !moving
+            ? null
+            : (plan, along, length) =>
+                  0.1 * _wave(plan.sway!, 1.3 + along * 0.035) + 0.16 * spring,
       );
     });
   }
@@ -428,6 +455,7 @@ class _Piece {
     required this.drift,
     required this.spin,
     required this.late,
+    required this.flutter,
   });
 
   final PlantStrand strand;
@@ -443,6 +471,9 @@ class _Piece {
 
   /// Seconds before it lets go.
   final double late;
+
+  /// Where it is in its swing from side to side as it lets go.
+  final double flutter;
 }
 
 class _FallPainter extends CustomPainter {
@@ -452,25 +483,41 @@ class _FallPainter extends CustomPainter {
   final Animation<double> fall;
   final List<_Piece> pieces;
 
-  static const double _gravity = 480;
+  static const length = Duration(milliseconds: 1900);
+
+  /// Leaves are light: they reach this speed, and then the air holds them.
+  static const double _speed = 165, _catch = 3.2;
 
   @override
   void paint(Canvas canvas, Size size) {
     final variety = scene.plant?.variety;
     if (variety == null) return;
-    final fade = ((fall.value - 0.4) / 0.6).clamp(0.0, 1.0);
+    final fade = ((fall.value - 0.6) / 0.4).clamp(0.0, 1.0);
     paintDimmed(canvas, size, scene.night, () {
       canvas.saveLayer(
         Offset.zero & size,
         Paint()..color = Colors.black.withValues(alpha: 1 - fade),
       );
       for (final p in pieces) {
-        final t = math.max(0.0, fall.value * 1.1 - p.late);
+        final t = math.max(
+          0.0,
+          fall.value * length.inMilliseconds / 1000 - p.late,
+        );
         final middle = p.strand.pointAt((p.from + p.to) / 2);
-        final moved = middle + p.drift * t + Offset(0, 0.5 * _gravity * t * t);
+        // Slips from side to side as it comes down, tipping with each slip.
+        final slowed = (1 - math.exp(-_catch * t)) / _catch;
+        final grip = math.min(1.0, t * 2.5);
+        final slip = 5.2 * t + p.flutter;
+        final moved =
+            middle +
+            p.drift * slowed +
+            Offset(
+              9 * grip * (math.sin(slip) - math.sin(p.flutter)),
+              _speed * (t - slowed) - 3 * grip * math.cos(2 * slip),
+            );
         canvas.save();
         canvas.translate(moved.dx, moved.dy);
-        canvas.rotate(p.spin * t);
+        canvas.rotate(p.spin * t + 0.45 * grip * math.cos(slip));
         canvas.translate(-middle.dx, -middle.dy);
         paintStem(
           canvas,

@@ -64,9 +64,15 @@ class PlantCollectionPage extends StatelessWidget {
           mine: look == myFish,
           gold: look.kind == FishKind.golden,
           art: _Art(
-            frame: const Rect.fromLTRB(-17, -14, 17, 14),
-            draw: (canvas) =>
-                paintFishShape(canvas, look, seconds: 1, unwell: false),
+            frame: const Rect.fromLTRB(-19.5, -15, 13.5, 15),
+            draw: (canvas) => paintFishShape(
+              canvas,
+              look,
+              seconds: 1,
+              unwell: false,
+              beat: 0,
+              cycle: 0,
+            ),
           ),
           name: look.label,
           detail: _percent(

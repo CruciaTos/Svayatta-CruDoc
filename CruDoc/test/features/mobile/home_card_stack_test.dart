@@ -196,6 +196,16 @@ void main() {
       expect(find.textContaining('Next, after Vikram'), findsOneWidget);
       await shot('1_rest');
 
+      // Pulled the wrong way, the first card shows the whole one behind it.
+      final pull = await t.startGesture(t.getCenter(stack));
+      await pull.moveBy(const Offset(30, 0));
+      await pull.moveBy(const Offset(150, 0));
+      await t.pump();
+      await shot('1_pull');
+      await pull.up();
+      await settle();
+      expect(front(), 'Card 1 of 7');
+
       // Photographs half-way through a slow swipe, then lets go.
       final finger = await t.startGesture(t.getCenter(stack));
       await finger.moveBy(const Offset(-30, 0));

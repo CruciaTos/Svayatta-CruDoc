@@ -445,8 +445,9 @@ class _RenderDeck extends RenderBox
         context,
         offset,
       ) {
-        // Wholly behind another: only its lower edge can be seen.
-        if (rise.value == 1 && depth >= 1) {
+        // Wholly behind another: only its lower edge can be seen, unless the
+        // first card is being pulled off it to the right.
+        if (rise.value == 1 && position.value >= 0 && depth >= 1) {
           context.pushClipRect(
             needsCompositing,
             offset,

@@ -193,7 +193,8 @@ class Visit {
   /// An urgent patient pushed this visit to [quietStart] without the patient
   /// being told; they still go by [givenStart]. Both count only while the
   /// visit is at [quietStart]: see [patientStart]. The server reads them too
-  /// (functions/src/reminders/visit_updates.ts).
+  /// (functions/src/reminders/visit_updates.ts). [quietStart] without
+  /// [givenStart]: the server is to tell the patient about the move.
   final DateTime? givenStart;
   final DateTime? quietStart;
   final String? reminderStatus;

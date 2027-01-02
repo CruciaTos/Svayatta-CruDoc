@@ -207,6 +207,8 @@ class _MobileShellState extends ConsumerState<MobileShell> {
   Widget build(BuildContext context) {
     final c = context.cru;
     final waiting = ref.watch(waitingNowCountProvider);
+    // Remembers the day's times from now on, before Schedule first opens.
+    ref.watch(scheduleSeenProvider);
     // More showing Revenue in place: Back closes Revenue first.
     final revenueOpen =
         _index == MobileTab.more && ref.watch(mobileRevenueOpenProvider);

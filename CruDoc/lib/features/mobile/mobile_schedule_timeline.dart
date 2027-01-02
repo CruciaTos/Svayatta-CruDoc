@@ -181,7 +181,7 @@ const double _timeColumn = 72;
 const double _timeGap = CruSpace.s8;
 
 /// One stop on the timeline: the dot and the time on the left and, to the
-/// right, its own rounded card: an optional "1 h free" line above, then the dot, the time, the
+/// right, its own rounded card: the dot, the time, the
 /// name and reason, the status on the right and the more button. The
 /// visit with the doctor is washed in the accent, as on the dashboard.
 class _TimelineTile extends StatefulWidget {
@@ -198,7 +198,8 @@ class _TimelineTile extends StatefulWidget {
     this.badge,
     this.next = false,
     this.struck = false,
-    this.gapLabel,
+    this.move,
+    this.leave,
     this.swipe,
     this.more,
     this.map,
@@ -234,7 +235,12 @@ class _TimelineTile extends StatefulWidget {
 
   final VoidCallback onTap;
   final VoidCallback onMore;
-  final String? gapLabel;
+
+  /// Set while its time has just changed.
+  final _RowMove? move;
+
+  /// Set while it is leaving the day; nothing on it can be tapped then.
+  final _RowLeave? leave;
   final MobileSwipeAction? swipe;
 
   @override
@@ -251,11 +257,10 @@ class _TimelineTileState extends State<_TimelineTile> {
   Widget build(BuildContext context) {
     final w = widget;
     final time = w.time, dot = w.dot, title = w.title, detail = w.detail;
-    final badge = w.badge, status = w.status, struck = w.struck;
+    final badge = w.badge, status = w.status, struck = w.struck || (w.leave?.off ?? false);
     final first = w.first, last = w.last;
-    final gapLabel = w.gapLabel, swipe = w.swipe, onMore = w.onMore;
+    final swipe = w.swipe, onMore = w.onMore;
     final c = context.cru;
-    final (hm, meridiem) = DashFormat.timeParts(time);
     final now = dot == CruDotKind.now;
     final quiet = dot == CruDotKind.done || dot == CruDotKind.inactive;
 
@@ -404,22 +409,13 @@ class _TimelineTileState extends State<_TimelineTile> {
               alignment: Alignment.centerLeft,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: hm,
-                        style: MobileType.rowTime.tabular.tint(
-                          now ? c.accentText : (quiet ? c.label2 : c.label),
-                        ),
-                      ),
-                      TextSpan(
-                        text: ' $meridiem',
-                        style: MobileType.micro.tint(c.label3),
-                      ),
-                    ],
+                child: _RowTime(
+                  time: time,
+                  move: w.move,
+                  leave: w.leave,
+                  style: MobileType.rowTime.tabular.tint(
+                    now ? c.accentText : (quiet ? c.label2 : c.label),
                   ),
-                  maxLines: 1,
                 ),
               ),
             ),
@@ -470,41 +466,44 @@ class _TimelineTileState extends State<_TimelineTile> {
       ),
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (gapLabel != null)
-          SizedBox(
-            height: CruSpace.s32,
+    return IgnorePointer(ignoring: w.leave != null, child: row);
+  }
+}
+
+/// The free time between two stops, on the track.
+class _FreeLine extends StatelessWidget {
+  const _FreeLine(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return SizedBox(
+      height: CruSpace.s32,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(width: _rowLead),
+          const _Rail(top: true, bottom: true),
+          const SizedBox(width: _timeColumn + _timeGap),
+          Align(
+            alignment: Alignment.centerLeft,
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(width: _rowLead),
-                const _Rail(top: true, bottom: true),
-                const SizedBox(width: _timeColumn + _timeGap),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    children: [
-                      CruIcon(
-                        CruIcons.clock,
-                        size: 12,
-                        strokeWidth: 2,
-                        color: c.label3,
-                      ),
-                      const SizedBox(width: CruSpace.s4),
-                      Text(
-                        gapLabel,
-                        style: MobileType.micro.tabular.tint(c.label3),
-                      ),
-                    ],
-                  ),
+                CruIcon(
+                  CruIcons.clock,
+                  size: 12,
+                  strokeWidth: 2,
+                  color: c.label3,
                 ),
+                const SizedBox(width: CruSpace.s4),
+                Text(label, style: MobileType.micro.tabular.tint(c.label3)),
               ],
             ),
           ),
-        row,
-      ],
+        ],
+      ),
     );
   }
 }

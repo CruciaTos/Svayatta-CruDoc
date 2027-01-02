@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui' as ui;
 import 'package:intl/intl.dart';
@@ -12,6 +16,7 @@ import 'package:doctor_management_app/features/advisor/presentation/away_sheet.d
 import 'package:doctor_management_app/features/advisor/presentation/urgent_admit.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
+import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
@@ -36,6 +41,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
 
 part 'mobile_schedule_calendar.dart';
+part 'mobile_schedule_motion.dart';
 part 'mobile_schedule_rows.dart';
 part 'mobile_schedule_timeline.dart';
 
@@ -66,7 +72,7 @@ class MobileScheduleScreen extends ConsumerStatefulWidget {
 }
 
 class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin, _ScheduleMotion {
   /// Week pages around the current week; page [_anchor] is this week.
   static const _anchor = 520;
   // keepPage off: the strip is rebuilt after the month folds and must open
@@ -125,6 +131,7 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
 
   @override
   void dispose() {
+    _disposeMotion();
     _expand.dispose();
     _cue.dispose();
     _weeks.dispose();
@@ -385,6 +392,10 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
         _fire(ScheduleCue.enter);
       }
     });
+    // In view: this tab, with no sheet or page over it.
+    _onScreen =
+        ref.watch(mobileCurrentTabProvider) == MobileTab.schedule &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
     final day = ref.watch(mobileScheduleDayProvider);
     final now = ref.watch(apptsNowProvider);
     // Kept loaded for "Change stage", which reads them when tapped.
@@ -619,8 +630,8 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                             bottom: MobileMetrics.bottom(context),
                           ),
                           child: switch (items) {
-                            AsyncData(:final value)
-                                when value.isEmpty && walkIns.isEmpty =>
+                            AsyncData(:final value) =>
+                              _timeline(value, walkIns, day, isToday, now) ??
                               // Without the appointments module there is nothing
                               // to book.
                               MobileEmpty(
@@ -634,10 +645,6 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
                                 action: apptsOn ? 'Book a visit' : null,
                                 onAction: apptsOn ? () => _book(day) : null,
                               ),
-                            AsyncData(:final value) => Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: _timeline(value, walkIns, isToday, now),
-                            ),
                             AsyncError(:final error) => MobileEmpty(
                               icon: CruIcons.warning,
                               title: 'Could not load the schedule',
@@ -730,75 +737,143 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     ),
   );
 
-  /// The day as a timeline: visits and walk-ins in time order, the free
-  /// time between them, and (today) where now falls.
-  List<Widget> _timeline(
+  /// The day's lines: visits and walk-ins in time order, the free time
+  /// between them, and (today) where now falls.
+  List<_Line> _lines(List<_Slot> slots, bool isToday, DateTime now) {
+    final sorted = [...slots]..sort((a, b) => a.start.compareTo(b.start));
+    // Now goes before the first slot that has not started yet.
+    final upcoming = sorted.indexWhere((s) => s.start.isAfter(now));
+    final nowAt = !isToday ? -1 : (upcoming < 0 ? sorted.length : upcoming);
+    const nowLine = (key: _nowKey, slot: null, free: null);
+
+    final out = <_Line>[];
+    DateTime? busyUntil;
+    for (final (i, s) in sorted.indexed) {
+      if (i == nowAt) out.add(nowLine);
+      final gap = busyUntil == null ? null : s.start.difference(busyUntil);
+      if (gap != null && gap.inMinutes >= 30) {
+        out.add((
+          key: 'free:${s.id}',
+          slot: null,
+          free: '${DashFormat.minutes(gap.inMinutes)} free',
+        ));
+      }
+      out.add((key: s.id, slot: s, free: null));
+      if (busyUntil == null || s.end.isAfter(busyUntil)) busyUntil = s.end;
+    }
+    if (nowAt == sorted.length && sorted.isNotEmpty) out.add(nowLine);
+    return out;
+  }
+
+  /// The day as a timeline. Changes since it was last seen play out on it.
+  /// Null when there is nothing on it.
+  Widget? _timeline(
     List<ApptItem> items,
     List<ScheduleItem> walkIns,
+    DateTime day,
     bool isToday,
     DateTime now,
   ) {
-    // Walk-ins have no length; a short slot keeps the gaps honest.
-    const walkInSlot = Duration(minutes: 15);
-    final slots =
-        <
-            ({
-              DateTime start,
-              DateTime end,
-              ApptItem? appt,
-              ScheduleItem? walkIn,
-            })
-          >[
-            for (final i in items)
-              (start: i.start, end: i.end, appt: i, walkIn: null),
-            for (final w in walkIns)
-              (
-                start: w.time,
-                end: w.time.add(walkInSlot),
-                appt: null,
-                walkIn: w,
-              ),
-          ]
-          ..sort((a, b) => a.start.compareTo(b.start));
+    final slots = _slots(items, walkIns);
+    final changed = _changed(slots, day, now);
+    final gone = _gone(slots, day);
+    final lines = _lines(_shown(slots, changed, gone), isToday, now);
+    _arm(changed, gone, slots, lines, day);
 
-    // Now goes before the first slot that has not started yet.
-    final upcoming = slots.indexWhere((s) => s.start.isAfter(now));
-    final nowAt = !isToday ? -1 : (upcoming < 0 ? slots.length : upcoming);
+    final change = _change;
+    final playing = change != null && _play.value < 1;
+    if (lines.isEmpty && !playing) return null;
+    final before = {
+      if (change != null)
+        for (final (i, l) in change.before.indexed) l.key: i,
+    };
+    final keys = {for (final l in lines) l.key};
+    final nowAt = lines.indexWhere((l) => l.key == _nowKey);
 
-    final out = <Widget>[];
-    DateTime? busyUntil;
-    for (var i = 0; i < slots.length; i++) {
-      final s = slots[i];
-      if (i == nowAt) out.add(_NowMarker(now: now, first: i == 0));
-      final gap = busyUntil == null ? null : s.start.difference(busyUntil);
-      final free = gap != null && gap.inMinutes >= 30
-          ? '${DashFormat.minutes(gap.inMinutes)} free'
-          : null;
-      final first = i == 0 && nowAt != 0;
-      final last = i == slots.length - 1 && nowAt != slots.length;
-      out.add(
-        s.appt != null
-            ? _ApptRow(
-                item: s.appt!,
-                today: isToday,
-                first: first,
-                last: last,
-                gapLabel: free,
-                next: i == nowAt,
-              )
-            : _WalkInRow(
-                item: s.walkIn!,
-                first: first,
-                last: last,
-                gapLabel: free,
-              ),
+    _RowLeave? leave(_Line line) => switch (change?.left[line.key]) {
+      final why? when !keys.contains(line.key) => _RowLeave(
+        why: why,
+        say: _say,
+        out: _out,
+      ),
+      _ => null,
+    };
+
+    Widget place(_Line line, int? after, Widget child) {
+      final was = before[line.key];
+      final leaving = leave(line);
+      final moving = change != null;
+      return _LinePlace(
+        key: ValueKey(line.key),
+        before: was,
+        after: after,
+        moved: _moves.containsKey(line.key),
+        child: _LineMotion(
+          key: line.slot == null ? null : _rowKey(line.key),
+          fade: !moving || (was != null && after != null)
+              ? kAlwaysCompleteAnimation
+              : leaving != null
+              ? ReverseAnimation(_out)
+              : after == null
+              ? ReverseAnimation(_room)
+              : line.slot == null
+              ? _room
+              : _enter,
+          enter: moving && was == null && line.slot != null ? _enter : null,
+          lift: _lifted.contains(line.key) ? _room : null,
+          leave: leaving?.out,
+          move: _moves[line.key],
+          child: child,
+        ),
       );
-      if (busyUntil == null || s.end.isAfter(busyUntil)) busyUntil = s.end;
     }
-    if (nowAt == slots.length && slots.isNotEmpty) {
-      out.add(_NowMarker(now: now, first: false, last: true));
+
+    Widget content(List<_Line> lines, int i) {
+      final line = lines[i];
+      final first = i == 0;
+      final last = i == lines.length - 1;
+      final s = line.slot;
+      if (s == null) {
+        return line.free == null
+            ? _NowMarker(now: now, first: first, last: last)
+            : _FreeLine(line.free!);
+      }
+      return s.appt != null
+          ? _ApptRow(
+              item: s.appt!,
+              time: s.start,
+              move: _moves[s.id],
+              leave: leave(line),
+              today: isToday,
+              first: first,
+              last: last,
+              next:
+                  nowAt >= 0 &&
+                  i > nowAt &&
+                  !lines
+                      .sublist(nowAt + 1, i)
+                      .any((l) => l.slot != null),
+            )
+          : _WalkInRow(
+              item: s.walkIn!,
+              leave: leave(line),
+              first: first,
+              last: last,
+            );
     }
-    return out;
+
+    return _Timeline(
+      t: _room,
+      children: [
+        for (final (i, line) in lines.indexed) place(line, i, content(lines, i)),
+        // Bookings that left, free time that closed: on their way out.
+        if (playing)
+          for (final (i, l) in change.before.indexed)
+            if (!keys.contains(l.key) &&
+                (l.slot == null || leave(l) != null))
+              place(l, null, content(change.before, i)),
+      ],
+    );
   }
 }
 

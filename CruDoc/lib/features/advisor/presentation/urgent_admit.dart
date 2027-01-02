@@ -13,6 +13,7 @@ import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/data/delay_messages.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_engine.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
@@ -27,8 +28,9 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// Urgent means "next in line". A just checked-in urgent [entry] is admitted
 /// only when the doctor has nobody inside; someone inside is never taken
 /// over. Booked patients not yet here slide back by the urgent patient's
-/// time. Nobody is messaged about it by itself; a wait over
-/// [kQuietDelayMinutes] brings up a sheet to choose who to tell.
+/// time. Up to [kQuietDelayMinutes] nobody is messaged about it; beyond
+/// that the server tells them, or a sheet comes up to choose who to tell
+/// (see delay_messages.dart).
 Future<void> admitUrgent(BuildContext root, QueueEntry entry) async {
   final container = ProviderScope.containerOf(root, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(root);
@@ -137,8 +139,9 @@ Future<bool> _admitIfFree(ProviderContainer container, QueueEntry entry) async {
 typedef UrgentMove = ({AdviceRow row, RowUndo? undo});
 
 /// Booked patients not here yet slide back by the urgent patient's time. A
-/// short wait is only mentioned, with Undo; a longer one brings up a sheet
-/// to choose who to tell. [done] says what happened to the urgent patient
+/// short wait is only mentioned, with Undo. In a longer one the server tells
+/// the patient; a sheet lists whoever it can't reach, or everyone when the
+/// clinic sends these by hand. [done] says what happened to the urgent patient
 /// and [first] takes that back, so one Undo covers both.
 Future<void> _slideOthers(
   BuildContext root,
@@ -167,6 +170,12 @@ Future<void> _slideOthers(
   final shift = urgentShift(snapshot, doctorUid: doctor, entryId: entry.id);
   final canMove = container.read(clinicCanProvider(ClinicPermission.schedule));
 
+  bool long(AdviceRow r) => (r.minutes ?? kQuietDelayMinutes + 1) >
+      kQuietDelayMinutes;
+  final told = canMove && shift.moves.any(long)
+      ? await _toldByServer(container, shift.moves.where(long))
+      : const <String>{};
+
   final moved = <UrgentMove>[];
   var failed = 0;
   if (canMove) {
@@ -179,7 +188,8 @@ Future<void> _slideOthers(
             row.visitId!,
             newStart: row.moveTo!,
             acknowledgeOverlap: true,
-            quiet: true,
+            quiet: !told.contains(row.visitId),
+            tell: told.contains(row.visitId),
           ),
           visitIds: [row.visitId!],
         );
@@ -196,17 +206,32 @@ Future<void> _slideOthers(
       : !canMove && shift.moves.isNotEmpty
       ? 'You can\'t change appointment times.'
       : null;
-  bool long(AdviceRow r) => (r.minutes ?? kQuietDelayMinutes + 1) >
-      kQuietDelayMinutes;
+  final sent = moved.where((m) => told.contains(m.row.visitId)).length;
+  bool byHand(AdviceRow r) => long(r) && !told.contains(r.visitId);
+  // Someone already here hears it at the desk; they are listed only when the
+  // sheet comes up anyway.
+  final homes = {
+    for (final v in snapshot.visits)
+      if (v.visitType == VisitType.home) v.id,
+  };
   final waiting = shift.waiting.where(long).toList();
-  if (root.mounted && (waiting.isNotEmpty || moved.any((m) => long(m.row)))) {
+  final needsSheet =
+      moved.any((m) => byHand(m.row)) ||
+      waiting.any(
+        (r) => sent == 0 || r.minutes == null || homes.contains(r.visitId),
+      );
+  if (root.mounted && needsSheet) {
     await showAdvisorPanel(
       root,
       UrgentShiftPanel(
         title: done.substring(0, done.length - 1),
         moved: [
           for (final m in moved)
-            if (long(m.row)) m,
+            if (byHand(m.row)) m,
+        ],
+        told: [
+          for (final m in moved)
+            if (told.contains(m.row.visitId)) m,
         ],
         short: [
           for (final m in moved)
@@ -222,7 +247,9 @@ Future<void> _slideOthers(
     final most = moved.map((m) => m.row.minutes!).reduce(math.max);
     final n = moved.length;
     AppNotices.undo(
-      '$done $n moved back, up to $most min.${note == null ? '' : ' $note'}',
+      '$done $n moved back, up to $most min.'
+      '${sent == 0 ? '' : ' ${sent == n ? 'They' : '$sent of them'} will be messaged.'}'
+      '${note == null ? '' : ' $note'}',
       moved.any((m) => m.undo == null)
           ? null
           : () async {
@@ -246,6 +273,45 @@ Future<void> _slideOthers(
   }
   if (!quiet || note != null) {
     say('$done ${note ?? 'No one else is affected.'}');
+  }
+}
+
+/// Which of [rows] the server will message: none when the clinic sends these
+/// by hand, else everyone it has a way to reach.
+Future<Set<String>> _toldByServer(
+  ProviderContainer container,
+  Iterable<AdviceRow> rows,
+) async {
+  final patients = container.listen(patientsStreamProvider, (_, _) {});
+  final byHand = container.listen(delayMessagesByHandProvider, (_, _) {});
+  final channels = container.listen(sendChannelsProvider, (_, _) {});
+  try {
+    const wait = Duration(seconds: 4);
+    final hand = await container
+        .read(delayMessagesByHandProvider.future)
+        .timeout(wait);
+    if (hand) return const {};
+    final can = await container.read(sendChannelsProvider.future).timeout(wait);
+    final byId = {
+      for (final p
+          in await container.read(patientsStreamProvider.future).timeout(wait))
+        p.id: p,
+    };
+    // The server leaves out a visit that is about to start.
+    final soonest = DateTime.now().add(const Duration(minutes: 12));
+    return {
+      for (final r in rows)
+        if (r.moveTo!.isAfter(soonest) && canReach(can, byId[r.patientId]))
+          r.visitId!,
+    };
+  } catch (e) {
+    // Not known: the doctor is asked instead.
+    debugPrint('delay messages: $e');
+    return const {};
+  } finally {
+    patients.close();
+    byHand.close();
+    channels.close();
   }
 }
 
@@ -295,6 +361,7 @@ class UrgentShiftPanel extends ConsumerStatefulWidget {
     required this.moved,
     required this.waiting,
     this.short = const [],
+    this.told = const [],
     this.note,
   });
 
@@ -305,6 +372,9 @@ class UrgentShiftPanel extends ConsumerStatefulWidget {
 
   /// Also moved, too little to be worth a message.
   final List<UrgentMove> short;
+
+  /// Also moved, and the server messages them.
+  final List<UrgentMove> told;
   final List<AdviceRow> waiting;
   final String? note;
 
@@ -324,7 +394,7 @@ class _UrgentShiftPanelState extends ConsumerState<UrgentShiftPanel> {
 
   /// Moves still in place that can be taken back.
   late final Set<String> _undoable = {
-    for (final m in [...widget.moved, ...widget.short])
+    for (final m in [...widget.moved, ...widget.short, ...widget.told])
       if (m.undo != null) m.row.visitId!,
   };
   final Set<String> _undone = {};
@@ -366,7 +436,11 @@ class _UrgentShiftPanelState extends ConsumerState<UrgentShiftPanel> {
       _error = null;
     });
     final ids = _canUndo;
-    for (final m in [...widget.short, ...widget.moved].reversed) {
+    for (final m in [
+      ...widget.told,
+      ...widget.short,
+      ...widget.moved,
+    ].reversed) {
       final id = m.row.visitId!;
       if (!ids.contains(id)) continue;
       try {
@@ -425,10 +499,11 @@ class _UrgentShiftPanelState extends ConsumerState<UrgentShiftPanel> {
     // Keeps the lookup for sending alive while open.
     ref.watch(patientsStreamProvider);
     final left = _toTell;
-    final short = widget.short
-        .where((m) => !_undone.contains(m.row.visitId))
-        .length;
+    int still(List<UrgentMove> moves) =>
+        moves.where((m) => !_undone.contains(m.row.visitId)).length;
+    final short = still(widget.short), told = still(widget.told);
     final notes = [
+      if (told > 0) '$told more will be messaged automatically.',
       if (short > 0)
         '$short more moved by $kQuietDelayMinutes min or less, '
             'no message needed.',

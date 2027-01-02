@@ -30,6 +30,10 @@ import {readSettings, ReminderSettings, VisitKind, visitEmail} from "./settings"
  * reminders are on. Otherwise our own message is what sends them to the
  * clinic at the wrong hour.
  *
+ * Another exception: a visit an urgent patient pushed back a long way
+ * (`movedByDelay`). The app asks for that message unless the clinic chose to
+ * send those itself, so it goes whatever these two switches say.
+ *
  * What makes this safe to run on every write to a visit:
  *
  *  - It waits SETTLE_MS and reads the visit again. A visit that changed in
@@ -90,6 +94,8 @@ interface Told extends VisitShape {
   /** Counts messages, so going back to an earlier time can be told again. */
   seq: number;
   asOfMs: number;
+  /** That was about a delay, so putting it right ignores the switches too. */
+  byDelay?: boolean;
   /** A change is waiting to settle; `startMs` is from before the first one. */
   pending: boolean;
 }
@@ -124,6 +130,16 @@ function movedQuietly(data: Doc): boolean {
   const start = msOf(data?.scheduledStart);
   return start !== null && msOf(data?.quietStart) === start &&
     msOf(data?.givenStart) !== null;
+}
+
+/**
+ * An urgent patient pushed this visit back and we are to tell the patient:
+ * `quietStart` is the visit's time, with no other time they still go by.
+ */
+function movedByDelay(data: Doc): boolean {
+  const start = msOf(data?.scheduledStart);
+  return start !== null && msOf(data?.quietStart) === start &&
+    msOf(data?.givenStart) === null;
 }
 
 /** The time the patient goes by, which a quiet move leaves as it was. */
@@ -352,7 +368,12 @@ export async function noticeVisitChange(
   const clinic = await loadClinic(String((after ?? before)?.doctorId || ""));
   if (!clinic) return "ignored";
   const {visitUpdatesEnabled, remindersEnabled} = clinic.settings;
-  if (!visitUpdatesEnabled && !remindersEnabled) return "ignored";
+  const ref = db.collection("clinics").doc(clinic.id)
+    .collection(VISIT_NOTICES).doc(visitId);
+  const byDelay = movedByDelay(after) ||
+    (!visitUpdatesEnabled &&
+      ((await ref.get()).data() as Told | undefined)?.byDelay === true);
+  if (!visitUpdatesEnabled && !remindersEnabled && !byDelay) return "ignored";
 
   // A visit that changes between clinic and home starts a new document in the
   // other collection, and what it was before is in the one it left.
@@ -366,9 +387,6 @@ export async function noticeVisitChange(
   }
   const was = shapeOf(old, NEW);
   if (same(was, is)) return "ignored";
-
-  const ref = db.collection("clinics").doc(clinic.id)
-    .collection(VISIT_NOTICES).doc(visitId);
 
   // The clinic told them the new time itself: only remember it.
   if (movedQuietly(after) && is.status === "scheduled" &&
@@ -387,7 +405,7 @@ export async function noticeVisitChange(
   const reminded = was.status === "scheduled" && was.startMs !== null &&
     await reminderWentOut(clinic.id, visitId, was.startMs);
 
-  if (!visitUpdatesEnabled && !reminded) {
+  if (!visitUpdatesEnabled && !reminded && !byDelay) {
     // Nothing to put right unless we told them a time ourselves.
     const known = (await ref.get()).data() as Told | undefined;
     if (!known?.told) return "ignored";
@@ -469,7 +487,10 @@ export async function noticeVisitChange(
   const reached = outcome === "sent" || outcome === "queued";
   // Not reached: someone we told before still believes the old time.
   await settle(reached ?
-    {...visit, told: true, seq: told.seq + 1} : {seq: told.seq + 1});
+    {
+      ...visit, told: true, seq: told.seq + 1,
+      ...(movedByDelay(data) ? {byDelay: true} : {}),
+    } : {seq: told.seq + 1});
   return outcome;
 }
 

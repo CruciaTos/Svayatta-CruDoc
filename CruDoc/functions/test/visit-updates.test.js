@@ -254,6 +254,58 @@ test('a move just before a quiet one is still told', async () => {
   assert.match(mails[1].body, /now on .*22 Dec at 3:00 PM/i);
 });
 
+// Pushed back a long way, and we are to tell the patient.
+const delayed = (start) => visit(start, {
+  quietStart: Timestamp.fromMillis(start), givenStart: null,
+});
+const LATE = T1 + 40 * MIN;
+
+for (const user of [
+  {}, {visitUpdatesEnabled: false},
+  {visitUpdatesEnabled: false, whatsappRemindersEnabled: false},
+]) {
+  test(`a long delay is messaged whatever the switches ${JSON.stringify(user)}`, async () => {
+    reset(user);
+    db.seed('appointments/v1', visit(T1));
+    assert.strictEqual(await change(delayed(LATE)), 'sent');
+    assert.strictEqual(mails.length, 1);
+    assert.match(mails[0].body, /now on .*22 Dec at 11:40 AM/i);
+    assert.match(mails[0].body, /It was on .*22 Dec at 11:00 AM/i);
+    // Later writes to the visit say nothing more.
+    assert.strictEqual(await change({...delayed(LATE), notes: 'x'}), 'ignored');
+    // Taken back after they were told: put right.
+    assert.strictEqual(await change(visit(T1)), 'sent');
+    assert.match(mails[1].body, /now on .*22 Dec at 11:00 AM/i);
+  });
+
+  test(`a long delay undone at once says nothing ${JSON.stringify(user)}`, async () => {
+    reset(user);
+    db.seed('appointments/v1', visit(T1));
+    await write(delayed(LATE));
+    await write(visit(T1));
+    await settle();
+    assert.strictEqual(mails.length, 0);
+  });
+}
+
+test('short delays, then a long one: one message, with the time they knew', async () => {
+  reset({visitUpdatesEnabled: false, whatsappRemindersEnabled: false});
+  db.seed('appointments/v1', visit(T1));
+  assert.strictEqual(await change(quiet(T1, T1 + 15 * MIN)), 'ignored');
+  assert.strictEqual(await change(delayed(LATE)), 'sent');
+  assert.strictEqual(mails.length, 1);
+  assert.match(mails[0].body, /It was on .*22 Dec at 11:00 AM/i);
+});
+
+test('moved by hand after a delay, updates off: the mark is stale', async () => {
+  reset({visitUpdatesEnabled: false, whatsappRemindersEnabled: false});
+  db.seed('appointments/v1', visit(T1));
+  assert.strictEqual(await change({
+    ...delayed(LATE), scheduledStart: Timestamp.fromMillis(T2),
+  }), 'ignored');
+  assert.strictEqual(mails.length, 0);
+});
+
 test('a cancelled visit says which one', async () => {
   reset();
   await change(visit(T1));

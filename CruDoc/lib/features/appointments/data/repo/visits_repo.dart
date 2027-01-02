@@ -681,13 +681,15 @@ class VisitRepository {
   /// (excluding the visit's own current slot from the conflict search).
   ///
   /// [quiet]: the server must not message the patient about it, and they
-  /// still go by the time they had ([Visit.patientStart]).
+  /// still go by the time they had ([Visit.patientStart]). [tell]: the
+  /// server messages them about it even with Visit updates off.
   Future<void> rescheduleVisit(
     String visitId, {
     required DateTime newStart,
     int? newDurationMinutes,
     bool acknowledgeOverlap = false,
     bool quiet = false,
+    bool tell = false,
   }) async {
     final existing = await _localService.getVisit(visitId);
     if (existing == null) {
@@ -723,7 +725,7 @@ class VisitRepository {
       'scheduledStart': newStart,
       'durationMinutes': duration,
       'givenStart': quiet ? existing.patientStart : null,
-      'quietStart': quiet ? newStart : null,
+      'quietStart': quiet || tell ? newStart : null,
     });
     if (newStart != existing.scheduledStart) {
       await _followQueueReschedule(visitId, newStart);

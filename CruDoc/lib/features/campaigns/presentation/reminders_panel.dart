@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:doctor_management_app/features/advisor/data/delay_messages.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_engine.dart';
 import 'package:doctor_management_app/features/campaigns/data/providers/campaign_providers.dart';
 import 'package:doctor_management_app/features/campaigns/presentation/connect_whatsapp_sheet.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/doctor_identity_provider.dart';
@@ -67,6 +69,18 @@ class _SwitchesCard extends ConsumerWidget {
           on: ref.watch(visitUpdatesEnabledProvider),
           onTap: () =>
               setVisitUpdatesEnabled(!ref.read(visitUpdatesEnabledProvider)),
+        ),
+        SettingsRow(
+          icon: CruIcons.clock,
+          title: 'Urgent patient delays',
+          detail:
+              'When an urgent patient makes someone over '
+              '$kQuietDelayMinutes min late. Off: you choose who to message '
+              'and send it yourself.',
+          on: !(ref.watch(delayMessagesByHandProvider).value ?? false),
+          onTap: () => setDelayMessagesByHand(
+            !(ref.read(delayMessagesByHandProvider).value ?? false),
+          ),
         ),
         SettingsRow(
           icon: const CruIconData.glyph(

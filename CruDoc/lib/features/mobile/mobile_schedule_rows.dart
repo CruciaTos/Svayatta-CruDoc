@@ -100,13 +100,13 @@ class _WalkInRow extends ConsumerWidget {
     required this.item,
     required this.first,
     required this.last,
-    this.gapLabel,
+    this.leave,
   });
 
   final ScheduleItem item;
+  final _RowLeave? leave;
   final bool first;
   final bool last;
-  final String? gapLabel;
 
   MobileSwipeAction? _swipe(BuildContext context, WidgetRef ref) {
     final id = item.queueEntryId;
@@ -238,6 +238,7 @@ class _WalkInRow extends ConsumerWidget {
     };
     return _TimelineTile(
       time: item.time,
+      leave: leave,
       dot: dot,
       title: item.name,
       status: _StatusMark(status, waitMinutes: item.waitMinutes),
@@ -249,7 +250,6 @@ class _WalkInRow extends ConsumerWidget {
       ].join(' · '),
       first: first,
       last: last,
-      gapLabel: gapLabel,
       swipe: _swipe(context, ref),
       onTap: item.patient == null
           ? () => _sheet(context, ref)
@@ -457,19 +457,25 @@ void showApptMenu(
 class _ApptRow extends ConsumerWidget {
   const _ApptRow({
     required this.item,
+    required this.time,
     required this.today,
     required this.first,
     required this.last,
-    this.gapLabel,
+    this.move,
+    this.leave,
     this.next = false,
   });
 
   final bool next;
   final ApptItem item;
+
+  /// Shown instead of the visit's own start until a change to it has played.
+  final DateTime time;
+  final _RowMove? move;
+  final _RowLeave? leave;
   final bool today;
   final bool first;
   final bool last;
-  final String? gapLabel;
 
   String get _card => 'schedule:${item.id}';
 
@@ -566,7 +572,9 @@ class _ApptRow extends ConsumerWidget {
       ),
     };
     return _TimelineTile(
-      time: item.start,
+      time: time,
+      move: move,
+      leave: leave,
       dot: dot,
       next: next && item.status == ApptStatus.booked,
       title: item.name,
@@ -606,7 +614,6 @@ class _ApptRow extends ConsumerWidget {
       ].join(' · ').nullIfEmpty,
       first: first,
       last: last,
-      gapLabel: gapLabel,
       swipe: _swipe(context, ref),
       onTap: () => ApptActions.openVisit(context, item),
       onMore: () => showApptMenu(context, ref, item, today: today),

@@ -14,6 +14,7 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/data/delay_messages.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
 import 'package:doctor_management_app/features/advisor/presentation/urgent_admit.dart';
@@ -156,6 +157,7 @@ class _Patients extends Fake implements PatientRepository {
 
 class _Visits extends Fake implements VisitRepository {
   final quiet = <String>[];
+  final tell = <String>[];
   final told = <String>[];
   @override
   Future<void> rescheduleVisit(
@@ -164,8 +166,10 @@ class _Visits extends Fake implements VisitRepository {
     int? newDurationMinutes,
     bool acknowledgeOverlap = false,
     bool quiet = false,
+    bool tell = false,
   }) async {
     if (quiet) this.quiet.add(visitId);
+    if (tell) this.tell.add(visitId);
   }
 
   @override
@@ -190,11 +194,15 @@ void main() {
   late _Patients patients;
   late _Visits visits;
   final edge = GlobalKey();
+  var byHand = false;
+  SendChannels channels = (whatsApp: true, email: false);
 
   setUp(() {
     queue = _Queue();
     patients = _Patients();
     visits = _Visits();
+    byHand = false;
+    channels = (whatsApp: true, email: false);
     ClinicSession.instance.setAccessForTesting(ClinicAccess.owner('dr'));
     PlanModules.instance.modules.value = ['appointments', 'queue'];
   });
@@ -245,6 +253,8 @@ void main() {
           advisorSnapshotProvider.overrideWithValue(day0),
           isQueueFeatureEnabledProvider.overrideWithValue(true),
           clinicCanProvider.overrideWith((_, _) => true),
+          delayMessagesByHandProvider.overrideWith((_) => Stream.value(byHand)),
+          sendChannelsProvider.overrideWith((_) async => channels),
           todaysQueueProvider.overrideWith((_) => Stream.value(queue.line)),
           apptsNowProvider.overrideWithValue(DateTime.now()),
         ],
@@ -437,8 +447,48 @@ void main() {
     expect(queue.undone, [...visits.quiet.reversed, 'v']);
   });
 
-  testWidgets('a long wait: everyone ticked, one left out', (t) async {
+  testWidgets('a long wait: the server messages everyone', (t) async {
     await urgentDay(t, 45);
+    expect(visits.tell, hasLength(3));
+    expect(visits.quiet, isEmpty);
+    expect(find.byType(UrgentShiftPanel), findsNothing);
+    expect(find.textContaining('They will be messaged.'), findsOneWidget);
+    await shot(t, 'shift_auto');
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(queue.undone, [...visits.tell.reversed, 'v']);
+  });
+
+  testWidgets('a long wait with no channel: the doctor is asked', (t) async {
+    channels = (whatsApp: false, email: false);
+    await urgentDay(t, 45);
+    expect(visits.tell, isEmpty);
+    expect(find.text('WhatsApp 3 patients'), findsOneWidget);
+  });
+
+  test('who the server can reach', () {
+    final p = fixturePatients.first;
+    const both = (whatsApp: true, email: true);
+    expect(canReach(both, null), isFalse);
+    expect(canReach(both, p.copyWith(phone: '', email: '')), isFalse);
+    expect(canReach(both, p.copyWith(phone: '', email: 'a@b.in')), isTrue);
+    expect(
+      canReach((whatsApp: true, email: false), p.copyWith(phone: '')),
+      isFalse,
+    );
+    expect(
+      canReach(
+        (whatsApp: false, email: true),
+        p.copyWith(phone: '9876543210', email: ''),
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('sent by hand: everyone ticked, one left out', (t) async {
+    byHand = true;
+    await urgentDay(t, 45);
+    expect(visits.tell, isEmpty);
     expect(find.byType(UrgentShiftPanel), findsOneWidget);
     expect(find.text('WhatsApp 3 patients'), findsOneWidget);
     await shot(t, 'shift_long');

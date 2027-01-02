@@ -1,0 +1,5 @@
+The dressed person (dress.bin, dress.json, dress.webp, art_person/)
+
+Body shape, skin picture, eyes and brows: MakeHuman community, CC0 1.0 (https://github.com/makehumancommunity/makehuman, and the asset packs in the npm package ara3d-data).
+Clothes, hair and fitting: our own work (tool/dressed_figure).
+His pose and skin surface are fitted to the body model of Z-Anatomy / BodyParts3D, CC BY-SA 4.0 (see LICENSE-model.txt), so the fitted figure is shared under CC BY-SA 4.0 too.

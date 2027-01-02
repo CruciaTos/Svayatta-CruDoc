@@ -407,3 +407,13 @@ body[data-look=focus] #cardCredit{color:#c3d2d6}
 /* a slow phone: no blur, nothing moving that does not have to */
 body[data-lite]{--glass:var(--panel);--blur:none}
 body[data-lite] *{animation:none!important;transition:none!important}
+/* the lens over the dressed person (dress.js) */
+#lens{position:absolute;left:0;top:0;border-radius:50%;pointer-events:none;box-shadow:0 0 0 3px #fff,0 0 0 4px #0f172a33,0 10px 30px #0f172a38,inset 0 0 22px #0f172a30}
+#lens i{position:absolute;left:50%;bottom:-15px;width:30px;height:30px;margin-left:-15px;border-radius:50%;background:#fff;box-shadow:0 1px 5px #0f172a40}
+#lens i:after{content:"";position:absolute;inset:8px;background:radial-gradient(circle,#64748b 1.4px,transparent 1.7px) 0 0/4.66px 4.66px}
+/* person or muscles: three looks on a wide page, one round button on a phone; the lens beside them. The chart always shows the anatomy */
+body[data-mode=chart] :is(#lensB,#figB,#looks [data-look=person]){display:none}
+#figB{display:none}
+header .pill.on{color:var(--accentText);background:var(--tint)}
+body[data-mini] #lens{display:none}
+@media (max-width:820px),(max-height:500px){ body:not([data-mode=chart]) #figB{display:grid;margin-left:auto} body:not([data-mode=chart]) #libB{margin-left:0} #rail #looks [data-look=person]{display:none!important} body[data-more] :is(#figB,#lensB){display:none} }

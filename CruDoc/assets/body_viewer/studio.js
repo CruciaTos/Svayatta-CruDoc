@@ -7,6 +7,8 @@ const {hook,app,stage3:S,PAD,BOX,setGround,tintGround}=await import('./app.js');
 const {setMode,P,open,rows,info,bar,ALL,dose,given,art,fill}=await import('./play.js');
 const T=await import('./treat.js');
 const {sliceBox}=await import('./slice.js');
+const {dress}=await import('./dress.js');
+hook.dressed=d=>say({type:'figure',...d});
 const {TREATS,GROUPS,AREAS}=await import('./treats.js');
 const {Q,where}=T,$=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],V=(...a)=>new S.THREE.Vector3(...a),low=s=>s.replace(/^./,c=>c.toLowerCase()),up=s=>s.replace(/^./,c=>c.toUpperCase());
 const label=p=>app.sideOf(p)+(p.side==='M'?app.nice(p):low(app.nice(p)));
@@ -92,7 +94,7 @@ let due=0;const fitted=()=>{if(busy||!hook.pads())return;clearTimeout(due);due=s
 const ro=new ResizeObserver(fitted);['#stage','#card','#info','#bar','#list'].forEach(s=>ro.observe($(s)));
 
 /* ---------- phone: how the body is drawn sits behind one button ---------- */
-const mq=matchMedia('(max-width:820px),(max-height:500px)'),place=()=>{if(mq.matches){$('#rail').prepend($('#looks'));$('#rail').append($('#layB'),$('#credit'));$('#stage').append($('#modes'))}else{$('#viewB').before($('#modes'),$('#looks'));$('#stage').append($('#layB'),$('#credit'))}};mq.addEventListener('change',place);place();
+const mq=matchMedia('(max-width:820px),(max-height:500px)'),place=()=>{if(mq.matches){$('#rail').prepend($('#looks'));$('#rail').append($('#layB'),$('#credit'));$('#stage').append($('#modes'));$('#libB').before($('#figB'),$('#lensB'))}else{$('#viewB').before($('#modes'),$('#looks'),$('#lensB'));$('#stage').append($('#layB'),$('#credit'))}};mq.addEventListener('change',place);place();
 /* the small player grows into the whole one, and goes back into itself */
 const has=()=>document.body.hasAttribute('data-more'),EASE='cubic-bezier(.32,.72,0,1)';let runs=[],closing=false;
 const parts=()=>hook.mode==='chart'?[$('#card')]:[$('#bar'),$('#info')];
@@ -130,7 +132,7 @@ sliceBox({open:innerWidth>1180&&!mq.matches,redraw:T.step,reframe:()=>{if(hook.m
    moves that corner, so nothing is loaded, swapped or cropped on the way. Same curve as the app's. */
 hook.picked=h=>{if(mini)say({type:'pick',part:h?{id:h.p.id,name:label(h.p),kind:['muscle','bone','ligament','cartilage','','nerve'][h.p.k]||'muscle',at:h.at?h.at.toArray().map(v=>+v.toFixed(4)):null}:null})};
 const curve=x=>{let a=0,b=1;for(let i=0;i<22;i++){const u=(a+b)/2;3*u*(1-u)*(1-u)*.32+u*u*u<x?a=u:b=u}const u=(a+b)/2;return 3*u*(1-u)*(1-u)*.72+3*u*u*(1-u)+u*u*u};
-const lerp=(a,b,k)=>a+(b-a)*k,dress=v=>{hook.mini=v;document.body.toggleAttribute('data-mini',v)},foot=()=>document.documentElement.style.setProperty('--boxh',BOX.h?BOX.h+'px':'100%');
+const lerp=(a,b,k)=>a+(b-a)*k,trim=v=>{hook.mini=v;document.body.toggleAttribute('data-mini',v)},foot=()=>document.documentElement.style.setProperty('--boxh',BOX.h?BOX.h+'px':'100%');
 /* to: the box, the room and the colours it ends with, read on every step because the controls may still change.
    off: said to the app, which waits for it, once the first pictures are really out. They are the slow ones */
 const travel=(to,ms,whole,off,done)=>{const id=++going;let t0=performance.now();const C=S.C,w=BOX.w||innerWidth,h=BOX.h||innerHeight,pad={...PAD},f0=full,from={yaw:C.yaw,pitch:C.pitch,dist:C.dist,t:C.t.clone()};glide++;app.clearFly();hook.moves=true;
@@ -138,7 +140,7 @@ const travel=(to,ms,whole,off,done)=>{const id=++going;let t0=performance.now();
  const step=t=>{if(id!==going)return;const x=ms?Math.max(0,Math.min(1,(t-t0)/ms)):1,k=x<1?curve(x):1,e=to();
   BOX.w=lerp(w,e.w,k);BOX.h=lerp(h,e.h,k);for(const c of'ltrb')PAD[c]=lerp(pad[c],e.pad[c],k);full=lerp(f0,e.full,k);foot();tint();
   if(home){const d=S.fit();C.yaw=lerp(from.yaw,turn,k);if(whole!=null)C.pitch=lerp(from.pitch,.04,k);C.dist=begun?d:lerp(from.dist,d,k);C.t.lerpVectors(from.t,mid,k)}
-  if(e.dress!=null&&x>=e.at)dress(e.dress);document.body.toggleAttribute('data-narrow',BOX.w<560);S.redraw();
+  if(e.dress!=null&&x>=e.at)trim(e.dress);document.body.toggleAttribute('data-narrow',BOX.w<560);S.redraw();
   if(x<1)return requestAnimationFrame(step);if(home)app.home(true);hook.moves=false;done()};
  const wait=n=>{if(id!==going)return;if(n){S.redraw();return requestAnimationFrame(()=>wait(n-1))}t0=performance.now();off();step(t0)};wait(ms?3:0)};
 /* what is on screen now, fading over what comes next */
@@ -170,13 +172,13 @@ window.body={
  /* what each treatment used up: {key: text} */
  supplies(o){used=o;if(!app.sel)hook.card()},
  /* the card in the patient's page: only the body and its findings. w and h: the part of the page it fills, when that is not all of it */
- mini(o){mini=o;going=0;hook.moves=false;glide++;goal=null;dress(true);const b=o.w?share(o):{w:0,h:0};Object.assign(BOX,b);Object.assign(PAD,{l:0,r:0,t:o.t||0,b:o.b||0});full=0;foot();tint();app.size()},
+ mini(o){mini=o;going=0;hook.moves=false;glide++;goal=null;trim(true);const b=o.w?share(o):{w:0,h:0};Object.assign(BOX,b);Object.assign(PAD,{l:0,r:0,t:o.t||0,b:o.b||0});full=0;foot();tint();app.size()},
  /* asked just before the app gives the page the whole screen. The picture holds still until it has, then grows with it */
  grow(o){if(!mini)return;hook.moves=true;const m=mini,w=innerWidth,h=innerHeight,t0=performance.now();mini=null;CARD=m.w?null:{w,h};const id=++going;BOX.w=BOX.w||w;BOX.h=BOX.h||h;app.choose(null);
   const go=()=>{if(id!==going)return;if(!m.w&&innerWidth===w&&innerHeight===h&&performance.now()-t0<600)return requestAnimationFrame(go);
    travel(()=>({w:innerWidth,h:innerHeight,pad:room(),full:1,dress:false,at:.4}),o.ms,null,()=>say({type:'grown'}),()=>{going=0;BOX.w=BOX.h=0;goal={...PAD};const r=document.documentElement.style;r.setProperty('--l',PAD.l+'px');r.setProperty('--b',PAD.b+'px');app.size();fitted()})};go()},
  /* back into the card: the whole body again, from the side it was nearly facing */
- shrink(o){if(mini)return;going=going||1;const chart=hook.mode==='chart',swap=!chart||document.body.hasAttribute('data-show');if(swap)ghost();dress(true);stop();document.body.toggleAttribute('data-more',false);document.body.toggleAttribute('data-show',false);$('#list').toggleAttribute('data-open',false);view(false);if(!chart)setMode('chart');app.choose(null);/* the card has no switches for these, so nothing chosen here may stay behind in it */app.setLayer(0);app.setMode('issue');nerves.on=null;
+ shrink(o){if(mini)return;going=going||1;const chart=hook.mode==='chart',swap=!chart||document.body.hasAttribute('data-show');if(swap)ghost();trim(true);stop();document.body.toggleAttribute('data-more',false);document.body.toggleAttribute('data-show',false);$('#list').toggleAttribute('data-open',false);view(false);if(!chart)setMode('chart');app.choose(null);/* the card has no switches for these, so nothing chosen here may stay behind in it */app.setLayer(0);app.setMode('issue');nerves.on=null;if(dress.lens)dress.look(false);
   const C=S.C,back=Math.cos(C.yaw)<0,look=app.look;
   /* an exercise or treatment was seen from close by: it fades into the whole body, which then goes back */
   if(swap){app.clearFly();glide++;Object.assign(PAD,room());C.yaw=back?Math.PI:0;C.pitch=.04;C.dist=S.fit();C.t.set(0,.86,0)}
@@ -185,6 +187,8 @@ window.body={
  select(id){const f=app.find.find(f=>f.id===id);if(f)return app.choose(f);const p=S.byId.get(id);if(!p)return app.choose(null);const at=spot(p);app.choose({id,at,r:.03,sev:1,name:app.nice(p),dist:1.7,yaw:Math.atan2(at.x*1.4,at.z||.001),pitch:.08})},
  clear(){app.choose(null)},
  look(l){app.setLook(l)},
+ /* the dressed person in exercises and treatments, or the anatomy; kept on this device */
+ figure(o){if(o.person!==undefined&&o.person!==dress.person)dress.figure(o.person,o.quick)},
  view(v){app.view(v)},
  /* one session: its findings, exercises and treatments */
  session(o){quiet=true;edit=P.edit=Q.edit=o.edit!==false;title=o.title||'';

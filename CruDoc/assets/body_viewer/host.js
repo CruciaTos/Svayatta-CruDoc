@@ -8,6 +8,7 @@ const {Q,openTreat,goArea,aim,step,shot,txt,plain,now}=await import('./treat.js'
 const {TREATS,GROUPS,AREAS}=await import('./treats.js');
 const {nerves}=await import('./nerves.js');
 const {sliceBox}=await import('./slice.js');
+const {dress}=await import('./dress.js');
 const V=(...a)=>new S.THREE.Vector3(...a),$=s=>document.querySelector(s),cv=$('#gl');
 const kinds=['muscle','bone','ligament','cartilage','','nerve'];
 const label=p=>app.sideOf(p)+(p.side==='M'?app.nice(p):app.nice(p).replace(/^./,c=>c.toLowerCase()));
@@ -27,6 +28,7 @@ hook.played=()=>{const n=performance.now();let m;
  else if(hook.mode==='treat'&&Q.site){const z=now();m={type:'play',at:(Q.t%z.T)/z.T,playing:Q.play,step:z.i}}
  else return;
  const k=m.playing+'/'+m.step+'/'+m.rep;if(k===lastKey&&n-last<120)return;lastKey=k;last=n;say(m)};
+hook.dressed=d=>say({type:'figure',...d});
 let told=0;hook.site=()=>{if(told||hook.mode!=='treat'||!Q.site)return;told=1;queueMicrotask(()=>{told=0;const x=Q.x,s=Q.site,T=s.L[s.ti],ribs=/neck|upback/.test(Q.area)||s.L.some(l=>l.k==='bone'&&/rib|costal/.test(l.p.id));
  say({type:'treat',id:x.id,area:Q.tap?null:Q.area,side:Q.side,close:Q.close,
   steps:x.s.map(q=>({name:q[0],patient:txt(q[1],true),doctor:txt(q[2])})),
@@ -47,6 +49,8 @@ window.body={
  layer(n){app.setLayer(n)},
  look(l){app.setLook(l)},
  nerves(v){nerves.on=v;S.redraw()},
+ /* the dressed person or the muscles, in exercises and treatments; lens: the other one in a round window */
+ figure(o){if(o.person!==undefined&&o.person!==dress.person)dress.figure(o.person,o.quick);if(o.lens!==undefined&&o.lens!==dress.lens)dress.look(o.lens)},
  view(v){app.view(v)},
  exercise(o){if(hook.mode!=='exercise')setMode('exercise');P.play=o.play??true;P.speed=o.speed??P.speed;open(o.id,{flip:o.side==='L',jump:o.jump})
   ;say({type:'exercise',id:o.id,ok:P.e?.x.id===o.id,oneSided:!!P.e?.d.side})},

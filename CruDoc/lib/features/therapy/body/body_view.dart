@@ -8,12 +8,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'package:doctor_management_app/features/therapy/body/body_asset_server.dart';
+import 'package:doctor_management_app/features/therapy/body/body_figure.dart';
 import 'package:doctor_management_app/features/therapy/body/body_models.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Drives one 3D body. Every control is a Flutter widget; the viewer only
 /// draws the body and what sits on it, and answers through this.
 class BodyController extends ChangeNotifier {
+  BodyController() {
+    BodyFigure.person.addListener(_figure);
+    unawaited(BodyFigure.load());
+  }
+
+  /// The chosen figure is sent before anything else, so a body that opens on
+  /// the person never shows the muscles for a moment.
+  String get _opening =>
+      'body.figure(${jsonEncode({'person': BodyFigure.person.value, 'quick': true})})';
+
+  void _figure() => call('figure', {'person': BodyFigure.person.value});
+
   InAppWebViewController? _web;
 
   /// What the body should be showing, by kind of call and in the order last
@@ -27,8 +40,12 @@ class BodyController extends ChangeNotifier {
     'close',
     'depth',
     'shrink',
+    'figure',
   };
   bool _disposed = false;
+
+  /// The round window on the body that shows the other figure inside it.
+  bool lens = false;
 
   bool ready = false;
   String? error;
@@ -121,6 +138,7 @@ class BodyController extends ChangeNotifier {
         areas = options('areas');
         ready = true;
         error = null;
+        _web?.evaluateJavascript(source: _opening);
         for (final js in _state.values) {
           _web?.evaluateJavascript(source: js);
         }
@@ -138,6 +156,11 @@ class BodyController extends ChangeNotifier {
         );
       case 'exercise':
         oneSided = m['oneSided'] == true;
+        notifyListeners();
+      case 'figure':
+        // Chosen on the page itself, or it could not be shown.
+        lens = m['lens'] == true;
+        BodyFigure.choose(m['person'] == true);
         notifyListeners();
       case 'treat':
         treatment = BodyTreatment.fromJson(m);
@@ -182,12 +205,14 @@ class BodyController extends ChangeNotifier {
   void _detach() {
     ready = false;
     error = null;
+    lens = false;
     _web = null;
   }
 
   @override
   void dispose() {
     _disposed = true;
+    BodyFigure.person.removeListener(_figure);
     play.dispose();
     super.dispose();
   }
@@ -376,6 +401,64 @@ class _BodyViewState extends State<BodyView> {
           },
         ),
       ),
+    );
+  }
+}
+
+/// Person or muscles, and the lens, over a moving body. The choice holds for
+/// every exercise and treatment.
+class BodyFigureSwitch extends StatelessWidget {
+  const BodyFigureSwitch({super.key, required this.controller});
+
+  final BodyController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cru;
+    return ListenableBuilder(
+      listenable: Listenable.merge([controller, BodyFigure.person]),
+      builder: (context, _) => !controller.ready
+          ? const SizedBox.shrink()
+          : DecoratedBox(
+              decoration: ShapeDecoration(
+                color: c.surface,
+                shape: cruShape(CruRadius.control),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(CruSpace.s4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CruSegmentedControl<bool>(
+                      semanticLabel: 'Show the body as',
+                      segments: const [
+                        CruSegment(true, 'Person'),
+                        CruSegment(false, 'Muscles'),
+                      ],
+                      selected: BodyFigure.person.value,
+                      onChanged: BodyFigure.choose,
+                    ),
+                    const SizedBox(width: CruSpace.s4),
+                    CruIconButton(
+                      size: CruSize.segmentHeight,
+                      icon: CruIconData.glyph(
+                        controller.lens
+                            ? PhosphorIconsFill.magnifyingGlass
+                            : PhosphorIconsRegular.magnifyingGlass,
+                      ),
+                      semanticLabel: controller.lens
+                          ? 'Put the lens away'
+                          : 'Look inside with a lens',
+                      tooltip: controller.lens
+                          ? 'Put the lens away'
+                          : 'Look inside with a lens',
+                      onPressed: () =>
+                          controller.call('figure', {'lens': !controller.lens}),
+                    ),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 }

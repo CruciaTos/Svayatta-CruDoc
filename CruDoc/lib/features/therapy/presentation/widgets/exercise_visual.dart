@@ -253,7 +253,17 @@ class _MovementState extends State<_Movement> {
         height: 340,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(CruRadius.control),
-          child: BodyView(controller: _body, inPage: true),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              BodyView(controller: _body, inPage: true),
+              Positioned(
+                bottom: CruSpace.s8,
+                right: CruSpace.s8,
+                child: BodyFigureSwitch(controller: _body),
+              ),
+            ],
+          ),
         ),
       ),
       const SizedBox(height: CruSpace.s8),

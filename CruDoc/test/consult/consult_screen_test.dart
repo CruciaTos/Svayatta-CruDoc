@@ -32,6 +32,10 @@ import 'package:doctor_management_app/features/patients/data/repo/patient_reposi
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/queue/data/repo/queue_repository.dart';
+import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
+import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
+import 'package:doctor_management_app/features/scribe/data/repo/consultation_note_repository.dart';
+import 'package:doctor_management_app/features/scribe/services/scribe_processing_service.dart';
 import 'package:doctor_management_app/features/revenue/data/providers/revenue_providers.dart';
 import 'package:doctor_management_app/features/therapy/data/health_check.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
@@ -41,6 +45,7 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -119,6 +124,11 @@ class _Sheets extends Fake implements HomeopathyRepository {
     if (offline) await Completer<void>().future;
   }
 }
+
+/// Nothing is recorded here: the recorder only has to open.
+class _Notes extends Fake implements ConsultationNoteRepository {}
+
+class _Writer extends Fake implements ScribeProcessingService {}
 
 class _Patients extends Fake implements PatientRepository {
   final saved = <Map<String, dynamic>>[];
@@ -227,6 +237,7 @@ class _World {
   final records = _Records();
   final patients = _Patients();
   final sheets = _Sheets();
+  final drafts = <ConsultationNote>[];
   final edge = GlobalKey();
   final token = ValueNotifier(
     QueueEntry(
@@ -261,6 +272,11 @@ class _World {
     Size size = const Size(411, 913),
   }) async {
     SharedPreferences.setMockInitialValues({});
+    // The recorder's microphone, which a test does not have.
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('com.llfbandit.record/messages'),
+      (_) async => null,
+    );
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     t.view.devicePixelRatio = 2;
     t.view.physicalSize = size * 2;
@@ -300,9 +316,15 @@ class _World {
           patientRepositoryProvider.overrideWithValue(patients),
           queueRepositoryProvider.overrideWithValue(queue),
           patientFilesProvider.overrideWith((_, _) async => []),
+          consultationNoteRepositoryProvider.overrideWithValue(_Notes()),
+          scribeProcessingServiceProvider.overrideWithValue(_Writer()),
+          sessionDraftsProvider.overrideWith((_, _) => Stream.value(drafts)),
+          sessionHistoryProvider.overrideWith((_, _) => Stream.value([])),
           allVisitsProvider.overrideWith((_) => Stream.value(visits)),
           visitsForPatientProvider.overrideWith((_, _) => Stream.value(visits)),
-          visitWhatsAppStatusProvider.overrideWith((_, _) => Stream.value(null)),
+          visitWhatsAppStatusProvider.overrideWith(
+            (_, _) => Stream.value(null),
+          ),
           patientsStreamProvider.overrideWith((_) => Stream.value([patient])),
           todaysQueueProvider.overrideWith((_) => _tokens()),
           allQueueProvider.overrideWith((_) => _tokens()),
@@ -428,6 +450,11 @@ void main() {
     await w.tap('None with them');
     expect(find.text('Today’s session'), findsOneWidget);
     expect(find.text('What brings them in'), findsOneWidget);
+    double top(String s) => t.getTopLeft(find.text(s)).dy;
+    expect(top('What brings them in'), lessThan(top('Today’s session')));
+    expect(top('Reports and papers'), lessThan(top('Today’s session')));
+    expect(top('Today’s session'), lessThan(top('Record with AI Scribe')));
+    expect(top('Record with AI Scribe'), lessThan(top('Treatment')));
     await w.shot('7_session');
     await w.close();
   });
@@ -500,6 +527,11 @@ void main() {
     }
     await w.open(patient: _priya, returning: true);
     await w.start();
+    await w.tap('Record with AI Scribe');
+    expect(find.text('Patient agreed, start recording'), findsOneWidget);
+    await w.shot('1_scribe');
+    await w.tap('Patient declined, don’t record');
+    expect(find.text('Patient agreed, start recording'), findsNothing);
     expect(find.text('Today’s session'), findsOneWidget);
     for (final label in ['Treatment', 'Exercises', 'Check again']) {
       expect(find.text(label), findsOneWidget);
@@ -531,6 +563,18 @@ void main() {
     for (final r in _asked()) {
       w.records.rows[r.id] = r;
     }
+    // Recorded earlier and not checked yet: listed on its own appointment.
+    w.drafts.add(
+      ConsultationNote(
+        id: 'n',
+        doctorId: 'dr-deshpande',
+        patientId: 'priya',
+        visitId: 'v',
+        chiefComplaint: 'Knee follow-up',
+        status: ConsultationNoteStatus.draft,
+        createdAt: _now,
+      ),
+    );
     await w.open(
       patient: _priya,
       returning: true,
@@ -549,6 +593,14 @@ void main() {
     expect(find.text('Finish session'), findsNothing);
     expect(find.byTooltip('Payment Pending'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
+    expect(find.text('Record with AI Scribe'), findsOneWidget);
+    expect(find.text('Knee follow-up'), findsOneWidget);
+    await w.tap('Record with AI Scribe');
+    expect(find.text('Patient consent'), findsOneWidget);
+    await w.shot('2_scribe');
+    await t.tap(find.bySemanticsLabel('Close').last);
+    await w.settle();
+    expect(find.text('Patient consent'), findsNothing);
     await t.enterText(find.byType(TextField).first, 'TENS');
     await w.shot('2_session');
     await w.tap('Save');
@@ -799,6 +851,8 @@ void main() {
     final w = _World(t, name: 'small');
     await w.open(patient: _priya, size: const Size(360, 640));
     await w.start();
+    await t.ensureVisible(find.byType(TextField).first);
+    await w.settle(3);
     await t.tap(find.byType(TextField).first);
     t.view.viewInsets = const FakeViewPadding(bottom: 560);
     await w.settle(5);

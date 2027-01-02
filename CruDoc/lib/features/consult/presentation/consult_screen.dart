@@ -43,6 +43,11 @@ import 'package:doctor_management_app/features/patients/domain/patients_builder.
 import 'package:doctor_management_app/features/patients/presentation/widgets/details/details_common.dart';
 import 'package:doctor_management_app/features/queue/data/model/queue_entry_model.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
+import 'package:doctor_management_app/features/scribe/data/models/consultation_note.dart';
+import 'package:doctor_management_app/features/scribe/data/providers/scribe_providers.dart';
+import 'package:doctor_management_app/features/scribe/presentation/consultation_scribe_launcher.dart';
+import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
+import 'package:doctor_management_app/features/scribe/presentation/session_note_screen.dart';
 import 'package:doctor_management_app/features/therapy/data/first_assessment.dart';
 import 'package:doctor_management_app/features/therapy/data/health_check.dart';
 import 'package:doctor_management_app/features/therapy/domain/physio_extras_models.dart';
@@ -484,6 +489,80 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
 
   void _openPaper(PatientFile f) =>
       unawaited(FilesActions.open(context, f, patientName: patient.fullName));
+
+  // ───────────────────────────── AI Scribe ─────────────────────────────
+
+  /// Listens to the consultation and writes its session note, which joins the
+  /// record only once the doctor has checked it.
+  Future<void> _record(Visit visit) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      unawaited(_keep());
+      final type = ref.read(activeDoctorSpecialtyProvider).value?.type;
+      // In the chair, one tap takes their consent and starts.
+      final now = widget.viewing == null;
+      await showScribeFlow(
+        context,
+        visit: visit,
+        patient: patient,
+        specialty:
+            (type == null ? null : autoScribeSpecialtyFor(type)) ??
+            SessionSpecialty.none,
+        queueEntryId: now ? widget.entryId : null,
+        tokenNumber: now ? widget.token : null,
+      );
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// The button for today's visit, and the notes already written for this
+  /// one.
+  List<Widget> _scribe(CruColors c, {required bool today}) {
+    final entry = _entry;
+    final visit =
+        _visit(ref) ?? (entry == null ? null : walkInVisit(entry, patient.id));
+    if (visit == null) return const [];
+    final status = (_viewing ?? visit).status;
+    final canRecord =
+        today &&
+        status != VisitStatus.cancelled &&
+        status != VisitStatus.missed &&
+        (ref.watch(clinicAccessProvider).value?.allowsModule('ai_assistant') ??
+            false);
+    final notes = [
+      ...?ref.watch(sessionDraftsProvider(patient.id)).value,
+      ...?ref.watch(sessionHistoryProvider(patient.id)).value,
+    ].where((n) => n.visitId == visit.id).toList();
+    if (!canRecord && notes.isEmpty) return const [];
+    // These open over the page, in the app's own colours.
+    final outer = context;
+    return [
+      if (canRecord)
+        CruButton(
+          label: 'Record with AI Scribe',
+          icon: CruIcons.mic,
+          kind: CruButtonKind.inset,
+          large: true,
+          expand: true,
+          onPressed: () => unawaited(_record(visit)),
+        ),
+      ...physioRows([
+        for (final n in notes)
+          PhysioLinkRow(
+            label: sessionTitle(n),
+            line: n.needsReview
+                ? 'Check it and add it to their record'
+                : 'In their record, ${DashFormat.time(n.createdAt)}',
+            lineColor: n.needsReview ? c.amberText : null,
+            onTap: () =>
+                unawaited(openSessionNote(outer, note: n, patient: patient)),
+          ),
+      ]),
+      const SizedBox(height: CruSpace.s20),
+    ];
+  }
 
   // ───────────────────────────── Finishing ─────────────────────────────
 
@@ -981,6 +1060,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
     final on = day == null || DateUtils.isSameDay(day, DateTime.now())
         ? null
         : DentalFormat.shortDate(day);
+    // The patient comes first, then what is done for them today.
     return _page(
       c: c,
       above: [
@@ -988,8 +1068,10 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           VisitStageControl(visit: v, outer: context),
           const SizedBox(height: CruSpace.s20),
           VisitDetailsCard(visit: v, patient: patient),
-          const SizedBox(height: CruSpace.s32),
+          const SizedBox(height: CruSpace.s20),
         ],
+        ...physioRows(_aboutRows(k)),
+        const SizedBox(height: CruSpace.s32),
       ],
       title: planned
           ? 'Planned for ${on ?? 'today'}'
@@ -1000,6 +1082,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           ? 'Written ${DentalFormat.date(at)}'
           : null,
       children: [
+        ..._scribe(c, today: on == null),
         ..._today.fields(c, physio: _physio),
         // Written when it was finished, and not used yet.
         if (widget.over && !_after.plan.isEmpty) ...[
@@ -1012,7 +1095,7 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
           ..._after.fields(c, physio: _physio),
         ],
         const SizedBox(height: CruSpace.s16),
-        ...physioRows(_rows(k)),
+        ...physioRows(_moreRows()),
       ],
       foot: widget.viewing != null
           ? _button(
@@ -1058,14 +1141,14 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
     ),
   );
 
-  /// What else the session needs: first anything nobody has asked yet.
-  List<Widget> _rows(_Known k) {
+  /// What to know about the patient before treating: first anything nobody has
+  /// asked yet.
+  List<Widget> _aboutRows(_Known k) {
     final now = DateTime.now();
     final files = _files(ref);
     final specialty = ref.watch(activeDoctorSpecialtyProvider).value?.type;
     // These open over the page, in the app's own colours.
     final outer = context;
-    final visitId = _visit(ref)?.id;
     void ask(ConsultPart p) {
       unawaited(_keep());
       setState(() => _ask([p]));
@@ -1146,6 +1229,14 @@ class _ConsultScreenState extends ConsumerState<ConsultScreen> {
             : DashFormat.plural(files.length, 'file'),
         onTap: _addPapers,
       ),
+    ];
+  }
+
+  /// Where the session is also written: the 3D body, and the chart.
+  List<Widget> _moreRows() {
+    final outer = context;
+    final visitId = _visit(ref)?.id;
+    return [
       if (_physio)
         PhysioLinkRow(
           label: 'Exercises and treatments',

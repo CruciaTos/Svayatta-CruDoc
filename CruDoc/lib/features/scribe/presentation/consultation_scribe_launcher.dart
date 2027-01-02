@@ -30,6 +30,23 @@ String? autoScribeSpecialtyFor(DoctorSpecialtyType type) => switch (type) {
 /// ([QueueEntry.walkInVisitId]), so the note belongs to that visit.
 String walkInVisitIdFor(String queueEntryId) => 'queue_$queueEntryId';
 
+/// A stand-in for the visit a token does not have yet, to record against.
+Visit walkInVisit(QueueEntry entry, String patientId) {
+  final now = DateTime.now();
+  return Visit(
+    id: walkInVisitIdFor(entry.id),
+    doctorId: entry.doctorId,
+    patientId: patientId,
+    scheduledStart: entry.consultationStartedAt ?? now,
+    durationMinutes: 0,
+    address: '',
+    status: VisitStatus.scheduled,
+    attendingDoctorUid: entry.attendingDoctorUid,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
 /// Opens the AI scribe as soon as a consultation starts on this device —
 /// from the queue, the dashboard's Up next card or the mobile island — for
 /// homeopathy and physiotherapy practices.
@@ -131,19 +148,7 @@ class _ConsultationScribeLauncherState
       final visit = await ref.read(visitRepositoryProvider).getVisit(linked);
       if (visit != null) return visit;
     }
-    final now = DateTime.now();
-    return Visit(
-      id: walkInVisitIdFor(entry.id),
-      doctorId: entry.doctorId,
-      patientId: patientId,
-      scheduledStart: entry.consultationStartedAt ?? now,
-      durationMinutes: 0,
-      address: '',
-      status: VisitStatus.scheduled,
-      attendingDoctorUid: entry.attendingDoctorUid,
-      createdAt: now,
-      updatedAt: now,
-    );
+    return walkInVisit(entry, patientId);
   }
 
   void _say(String message) {

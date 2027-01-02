@@ -14,7 +14,6 @@ import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart'
 import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
-import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -106,7 +105,8 @@ Future<void> _bookVisit(BuildContext context, WidgetRef ref) async {
   );
 }
 
-/// Scribe writes up the consultation in progress; with none, its list.
+/// Scribe writes up the consultation in progress; any other is recorded from
+/// its own appointment.
 Future<void> _dictate(BuildContext context, WidgetRef ref) async {
   final today = DateTime.now();
   final items =
@@ -128,5 +128,7 @@ Future<void> _dictate(BuildContext context, WidgetRef ref) async {
       return;
     }
   }
-  if (context.mounted) openMobileDestination(context, DesktopTab.scribe);
+  if (context.mounted) {
+    mobileSay(context, 'Open a visit, then tap Record with AI Scribe.');
+  }
 }

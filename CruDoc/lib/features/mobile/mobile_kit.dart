@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:doctor_management_app/features/files/data/files_providers.dart';
 import 'package:doctor_management_app/features/mobile/mobile_backdrop.dart';
 import 'package:doctor_management_app/core/ui/floating_round.dart';
+import 'package:doctor_management_app/core/ui/phone_page_header.dart';
 import 'package:doctor_management_app/core/ui/tone_tile.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/shared/widgets/search_lift.dart';
@@ -498,66 +499,61 @@ class MobileHeader extends StatelessWidget {
         MobileMetrics.gutter,
         0,
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (overline != null) ...[
-                  Text(overline!, style: MobileType.dateLine.tint(soft)),
-                  const SizedBox(height: CruSpace.s2),
-                ],
-                GestureDetector(
-                  onTap: onTitleTap,
-                  behavior: HitTestBehavior.opaque,
-                  child: ConstrainedBox(
-                    constraints: onTitleTap != null
-                        ? const BoxConstraints(minWidth: 44, minHeight: 44)
-                        : const BoxConstraints(),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: MobileType.largeTitle.tint(ink),
-                            ),
-                          ),
-                          if (titleTrailing != null) ...[
-                            const SizedBox(width: CruSpace.s8),
-                            titleTrailing!,
-                          ],
-                        ],
+      child: PhoneHeaderRow(
+        text: [
+          if (overline != null) ...[
+            Text(overline!, style: MobileType.dateLine.tint(soft)),
+            const SizedBox(height: CruSpace.s2),
+          ],
+          GestureDetector(
+            onTap: onTitleTap,
+            behavior: HitTestBehavior.opaque,
+            child: ConstrainedBox(
+              constraints: onTitleTap != null
+                  ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                  : const BoxConstraints(),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: MobileType.largeTitle.tint(ink),
                       ),
                     ),
-                  ),
+                    if (titleTrailing != null) ...[
+                      const SizedBox(width: CruSpace.s8),
+                      titleTrailing!,
+                    ],
+                  ],
                 ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: CruSpace.s2),
-                  Text(
-                    subtitle!,
-                    style: MobileType.subhead.tabular.tint(
-                      MobileOnDarkScope.on(context)
-                          ? Colors.white.withValues(alpha: 0.75)
-                          : context.cru.label2,
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: CruSpace.s12),
-            trailing!,
+          if (subtitle != null) ...[
+            const SizedBox(height: CruSpace.s2),
+            Text(
+              subtitle!,
+              style: MobileType.subhead.tabular.tint(
+                MobileOnDarkScope.on(context)
+                    ? Colors.white.withValues(alpha: 0.75)
+                    : context.cru.label2,
+              ),
+            ),
           ],
+        ],
+        actions: [
+          if (trailing != null)
+            Padding(
+              padding: const EdgeInsets.only(left: CruSpace.s12),
+              child: trailing!,
+            ),
         ],
       ),
     );
@@ -1667,6 +1663,7 @@ class MobileHostPage extends StatelessWidget {
     required this.child,
     this.backLabel = 'Back',
     this.wash,
+    this.backBesideTitle = false,
   });
 
   final Widget child;
@@ -1678,8 +1675,18 @@ class MobileHostPage extends StatelessWidget {
   /// background.
   final TileTone? wash;
 
+  /// Back shares the line of [child]'s own header, which must be the first
+  /// thing on the screen (PhonePageHeader, DentalPageHeader, MobileHeader).
+  final bool backBesideTitle;
+
   @override
   Widget build(BuildContext context) {
+    void goBack() => Navigator.of(context).maybePop();
+    final screen = MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      child: child,
+    );
     final top = MediaQuery.paddingOf(context).top;
     final wash = this.wash;
     Widget lit(Widget page) => wash == null
@@ -1694,34 +1701,34 @@ class MobileHostPage extends StatelessWidget {
             SizedBox(height: (top >= 20 ? top : 44) + CruSpace.s4),
             Expanded(
               child: SearchLift(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        MobileMetrics.gutter,
-                        CruSpace.s4,
-                        MobileMetrics.gutter,
-                        CruSpace.s12,
+                child: backBesideTitle
+                    ? BackBesideTitle(
+                        label: 'Back to $backLabel',
+                        onBack: goBack,
+                        child: screen,
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              MobileMetrics.gutter,
+                              CruSpace.s4,
+                              MobileMetrics.gutter,
+                              CruSpace.s12,
+                            ),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FloatingRound(
+                                icon: CruIcons.chevronLeft,
+                                label: 'Back to $backLabel',
+                                onTap: goBack,
+                              ),
+                            ),
+                          ),
+                          Expanded(child: screen),
+                        ],
                       ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FloatingRound(
-                          icon: CruIcons.chevronLeft,
-                          label: 'Back to $backLabel',
-                          onTap: () => Navigator.of(context).maybePop(),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: MediaQuery.removePadding(
-                        context: context,
-                        removeTop: true,
-                        child: child,
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ),
           ],

@@ -74,7 +74,7 @@ class FilesHeader extends StatelessWidget {
                 ],
               ],
             ),
-            maxLines: 1,
+            maxLines: cruIsPhone(context) ? 2 : 1,
             overflow: TextOverflow.ellipsis,
           );
     final sub = SizedBox(
@@ -99,35 +99,26 @@ class FilesHeader extends StatelessWidget {
     );
 
     if (cruIsPhone(context)) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // New folder lives beside the folder path below.
-          PhonePageHeader(
-            title: 'Files',
-            line: sub,
-            actions: [
-              if (onAddFiles != null)
-                (
-                  icon: CruIcons.plus,
-                  label: 'Add files',
-                  onTap: onAddFiles,
-                  primary: true,
-                ),
-            ],
-          ),
-          if (onTransfers != null) ...[
-            const SizedBox(height: CruSpace.s12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: CruButton(
+      // New folder lives beside the folder path below.
+      return PhonePageHeader(
+        title: 'Files',
+        line: subtitle ?? sub,
+        beside: onTransfers == null
+            ? null
+            : CruButton(
                 label: _transfersLabel,
                 kind: CruButtonKind.secondary,
                 icon: CruIcons.importExport,
                 onPressed: onTransfers,
               ),
+        actions: [
+          if (onAddFiles != null)
+            (
+              icon: CruIcons.plus,
+              label: 'Add files',
+              onTap: onAddFiles,
+              primary: true,
             ),
-          ],
         ],
       );
     }

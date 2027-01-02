@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Dialog, showDialog;
+import 'package:doctor_management_app/core/ui/floating_round.dart';
 import 'package:doctor_management_app/core/ui/phone_page_header.dart';
 import 'package:doctor_management_app/core/ui/tone_tile.dart';
 import 'package:doctor_management_app/core/ui/adaptive_alerts.dart';
@@ -489,8 +490,7 @@ class DentalPageHeader extends StatelessWidget {
       // buttons keep their words, in a row under it that slides sideways.
       final adds = [
         for (final a in actions)
-          if (pageTabs == null &&
-              a is CruButton &&
+          if (a is CruButton &&
               a.kind == CruButtonKind.primary &&
               identical(a.icon, CruIcons.plus))
             a,
@@ -521,51 +521,54 @@ class DentalPageHeader extends StatelessWidget {
           if (pageHeading != null) ...[
             // The heading is pinned; this page's buttons sit at the top
             // right and blur away in place as the next page's blur in.
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: SwipePinned(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        pageHeading,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: CruType.largeTitle
-                            .copyWith(fontSize: 28)
-                            .tint(c.label),
-                      ),
+            PhoneHeaderRow(
+              text: [
+                SwipePinned(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      pageHeading,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CruType.largeTitle
+                          .copyWith(fontSize: 28)
+                          .tint(c.label),
                     ),
                   ),
                 ),
-                if (actions.isNotEmpty) ...[
-                  const SizedBox(width: CruSpace.s12),
+                if (subtitle.isNotEmpty) ...[
+                  const SizedBox(height: CruSpace.s2),
                   own(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var i = 0; i < actions.length; i++) ...[
-                          if (i > 0) const SizedBox(width: CruSpace.s8),
-                          actions[i],
-                        ],
-                      ],
+                    Text(
+                      subtitle,
+                      style: CruType.subhead.tabular.tint(c.label2),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
               ],
+              actions: [
+                for (final a in others)
+                  Padding(
+                    padding: const EdgeInsets.only(left: CruSpace.s8),
+                    child: own(a),
+                  ),
+                for (final b in adds)
+                  Padding(
+                    padding: const EdgeInsets.only(left: CruSpace.s12),
+                    child: own(
+                      FloatingRound(
+                        icon: b.icon!,
+                        label: b.label,
+                        onTap: b.onPressed,
+                        primary: true,
+                        iconSize: 20,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            if (subtitle.isNotEmpty) ...[
-              const SizedBox(height: CruSpace.s2),
-              own(
-                Text(
-                  subtitle,
-                  style: CruType.subhead.tabular.tint(c.label2),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
             const SizedBox(height: CruSpace.s12),
           ],
           if (pageTabs != null)

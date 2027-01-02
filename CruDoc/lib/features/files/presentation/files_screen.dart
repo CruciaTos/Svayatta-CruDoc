@@ -416,7 +416,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
     final hasColleagues = ref.watch(hasColleaguesProvider);
     final hasChips = view != null && !view.isEmpty;
     final top = <Widget>[
-      const NearbyAskCard(),
+      if (!isPhone) const NearbyAskCard(),
       FilesHeader(
         view: view,
         onNewFolder: canEdit ? _newFolder : null,
@@ -426,6 +426,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
         waitingTransfers: ref.watch(waitingTransfersProvider),
       ),
       const SizedBox(height: CruSpace.s20),
+      // On a phone the title shares the top line with Back.
+      if (isPhone) const NearbyAskCard(),
       FilesToolbar(
         state: state,
         searchFocus: _searchFocus,

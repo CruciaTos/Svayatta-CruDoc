@@ -1,5 +1,5 @@
 import 'package:doctor_management_app/core/services/row_undo.dart';
-import 'package:doctor_management_app/core/ui/floating_round.dart';
+import 'package:doctor_management_app/core/ui/phone_page_header.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -71,78 +71,81 @@ class MedicineDetailScreen extends ConsumerWidget {
       medicine.unit,
     ].join(' · ');
 
+    final page = Padding(
+      padding: phone
+          ? CruSpace.mainPaddingPhone
+          : const EdgeInsets.all(CruSpace.s32),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: CruSize.formDialog + CruSize.rightColumn,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // On a phone Back floats beside the title.
+              if (!phone) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: CruLink(
+                    label: 'Inventory',
+                    leading: CruIcon(
+                      CruIcons.chevronLeft,
+                      size: 16,
+                      color: c.accentText,
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ),
+                const SizedBox(height: CruSpace.s12),
+              ],
+              DentalPageHeader(
+                title: medicine.name,
+                subtitle: subtitle,
+                actions: [
+                  CruButton(
+                    label: 'Delete',
+                    kind: CruButtonKind.inset,
+                    onPressed: () => _delete(context, ref),
+                  ),
+                  CruButton(
+                    label: 'Edit',
+                    kind: CruButtonKind.secondary,
+                    icon: CruIcons.pen,
+                    onPressed: () => showDesktopAddEditMedicineDialog(
+                      context,
+                      medicine: medicine,
+                    ),
+                  ),
+                  CruButton(
+                    label: 'Adjust stock',
+                    icon: CruIcons.importExport,
+                    onPressed: () =>
+                        showStockAdjustmentDialog(context, medicine: medicine),
+                  ),
+                ],
+              ),
+              const SizedBox(height: CruSpace.cardGap),
+              _Summary(medicine: medicine),
+              const SizedBox(height: CruSpace.cardGap),
+              Expanded(child: _History(history: history)),
+            ],
+          ),
+        ),
+      ),
+    );
+
     return MobileBackdropPage(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: SafeArea(
-          child: Padding(
-            padding: phone
-                ? CruSpace.mainPaddingPhone
-                : const EdgeInsets.all(CruSpace.s32),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: CruSize.formDialog + CruSize.rightColumn,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: cruIsPhone(context)
-                          ? FloatingRound(
-                              icon: CruIcons.chevronLeft,
-                              label: 'Back',
-                              onTap: () => Navigator.pop(context),
-                            )
-                          : CruLink(
-                              label: 'Inventory',
-                              leading: CruIcon(
-                                CruIcons.chevronLeft,
-                                size: 16,
-                                color: c.accentText,
-                              ),
-                              onPressed: () => Navigator.pop(context),
-                            ),
-                    ),
-                    const SizedBox(height: CruSpace.s12),
-                    DentalPageHeader(
-                      title: medicine.name,
-                      subtitle: subtitle,
-                      actions: [
-                        CruButton(
-                          label: 'Delete',
-                          kind: CruButtonKind.inset,
-                          onPressed: () => _delete(context, ref),
-                        ),
-                        CruButton(
-                          label: 'Edit',
-                          kind: CruButtonKind.secondary,
-                          icon: CruIcons.pen,
-                          onPressed: () => showDesktopAddEditMedicineDialog(
-                            context,
-                            medicine: medicine,
-                          ),
-                        ),
-                        CruButton(
-                          label: 'Adjust stock',
-                          icon: CruIcons.importExport,
-                          onPressed: () => showStockAdjustmentDialog(
-                            context,
-                            medicine: medicine,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: CruSpace.cardGap),
-                    _Summary(medicine: medicine),
-                    const SizedBox(height: CruSpace.cardGap),
-                    Expanded(child: _History(history: history)),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          child: phone
+              ? BackBesideTitle(
+                  label: 'Back',
+                  onBack: () => Navigator.pop(context),
+                  child: page,
+                )
+              : page,
         ),
       ),
     );

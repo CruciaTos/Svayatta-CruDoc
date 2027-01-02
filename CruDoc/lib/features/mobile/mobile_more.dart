@@ -81,7 +81,11 @@ void openMobilePatient(BuildContext context, Patient patient) => pushMobile(
 void openMobileInvoices(BuildContext context, {String backLabel = 'Revenue'}) =>
     pushMobile(
       context,
-      MobileHostPage(backLabel: backLabel, child: const MobileInvoicesScreen()),
+      MobileHostPage(
+        backLabel: backLabel,
+        backBesideTitle: true,
+        child: const MobileInvoicesScreen(),
+      ),
     );
 
 /// One Settings section on its own page.
@@ -111,7 +115,15 @@ void openMobileDestination(
 }) {
   final screen = mobileDestinationScreen(tab);
   if (screen == null) return;
-  pushMobile(context, MobileHostPage(backLabel: backLabel, child: screen));
+  pushMobile(
+    context,
+    MobileHostPage(
+      backLabel: backLabel,
+      // Settings' list has no title line of its own.
+      backBesideTitle: tab != DesktopTab.settings,
+      child: screen,
+    ),
+  );
 }
 
 Widget? mobileDestinationScreen(int tab) => switch (tab) {
@@ -325,6 +337,7 @@ class MobileMoreScreen extends ConsumerWidget {
                           context,
                           const MobileHostPage(
                             backLabel: 'More',
+                            backBesideTitle: true,
                             child: _PageHub(
                               title: 'Consults',
                               pages: [
@@ -940,11 +953,7 @@ class _PlantGroup extends ConsumerWidget {
             chevron: true,
             onTap: everyKind,
           ),
-          SettingsRow(
-            title: 'See every kind',
-            chevron: true,
-            onTap: everyKind,
-          ),
+          SettingsRow(title: 'See every kind', chevron: true, onTap: everyKind),
         ],
       ),
     );

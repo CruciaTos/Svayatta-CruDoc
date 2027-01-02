@@ -14,30 +14,45 @@ enum FishReaction {
 
   /// Money came in: it leaps, flips or skips out of the water in a spray of gold.
   rich,
-
-  /// A tap on the bowl: it jumps in fright.
-  startle,
 }
 
 /// What the fish will do about a [FishReaction]: the run, how the body moves
 /// through it, how fast it hurries to it (see [FishDirector]), and the colour
 /// of what it throws up.
 class FishPlan {
-  const FishPlan(this.reel, this.move, {this.hurry = 2.2, this.gold = false});
+  const FishPlan(this.move, {this.hurry = 2.2, this.gold = false})
+    : visit = null,
+      aim = null;
 
-  final FishReel reel;
+  /// Going over to [aim], a point in the bowl.
+  const FishPlan.visit(FishVisit this.visit, Offset this.aim)
+    : move = FishMove.none,
+      hurry = 3.2,
+      gold = false;
+
   final FishMove move;
+  final FishVisit? visit;
+  final Offset? aim;
   final double hurry;
   final bool gold;
+
+  /// What it does if it sets out now, [x] across the bowl and facing
+  /// [facing]: a visit depends on which side of it the place is.
+  FishMove moveFrom(double x, double facing) {
+    final going = visit;
+    if (going == null) return move;
+    return (aim!.dx - x) * facing < 0 ? going.behind : going.ahead;
+  }
 }
 
 /// Something happened, so the fish reacts: it finishes the stroke it is on,
 /// then does something that fits (squints with joy and loops the loop,
-/// dances, leaps, spins, or jumps in fright), and goes back to its swim
+/// dances, leaps or spins), and goes back to its swim
 /// exactly where it left off (see [FishDirector]).
 ///
-/// Call [react] (or [cheer]) when a visit is finished, money is collected,
-/// the bowl is tapped, or anything else worth a flourish happens.
+/// Call [react] (or [cheer]) when a visit is finished, money is collected, or
+/// anything else worth a flourish happens; [visit] and [feed] when the bowl
+/// is touched.
 class FishCheer {
   FishCheer._();
 
@@ -56,14 +71,42 @@ class FishCheer {
   static void cheer() => react(FishReaction.glad);
 
   /// Makes the fish react. One that is already waiting is the same reaction,
-  /// except that a fright gives way to anything better.
+  /// except that going over to a finger gives way to anything better.
   static void react(FishReaction what) {
     final held = pending;
-    if (held != null &&
-        !(held.reel == FishReel.startle && what != FishReaction.startle)) {
+    if (held != null && held.visit == null) return;
+    _ask(_planFor(what));
+  }
+
+  /// Makes the fish go over to [at], in its own measure, and back. The
+  /// newest place wins; a reaction that is waiting, or its dinner, comes first.
+  static void visit(FishVisit what, Offset at) {
+    final held = pending;
+    if (held != null && (held.visit == null || held.visit == FishVisit.eat)) {
       return;
     }
-    _plan = _planFor(what);
+    _ask(FishPlan.visit(what, at));
+  }
+
+  /// Drops a pinch of food in, [x] across from the middle of the bowl, and
+  /// the fish goes for it. Not while there is still some there.
+  static void feed(double x) {
+    if (food != null) return;
+    food = x;
+    dropped = null;
+    final held = pending;
+    // See [take].
+    if (held != null && held.visit == null) return;
+    _ask(FishPlan.visit(FishVisit.eat, Offset(x, -40)));
+  }
+
+  /// Where across the bowl there is food, if any, and when it was dropped in
+  /// the fish's seconds (null until it is first drawn).
+  static double? food;
+  static double? dropped;
+
+  static void _ask(FishPlan plan) {
+    _plan = plan;
     _asked = DateTime.now();
   }
 
@@ -108,11 +151,17 @@ class FishCheer {
     FishMove.dolphin,
     FishMove.skip,
   ];
-  static const _frightTricks = [FishMove.flinch, FishMove.jolt, FishMove.dodge];
 
   static final _recent = <FishMove>[];
 
-  static FishMove _pick(List<FishMove> pool) {
+  /// Set when its vase narrows above the water, so that low jumps across it
+  /// would take it through the glass.
+  static bool tight = false;
+
+  static FishMove _pick(List<FishMove> all) {
+    final pool = tight
+        ? all.where((m) => FishHops.of(m) == null).toList()
+        : all;
     final fresh = pool.where((m) => !_recent.contains(m)).toList();
     final from = fresh.isEmpty ? pool : fresh;
     final move = from[_random.nextInt(from.length)];
@@ -123,18 +172,11 @@ class FishCheer {
 
   static FishPlan _planFor(FishReaction what) {
     final (pool, gold) = switch (what) {
-      FishReaction.startle => (_frightTricks, false),
       FishReaction.proud => (_proudTricks, false),
       FishReaction.rich => (_richTricks, true),
       FishReaction.glad => (_gladTricks, false),
     };
-    final move = _pick(pool);
-    return FishPlan(
-      FishClips.reelFor(move),
-      move,
-      hurry: what == FishReaction.startle ? 3.2 : 2.2,
-      gold: gold,
-    );
+    return FishPlan(_pick(pool), gold: gold);
   }
 
   /// The reaction waiting for the fish to get to it, if any.
@@ -157,6 +199,11 @@ class FishCheer {
     final was = pending;
     _asked = null;
     _plan = null;
+    final over = food;
+    if (over != null && was != null && was.visit != FishVisit.eat) {
+      // Dinner is still there after this.
+      _ask(FishPlan.visit(FishVisit.eat, Offset(over, -40)));
+    }
     return was;
   }
 
@@ -169,6 +216,9 @@ class FishCheer {
   /// How long that reaction lasts, in seconds, and which way the fish faced.
   static double span = 0;
   static double way = 1;
+
+  /// Where it is going, on a visit.
+  static Offset? aim;
 
   // While it cheers the route holds still: the fish loops where it is, so no
   // turn can come in the middle of it. Each hold is (when it began, how long).
@@ -212,12 +262,25 @@ class FishCheer {
     return route + held;
   }
 
+  /// Cuts the last hold short, to end at [end]. It must still have its easing
+  /// out, [settle] seconds, ahead of it, so that the route does not jump.
+  static void endHold(double end) {
+    if (_holds.isEmpty) return;
+    final (from, length) = _holds.last;
+    if (end - from >= length) return;
+    _holds.last = (from, end - from);
+    version++;
+  }
+
+  static const settle = _coast;
+
   /// Holds the route still for [length] seconds from [from]. A reaction
   /// ([plan]) also notes when it began and what it was.
   static void hold(
     double from,
     double length, {
     FishPlan? plan,
+    FishMove? move,
     double facing = 1,
   }) {
     if (_holds.length >= 4) {
@@ -227,7 +290,8 @@ class FishCheer {
     _holds.add((from, length));
     if (plan != null) {
       start = from;
-      move = plan.move;
+      FishCheer.move = move ?? plan.move;
+      aim = plan.aim;
       gold = plan.gold;
       span = length;
       way = facing;
@@ -261,6 +325,9 @@ class FishCheer {
     _dartsDone = 0;
     start = null;
     move = FishMove.none;
+    aim = null;
+    food = null;
+    dropped = null;
     span = 0;
     version++;
   }

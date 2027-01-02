@@ -37,8 +37,19 @@ enum FishReel {
   /// in the air; where the body goes is [FishLeap].
   leap,
 
-  /// Eyes wide, tail flicked: something made it jump.
-  startle,
+  /// Swims over to a finger on the glass, looks out at whoever it is with
+  /// both eyes, and swims back. The second of each pair is for a finger that
+  /// is behind the fish, which has to turn round first.
+  greet,
+  greetBack,
+
+  /// Goes for food and eats it, bite by bite.
+  eat,
+  eatBack,
+
+  /// Turns to see something fall past.
+  watch,
+  watchBack,
 
   /// Races round the bowl on the spot: three fast circles, turning to face
   /// each way in turn as the tail beats hard; where it goes is a [FishMove].
@@ -62,9 +73,6 @@ enum FishMove {
 
   /// A small hop.
   hop,
-
-  /// Shrinks back from a fright.
-  flinch,
 
   /// Rocks to the beat of a shimmy.
   rock,
@@ -108,15 +116,125 @@ enum FishMove {
   rocket,
   backpedal,
 
-  /// Starts up in fright; ducks down.
-  jolt,
-  dodge;
+  /// Goes over to a place and comes back: see [FishVisit].
+  greet,
+  greetBack,
+  eat,
+  eatBack,
+  watch,
+  watchBack;
 
   /// It leaves the water and is seen in the air.
   bool get airborne => switch (this) {
     leap || flip || frontflip || tumble || dolphin || skip || tailwalk => true,
     _ => false,
   };
+}
+
+/// A thing the fish goes over to.
+enum FishVisit {
+  greet(FishMove.greet, FishMove.greetBack),
+  eat(FishMove.eat, FishMove.eatBack),
+  watch(FishMove.watch, FishMove.watchBack);
+
+  const FishVisit(this.ahead, this.behind);
+
+  /// What it does for one it is facing, and for one behind it.
+  final FishMove ahead, behind;
+}
+
+/// The timing of a visit, in seconds: it sets out at [go], is there at
+/// [there], leaves at [leave] and is back where it was at [total]; through
+/// each of [turns] (from, to) it comes round to an angle: 0 the way it was
+/// facing, half a turn the other way, near a quarter looking out at us.
+class FishTrip {
+  const FishTrip(
+    this.total, {
+    required this.go,
+    required this.there,
+    required this.leave,
+    required this.turns,
+  });
+
+  final double total, go, there, leave;
+  final List<(double, double, double)> turns;
+
+  /// Looking out it stays a little to one side: dead on, its fins would be
+  /// no more than lines.
+  static const _round = math.pi, _out = 1.14;
+
+  /// When it takes each bite, in seconds.
+  static const bites = [1.55, 2.0, 2.45, 2.9, 3.3];
+
+  static const _trips = {
+    FishMove.greet: FishTrip(
+      3.7,
+      go: 0,
+      there: 1,
+      leave: 2.35,
+      turns: [(0.55, 1.05, _out), (2.1, 2.5, _round), (2.9, 3.4, 0)],
+    ),
+    FishMove.greetBack: FishTrip(
+      3.7,
+      go: 0.25,
+      there: 1.2,
+      leave: 2.4,
+      turns: [(0.18, 0.65, _round), (0.8, 1.2, _round - _out), (2.15, 2.6, 0)],
+    ),
+    FishMove.eat: FishTrip(
+      5.2,
+      go: 0,
+      there: 1.2,
+      leave: 3.85,
+      turns: [(3.65, 4.1, _round), (4.4, 4.9, 0)],
+    ),
+    FishMove.eatBack: FishTrip(
+      5.1,
+      go: 0.25,
+      there: 1.35,
+      leave: 3.85,
+      turns: [(0.18, 0.65, _round), (3.6, 4.1, 0)],
+    ),
+    FishMove.watch: FishTrip(2.6, go: 0, there: 0.7, leave: 1.6, turns: []),
+    FishMove.watchBack: FishTrip(
+      2.8,
+      go: 0.2,
+      there: 0.8,
+      leave: 1.8,
+      turns: [(0.18, 0.62, _round), (1.75, 2.25, 0)],
+    ),
+  };
+
+  static FishTrip? of(FishMove move) => _trips[move];
+
+  static double _smooth(double x) {
+    final c = x.clamp(0.0, 1.0).toDouble();
+    return c * c * (3 - 2 * c);
+  }
+
+  /// 0 where it set out from, 1 there, [t] seconds into it.
+  double way(double t) =>
+      _smooth((t - go) / (there - go)) *
+      (1 - _smooth((t - leave) / (total - leave)));
+
+  /// 1 while it is on its way there, -1 on its way back, 0 standing still.
+  double heading(double t) {
+    double leg(double from, double to) {
+      final x = (t - from) / (to - from);
+      return x <= 0 || x >= 1 ? 0 : math.sin(math.pi * x);
+    }
+
+    return leg(go, there) - leg(leave, total);
+  }
+
+  /// Which way a part of it faces: 1 as it was, -1 the other way.
+  double face(double t) {
+    var angle = 0.0;
+    for (final (from, to, next) in turns) {
+      angle += (next - angle) * _smooth((t - from) / (to - from));
+    }
+    return math.cos(angle);
+  }
 }
 
 /// How one picture of the fish is posed.
@@ -128,6 +246,7 @@ class FishPose {
     this.blink = 0,
     this.gaze = 0,
     this.wide = 0,
+    this.munch = 0,
     this.faces = const [1.0, 1.0, 1.0, 1.0],
   });
 
@@ -150,6 +269,9 @@ class FishPose {
   /// 0 to 1: how wide the eyes are, in surprise.
   final double wide;
 
+  /// 0 to 1: how open the mouth is.
+  final double munch;
+
   /// Head, front body, rear body, tail: -1 facing left to 1 facing right.
   final List<double> faces;
 }
@@ -164,13 +286,17 @@ typedef FishCue = ({double at, FishFeel feel});
 /// own units (up is negative): [x] across the bowl, [depth] below the
 /// surface, [room] it can dip below where it is before the pebbles, [top]
 /// how far above where it is the top of the jump is, and [way] it faces
-/// (1 right, -1 left).
+/// (1 right, -1 left). On a visit, where it is going is [ahead] of it and
+/// [below] it. [mouth] is half the width of the opening it jumps through.
 typedef FishSpot = ({
   double x,
   double depth,
   double room,
   double top,
   double way,
+  double ahead,
+  double below,
+  double mouth,
 });
 
 /// How the whole fish is moved on the canvas at a moment of a [FishMove]:
@@ -214,8 +340,10 @@ abstract final class FishLeap {
     final gravity = 2 * speed / flight;
     // It goes up through the middle of the bowl's mouth and comes down on the
     // way it faces, nowhere near the glass.
-    final xe = -0.6 * s.x;
-    var drift = 8.0 * s.way;
+    // A narrow one it takes straight up and straight down.
+    final narrow = s.mouth < 23;
+    final xe = narrow ? -s.x - 2 * s.way : -0.6 * s.x;
+    var drift = narrow ? 0.0 : 8.0 * s.way;
     final land = s.x + xe + drift;
     if (land.abs() > 17) drift = land.clamp(-17.0, 17.0) - (s.x + xe);
     // Water slows the dive: it sinks a little below where it started.
@@ -459,7 +587,9 @@ class FishClips {
     FishReel.cheer => 160,
     FishReel.twirl => 90,
     FishReel.leap => 130,
-    FishReel.startle => 45,
+    FishReel.greet || FishReel.greetBack => 148,
+    FishReel.eat || FishReel.eatBack => 200,
+    FishReel.watch || FishReel.watchBack => 104,
     FishReel.circle => 144,
   };
 
@@ -477,7 +607,12 @@ class FishClips {
     FishReel.twirl ||
     FishReel.leap ||
     FishReel.circle ||
-    FishReel.startle => true,
+    FishReel.greet ||
+    FishReel.greetBack ||
+    FishReel.eat ||
+    FishReel.eatBack ||
+    FishReel.watch ||
+    FishReel.watchBack => true,
     _ => false,
   };
 
@@ -490,9 +625,8 @@ class FishClips {
     FishReel.cheer => cheerFor,
     FishReel.twirl => 1.8,
     FishReel.leap => FishLeap.total,
-    FishReel.startle => 0.9,
     FishReel.circle => circleFor,
-    _ => 0,
+    _ => FishTrip.of(_visitOf(reel))?.total ?? 0,
   };
 
   /// How far ahead of the middle each part turns; see the swim.
@@ -593,6 +727,62 @@ class FishClips {
   static double _centre(FishSpot s, double amp) =>
       (s.x.clamp(-(16.0 - amp), 16.0 - amp).toDouble() - s.x) * s.way;
 
+  /// The move that a visit's reel goes with.
+  static FishMove _visitOf(FishReel reel) => switch (reel) {
+    FishReel.greet => FishMove.greet,
+    FishReel.greetBack => FishMove.greetBack,
+    FishReel.eat => FishMove.eat,
+    FishReel.eatBack => FishMove.eatBack,
+    FishReel.watch => FishMove.watch,
+    FishReel.watchBack => FishMove.watchBack,
+    _ => FishMove.none,
+  };
+
+  /// A visit's tail: quick on its way there and back, idling in between.
+  static final _tripTails = <FishMove, List<double>>{};
+  static List<double> _tripTail(FishMove move) => _tripTails[move] ??= () {
+    final trip = FishTrip.of(move)!;
+    return _track(
+      trip.total,
+      (t) => 1 + 2.6 * math.max(trip.heading(t), -0.7 * trip.heading(t)),
+    );
+  }();
+
+  static FishPose _visiting(FishReel reel, double p) {
+    final move = _visitOf(reel);
+    final trip = FishTrip.of(move)!;
+    final t = p * trip.total;
+    final eating = move == FishMove.eat || move == FishMove.eatBack;
+    final greeting = move == FishMove.greet || move == FishMove.greetBack;
+    final stay =
+        _smooth((t - trip.there + 0.3) / 0.3) *
+        (1 - _smooth((t - trip.leave) / 0.35));
+    return FishPose(
+      cycle: _along(_tripTail(move), p),
+      effort: 0.5 + 0.7 * trip.heading(t).abs(),
+      faces: [for (final lead in _leads) _snap(trip.face(t + 0.6 * lead))],
+      // Delighted with its company, and with its dinner.
+      joy: greeting
+          ? _smooth((t - trip.there - 0.25) / 0.2) *
+                (1 - _smooth((t - trip.leave) / 0.3))
+          : eating
+          ? _smooth((t - FishTrip.bites.last - 0.12) / 0.2) *
+                (1 - _smooth((t - trip.leave - 0.3) / 0.35))
+          : 0,
+      blink: greeting ? _bump(t, trip.there - 0.1, 0.18) : 0,
+      gaze: eating
+          ? -0.5 * stay
+          : greeting
+          ? 0
+          // Follows it down.
+          : stay * (-0.9 + 1.8 * _smooth((t - trip.there) / 0.9)),
+      wide: eating || greeting ? 0 : 0.6 * stay,
+      munch: eating
+          ? FishTrip.bites.fold(0, (m, at) => math.max(m, _win(t, at, 0.15)))
+          : 0,
+    );
+  }
+
   /// Which reel goes with a move.
   static FishReel reelFor(FishMove move) => switch (move) {
     FishMove.none => FishReel.cruise,
@@ -620,7 +810,12 @@ class FishClips {
     FishMove.bow ||
     FishMove.nod => FishReel.look,
     FishMove.rocket || FishMove.backpedal || FishMove.rock => FishReel.wiggle,
-    FishMove.flinch || FishMove.jolt || FishMove.dodge => FishReel.startle,
+    FishMove.greet => FishReel.greet,
+    FishMove.greetBack => FishReel.greetBack,
+    FishMove.eat => FishReel.eat,
+    FishMove.eatBack => FishReel.eatBack,
+    FishMove.watch => FishReel.watch,
+    FishMove.watchBack => FishReel.watchBack,
   };
 
   /// How the fish is posed at [p] (0 to 1) of [reel].
@@ -700,12 +895,13 @@ class FishClips {
               ),
           ],
         );
-      case FishReel.startle:
-        return FishPose(
-          cycle: _stroke(p, 2, 0.6),
-          effort: 0.5 + _bell(p),
-          wide: _smooth(math.min(p / 0.12, (0.75 - p) / 0.25)),
-        );
+      case FishReel.greet ||
+          FishReel.greetBack ||
+          FishReel.eat ||
+          FishReel.eatBack ||
+          FishReel.watch ||
+          FishReel.watchBack:
+        return _visiting(reel, p);
     }
   }
 
@@ -717,6 +913,9 @@ class FishClips {
     room: 10.0,
     top: 110.0,
     way: 1.0,
+    ahead: 0.0,
+    below: 0.0,
+    mouth: 24.0,
   );
 
   /// How the fish is moved at [p] (0 to 1) of a [move]. A leap needs to know
@@ -752,9 +951,6 @@ class FishClips {
         );
       case FishMove.hop:
         return (dx: 0, lift: -3.5 * math.sin(math.pi * p), spin: 0, scale: 1);
-      case FishMove.flinch:
-        final b = math.sin(math.pi * (p / 0.6).clamp(0.0, 1.0));
-        return (dx: -3.5 * b, lift: -b, spin: 0.14 * b, scale: 1 - 0.14 * b);
       case FishMove.rock:
         return (
           dx: 0,
@@ -904,21 +1100,37 @@ class FishClips {
           spin: 0.12 * math.sin(_tau * 6 * p) * math.sin(math.pi * p),
           scale: 1,
         );
-      case FishMove.jolt:
-        final b = math.sin(math.pi * (p / 0.55).clamp(0.0, 1.0));
+      case FishMove.greet ||
+          FishMove.greetBack ||
+          FishMove.eat ||
+          FishMove.eatBack ||
+          FishMove.watch ||
+          FishMove.watchBack:
+        final trip = FishTrip.of(move)!;
+        final t = p * trip.total;
+        final e = trip.way(t);
+        final greeting = move == FishMove.greet || move == FishMove.greetBack;
+        final eating = move == FishMove.eat || move == FishMove.eatBack;
+        // Its nose points along its way, and up at its food.
+        final slope = math.atan2(-spot.below, spot.ahead.abs() + 10);
+        var nose = 0.75 * slope * trip.heading(t);
+        var nudge = 0.0;
+        if (eating) {
+          nose += 0.3 * e * (1 - trip.heading(t).abs());
+          for (final at in FishTrip.bites) {
+            nudge += _win(t, at - 0.02, 0.16);
+          }
+        }
+        final facing = trip.face(t);
         return (
-          dx: -2 * b,
-          lift: -_climb(spot, 10) * b,
-          spin: 0.55 * b,
-          scale: 1 + 0.05 * b,
-        );
-      case FishMove.dodge:
-        final b = math.sin(math.pi * (p / 0.7).clamp(0.0, 1.0));
-        return (
-          dx: -4 * b,
-          lift: _dive(spot, 9) * b,
-          spin: -0.5 * b,
-          scale: 1 - 0.08 * b,
+          dx: spot.ahead * e + 1.3 * nudge * facing,
+          lift:
+              spot.below * e -
+              (greeting
+                  ? 0.9 * e * math.sin(_tau * 0.8 * (t - trip.there))
+                  : 0),
+          spin: nose * facing,
+          scale: 1 + (greeting ? 0.18 * e : 0),
         );
     }
   }
@@ -994,11 +1206,6 @@ class FishClips {
           (at: 1.125, feel: FishFeel.tick),
           (at: 1.575, feel: FishFeel.tick),
           (at: 1.7, feel: FishFeel.soft),
-        ];
-      case FishMove.flinch:
-        return const [
-          (at: 0.02, feel: FishFeel.soft),
-          (at: 0.45, feel: FishFeel.tick),
         ];
       case FishMove.flip || FishMove.frontflip || FishMove.tumble:
         return [
@@ -1094,16 +1301,12 @@ class FishClips {
           (at: 0.8, feel: FishFeel.tick),
           (at: 1.5, feel: FishFeel.soft),
         ];
-      case FishMove.jolt:
-        return const [
-          (at: 0.02, feel: FishFeel.firm),
-          (at: 0.4, feel: FishFeel.tick),
-        ];
-      case FishMove.dodge:
-        return const [
-          (at: 0.02, feel: FishFeel.soft),
-          (at: 0.4, feel: FishFeel.soft),
-        ];
+      case FishMove.greet || FishMove.greetBack:
+        return [(at: FishTrip.of(move)!.there, feel: FishFeel.soft)];
+      case FishMove.eat || FishMove.eatBack:
+        return [for (final at in FishTrip.bites) (at: at, feel: FishFeel.tick)];
+      case FishMove.watch || FishMove.watchBack:
+        return const [];
       case FishMove.none || FishMove.rock || FishMove.nod:
         return const [];
     }

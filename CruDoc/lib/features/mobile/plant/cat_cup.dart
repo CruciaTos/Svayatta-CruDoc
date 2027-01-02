@@ -182,7 +182,15 @@ final Path _body = Path()
   ..close();
 
 /// The cup of chai as [cat], with its foot at the origin; up is negative.
-void paintCatCup(Canvas canvas, CatCup cat) {
+///
+/// [blink] (0 to 1) shuts its eyes, contentedly; [ears] turns its left and
+/// right ear, in radians, outward when positive.
+void paintCatCup(
+  Canvas canvas,
+  CatCup cat, {
+  double blink = 0,
+  (double, double) ears = (0, 0),
+}) {
   canvas.drawOval(
     Rect.fromCenter(center: const Offset(2, 0), width: 40, height: 8),
     _fill(const Color(0x216B3F20)),
@@ -208,7 +216,7 @@ void paintCatCup(Canvas canvas, CatCup cat) {
   _markings(canvas, cat);
   canvas.restore();
 
-  _ears(canvas, cat);
+  _ears(canvas, cat, ears);
 
   // The rim, and the chai inside it.
   const rim = Rect.fromLTRB(-16, -27, 16, -19);
@@ -229,7 +237,7 @@ void paintCatCup(Canvas canvas, CatCup cat) {
     Rect.fromCenter(center: const Offset(0, -23), width: 26, height: 5),
     _fill(const Color(0xFFB9743F)),
   );
-  _face(canvas, cat);
+  _face(canvas, cat, blink);
 }
 
 void _markings(Canvas canvas, CatCup cat) {
@@ -337,7 +345,7 @@ void _markings(Canvas canvas, CatCup cat) {
 }
 
 /// Its ears stand up from the rim, one each side.
-void _ears(Canvas canvas, CatCup cat) {
+void _ears(Canvas canvas, CatCup cat, (double, double) turn) {
   for (final side in const [-1.0, 1.0]) {
     final fur = switch (cat.mark) {
       CatMark.points => cat.second,
@@ -345,6 +353,11 @@ void _ears(Canvas canvas, CatCup cat) {
       CatMark.patches => side < 0 ? cat.second : cat.third ?? cat.second,
       _ => cat.coat,
     };
+    // About the middle of its root, which stays behind the rim.
+    canvas.save();
+    canvas.translate(side * 11, -23.5);
+    canvas.rotate(side < 0 ? -turn.$1 : turn.$2);
+    canvas.translate(side * -11, 23.5);
     canvas.drawPath(
       Path()
         ..moveTo(side * 15.8, -22)
@@ -361,15 +374,29 @@ void _ears(Canvas canvas, CatCup cat) {
         ..close(),
       _fill(const Color(0xFFFFC4BC)),
     );
+    canvas.restore();
   }
 }
 
-void _face(Canvas canvas, CatCup cat) {
+void _face(Canvas canvas, CatCup cat, double blink) {
   // The mouth sits on the pale bib or the dark mask, whatever the rest is.
   final mouth = cat.mark == CatMark.tuxedo ? _dark : cat.ink;
   for (final side in const [-1.0, 1.0]) {
     final eye = Offset(side * 5.2, -12.6);
     final iris = side > 0 ? cat.otherEye ?? cat.eyes : cat.eyes;
+    if (blink > 0.7) {
+      // Shut, and curving up: a happy cat.
+      canvas.drawPath(
+        Path()
+          ..moveTo(eye.dx - 2.1, eye.dy + 0.5)
+          ..quadraticBezierTo(eye.dx, eye.dy - 2, eye.dx + 2.1, eye.dy + 0.5),
+        _line(cat.mark == CatMark.tuxedo ? _light : cat.ink, 1.05),
+      );
+    }
+    canvas.save();
+    canvas.translate(eye.dx, eye.dy);
+    canvas.scale(1, blink > 0.7 ? 0 : 1 - blink);
+    canvas.translate(-eye.dx, -eye.dy);
     if (iris == null) {
       canvas.drawOval(
         Rect.fromCenter(center: eye, width: 2.8, height: 3.4),
@@ -390,6 +417,7 @@ void _face(Canvas canvas, CatCup cat) {
       0.6,
       _fill(const Color(0xFFFFFFFF)),
     );
+    canvas.restore();
     canvas.drawOval(
       Rect.fromCenter(center: Offset(side * 8.4, -8.6), width: 4, height: 2.4),
       _fill(const Color(0x80F2787A)),

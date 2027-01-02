@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:doctor_management_app/features/mobile/plant/plant_varieties.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_vases.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
 
 /// How long one stage of growth takes. A preview build can hurry it with
@@ -25,21 +26,9 @@ const int plantStartStage = 40;
 /// in a row (a week at the usual pace).
 const int fishNeglectStages = 28;
 
-/// A trim never takes the plant back past this stage.
-const int _trimFloor = 24;
-
-/// How many stages of growth one snip takes off, 1 to 7: nearly always 4
-/// or fewer.
-int trimDepth(math.Random random) {
-  const chances = [22, 25, 22, 19, 6, 4, 2]; // out of 100, for 1 to 7
-  var roll = random.nextInt(100);
-  var stages = 1;
-  while (roll >= chances[stages - 1]) {
-    roll -= chances[stages - 1];
-    stages++;
-  }
-  return stages;
-}
+/// How long a vine that ran wild and was cut right back rests before it
+/// sets off again, in stages.
+const int _restStages = 12;
 
 /// How the plant is doing, in words.
 enum PlantCondition {
@@ -66,7 +55,9 @@ class MoneyPlant {
     required this.variety,
     required this.born,
     this.fish = false,
+    this.vase = PlantVase.round,
     this.regrown = const {},
+    this.cuts = const {},
     this.overgrownSince,
   });
 
@@ -91,9 +82,15 @@ class MoneyPlant {
       fish: (json['fishDeal'] as int? ?? 1) >= fishDeal
           ? json['fish'] as bool
           : math.Random((json['seed'] as int) ^ 0xf15d).nextInt(3) == 0,
+      vase: PlantVase.values.asNameMap()[json['vase']] ?? PlantVase.round,
       regrown: {
         for (final e in (json['regrown'] as Map<String, dynamic>).entries)
           int.parse(e.key): time(e.value as Object),
+      },
+      cuts: {
+        for (final e
+            in (json['cuts'] as Map<String, dynamic>? ?? const {}).entries)
+          int.parse(e.key): e.value as int,
       },
       overgrownSince: held == null ? null : time(held as Object),
     );
@@ -105,10 +102,12 @@ class MoneyPlant {
     'born': born.millisecondsSinceEpoch,
     'fish': fish,
     'fishDeal': fishDeal,
+    'vase': vase.name,
     'regrown': {
       for (final e in regrown.entries)
         '${e.key}': e.value.millisecondsSinceEpoch,
     },
+    'cuts': {for (final e in cuts.entries) '${e.key}': e.value},
     'overgrownSince': overgrownSince?.millisecondsSinceEpoch,
   };
 
@@ -120,9 +119,16 @@ class MoneyPlant {
   /// A goldfish lives in the bowl. Once lost it never comes back.
   final bool fish;
 
-  /// Vines that count their growth from a time of their own: ones cut back
-  /// by an earlier version of the trim.
+  /// What it stands in, as its owner chose.
+  final PlantVase vase;
+
+  /// Vines that count their growth from a time of their own: ones that have
+  /// been cut.
   final Map<int, DateTime> regrown;
+
+  /// How many stages of growth a cut left on a vine, so that it still looks
+  /// cut until it has grown past it.
+  final Map<int, int> cuts;
 
   /// When the present spell of being overgrown began, remembered across a
   /// trim that did not end it.
@@ -131,14 +137,18 @@ class MoneyPlant {
   MoneyPlant _with({
     DateTime? born,
     bool? fish,
+    PlantVase? vase,
     Map<int, DateTime>? regrown,
+    Map<int, int>? cuts,
     DateTime? Function()? overgrownSince,
   }) => MoneyPlant(
     seed: seed,
     variety: variety,
     born: born ?? this.born,
     fish: fish ?? this.fish,
+    vase: vase ?? this.vase,
     regrown: regrown ?? this.regrown,
+    cuts: cuts ?? this.cuts,
     overgrownSince: overgrownSince == null
         ? this.overgrownSince
         : overgrownSince(),
@@ -163,6 +173,12 @@ class MoneyPlant {
   /// How much of its full length [vine] has, 0 to 1.
   double grownAt(int vine, DateTime now) =>
       _stagesOf(vine, now) / vinePlans[vine].over;
+
+  MoneyPlant standingIn(PlantVase vase) => _with(vase: vase);
+
+  /// How much of its full length [vine] had left after its last cut, or 0 if
+  /// it was never cut.
+  double cutAt(int vine) => (cuts[vine] ?? 0) / vinePlans[vine].over;
 
   /// When the earliest of the vines that are overgrown now became so.
   DateTime? _firstOvergrown(DateTime now) {
@@ -223,36 +239,40 @@ class MoneyPlant {
     return _with(fish: false);
   }
 
-  /// The plant as it was [stages] stages of growth ago, growing on from
-  /// there. Null when it is too small to cut. Neglect is judged first, so a
-  /// late trim does not save the goldfish.
-  MoneyPlant? trimmedAt(DateTime now, int stages) {
+  /// The plant with [vine] cut [at] (0 to 1) of the way along its full
+  /// length, growing on from there; what branched off further out goes with
+  /// it. Null when there is nothing there to cut. Neglect is judged first,
+  /// so a late trim does not save the goldfish.
+  MoneyPlant? snippedAt(DateTime now, int vine, double at) {
     final before = checkedAt(now);
-    // A plant past its last stage has looked the same ever since, so count
-    // it as no older than that.
-    final oldest = now.subtract(plantStage * plantLastStage);
-    final aged = before._with(born: born.isBefore(oldest) ? oldest : born);
-    // When it last grew: just now, unless every vine has been full a while.
-    var grew = aged.born;
-    for (var i = 0; i < vinePlans.length; i++) {
-      final had = aged._stagesOf(i, now);
-      if (had == 0) continue;
-      final at = aged._startOf(i).add(plantStage * had);
-      if (at.isAfter(grew)) grew = at;
-    }
-    final age =
-        grew.difference(aged.born).inMilliseconds ~/ plantStage.inMilliseconds;
-    final cut = math.min(stages, age - _trimFloor);
-    if (cut <= 0) return null;
+    final plan = vinePlans[vine];
+    final shape = PlantGeometry.reference(seed, vase);
+    // One by the bowl always keeps a leaf or two.
+    final least = plan.far
+        ? 0
+        : ((plan.bare + 14) / shape.vines[vine].length * plan.over).ceil();
+    var keep = math.max(least, (at * plan.over).floor());
+    // One that ran wild is not left as a bare stalk.
+    if (plan.far && keep < 4) keep = 0;
+    if (keep >= before._stagesOf(vine, now)) return null;
 
-    // Moving every start later by this much turns the clock back.
-    final back = now.difference(grew) + plantStage * cut;
-    final trimmed = aged._with(
-      born: aged.born.add(back),
-      regrown: {for (final e in regrown.entries) e.key: e.value.add(back)},
-    );
-    final stillOvergrown = trimmed._firstOvergrown(now) != null;
-    return trimmed._with(
+    final start = keep == 0
+        ? now.add(plantStage * _restStages)
+        : now.subtract(plantStage * keep);
+    final starts = {...regrown, vine: start};
+    final cut = {...cuts, vine: keep};
+    for (var i = 0; i < vinePlans.length; i++) {
+      if (vinePlans[i].offshootOf != vine) continue;
+      final branch = (shape.branchOf(i) * plan.over).ceil();
+      if (keep >= branch) continue;
+      // It comes back once there is a stem to branch off again.
+      final again = start.add(plantStage * branch);
+      if (again.isAfter(_startOf(i))) starts[i] = again;
+      cut[i] = 0;
+    }
+    final snipped = before._with(regrown: starts, cuts: cut);
+    final stillOvergrown = snipped._firstOvergrown(now) != null;
+    return snipped._with(
       overgrownSince: () =>
           stillOvergrown ? before.overgrownSinceAt(now) : null,
     );
@@ -267,7 +287,6 @@ final moneyPlantProvider =
 /// Keeps the plant on this phone.
 class MoneyPlantController extends AsyncNotifier<MoneyPlant> {
   static const _key = 'money_plant_v1';
-  final _random = math.Random();
 
   @override
   Future<MoneyPlant> build() async {
@@ -310,14 +329,24 @@ class MoneyPlantController extends AsyncNotifier<MoneyPlant> {
     _save(checked);
   }
 
-  /// Snips a little off. False when the plant is too small to cut.
-  bool trim(DateTime now) {
+  /// Cuts [vine] where it was touched (see [MoneyPlant.snippedAt]). False
+  /// when there was nothing to cut.
+  bool snip(DateTime now, int vine, double at) {
     check(now);
-    final next = state.value?.trimmedAt(now, trimDepth(_random));
+    final next = state.value?.snippedAt(now, vine, at);
     if (next == null) return false;
     state = AsyncData(next);
     _save(next);
     return true;
+  }
+
+  /// Moves the plant into another [vase].
+  void choose(PlantVase vase) {
+    final plant = state.value;
+    if (plant == null || plant.vase == vase) return;
+    final next = plant.standingIn(vase);
+    state = AsyncData(next);
+    _save(next);
   }
 
   Future<void> _save(MoneyPlant plant) async {

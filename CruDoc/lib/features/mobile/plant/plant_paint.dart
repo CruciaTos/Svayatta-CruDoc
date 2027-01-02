@@ -9,6 +9,7 @@ import 'package:doctor_management_app/features/mobile/plant/fish_sprites.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_varieties.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_vases.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
 
 /// The bowl and what grows in it. Everything about the bowl is drawn with
@@ -52,17 +53,50 @@ const Offset _centre = Offset(0, -36);
 const double _level = -50;
 const Rect _surface = Rect.fromLTRB(-36.4, _level - 3.5, 36.4, _level + 3.5);
 
-final Path _glass = Path.combine(
-  PathOperation.intersect,
-  Path()..addOval(Rect.fromCircle(center: _centre, radius: 39)),
-  Path()..addRect(const Rect.fromLTRB(-45, -66, 45, 0)),
-);
-
-final Path _water = Path.combine(
-  PathOperation.intersect,
-  _glass,
-  Path()..addRect(const Rect.fromLTRB(-45, _level, 45, 4)),
-);
+/// Rings spreading in the water from a touch at [at], [age] 0 to 1, and a few
+/// [bubbles] let go by it.
+void paintRipple(
+  Canvas canvas,
+  VaseShape vase,
+  Offset at,
+  double age, {
+  required bool bubbles,
+}) {
+  canvas.save();
+  canvas.clipPath(vase.water);
+  final from = Offset(at.dx, math.max(at.dy, vase.level));
+  for (final late in const [0.0, 0.22]) {
+    final t = (age - late) / 0.6;
+    if (t <= 0 || t >= 1) continue;
+    final out = 1 - (1 - t) * (1 - t);
+    canvas.drawCircle(
+      from,
+      3 + 15 * out,
+      _line(Color.fromRGBO(255, 255, 255, 0.95 * (1 - t) * (1 - t)), 1.9 - t),
+    );
+  }
+  if (bubbles) {
+    for (final (x, r, late) in const [
+      (-2.5, 1.3, 0.0),
+      (2.0, 1.7, 0.1),
+      (0.0, 1.0, 0.2),
+      (3.5, 1.1, 0.3),
+    ]) {
+      final t = (age - late) / 0.7;
+      if (t <= 0 || t >= 1) continue;
+      final up = from + Offset(x + math.sin(t * 9 + x) * 1.2, -30 * t * t);
+      if (up.dy < vase.level + 1) continue;
+      final fade = math.min(1.0, (1 - t) * 3);
+      canvas.drawCircle(
+        up,
+        r,
+        _fill(Color.fromRGBO(255, 255, 255, 0.3 * fade)),
+      );
+      canvas.drawCircle(up, r, _line(Color.fromRGBO(255, 255, 255, fade), 0.6));
+    }
+  }
+  canvas.restore();
+}
 
 /// The roots, white and hair fine, trailing down from the foot of the stems: where
 /// each starts, bends and ends.
@@ -175,15 +209,204 @@ void _paintRoots(Canvas canvas, int stage) {
   }
 }
 
-/// The shadow, then the water, roots and [bed] seen through the glass.
-void paintBowlBack(Canvas canvas, int stage, PlantBed bed) {
+/// The stems in the water: foot, bend, top, and the stage each is there from.
+const _stems = [
+  (Offset(-1, -14), Offset(-1.5, -44), Offset(-7, -66), 0),
+  (Offset(1, -15), Offset(4, -45), Offset(4, -68), 0),
+  (Offset(0.5, -18), Offset(5, -48), Offset(17, -65), 10),
+];
+
+/// The shadow of [vase], then the water, roots and [bed] seen through it.
+void paintBowlBack(Canvas canvas, PlantVase vase, int stage, PlantBed bed) {
+  final shape = vase.shape;
+  final scale = shape.scale;
+  if (scale != null) {
+    canvas.save();
+    canvas.scale(scale);
+    _roundBack(canvas, stage, bed);
+    canvas.restore();
+    return;
+  }
+  canvas.drawOval(
+    Rect.fromCenter(
+      center: const Offset(0, 1),
+      width: shape.halfAt(-6) * 2 + 14,
+      height: 8,
+    ),
+    _fill(const Color(0x216B3F20)),
+  );
+  canvas.save();
+  canvas.clipPath(shape.glass);
+  canvas.drawPath(shape.glass, _fill(const Color(0x249CCFE0)));
+  final level = shape.level, half = shape.halfAt(level);
+  final water = Rect.fromLTRB(-60, level, 60, 4);
+  canvas.drawRect(
+    water,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0x8592D2E0), Color(0xB366B4CA)],
+      ).createShader(water),
+  );
+  final tip = (half * 0.096).clamp(2.2, 4.0);
+  final surface = Rect.fromLTRB(-half, level - tip, half, level + tip);
+  if (shape.square) {
+    canvas.drawRect(surface, _fill(const Color(0xA6D6F2F6)));
+  } else {
+    canvas.drawOval(surface, _fill(const Color(0xA6D6F2F6)));
+  }
+  for (final (x, w) in const [(-0.46, 0.25), (0.03, 0.14)]) {
+    final at = x * half, wide = w * half;
+    canvas.drawPath(
+      Path()
+        ..moveTo(at, level)
+        ..lineTo(at + wide, level)
+        ..lineTo(at + wide * 1.7 + half * 0.4, 4)
+        ..lineTo(at + half * 0.33, 4)
+        ..close(),
+      _fill(const Color(0x21FFFFFF)),
+    );
+  }
+
+  canvas.save();
+  canvas.translate(0, level);
+  canvas.scale(shape.halfAt(level * 0.4) / 38, -level / 50);
+  canvas.translate(0, 50);
+  _paintRoots(canvas, stage);
+  canvas.restore();
+
+  // Side by side where it is wider than the round bowl.
+  final spread = math.max(shape.halfAt(-8) - 27, shape.halfAt(-2) - 20);
+  for (final x in [
+    if (spread > 0) ...[-spread, spread],
+    0.0,
+  ]) {
+    canvas.save();
+    canvas.translate(x, 0);
+    paintBed(canvas, bed);
+    canvas.restore();
+  }
+
+  final far = _line(const Color(0x8C7FB4C4), 0.8);
+  final near = _line(const Color(0xF2FFFFFF), 1.3);
+  if (shape.square) {
+    canvas.drawLine(surface.topLeft, surface.topRight, far);
+    canvas.drawLine(surface.bottomLeft, surface.bottomRight, near);
+  } else {
+    canvas.drawArc(surface, math.pi, math.pi, false, far);
+    canvas.drawArc(surface, 0, math.pi, false, near);
+  }
+  canvas.restore();
+}
+
+/// The stems standing in the water, then the glass of [vase] over them.
+/// [stem] is null while it is still empty.
+void paintBowlFront(Canvas canvas, PlantVase vase, Color? stem, int stage) {
+  final shape = vase.shape;
+  final scale = shape.scale;
+  if (scale != null) {
+    canvas.save();
+    canvas.scale(scale);
+    _roundFront(canvas, stem, stage);
+    canvas.restore();
+    return;
+  }
+  final mouth = shape.mouth, top = -shape.height;
+  final tip = (mouth * 0.154).clamp(2.4, 4.4);
+  final rim = Rect.fromLTRB(-mouth, top - tip, mouth, top + tip);
+  final edge = _line(const Color(0xE686ACBD), 1.7);
+  final shine = _line(const Color(0xCCFFFFFF), 0.9);
+  void lip({required bool near}) {
+    if (shape.square) {
+      final y = near ? rim.bottom : rim.top;
+      final inner = near ? y - 1.6 : y + 1.6;
+      canvas.drawLine(Offset(-mouth, y), Offset(mouth, y), edge);
+      canvas.drawLine(
+        Offset(1 - mouth, inner),
+        Offset(mouth - 1, inner),
+        shine,
+      );
+      if (!near) return;
+      canvas.drawLine(rim.topLeft, rim.bottomLeft, edge);
+      canvas.drawLine(rim.topRight, rim.bottomRight, edge);
+      return;
+    }
+    final from = near ? 0.0 : math.pi;
+    canvas.drawArc(rim, from, math.pi, false, edge);
+    canvas.drawArc(rim.deflate(1.7), from, math.pi, false, shine);
+  }
+
+  lip(near: false);
+  if (stem != null) {
+    for (final (foot, bend, head, from) in _stems) {
+      if (stage < from) continue;
+      _stem(
+        canvas,
+        stem,
+        shape.place(foot),
+        Offset(bend.dx * shape.stalks, bend.dy * shape.height / 66),
+        shape.place(head),
+        level: shape.level,
+      );
+    }
+  }
+  canvas.save();
+  canvas.clipPath(shape.glass);
+  canvas.drawPath(shape.glass, _line(const Color(0x8CFFFFFF), 5.4));
+  canvas.restore();
+  // Open at the top, where the lip is.
+  Path side(double way) => Path()
+    ..addPolygon([
+      const Offset(0, 0),
+      for (final p in shape.side) Offset(p.dx * way, p.dy),
+    ], false);
+  final outline = _line(const Color(0xCC86ACBD), 1.5);
+  canvas.drawPath(side(1), outline);
+  canvas.drawPath(side(-1), outline);
+
+  // Reflections that follow its side.
+  void glint(double way, double from, double to, double inset, Paint paint) {
+    canvas.drawPath(
+      Path()..addPolygon([
+        for (var i = 0; i <= 16; i++)
+          () {
+            final y = top * (from + (to - from) * i / 16);
+            return Offset(way * (shape.halfAt(y) - inset), y);
+          }(),
+      ], false),
+      paint,
+    );
+  }
+
+  glint(-1, 0.3, 0.66, 6.5, _line(const Color(0xF2FFFFFF), 3.2));
+  glint(1, 0.18, 0.32, 6, _line(const Color(0xCCFFFFFF), 2));
+  final high = top * 0.76;
+  canvas.drawCircle(
+    Offset(6.5 - shape.halfAt(high), high),
+    1.4,
+    _fill(const Color(0xF2FFFFFF)),
+  );
+  final foot = shape.side.first.dx - 4;
+  canvas.drawArc(
+    Rect.fromLTRB(-foot, -3.6, foot, 0.2),
+    0.15,
+    math.pi - 0.3,
+    false,
+    _line(const Color(0x99FFFFFF), 1),
+  );
+  lip(near: true);
+}
+
+/// The round bowl's shadow, then the water, roots and [bed] seen through the glass.
+void _roundBack(Canvas canvas, int stage, PlantBed bed) {
   canvas.drawOval(
     Rect.fromCenter(center: const Offset(0, 1), width: 70, height: 8),
     _fill(const Color(0x216B3F20)),
   );
   canvas.save();
-  canvas.clipPath(_glass);
-  canvas.drawPath(_glass, _fill(const Color(0x249CCFE0)));
+  canvas.clipPath(PlantVase.round.shape.glass);
+  canvas.drawPath(PlantVase.round.shape.glass, _fill(const Color(0x249CCFE0)));
   // Clearest just under the surface, deeper toward the bottom.
   const water = Rect.fromLTRB(-45, _level, 45, 4);
   canvas.drawRect(
@@ -232,9 +455,8 @@ void paintBowlBack(Canvas canvas, int stage, PlantBed bed) {
   canvas.restore();
 }
 
-/// The stems standing in the water, then the glass over them. [stem] is
-/// null while the bowl is still empty.
-void paintBowlFront(Canvas canvas, Color? stem, int stage) {
+/// The stems standing in the round bowl, then its glass over them.
+void _roundFront(Canvas canvas, Color? stem, int stage) {
   const rim = Rect.fromLTRB(-24, -69.8, 24, -62.4);
   void lip(double from) {
     canvas.drawArc(
@@ -256,21 +478,19 @@ void paintBowlFront(Canvas canvas, Color? stem, int stage) {
   // The far lip, behind the stems.
   lip(math.pi);
   if (stem != null) {
-    for (final (foot, bend, top) in [
-      (const Offset(-1, -14), const Offset(-1.5, -44), const Offset(-7, -66)),
-      (const Offset(1, -15), const Offset(4, -45), const Offset(4, -68)),
-      if (stage >= 10)
-        (const Offset(0.5, -18), const Offset(5, -48), const Offset(17, -65)),
-    ]) {
-      _stem(canvas, stem, foot, bend, top);
+    for (final (foot, bend, top, from) in _stems) {
+      if (stage >= from) _stem(canvas, stem, foot, bend, top);
     }
   }
   // The edge of the glass, with a bright line just inside it.
   canvas.save();
-  canvas.clipPath(_glass);
+  canvas.clipPath(PlantVase.round.shape.glass);
   canvas.drawCircle(_centre, 37, _line(const Color(0x8CFFFFFF), 1.6));
   canvas.restore();
-  canvas.drawPath(_glass, _line(const Color(0xCC86ACBD), 1.5));
+  canvas.drawPath(
+    PlantVase.round.shape.glass,
+    _line(const Color(0xCC86ACBD), 1.5),
+  );
   // Two crisp reflections and a glint.
   canvas.drawArc(
     Rect.fromCircle(center: _centre, radius: 32),
@@ -305,7 +525,14 @@ void paintBowlFront(Canvas canvas, Color? stem, int stage) {
 /// A stem from the mouth down into the water. Below the surface it takes on
 /// the water's colour, stands a little to one side as it does through glass,
 /// and thins out into pale root.
-void _stem(Canvas canvas, Color color, Offset foot, Offset bend, Offset top) {
+void _stem(
+  Canvas canvas,
+  Color color,
+  Offset foot,
+  Offset bend,
+  Offset top, {
+  double level = _level,
+}) {
   const steps = 16;
   final wet = Color.lerp(color, const Color(0xFF7CC0D0), 0.34)!;
   const pale = Color(0xFFE3E0BE);
@@ -314,7 +541,7 @@ void _stem(Canvas canvas, Color color, Offset foot, Offset bend, Offset top) {
   var from = at(0);
   for (var i = 1; i <= steps; i++) {
     final to = at(i / steps);
-    final under = (from.dy + to.dy) / 2 > _level;
+    final under = (from.dy + to.dy) / 2 > level;
     final shift = under ? const Offset(0.7, 0) : Offset.zero;
     final tip = ((i / steps - 0.72) / 0.28).clamp(0.0, 1.0);
     canvas.drawLine(
@@ -336,9 +563,16 @@ const _crown = [
   (Offset(-7, -65), Offset(-30, -75), 1.35, 16.0, 1, 0, 12),
 ];
 
-void paintCrown(Canvas canvas, PlantVariety variety, int stage) {
-  for (final (stalk, at, turn, size, shade, mark, from) in _crown) {
+void paintCrown(
+  Canvas canvas,
+  PlantVase vase,
+  PlantVariety variety,
+  int stage,
+) {
+  for (final (from0, at0, turn, size, shade, mark, from) in _crown) {
     if (stage < from) continue;
+    final stalk = vase.shape.place(from0);
+    final at = at0 + (stalk - from0);
     // The first three are there from the start, small.
     final grown = from == 0
         ? 0.64 + 0.36 * math.min(1, stage / 22)
@@ -366,12 +600,14 @@ const double _unfolding = 22;
 
 /// A vine as long as [grown] pixels. [shift] moves each point by how far
 /// along the vine it is, and [rock] tips the leaves there; [fade] sinks it
-/// into the wall, [into].
+/// into the wall, [into]. One that was [cut] at so many pixels ends blunt,
+/// its leaves as open as they were, until it grows on.
 void paintVine(
   Canvas canvas,
   PlantVine vine,
   double grown,
   PlantVariety variety, {
+  double cut = 0,
   double fade = 0,
   Color into = Colors.white,
   Offset Function(double along)? shift,
@@ -398,6 +634,7 @@ void paintVine(
   for (final strand in vine.strands) {
     final shown = strand.shown(grown);
     if (shown <= 0) continue;
+    final old = strand.shown(cut);
     Offset moved(double d) =>
         shift?.call(strand.birth == 0 ? d : strand.birth) ?? Offset.zero;
     for (final leaf in strand.leaves) {
@@ -405,7 +642,7 @@ void paintVine(
       paintVineLeaf(
         canvas,
         leaf,
-        shown,
+        leaf.at < old ? leaf.at + _unfolding : shown,
         variety,
         stem,
         offset: moved(leaf.at),
@@ -415,7 +652,8 @@ void paintVine(
       );
     }
     // The newest leaf, still small, at the very tip.
-    if (shown > 3) {
+    final fresh = shown - old;
+    if (fresh > 3) {
       final way = strand.headingAt(shown) + const Offset(0, 0.35);
       paintPlantLeaf(
         canvas,
@@ -424,7 +662,7 @@ void paintVine(
         way.direction -
             math.pi / 2 +
             (rock?.call(strand.birth == 0 ? shown : strand.birth) ?? 0),
-        math.min(8, 3.5 + shown * 0.3),
+        math.min(8, 3.5 + fresh * 0.3),
         3,
         2,
         fade: fade,
@@ -494,23 +732,65 @@ void paintStem(
 /// gets sleepy-eyed; it reacts to whatever [FishCheer] is told.
 ///
 /// A [still] fish is caught in the home pose and leaves the director alone.
-/// A leap goes as high as [leapTop] (a height in the bowl's own units, up
-/// negative): out of the bowl and up the card.
+/// A leap goes as high as [leapTop] (from the foot of the [vase], up
+/// negative): out of it and up the card.
 void paintFish(
   Canvas canvas,
   FishLook look,
   double seconds, {
+  PlantVase vase = PlantVase.round,
   required bool unwell,
   double night = 0,
   bool still = false,
   double leapTop = -120,
 }) {
+  final shape = _vase = vase.shape;
+  FishCheer.tight = shape.tight;
+  canvas.save();
+  canvas.transform(shape.fromFish.storage);
+  _paintFish(
+    canvas,
+    look,
+    seconds,
+    unwell: unwell,
+    night: night,
+    still: still,
+    leapTop: shape.toFish(Offset(0, leapTop)).dy,
+  );
+  canvas.restore();
+}
+
+/// The vase the fish is in. There is only ever the one fish.
+VaseShape _vase = PlantVase.round.shape;
+
+/// Where a finger at [p], from the foot of the vase, is to the fish, no
+/// nearer the glass than it can go.
+Offset fishPoint(PlantVase vase, Offset p) {
+  final shape = vase.shape;
+  final at = shape.toFish(p);
+  return Offset(
+    at.dx.clamp(-16.0 * shape.roam, 14.0 * shape.roam),
+    at.dy.clamp(-37.0, -17.0 + shape.deep),
+  );
+}
+
+/// [paintFish], in the fish's own measure.
+void _paintFish(
+  Canvas canvas,
+  FishLook look,
+  double seconds, {
+  required bool unwell,
+  required double night,
+  required bool still,
+  required double leapTop,
+}) {
+  final water = _vase.fishWater;
   if (unwell) {
     canvas.save();
-    canvas.clipPath(_water);
+    canvas.clipPath(water);
     final round = 2 * math.pi * seconds / 34;
     final x = -3 + math.sin(round) * 6;
-    final y = -18.0 + math.sin(round * 2.3) * 0.5;
+    final y = -18.0 + _vase.deep + math.sin(round * 2.3) * 0.5;
     var facing = (math.cos(round) * 3).clamp(-1.0, 1.0);
     if (facing.abs() < 0.2) facing = facing < 0 ? -0.2 : 0.2;
     canvas.translate(x, y);
@@ -547,8 +827,13 @@ void paintFish(
   final pose = FishClips.pose(reel, at);
   final shift = FishClips.move(move, at, spot: _spot(s, way, leapTop));
   canvas.save();
-  // Held to the water, unless it leaps up out of it.
-  if (!move.airborne) canvas.clipPath(_water);
+  // Held to the water, unless it leaps up out of it. At its dinner, close
+  // under the surface, a fin may stand out.
+  canvas.clipPath(switch (move) {
+    _ when move.airborne => _vase.fishOpen,
+    FishMove.eat || FishMove.eatBack => _vase.fishGlass,
+    _ => water,
+  });
   canvas.save();
   canvas.translate(s.at.dx + shift.dx * way, s.at.dy + shift.lift);
   // Nose up when climbing, down when diving; a turn carries the tilt through
@@ -573,19 +858,21 @@ void paintFish(
       joy: pose.joy,
       droop: droop,
       wide: pose.wide,
+      munch: pose.munch,
       blink: pose.blink,
     );
   }
   canvas.restore();
   canvas.restore();
   canvas.save();
-  canvas.clipPath(_water);
+  canvas.clipPath(water);
   _bubbles(canvas, seconds, leapTop);
   canvas.restore();
   if (!still) {
     canvas.save();
     // Spray flies as high as the leap; hearts and sparkles stay in the glass.
-    if (!FishCheer.move.airborne) canvas.clipPath(_glass);
+    if (!FishCheer.move.airborne) canvas.clipPath(_vase.fishGlass);
+    _food(canvas, seconds, s, leapTop);
     _effects(canvas, seconds, leapTop);
     canvas.restore();
   }
@@ -596,10 +883,43 @@ FishSpot _spot(_Swim s, double way, double top) => (
   x: s.at.dx,
   depth: s.at.dy - _level,
   // The pebbles are about here; it dips no further.
-  room: (-8 - s.at.dy).clamp(0.0, 14.0).toDouble(),
+  room: (-8 + _vase.deep - s.at.dy).clamp(0.0, 14.0).toDouble(),
   top: s.at.dy - top,
   way: way,
+  ahead: FishCheer.aim == null ? 0 : (_goal(way).dx - s.at.dx) * way,
+  below: FishCheer.aim == null ? 0 : _goal(way).dy - s.at.dy,
+  mouth: _vase.tight ? 0 : _vase.gap,
 );
+
+/// Where the middle of the fish is going on its visit. To eat, it stops with
+/// its mouth at the food, which has sunk a little by then.
+Offset _goal(double way) {
+  final aim = FishCheer.aim ?? Offset.zero;
+  final facing = switch (FishCheer.move) {
+    FishMove.eat => way,
+    FishMove.eatBack => -way,
+    _ => null,
+  };
+  if (facing == null) return aim;
+  final dropped = FishCheer.dropped, start = FishCheer.start;
+  final depth = dropped == null || start == null
+      ? aim.dy
+      : _sunk(start + 2.4 - dropped);
+  return Offset(
+    (aim.dx - (FishSprites.pivot + 8 * facing) * 1.1).clamp(
+      -19.0 * _vase.roam,
+      17.0 * _vase.roam,
+    ),
+    (depth + 1.5).clamp(-38.0, -17.0 + _vase.deep),
+  );
+}
+
+/// How deep food has sunk, [age] seconds after it was dropped.
+double _sunk(double age) {
+  const fall = 0.34;
+  if (age < fall) return -66 + (_level + 66) * (age / fall) * (age / fall);
+  return math.min(-10 + _vase.deep, _level + 3.4 * (age - fall));
+}
 
 /// Where the fish is and how it carries itself.
 typedef _Swim = ({
@@ -617,12 +937,15 @@ const double _surge = 2 * math.pi / 5.3;
 const double _dartPush = 4.5;
 
 /// Its wander round the bowl, in steps of [u] along an easy route.
+/// It goes as wide and as deep as its vase lets it.
 Offset _route(double u) => Offset(
   -2.5 +
-      11.5 * math.sin(2 * math.pi * u / 15) +
-      1.5 * math.sin(2 * math.pi * u / 7.7 + 1),
+      _vase.roam *
+          (11.5 * math.sin(2 * math.pi * u / 15) +
+              1.5 * math.sin(2 * math.pi * u / 7.7 + 1)),
   -28 +
-      4.5 * math.sin(2 * math.pi * u / 11.3 + 0.7) +
+      0.4 * _vase.deep +
+      (4.5 + 0.34 * _vase.deep) * math.sin(2 * math.pi * u / 11.3 + 0.7) +
       2 * math.sin(2 * math.pi * u / 4.1),
 );
 
@@ -700,6 +1023,9 @@ class _FishRoute implements FishRoute {
 
   @override
   double progress(double t) => _progress(FishCheer.routeTime(t));
+
+  @override
+  double across(double t) => _swim(t).at.dx;
 }
 
 const _fishRoute = _FishRoute();
@@ -715,19 +1041,19 @@ void _bubbles(Canvas canvas, double t, double leapTop) {
       for (var j = 0; j < delays.length; j++)
         (first + every * k + delays[j], j),
   ];
-  // A loop is a stream of them, a fright a quick puff, a spin a few.
+  // A loop is a stream of them, a spin a few.
   final glad = FishCheer.start;
   if (glad != null) {
     final (count, first, gap) = switch (FishCheer.move) {
       FishMove.loop => (9, 0.15, 0.3),
-      FishMove.flinch => (4, 0.1, 0.12),
       FishMove.hop => (5, 0.3, 0.25),
       FishMove.laps || FishMove.eight => (13, 0.2, 0.22),
       FishMove.corkscrew || FishMove.spiral => (8, 0.3, 0.3),
       FishMove.ripple => (6, 0.3, 0.5),
       FishMove.rocket => (6, 0.05, 0.12),
-      FishMove.backpedal || FishMove.jolt => (4, 0.05, 0.1),
-      FishMove.dodge || FishMove.drill => (5, 0.05, 0.1),
+      FishMove.backpedal => (4, 0.05, 0.1),
+      FishMove.drill => (5, 0.05, 0.1),
+      FishMove.greet || FishMove.greetBack => (3, 1.3, 0.16),
       _ => (0, 0.0, 0.0),
     };
     for (var i = 0; i < count; i++) {
@@ -800,6 +1126,87 @@ void _bubbles(Canvas canvas, double t, double leapTop) {
   }
 }
 
+/// A pinch of food: it drops in, floats down, and goes bite by bite into the
+/// mouth of the fish, which is at [s] but for its visit. What is not eaten
+/// fades away.
+void _food(Canvas canvas, double t, _Swim s, double leapTop) {
+  final over = FishCheer.food;
+  if (over == null) return;
+  final dropped = FishCheer.dropped ??= t;
+  final start = FishCheer.start;
+  final eating =
+      start != null &&
+      start >= dropped &&
+      (FishCheer.move == FishMove.eat || FishCheer.move == FishMove.eatBack);
+  final into = eating ? t - start : 0.0;
+  if (t < dropped ||
+      t - dropped > 10 ||
+      (eating && into > FishTrip.bites.last)) {
+    FishCheer.food = null;
+    return;
+  }
+  const flakes = [
+    (-3.5, 0.00, Color(0xFFE8743B)),
+    (2.5, 0.06, Color(0xFFD99A2B)),
+    (-0.5, 0.11, Color(0xFFB5482F)),
+    (5.0, 0.16, Color(0xFFE8743B)),
+    (-5.5, 0.22, Color(0xFFD99A2B)),
+  ];
+  Offset? mouth;
+  if (eating) {
+    final way = FishCheer.way;
+    final p = (into / FishCheer.span).clamp(0.0, 1.0);
+    final shift = FishClips.move(
+      FishCheer.move,
+      p,
+      spot: _spot(s, way, leapTop),
+    );
+    final facing = FishCheer.move == FishMove.eat ? way : -way;
+    final tilt = -way * shift.spin;
+    final nose = (FishSprites.pivot + 9.6 * facing) * s.size;
+    mouth =
+        s.at +
+        Offset(shift.dx * way, shift.lift) +
+        Offset(
+          math.cos(tilt) * nose - math.sin(tilt) * 2.3,
+          math.sin(tilt) * nose + math.cos(tilt) * 2.3,
+        );
+  }
+  for (var i = 0; i < flakes.length; i++) {
+    final (x, late, color) = flakes[i];
+    final age = t - dropped - late;
+    if (age < 0) continue;
+    final wet = math.min(1.0, math.max(0.0, age - 0.34));
+    var at = Offset(
+      over + x + 1.2 * wet * math.sin(age * 1.9 + i * 2),
+      _sunk(age) + i % 3,
+    );
+    var size = 1.0;
+    if (mouth != null) {
+      final left = FishTrip.bites[i] - into;
+      if (left <= 0) continue;
+      if (left < 0.3) {
+        // Drawn in by the gulp.
+        final q = 1 - left / 0.3;
+        at = Offset.lerp(at, mouth, q * q)!;
+        size = 1 - 0.5 * q * q;
+      }
+    }
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(i * 1.1 + wet * 0.5 * math.sin(age * 1.6 + i));
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: 2.9 * size,
+        height: 1.9 * size,
+      ),
+      _fill(color.withValues(alpha: math.min(1, 10 - (t - dropped)))),
+    );
+    canvas.restore();
+  }
+}
+
 /// What a reaction throws up besides bubbles: hearts for a dance, a splash
 /// for a leap, sparkles for a spin. [t] is the fish's seconds.
 void _effects(Canvas canvas, double t, double leapTop) {
@@ -812,6 +1219,8 @@ void _effects(Canvas canvas, double t, double leapTop) {
   switch (FishCheer.move) {
     case FishMove.dance || FishMove.shimmy || FishMove.hello || FishMove.bow:
       _hearts(canvas, at, age);
+    case FishMove.greet || FishMove.greetBack:
+      _hearts(canvas, _goal(FishCheer.way), age - 1, count: 2);
     case FishMove.leap ||
         FishMove.flip ||
         FishMove.frontflip ||
@@ -843,9 +1252,9 @@ Path _star(double r) => Path()
   ..close();
 
 /// Little hearts float up from a dancing fish.
-void _hearts(Canvas canvas, Offset at, double age) {
+void _hearts(Canvas canvas, Offset at, double age, {int count = 6}) {
   const sides = [-4.0, 3.0, -1.0, 5.0, -5.0, 1.0];
-  for (var i = 0; i < sides.length; i++) {
+  for (var i = 0; i < count; i++) {
     final e = age - 0.35 - i * 0.4;
     if (e < 0 || e > 1.7) continue;
     final grow = math.min(1.0, e / 0.3);

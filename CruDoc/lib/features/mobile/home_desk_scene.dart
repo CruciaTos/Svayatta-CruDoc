@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:doctor_management_app/core/services/low_end_mode.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/widgets/hero_stat_card.dart';
@@ -11,6 +12,7 @@ import 'package:doctor_management_app/features/mobile/plant/cat_cup.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_layer.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_paint.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_vases.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
 
 /// The light the desk is in at a given moment. It moves through the day as
@@ -150,12 +152,14 @@ class DeskLight {
 /// open. Drawn in code behind the numbers, so it is sharp at any size.
 ///
 /// The plant grows over the days and, left alone, takes the whole card;
-/// tapping the vase calls [onTrim], which returns true if it cut anything.
+/// touching a leaf calls [onSnip] with its vine and how far along it (0 to 1)
+/// to cut, which returns true if it cut anything. The fish and the cat answer
+/// a touch too. The numbers lie over it all, so a tap on them is theirs.
 HeroScene homeDeskScene(
   DeskLight light, {
   required DateTime now,
   MoneyPlant? plant,
-  bool Function()? onTrim,
+  bool Function(int vine, double at)? onSnip,
 }) {
   final shown = plant?.checkedAt(now);
   final overgrown = shown?.overgrownAt(now) ?? false;
@@ -163,11 +167,13 @@ HeroScene homeDeskScene(
     ground: light.front,
     height: 72,
     backdrop: _DeskBackdrop(light: light),
-    art: (strip) =>
-        _DeskThings(light: light, plant: shown, now: now, strip: strip),
-    overlay: shown == null || onTrim == null
-        ? null
-        : (strip) => PlantCareTarget(ground: strip, onTrim: onTrim),
+    art: (strip) => _DeskThings(
+      light: light,
+      plant: shown,
+      now: now,
+      strip: strip,
+      onSnip: onSnip,
+    ),
     backing: HeroTextBacking(
       wall: LinearGradient(
         begin: Alignment.topCenter,
@@ -229,9 +235,9 @@ class DeskPlantPicture extends StatelessWidget {
 
 /// Where the cup and its steam are, on a card whose bottom strip is
 /// [strip] tall.
-Offset _cupFoot(Size card, double strip) =>
-    // A little nearer than the bowl, so it overlaps its side.
-    plantBowlFoot(card, strip) + const Offset(50, 5);
+Offset _cupFoot(Size card, double strip, PlantVase vase) =>
+    // A little nearer than the vase, so it overlaps its side.
+    plantBowlFoot(card, strip) + Offset(vase.shape.widest + 11, 5);
 
 class _DeskBackdrop extends StatefulWidget {
   const _DeskBackdrop({required this.light});
@@ -457,6 +463,7 @@ class _DeskThings extends StatefulWidget {
     required this.plant,
     required this.now,
     required this.strip,
+    this.onSnip,
   });
 
   final DeskLight light;
@@ -464,12 +471,33 @@ class _DeskThings extends StatefulWidget {
   final DateTime now;
   final double strip;
 
+  /// Null for a picture that is only looked at.
+  final bool Function(int vine, double at)? onSnip;
+
   @override
   State<_DeskThings> createState() => _DeskThingsState();
 }
 
-class _DeskThingsState extends State<_DeskThings> {
+class _DeskThingsState extends State<_DeskThings>
+    with SingleTickerProviderStateMixin {
   bool _moving = false;
+
+  /// Runs while the cat enjoys being touched.
+  late final _pet = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
+
+  void _touchCat() {
+    HapticFeedback.selectionClick();
+    if (_moving) _pet.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _pet.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -478,63 +506,85 @@ class _DeskThingsState extends State<_DeskThings> {
         !LowEndMode.enabled.value &&
         !MediaQuery.disableAnimationsOf(context) &&
         TickerMode.valuesOf(context).enabled;
+    if (!_moving) _pet.reset();
   }
 
   @override
   Widget build(BuildContext context) {
     final light = widget.light;
-    return ExcludeSemantics(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          MoneyPlantArt(
-            plant: widget.plant,
-            now: widget.now,
-            ground: widget.strip,
-            night: light.night,
-            wall: light.wallBottom,
+    final vase = widget.plant?.vase ?? PlantVase.round;
+    final cup = RepaintBoundary(
+      child: CustomPaint(
+        painter: _CupPainter(
+          light.night,
+          widget.strip,
+          widget.plant == null ? CatCup.peach : CatCup.of(widget.plant!.seed),
+          _pet,
+          vase,
+        ),
+      ),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        MoneyPlantArt(
+          plant: widget.plant,
+          now: widget.now,
+          ground: widget.strip,
+          night: light.night,
+          wall: light.wallBottom,
+          onSnip: widget.onSnip,
+        ),
+        // Only for fun, so a screen reader passes it by.
+        if (widget.onSnip == null)
+          cup
+        else
+          GestureDetector(
+            excludeFromSemantics: true,
+            onTap: _touchCat,
+            child: cup,
           ),
-          RepaintBoundary(
-            child: CustomPaint(
-              painter: _CupPainter(
-                light.night,
-                widget.strip,
-                widget.plant == null
-                    ? CatCup.peach
-                    : CatCup.of(widget.plant!.seed),
-              ),
-            ),
-          ),
-          RepaintBoundary(
+        IgnorePointer(
+          child: RepaintBoundary(
             child: CustomPaint(
               painter: _SteamPainter(
                 AmbientClock.instance,
+                _pet,
                 light.night,
                 widget.strip,
+                vase,
                 moving: _moving,
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// Two wisps drifting up from the chai.
+/// Two wisps drifting up from the chai, and a puff when the cat is touched.
 class _SteamPainter extends CustomPainter {
-  _SteamPainter(this.seconds, this.night, this.strip, {required this.moving})
-    : super(repaint: moving ? seconds : null);
+  _SteamPainter(
+    this.seconds,
+    this.pet,
+    this.night,
+    this.strip,
+    this.vase, {
+    required this.moving,
+  }) : super(repaint: moving ? Listenable.merge([seconds, pet]) : null);
 
   final ValueListenable<double> seconds;
+  final Animation<double> pet;
   final double night;
   final double strip;
+  final PlantVase vase;
   final bool moving;
 
   @override
   void paint(Canvas canvas, Size size) {
     // The top of the cup.
-    final from = _cupFoot(size, strip) + const Offset(0, -28);
+    final from = _cupFoot(size, strip, vase) + const Offset(0, -28);
     final color = Color.lerp(
       const Color(0xFFDC9570),
       const Color(0xFFFFE6D6),
@@ -581,11 +631,51 @@ class _SteamPainter extends CustomPainter {
       canvas.drawPath(path, wisp(Colors.white, 4, white * 0.6));
       canvas.drawPath(path, wisp(color, 1.8, 0.7 - 0.25 * night));
     }
+    if (pet.isAnimating) _puff(canvas, from, color, pet.value * 2.2);
+  }
+
+  /// A cloud of soft round puffs, swelling and thinning as they rise, [t]
+  /// seconds after they set off.
+  void _puff(Canvas canvas, Offset from, Color warm, double t) {
+    for (final (x, rise, size, late) in const [
+      (-5.0, 24.0, 6.0, 0.10),
+      (4.0, 30.0, 7.0, 0.18),
+      (-1.0, 38.0, 8.0, 0.32),
+      (6.5, 20.0, 5.0, 0.42),
+      (-6.0, 34.0, 6.5, 0.55),
+    ]) {
+      final p = (t - late) / 1.5;
+      if (p <= 0 || p >= 1) continue;
+      final out = 1 - (1 - p) * (1 - p);
+      final at =
+          from +
+          Offset(
+            x * (0.5 + 0.9 * out) + 2 * math.sin(p * 5 + x),
+            -3 - rise * out,
+          );
+      final r = size * (0.35 + 0.65 * out);
+      final fade = math.min(1.0, p * 6) * (1 - p) * (1 - p);
+      // Warm at the edge to show on the wall, white in the middle.
+      canvas.drawCircle(
+        at,
+        r,
+        Paint()..color = warm.withValues(alpha: 0.42 * fade),
+      );
+      canvas.drawCircle(
+        at,
+        r * 0.78,
+        Paint()
+          ..color = Colors.white.withValues(alpha: (0.75 - 0.4 * night) * fade),
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_SteamPainter old) =>
-      old.night != night || old.strip != strip || old.moving != moving;
+      old.night != night ||
+      old.strip != strip ||
+      old.vase != vase ||
+      old.moving != moving;
 }
 
 /// The top of the desk, along the bottom of the wall.
@@ -611,15 +701,53 @@ class _DeskPainter extends CustomPainter {
 
 /// The cup of chai, which is a cat.
 class _CupPainter extends CustomPainter {
-  const _CupPainter(this.night, this.strip, this.cat);
+  _CupPainter(this.night, this.strip, this.cat, this.pet, this.vase)
+    : super(repaint: pet);
 
   final double night;
   final double strip;
   final CatCup cat;
+  final PlantVase vase;
+
+  /// Runs while the cat is being touched: its ears twitch, one and then the
+  /// other, and it shuts its eyes a while, and winks them open.
+  final Animation<double> pet;
+
+  static double _smooth(double x) {
+    final c = x.clamp(0.0, 1.0).toDouble();
+    return c * c * (3 - 2 * c);
+  }
+
+  static double _blink(double t) => math.max(
+    _smooth(t / 0.12) * (1 - _smooth((t - 1.15) / 0.14)),
+    _smooth((t - 1.5) / 0.08) * (1 - _smooth((t - 1.62) / 0.1)),
+  );
+
+  /// A quick shiver that dies away, from [at].
+  static double _twitch(double t, double at) {
+    final e = t - at;
+    return e <= 0 ? 0 : 0.42 * math.sin(26 * e) * math.exp(-6 * e);
+  }
+
+  /// The foot of the cup when it was last drawn.
+  Offset? _foot;
+
+  /// Only the cup itself takes a touch, not the rest of the card.
+  @override
+  bool hitTest(Offset position) {
+    final foot = _foot;
+    return foot != null &&
+        Rect.fromLTRB(
+          foot.dx - 21,
+          foot.dy - 40,
+          foot.dx + 29,
+          foot.dy + 4,
+        ).contains(position);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final foot = _cupFoot(size, strip);
+    final foot = _foot = _cupFoot(size, strip, vase);
     final cupArea = Rect.fromLTRB(
       foot.dx - 28,
       foot.dy - 42,
@@ -630,12 +758,21 @@ class _CupPainter extends CustomPainter {
       canvas.save();
       canvas.translate(foot.dx, foot.dy);
       canvas.scale(1.2);
-      paintCatCup(canvas, cat);
+      final t = pet.isAnimating ? pet.value * 2.2 : 0.0;
+      paintCatCup(
+        canvas,
+        cat,
+        blink: _blink(t),
+        ears: (_twitch(t, 0.02) + _twitch(t, 0.9), _twitch(t, 0.2)),
+      );
       canvas.restore();
     });
   }
 
   @override
   bool shouldRepaint(_CupPainter old) =>
-      old.night != night || old.strip != strip || old.cat != cat;
+      old.night != night ||
+      old.strip != strip ||
+      old.cat != cat ||
+      old.vase != vase;
 }

@@ -17,6 +17,9 @@ abstract interface class FishRoute {
 
   /// How far along the route the fish is at [t], in the route's own steps.
   double progress(double t);
+
+  /// How far across the bowl from its middle the route is at [t].
+  double across(double t);
 }
 
 enum _Part { swim, hold, clip }
@@ -99,6 +102,9 @@ class FishDirector {
 
   double _p = 0;
 
+  /// Where across the bowl the fish last was.
+  double _x = 0;
+
   void _reset(double t, FishRoute route) {
     _live = true;
     _facing = route.heading(t);
@@ -117,9 +123,12 @@ class FishDirector {
   void advance(double t, FishRoute route) {
     if (_live && t < _a - 0.5) FishCheer.reset();
     if (!_live || t < _a - 0.5 || t - _b > 8) _reset(t, route);
+    _x = route.across(t);
     final waiting = FishCheer.pending;
     if (_part == _Part.swim && !_hurried && waiting != null) {
       _quicken(waiting, t, route);
+    } else if (_part == _Part.clip && !_hurried && waiting?.visit != null) {
+      _wrapUp(t);
     }
     for (var guard = 0; t >= _b && guard < 40; guard++) {
       _next(_b, route);
@@ -153,7 +162,9 @@ class FishDirector {
       case _Part.hold:
         _p = 0;
       case _Part.clip:
-        _p = ((t - _a) / (_b - _a)).clamp(0.0, 1.0).toDouble();
+        _p = (_from + (1 - _from) * (t - _a) / (_b - _a))
+            .clamp(0.0, 1.0)
+            .toDouble();
     }
   }
 
@@ -164,7 +175,9 @@ class FishDirector {
   /// due soon.
   FishReel? get ahead {
     final waiting = FishCheer.pending;
-    if (waiting != null) return waiting.reel;
+    if (waiting != null) {
+      return FishClips.reelFor(waiting.moveFrom(_x, _facing));
+    }
     if (_part == _Part.clip && FishClips.onDemand(_reel)) return _reel;
     final soon = FishCheer.routeTime(_a) + 6 > _nextTrick;
     return soon ? _trick : null;
@@ -181,6 +194,26 @@ class FishDirector {
     _countA = route.steady(t);
     _b = _after(t, (1 - _p) * FishClips.beatSpan / plan.hurry, route);
     _countB = route.steady(_b);
+  }
+
+  /// A finger is waiting and the fish is at some whim of its own, or coming
+  /// out of a turn: it hurries through the rest of it.
+  void _wrapUp(double t) {
+    final whim = _reel == FishReel.wiggle || _reel == FishReel.look;
+    if (_cues.isNotEmpty || !(whim || (_reel == FishReel.turn && _p > 0.55))) {
+      return;
+    }
+    _hurried = true;
+    var left = (_b - t) / 2.4;
+    if (whim) {
+      // The route needs its time to get going again.
+      left = math.max(left, math.max(FishCheer.settle, 1 - (t - _a)));
+    }
+    if (t + left >= _b) return;
+    _from = _p;
+    _a = t;
+    _b = t + left;
+    if (whim) FishCheer.endHold(_b);
   }
 
   /// When the swim's count has gone up by [count] from [t].
@@ -213,9 +246,17 @@ class FishDirector {
 
     final reversal = _reversal(t, route);
     final turnAt = reversal == null ? null : reversal + FishClips.turnFrom;
-    if (turnAt != null && turnAt - t <= _slack) return _clip(FishReel.turn, t);
+    // A finger comes even before a turn, which can wait until after.
+    if (turnAt != null &&
+        turnAt - t <= _slack &&
+        (FishCheer.pending?.visit == null || turnAt < t)) {
+      return _clip(FishReel.turn, t);
+    }
     final plan = FishCheer.take();
-    if (plan != null) return _clip(plan.reel, t, plan: plan);
+    if (plan != null) {
+      final move = plan.moveFrom(route.across(t), _facing);
+      return _clip(FishClips.reelFor(move), t, plan: plan, move: move);
+    }
 
     final here = FishCheer.routeTime(t);
     double? dashAt = _nextDash - here + t;
@@ -245,28 +286,33 @@ class FishDirector {
     _beat(t, route, due.reduce(math.min));
   }
 
-  void _clip(FishReel reel, double t, {FishPlan? plan}) {
+  void _clip(FishReel reel, double t, {FishPlan? plan, FishMove? move}) {
     _part = _Part.clip;
     _reel = reel;
     _move =
-        plan?.move ??
+        move ??
         switch (reel) {
           FishReel.wiggle => FishMove.rock,
           FishReel.look => FishMove.nod,
           _ => FishMove.none,
         };
     _a = t;
+    _from = 0;
     _b = t + FishClips.length(reel);
     _hurried = false;
     // Only what somebody made happen is felt, not the fish's own whims.
-    _cues = plan == null
-        ? const []
-        : FishClips.cues(plan.move, gold: plan.gold);
+    _cues = plan == null ? const [] : FishClips.cues(_move, gold: plan.gold);
     _cueAt = 0;
     // The route holds still through everything that is not a swim, a turn or
     // a dart: the fish does its trick where it is.
     if (FishClips.onDemand(reel)) {
-      FishCheer.hold(t, FishClips.length(reel), plan: plan, facing: _facing);
+      FishCheer.hold(
+        t,
+        FishClips.length(reel),
+        plan: plan,
+        move: _move,
+        facing: _facing,
+      );
     }
   }
 

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doctor_management_app/features/mobile/home_desk_scene.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -9,7 +11,9 @@ import 'package:doctor_management_app/features/mobile/plant/gold_shine.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_beds.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_fish.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_paint.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_varieties.dart';
+import 'package:doctor_management_app/features/mobile/plant/plant_vases.dart';
 import 'package:doctor_management_app/features/mobile/plant/plant_vines.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -25,14 +29,16 @@ String _percent(double p) {
 }
 
 /// Everything a bowl plant can come with, and how likely each one is. The
-/// user's own plant, fish, cup and bed are marked "Yours".
-class PlantCollectionPage extends StatelessWidget {
+/// user's own plant, fish, cup and bed are marked "Yours". The vase is theirs
+/// to choose.
+class PlantCollectionPage extends ConsumerWidget {
   const PlantCollectionPage({super.key, required this.plant});
 
   final MoneyPlant plant;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final plant = ref.watch(moneyPlantProvider).value ?? this.plant;
     final c = context.cru;
     final now = DateTime.now();
     final mySeed = plant.seed;
@@ -40,6 +46,29 @@ class PlantCollectionPage extends StatelessWidget {
     final myCup = CatCup.of(mySeed);
     final myBed = PlantBed.of(mySeed);
 
+    final vases = [
+      for (final vase in PlantVase.values)
+        _Tile(
+          mine: vase == plant.vase,
+          art: _Art(
+            // The same for each, so that a big one looks big.
+            frame: const Rect.fromLTRB(-52, -106, 52, 6),
+            draw: (canvas) {
+              paintBowlBack(canvas, vase, 40, myBed);
+              paintBowlFront(canvas, vase, plant.variety.stem, 40);
+              paintCrown(canvas, vase, plant.variety, 40);
+            },
+          ),
+          name: vase.label,
+          detail: vase == plant.vase ? 'On your desk' : 'Tap to use',
+          onTap: vase == plant.vase
+              ? null
+              : () {
+                  HapticFeedback.lightImpact();
+                  ref.read(moneyPlantProvider.notifier).choose(vase);
+                },
+        ),
+    ];
     final plants = [
       for (final v in PlantVariety.values)
         _Tile(
@@ -50,6 +79,7 @@ class PlantCollectionPage extends StatelessWidget {
                 seed: mySeed,
                 variety: v,
                 born: now.subtract(plantStage * 60),
+                vase: plant.vase,
               ),
               now: now,
             ),
@@ -127,6 +157,7 @@ class PlantCollectionPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CruSpace.s8),
+          _Section(title: 'Vases', tiles: vases),
           _Section(
             title: 'Plants',
             tiles: plants,
@@ -230,6 +261,7 @@ class _Tile extends StatelessWidget {
     required this.name,
     required this.detail,
     required this.mine,
+    this.onTap,
     this.gold = false,
     this.artHeight = 140,
   });
@@ -240,6 +272,7 @@ class _Tile extends StatelessWidget {
     name: name,
     detail: detail,
     mine: mine,
+    onTap: onTap,
     gold: gold,
     artHeight: height,
   );
@@ -249,6 +282,9 @@ class _Tile extends StatelessWidget {
   final String name;
   final String detail;
   final bool mine;
+
+  /// Makes it theirs, where they have the choice.
+  final VoidCallback? onTap;
   final bool gold;
 
   @override
@@ -262,7 +298,7 @@ class _Tile extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    return Column(
+    final tile = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
@@ -307,6 +343,15 @@ class _Tile extends StatelessWidget {
           ),
         ],
       ],
+    );
+    if (onTap == null) return tile;
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: tile,
+      ),
     );
   }
 }

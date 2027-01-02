@@ -140,6 +140,7 @@ class FishSprites {
       beat: pose.cycle,
       gaze: pose.gaze,
       wide: pose.wide,
+      munch: pose.munch,
       faces: pose.faces,
       joy: pose.joy,
       droop: sleepy ? 0.9 : 0,

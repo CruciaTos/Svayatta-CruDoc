@@ -1124,7 +1124,8 @@ class _GlanceRow extends ConsumerWidget {
             light,
             now: data.now,
             plant: plant,
-            onTrim: () => ref.read(moneyPlantProvider.notifier).trim(data.now),
+            onSnip: (vine, at) =>
+                ref.read(moneyPlantProvider.notifier).snip(data.now, vine, at),
           ),
         ),
       ),

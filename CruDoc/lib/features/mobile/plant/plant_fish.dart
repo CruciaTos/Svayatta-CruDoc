@@ -100,7 +100,8 @@ typedef _Skin = Color Function(Color);
 ///
 /// The eyes carry the mood: [joy] (0 to 1) squeezes them into happy arcs
 /// with a blush, [droop] (0 to 1) lowers the lids as if sleepy or unwell,
-/// and [wide] (0 to 1) opens them in surprise.
+/// and [wide] (0 to 1) opens them in surprise. [munch] (0 to 1) opens the
+/// mouth.
 void paintFishShape(
   Canvas canvas,
   FishLook look, {
@@ -113,6 +114,7 @@ void paintFishShape(
   double joy = 0,
   double droop = 0,
   double wide = 0,
+  double munch = 0,
   double? cycle,
   double? blink,
 }) {
@@ -131,6 +133,7 @@ void paintFishShape(
     joy: joy,
     droop: droop,
     wide: wide,
+    munch: munch,
     cycle: cycle,
     blink: blink,
   );
@@ -638,6 +641,7 @@ class _Fish {
     this.joy = 0,
     this.droop = 0,
     this.wide = 0,
+    this.munch = 0,
     this.cycle,
     this.blink,
   }) : beat = beat ?? seconds * (unwell ? 2 : 4.5) {
@@ -654,7 +658,7 @@ class _Fish {
   final bool unwell;
   final double effort;
   final double gaze;
-  final double joy, droop, wide;
+  final double joy, droop, wide, munch;
   late final FishSpine spine;
 
   /// Set when the fish is baked into a loop: where it is in one beat of its
@@ -1072,8 +1076,15 @@ class _Fish {
             ..quadTo(n - 1.5, 2.9 + 0.9 * lift, n - 2.8, 2.6 - 0.8 * lift)
             ..quadTo(n - 1.5, 2.45 + 0.75 * lift, n - 0.1, 2.05),
         ),
-        smile.withValues(alpha: 0.66),
+        smile.withValues(alpha: 0.66 * (1 - munch)),
       );
+      if (munch > 0) {
+        _mark(
+          form,
+          FishPen.oval(n - 1.1, 2.3, 0.7 + 0.9 * munch, 0.3 + 1.2 * munch),
+          Color.lerp(smile, const Color(0xFF8E3A4A), 0.5)!,
+        );
+      }
     });
     const forward = 0.66;
     for (final side in const [1.0, -1.0]) {

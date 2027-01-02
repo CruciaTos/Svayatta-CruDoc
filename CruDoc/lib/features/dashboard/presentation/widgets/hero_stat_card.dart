@@ -36,7 +36,6 @@ class HeroScene {
     required this.ground,
     required this.height,
     this.art,
-    this.overlay,
     this.backing,
   });
   final Widget backdrop;
@@ -44,12 +43,9 @@ class HeroScene {
   final double height;
 
   /// Drawn over the whole card, strip included, behind the numbers and the
-  /// bar. Given the strip's height.
-  final Widget Function(double strip)? art;
-
-  /// Laid over everything, for parts of the picture that can be tapped.
+  /// bar. Parts of it can take a tap; one on the numbers never reaches it.
   /// Given the strip's height.
-  final Widget Function(double strip)? overlay;
+  final Widget Function(double strip)? art;
 
   /// Keeps the numbers readable when the picture runs behind them.
   final HeroTextBacking? backing;
@@ -213,9 +209,7 @@ class HeroStatCard extends StatelessWidget {
                 child: ColoredBox(color: picture.ground),
               ),
               if (picture.art != null)
-                Positioned.fill(
-                  child: IgnorePointer(child: picture.art!(strip)),
-                ),
+                Positioned.fill(child: picture.art!(strip)),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
@@ -245,8 +239,6 @@ class HeroStatCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (picture.overlay != null)
-                Positioned.fill(child: picture.overlay!(strip)),
             ],
           ),
         ),

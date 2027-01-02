@@ -904,6 +904,13 @@ class _PlantGroup extends ConsumerWidget {
     final now = DateTime.now();
     final plant = ref.watch(moneyPlantProvider).value?.checkedAt(now);
     if (plant == null) return const SizedBox.shrink();
+    void everyKind() => pushMobile(
+      context,
+      MobileHostPage(
+        backLabel: 'Settings',
+        child: PlantCollectionPage(plant: plant),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: CruSpace.s24),
       child: SettingsGroup(
@@ -924,19 +931,19 @@ class _PlantGroup extends ConsumerWidget {
           SettingsRow(title: 'Plant', value: plant.variety.label),
           SettingsRow(title: 'Rarity', value: plant.variety.rarity.label),
           SettingsRow(title: 'Growth', value: plant.conditionAt(now).label),
-          SettingsRow(title: 'Bowl', value: PlantBed.of(plant.seed).label),
+          SettingsRow(title: 'Bowl bed', value: PlantBed.of(plant.seed).label),
           SettingsRow(title: 'Cup', value: '${CatCup.of(plant.seed).name} cat'),
           if (plant.fish) _FishRow(FishLook.of(plant.seed)),
           SettingsRow(
+            title: 'Vase',
+            value: plant.vase.label,
+            chevron: true,
+            onTap: everyKind,
+          ),
+          SettingsRow(
             title: 'See every kind',
             chevron: true,
-            onTap: () => pushMobile(
-              context,
-              MobileHostPage(
-                backLabel: 'Settings',
-                child: PlantCollectionPage(plant: plant),
-              ),
-            ),
+            onTap: everyKind,
           ),
         ],
       ),

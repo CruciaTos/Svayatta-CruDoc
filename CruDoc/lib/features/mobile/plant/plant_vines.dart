@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import 'package:doctor_management_app/features/mobile/plant/plant_vases.dart';
+
 /// A slow, slight movement of a vine's free end.
 class VineSway {
   const VineSway(this.seconds, this.phase, this.reach);
@@ -91,71 +93,101 @@ enum PlantSprig {
 }
 
 const List<VinePlan> _cornerPlans = [
-  VinePlan(0, 1, [
-    (6, 4),
-    (-14, -24),
-    (-20, -54),
-    (-12, -84),
-    (-21, -112),
-    (-13, -138),
-    (-17, -156),
-  ], leaf: 18, bare: 26, gap: 23),
-  VinePlan(0, 1, [
-    (6, 0),
-    (-28, -16),
-    (-52, -40),
-    (-62, -66),
-    (-84, -82),
-  ], leaf: 18, bare: 34, gap: 23),
-  VinePlan(0, 1, [
-    (6, -2),
-    (-36, -8),
-    (-70, -28),
-    (-100, -30),
-    (-132, -52),
-  ], leaf: 18, bare: 50, gap: 24),
+  VinePlan(
+    0,
+    1,
+    [
+      (6, 4),
+      (-14, -24),
+      (-20, -54),
+      (-12, -84),
+      (-21, -112),
+      (-13, -138),
+      (-17, -156),
+    ],
+    leaf: 18,
+    bare: 26,
+    gap: 23,
+  ),
+  VinePlan(
+    0,
+    1,
+    [(6, 0), (-28, -16), (-52, -40), (-62, -66), (-84, -82)],
+    leaf: 18,
+    bare: 34,
+    gap: 23,
+  ),
+  VinePlan(
+    0,
+    1,
+    [(6, -2), (-36, -8), (-70, -28), (-100, -30), (-132, -52)],
+    leaf: 18,
+    bare: 50,
+    gap: 24,
+  ),
 ];
 
 const List<VinePlan> _trailPlans = [
-  VinePlan(0, 1, [
-    (8, -64),
-    (-28, -72),
-    (-62, -61),
-    (-98, -71),
-    (-134, -62),
-    (-170, -72),
-    (-206, -63),
-    (-242, -71),
-    (-278, -62),
-    (-314, -70),
-    (-342, -64),
-  ], leaf: 18, bare: 16, gap: 22),
+  VinePlan(
+    0,
+    1,
+    [
+      (8, -64),
+      (-28, -72),
+      (-62, -61),
+      (-98, -71),
+      (-134, -62),
+      (-170, -72),
+      (-206, -63),
+      (-242, -71),
+      (-278, -62),
+      (-314, -70),
+      (-342, -64),
+    ],
+    leaf: 18,
+    bare: 16,
+    gap: 22,
+  ),
 ];
 
 const List<VinePlan> _hangingPlans = [
-  VinePlan(0, 1, [
-    (4, -306),
-    (4, -280),
-    (-4, -254),
-    (4, -228),
-    (-4, -202),
-    (4, -176),
-    (-3, -150),
-    (0, -118),
-  ], leaf: 17, bare: 16, gap: 21),
+  VinePlan(
+    0,
+    1,
+    [
+      (4, -306),
+      (4, -280),
+      (-4, -254),
+      (4, -228),
+      (-4, -202),
+      (4, -176),
+      (-3, -150),
+      (0, -118),
+    ],
+    leaf: 17,
+    bare: 16,
+    gap: 21,
+  ),
 ];
 
 const List<VinePlan> _climbingPlans = [
-  VinePlan(0, 1, [
-    (2, 4),
-    (-4, -24),
-    (4, -52),
-    (-4, -80),
-    (4, -108),
-    (-4, -136),
-    (3, -162),
-    (0, -184),
-  ], leaf: 17, bare: 18, gap: 21),
+  VinePlan(
+    0,
+    1,
+    [
+      (2, 4),
+      (-4, -24),
+      (4, -52),
+      (-4, -80),
+      (4, -108),
+      (-4, -136),
+      (3, -162),
+      (0, -184),
+    ],
+    leaf: 17,
+    bare: 18,
+    gap: 21,
+  ),
 ];
 
 /// Where the bowl stands on a card of [card] whose bottom strip is
@@ -426,14 +458,19 @@ class PlantVine {
 /// One person's plant laid out on a card. The same [seed] always gives the
 /// same shape.
 class PlantGeometry {
-  PlantGeometry(this.seed, this.card, this.ground)
-    : foot = plantBowlFoot(card, ground),
-      _plans = vinePlans {
+  PlantGeometry(
+    this.seed,
+    this.card,
+    this.ground, {
+    this.vase = PlantVase.round,
+  }) : foot = plantBowlFoot(card, ground),
+       _plans = vinePlans {
     _grow();
   }
 
   PlantGeometry.sprig(this.seed, PlantSprig sprig)
-    : card = sprig.card,
+    : vase = PlantVase.round,
+      card = sprig.card,
       ground = 0,
       foot = sprig.foot,
       _plans = sprig.plans {
@@ -449,17 +486,67 @@ class PlantGeometry {
   final int seed;
   final Size card;
   final double ground;
+  final PlantVase vase;
   final Offset foot;
   final List<VinePlan> _plans;
   final List<PlantVine> vines = [];
 
-  static final _references = <int, PlantGeometry>{};
+  static final _references = <(int, PlantVase), PlantGeometry>{};
 
   /// The plant on the usual card, for judging how long its vines are.
-  static PlantGeometry reference(int seed) => _references.putIfAbsent(
-    seed,
-    () => PlantGeometry(seed, plantReferenceCard, plantReferenceGround),
-  );
+  static PlantGeometry reference(int seed, PlantVase vase) =>
+      _references[(seed, vase)] ??= PlantGeometry(
+        seed,
+        plantReferenceCard,
+        plantReferenceGround,
+        vase: vase,
+      );
+
+  /// Where on the vine it grows from, 0 to 1, vine [index] branches off.
+  double branchOf(int index) {
+    final parent = vines[_plans[index].offshootOf!].strands.first;
+    final at = parent.points.indexOf(vines[index].strands.first.points.first);
+    return math.min(1, at * PlantStrand.step / parent.length);
+  }
+
+  /// What a finger at [p] is on, when each vine is [grown] pixels long: the
+  /// nearest vine and how far along it to cut, so that a leaf that is
+  /// touched comes away. Null when nothing is near. [at] is null on the bare
+  /// stalks by the mouth, which are not for cutting.
+  ({int vine, double? at})? touchAt(Offset p, List<double> grown) {
+    var nearest = _reach;
+    ({int vine, double? at})? found;
+    for (var i = 0; i < vines.length; i++) {
+      final plan = vines[i].plan;
+      // What is in front wins over what is behind.
+      final behind = plan.far ? 3.0 : 0.0;
+      for (final strand in vines[i].strands) {
+        final shown = strand.shown(grown[i]);
+        if (shown <= 0) continue;
+        void near(double distance, double at) {
+          if (distance + behind >= nearest) return;
+          nearest = distance + behind;
+          final along = strand.birth == 0 ? at : strand.birth;
+          found = (vine: i, at: along < plan.bare - 2 ? null : along);
+        }
+
+        for (var d = 0.0; d <= shown; d += 2 * PlantStrand.step) {
+          near((strand.pointAt(d) - p).distance, d);
+        }
+        for (final leaf in strand.leaves) {
+          if (leaf.at >= shown) break;
+          final middle =
+              leaf.base +
+              Offset.fromDirection(leaf.turn + math.pi / 2, leaf.size * 0.5);
+          near((middle - p).distance - leaf.size * 0.5, leaf.at - 1);
+        }
+      }
+    }
+    return found;
+  }
+
+  /// How far from a leaf a finger still counts as on it.
+  static const double _reach = 10;
 
   /// Nothing grows lower than the foot of the cup.
   double get _floor => foot.dy + 5;
@@ -498,7 +585,9 @@ class PlantGeometry {
     final points = <Offset>[];
     for (var i = 0; i < plan.way.length; i++) {
       final (x, y) = plan.way[i];
-      var p = plan.far && i > 0 ? _place(x, y) : foot + Offset(x, y);
+      var p = plan.far && i > 0
+          ? _place(x, y)
+          : foot + vase.shape.place(Offset(x, y));
       if (i > 0) {
         final by = plan.far ? 4.5 : 2.5;
         p += Offset(wobble(by), wobble(by));
@@ -508,6 +597,9 @@ class PlantGeometry {
           p.dx.clamp(11.0, card.width - 11),
           p.dy.clamp(11.0, card.height - 11),
         );
+      } else if (vase != PlantVase.round && card.width > 200) {
+        // Out round a wider vase, but not off the card.
+        p = Offset(math.max(p.dx, 12), math.max(p.dy, 11));
       }
       points.add(_onTable(p, index));
     }

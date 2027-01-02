@@ -21,6 +21,7 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_models
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/activity/activity_feed.dart'
     show activityUnreadProvider;
+import 'package:doctor_management_app/features/mobile/card_stack.dart';
 import 'package:doctor_management_app/features/mobile/grow_card.dart';
 import 'package:doctor_management_app/features/mobile/home_desk_scene.dart';
 import 'package:doctor_management_app/features/mobile/home_quick_actions.dart';
@@ -157,9 +158,8 @@ ScheduleItem? _onTheWay(DashboardData data) =>
         .where((s) => s.travelStartedAt != null && s.homeVisit != null)
         .firstOrNull;
 
-/// The next booked arrival when no one is waiting: the dashboard's
 /// How long after their time a patient not checked in is still the one
-/// expected next. After that they are only in the Schedule, marked Late.
+/// expected next. After that they are at the back of the stack.
 const _kLateShown = Duration(minutes: 30);
 
 /// The visit expected next, with its row: the last one just gone past its
@@ -184,8 +184,28 @@ ScheduleItem? _nextBooked(DashboardData data) {
       .firstOrNull;
 }
 
-/// The hero: the next patient on the ink card with one big Start, or a
-/// quiet card when no one is waiting.
+/// Today's visits not checked in yet: [_nextBooked], then the others by
+/// time, those long overdue last.
+List<ScheduleItem> _toCome(DashboardData data) {
+  final next = _nextBooked(data);
+  final inLine = {for (final u in data.line) u.entryId};
+  final rest = [
+    for (final s in data.schedule ?? const <ScheduleItem>[])
+      if (s.status == ScheduleStatus.booked &&
+          s.visitId != null &&
+          s.id != next?.id &&
+          !inLine.contains(s.queueEntryId) &&
+          !s.members.any((m) => inLine.contains(m.queueEntryId)))
+        s,
+  ];
+  bool overdue(ScheduleItem s) =>
+      s.late && data.now.difference(s.time) > _kLateShown;
+  return [?next, ...rest.where((s) => !overdue(s)), ...rest.where(overdue)];
+}
+
+/// The hero: everyone still to be seen today as one stack. In front is the
+/// next patient on the ink card with one big Start, or a quiet card when no
+/// one is waiting; behind it who comes after, each with their own next step.
 class _NowCard extends ConsumerWidget {
   const _NowCard({required this.data});
 
@@ -225,18 +245,33 @@ class _NowCard extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     UpNextData up,
-    ScheduleItem? serving,
-  ) {
+    ScheduleItem? serving, {
+    String? card,
+  }) {
+    // Further down the line, they were chosen by name.
+    final outOfTurn = !up.isNextInCallOrder;
     void go(int tab) => _navigateDesktopTab(ref, tab);
     Future<bool> start() => serving != null
         ? _finishAndStart(context, ref, serving, up)
-        : DashboardActions.startConsultation(context, ref, up, navigate: go);
+        : DashboardActions.startConsultation(
+            context,
+            ref,
+            up,
+            navigate: go,
+            outOfTurn: outOfTurn,
+          );
     if (!canOpenConsult(ref, up.patient)) {
       start();
       return;
     }
     if (serving == null &&
-        !DashboardActions.mayStart(context, ref, up, navigate: go)) {
+        !DashboardActions.mayStart(
+          context,
+          ref,
+          up,
+          navigate: go,
+          outOfTurn: outOfTurn,
+        )) {
       return;
     }
     openConsult(
@@ -247,6 +282,7 @@ class _NowCard extends ConsumerWidget {
       reason: up.reason,
       token: up.tokenNumber,
       homeVisit: up.homeVisit,
+      card: card,
       start: start,
     );
   }
@@ -350,88 +386,157 @@ class _NowCard extends ConsumerWidget {
         ),
       );
     }
-    final up = data.upNext;
     final serving = _serving(data);
-    final withYou = _withYou(ref);
+    final toCome = _toCome(data);
+    final going = _onTheWay(data);
 
-    final booked = up == null ? _nextBooked(data) : null;
-    if (up == null && booked != null && serving == null) {
-      final card = _BookedCard(
-        key: ValueKey(booked.id),
-        item: booked,
-        now: data.now,
-      );
-      // A home visit's card is already one that grows.
-      return booked.homeVisit != null
-          ? card
-          : GrowCard(id: kUpNextCard, face: (_) => card);
+    // The first card that is not a home visit's (those grow by themselves)
+    // is the one the consultation goes back into.
+    var main = true;
+    String growId(String id) {
+      if (!main) return id;
+      main = false;
+      return kUpNextCard;
     }
-    if (up == null) {
-      final line = serving != null
-          ? booked != null
-                ? 'Next: ${booked.name} at ${DashFormat.time(booked.time)}'
-                : 'With ${serving.name} now'
-          : 'Nothing else booked today';
-      final card = MobileCard(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const _CardLabel('Up next'),
-            const SizedBox(height: CruSpace.s8),
-            MobileField(
-              child: Row(
-                children: [
-                  MobileIconTile(
-                    icon: serving != null ? CruIcons.user : CruIcons.clock,
-                  ),
-                  const SizedBox(width: CruSpace.s12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          serving != null ? 'No one waiting' : 'All done',
-                          style: MobileType.row.tint(c.label),
-                        ),
-                        Text(
-                          line,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: MobileType.subhead.tint(c.label2),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (serving != null) ...[
-              const SizedBox(height: CruSpace.s14),
-              for (final s in withYou) ...[
-                CruButton(
-                  kind: CruButtonKind.inset,
-                  large: true,
-                  expand: true,
-                  label: 'Back to ${s.firstName}',
-                  onPressed: () => _back(context, s),
-                ),
-                const SizedBox(height: CruSpace.s8),
-              ],
-              MobilePrimaryButton(
-                label: 'Finish ${serving.firstName}',
-                icon: CruIcons.check,
-                onPressed: () => _finishAndStart(context, ref, serving, null),
-              ),
-            ],
-          ],
+
+    final cards = <StackCard>[];
+    void addBooked(ScheduleItem s) {
+      final lead = cards.isEmpty;
+      final grow = s.homeVisit == null ? growId(s.id) : null;
+      final card = _BookedCard(item: s, now: data.now, lead: lead);
+      cards.add(
+        StackCard(
+          id: s.id,
+          slab: _VisitCard(
+            home: s.homeVisit != null,
+            child: const SizedBox(width: double.infinity),
+          ),
+          builder: (_) =>
+              grow == null ? card : GrowCard(id: grow, face: (_) => card),
         ),
       );
-      return GrowCard(id: kUpNextCard, face: (_) => card);
     }
 
-    // The ink card with white text.
-    final onInk = c.onInk();
+    // On the way to a home, that comes first, whoever waits at the clinic.
+    if (going != null) addBooked(going);
+    for (final (i, up) in data.line.indexed) {
+      final grow = up.homeVisit == null ? growId('q_${up.entryId}') : null;
+      cards.add(
+        StackCard(
+          id: 'q_${up.entryId}',
+          slab: _VisitCard(
+            home: up.isHomeVisit,
+            child: const SizedBox(width: double.infinity),
+          ),
+          builder: (context) => _lineCard(context, ref, up, i, grow),
+        ),
+      );
+    }
+    if (data.line.isEmpty && (serving != null || toCome.isEmpty)) {
+      final grow = growId('');
+      cards.add(
+        StackCard(
+          id: 'quiet',
+          slab: const SizedBox.shrink(),
+          builder: (context) => GrowCard(
+            id: grow,
+            face: (context) =>
+                _quietCard(context, ref, serving, toCome.firstOrNull),
+          ),
+        ),
+      );
+    }
+    for (final s in toCome) {
+      if (s.id != going?.id) addBooked(s);
+    }
+    return CardStack(cards: cards);
+  }
+
+  /// No one is waiting: who is with the doctor, or that the day is done.
+  Widget _quietCard(
+    BuildContext context,
+    WidgetRef ref,
+    ScheduleItem? serving,
+    ScheduleItem? booked,
+  ) {
+    final c = context.cru;
+    final withYou = _withYou(ref);
+    final line = serving != null
+        ? booked != null
+              ? 'Next: ${booked.name} at ${DashFormat.time(booked.time)}'
+              : 'With ${serving.name} now'
+        : 'Nothing else booked today';
+    return MobileCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _CardLabel('Up next'),
+          const SizedBox(height: CruSpace.s8),
+          MobileField(
+            child: Row(
+              children: [
+                MobileIconTile(
+                  icon: serving != null ? CruIcons.user : CruIcons.clock,
+                ),
+                const SizedBox(width: CruSpace.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        serving != null ? 'No one waiting' : 'All done',
+                        style: MobileType.row.tint(c.label),
+                      ),
+                      Text(
+                        line,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: MobileType.subhead.tint(c.label2),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (serving != null) ...[
+            const SizedBox(height: CruSpace.s14),
+            for (final s in withYou) ...[
+              CruButton(
+                kind: CruButtonKind.inset,
+                large: true,
+                expand: true,
+                label: 'Back to ${s.firstName}',
+                onPressed: () => _back(context, s),
+              ),
+              const SizedBox(height: CruSpace.s8),
+            ],
+            MobilePrimaryButton(
+              label: 'Finish ${serving.firstName}',
+              icon: CruIcons.check,
+              onPressed: () => _finishAndStart(context, ref, serving, null),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// [place]th in the line of those waiting, 0 being up next: the ink card
+  /// with white text. [grow] is the id it grows by, null for a home visit.
+  Widget _lineCard(
+    BuildContext context,
+    WidgetRef ref,
+    UpNextData up,
+    int place,
+    String? grow,
+  ) {
+    final onInk = context.cru.onInk();
+    final first = place == 0;
+    final serving = _serving(data);
+    // Once in the stack is enough.
+    final withYou = first ? _withYou(ref) : const <ScheduleItem>[];
     // A home visit: the green card with the address.
     final home = up.isHomeVisit;
     final tag = up.homeVisit?.id ?? up.entryId;
@@ -444,26 +549,27 @@ class _NowCard extends ConsumerWidget {
       child: _VisitCard(
         home: home,
         map: map,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: _InkSplit(
+          top: [
             Row(
               children: [
                 if (home) ...[
                   CruIcon(CruIcons.home, size: 15, color: soft),
                   const SizedBox(width: CruSpace.s6),
                 ],
-                Text(
-                  home
-                      ? 'Home visit'
-                      : serving != null
-                      ? 'Next, after ${serving.firstName}'
-                      : up.bookedFor != null
-                      ? 'Up next · Appointment'
-                      : 'Up next · Walk-in',
-                  style: MobileType.subhead.tint(soft),
+                Expanded(
+                  child: Text(
+                    home
+                        ? 'Home visit'
+                        : first && serving != null
+                        ? 'Next, after ${serving.firstName}'
+                        : '${first ? 'Up next' : '${_ordinal(place + 1)} in line'}'
+                              ' · ${up.bookedFor != null ? 'Appointment' : 'Walk-in'}',
+                    style: MobileType.subhead.tint(soft),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                const Spacer(),
                 if (up.tokenNumber != null)
                   MobileInkPill('Token ${up.tokenNumber}', color: onInk.label),
                 CruIconButton(
@@ -522,110 +628,113 @@ class _NowCard extends ConsumerWidget {
                     color: onInk.amberText,
                     icon: CruIcons.clock,
                   ),
-                  const SizedBox(height: CruSpace.s16),
-                  MorphTag(
-                    id: 'button:$tag',
-                    child: MobileInkButton(
-                      label: serving != null
-                          ? 'Finish & start ${_first(up.name)}'
-                          : home
-                          ? 'Start session'
-                          : 'Start consultation',
-                      icon: CruIcons.play,
-                      onPressed: () => _start(context, ref, up, serving),
-                    ),
-                  ),
-                  for (final s in withYou) ...[
-                    const SizedBox(height: CruSpace.s8),
-                    MorphTag(
-                      id: 'button:${s.homeVisit?.id ?? s.queueEntryId}',
-                      child: MobileInkButton(
-                        label: 'Back to ${s.firstName}',
-                        icon: CruIcons.user,
-                        quiet: true,
-                        onPressed: () => _back(context, s),
-                      ),
-                    ),
-                  ],
-                  // Someone was called but never started, so Start can't
-                  // work: the way out is right here.
-                  if (serving == null && up.servingName != null && !physio) ...[
-                    const SizedBox(height: CruSpace.s8),
-                    Text(
-                      'With ${up.servingName} now',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: MobileType.caption.tint(soft),
-                    ),
-                    const SizedBox(height: CruSpace.s8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _InkMini(
-                            label: 'Open',
-                            onTap: () =>
-                                _navigateDesktopTab(ref, DesktopTab.queue),
-                          ),
-                        ),
-                        const SizedBox(width: CruSpace.s8),
-                        Expanded(
-                          child: _InkMini(
-                            label: 'Finish',
-                            onTap: () => DashboardActions.finishServing(
-                              context,
-                              ref,
-                              up,
-                            ),
-                          ),
-                        ),
-                        if (up.servingCalledOnly) ...[
-                          const SizedBox(width: CruSpace.s8),
-                          Expanded(
-                            child: _InkMini(
-                              label: 'Not started',
-                              onTap: () => DashboardActions.releaseServing(
-                                context,
-                                ref,
-                                up,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
                 ],
               ),
             ),
           ],
+          bottom: [
+            MorphTag(
+              id: 'button:$tag',
+              child: MobileInkButton(
+                label: serving != null
+                    ? 'Finish & start ${_first(up.name)}'
+                    : home
+                    ? 'Start session'
+                    : 'Start consultation',
+                icon: CruIcons.play,
+                onPressed: () => _start(context, ref, up, serving, card: grow),
+              ),
+            ),
+            for (final s in withYou) ...[
+              const SizedBox(height: CruSpace.s8),
+              MorphTag(
+                id: 'button:${s.homeVisit?.id ?? s.queueEntryId}',
+                child: MobileInkButton(
+                  label: 'Back to ${s.firstName}',
+                  icon: CruIcons.user,
+                  quiet: true,
+                  onPressed: () => _back(context, s),
+                ),
+              ),
+            ],
+            // Someone was called but never started, so Start can't
+            // work: the way out is right here.
+            if (first &&
+                serving == null &&
+                up.servingName != null &&
+                !physio) ...[
+              const SizedBox(height: CruSpace.s8),
+              Text(
+                'With ${up.servingName} now',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: MobileType.caption.tint(soft),
+              ),
+              const SizedBox(height: CruSpace.s8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _InkMini(
+                      label: 'Open',
+                      onTap: () => _navigateDesktopTab(ref, DesktopTab.queue),
+                    ),
+                  ),
+                  const SizedBox(width: CruSpace.s8),
+                  Expanded(
+                    child: _InkMini(
+                      label: 'Finish',
+                      onTap: () =>
+                          DashboardActions.finishServing(context, ref, up),
+                    ),
+                  ),
+                  if (up.servingCalledOnly) ...[
+                    const SizedBox(width: CruSpace.s8),
+                    Expanded(
+                      child: _InkMini(
+                        label: 'Not started',
+                        onTap: () =>
+                            DashboardActions.releaseServing(context, ref, up),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ],
         ),
       ),
     );
-    // Others are waiting at the clinic while the doctor drives to a home.
-    final card = up.homeVisit == null
-        ? GrowCard(id: kUpNextCard, face: (context) => face(context, null))
+    return grow != null
+        ? GrowCard(id: grow, face: (context) => face(context, null))
         : HomeVisitCard(visit: up.homeVisit!, face: face);
-    final going = _onTheWay(data);
-    if (going == null || going.visitId == up.homeVisit?.id) return card;
-    return Column(
-      spacing: CruSpace.s12,
-      children: [
-        _BookedCard(key: ValueKey(going.id), item: going, now: data.now),
-        card,
-      ],
-    );
   }
+
+  static String _ordinal(int n) => switch (n % 100) {
+    11 || 12 || 13 => '${n}th',
+    _ =>
+      '$n${switch (n % 10) {
+        1 => 'st',
+        2 => 'nd',
+        3 => 'rd',
+        _ => 'th',
+      }}',
+  };
 
   static String _first(String name) => name.trim().split(RegExp(r'\s+')).first;
 }
 
-/// The next booked arrival on the ink card (green for a home visit), with
-/// Check in, once no one is waiting.
+/// A booked arrival on the ink card (green for a home visit), with Check in.
+/// [lead]: it is the front of the stack, so the one up next.
 class _BookedCard extends ConsumerStatefulWidget {
-  const _BookedCard({super.key, required this.item, required this.now});
+  const _BookedCard({
+    required this.item,
+    required this.now,
+    required this.lead,
+  });
 
   final ScheduleItem item;
   final DateTime now;
+  final bool lead;
 
   @override
   ConsumerState<_BookedCard> createState() => _BookedCardState();
@@ -713,9 +822,8 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
       child: _VisitCard(
         home: home,
         map: map,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: _InkSplit(
+          top: [
             Row(
               children: [
                 if (home) ...[
@@ -730,9 +838,8 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
                     id: 'stage',
                     text: going
                         ? 'On the way · Home visit'
-                        : home
-                        ? 'Up next · Home visit'
-                        : 'Up next · Appointment',
+                        : '${widget.lead ? 'Up next · ' : ''}'
+                              '${home ? 'Home visit' : 'Appointment'}',
                     style: MobileType.subhead.tint(soft),
                   ),
                 ),
@@ -776,23 +883,23 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
                     color: late && !going ? onInk.amberText : onInk.label,
                     icon: CruIcons.clock,
                   ),
-                  // Every booking gets a token by itself, so having one says
-                  // nothing about being here: only checking in does.
-                  const SizedBox(height: CruSpace.s16),
-                  MorphTag(
-                    id: 'button:${item.homeVisit?.id}',
-                    child: MobileInkButton(
-                      label: going
-                          ? 'Open the map'
-                          : home
-                          ? 'Start visit'
-                          : 'Check in ${item.firstName}',
-                      icon: home ? CruIcons.play : CruIcons.userCheck,
-                      onPressed: () =>
-                          home ? _startVisit() : _checkIn(context, ref),
-                    ),
-                  ),
                 ],
+              ),
+            ),
+          ],
+          bottom: [
+            // Every booking gets a token by itself, so having one says
+            // nothing about being here: only checking in does.
+            MorphTag(
+              id: 'button:${item.homeVisit?.id}',
+              child: MobileInkButton(
+                label: going
+                    ? 'Open the map'
+                    : home
+                    ? 'Start visit'
+                    : 'Check in ${item.firstName}',
+                icon: home ? CruIcons.play : CruIcons.userCheck,
+                onPressed: () => home ? _startVisit() : _checkIn(context, ref),
               ),
             ),
           ],
@@ -800,6 +907,30 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
       ),
     );
   }
+}
+
+/// An ink card's details above and its buttons below, apart when the card is
+/// taller than both.
+class _InkSplit extends StatelessWidget {
+  const _InkSplit({required this.top, required this.bottom});
+
+  final List<Widget> top, bottom;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: top),
+      Padding(
+        padding: const EdgeInsets.only(top: CruSpace.s16, right: CruSpace.s10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: bottom,
+        ),
+      ),
+    ],
+  );
 }
 
 /// The Up next card's ink. A home visit's is green, with the [map] of where

@@ -26,7 +26,7 @@ DashboardData buildDashboard({
 
   List<ScheduleItem>? schedule;
   GlanceData? glance;
-  UpNextData? upNext;
+  List<UpNextData> line = const [];
   DateTime? nextBooking;
   ScheduleItem? serving;
 
@@ -40,7 +40,7 @@ DashboardData buildDashboard({
       patientsById: byId,
     );
     schedule = result.items;
-    upNext = result.upNext;
+    line = result.line;
     nextBooking = result.nextBooking;
     serving = result.serving;
 
@@ -99,7 +99,8 @@ DashboardData buildDashboard({
     now: now,
     glance: glance,
     collected: collected,
-    upNext: upNext,
+    upNext: line.firstOrNull,
+    line: line,
     nextBooking: nextBooking,
     serving: serving,
     schedule: schedule,
@@ -109,9 +110,9 @@ DashboardData buildDashboard({
 }
 
 class _ScheduleResult {
-  _ScheduleResult(this.items, this.upNext, this.nextBooking, this.serving);
+  _ScheduleResult(this.items, this.line, this.nextBooking, this.serving);
   final List<ScheduleItem> items;
-  final UpNextData? upNext;
+  final List<UpNextData> line;
   final DateTime? nextBooking;
   final ScheduleItem? serving;
 }
@@ -288,30 +289,34 @@ _ScheduleResult _buildSchedule({
     });
   final serving = servers.firstOrNull;
 
-  UpNextData? upNext;
-  if (waiting.isNotEmpty) {
-    final e = waiting.first;
+  final line = <UpNextData>[];
+  final groups = <String>{};
+  for (final e in waiting) {
+    final group = e.groupId;
+    if (group != null && group.isNotEmpty && !groups.add(group)) continue;
     final patient = e.patientId == null ? null : patientsById[e.patientId];
     final visit = e.linkedVisitId == null ? null : visitsById[e.linkedVisitId];
     final name = tokenName(e);
-    upNext = UpNextData(
-      entryId: e.id,
-      name: name,
-      tokenNumber: e.tokenNumber > 0 ? e.tokenNumber : null,
-      waitMinutes: _minutesBetween(e.checkedInAt, now),
-      details: _details(patient, now),
-      reason: _clean(e.reason) ?? _clean(visit?.treatmentType),
-      patient: patient,
-      isNextInCallOrder: waiting.first.id == e.id,
-      servingName: serving == null ? null : tokenName(serving),
-      servingEntryId: serving?.id,
-      servingCalledOnly: serving?.status == QueueStatus.called,
-      isHomeVisit: visit?.visitType == VisitType.home,
-      homeAddress: visit?.visitType == VisitType.home
-          ? _clean(visit!.address)
-          : null,
-      homeVisit: visit?.visitType == VisitType.home ? visit : null,
-      bookedFor: visit?.scheduledStart,
+    line.add(
+      UpNextData(
+        entryId: e.id,
+        name: name,
+        tokenNumber: e.tokenNumber > 0 ? e.tokenNumber : null,
+        waitMinutes: _minutesBetween(e.checkedInAt, now),
+        details: _details(patient, now),
+        reason: _clean(e.reason) ?? _clean(visit?.treatmentType),
+        patient: patient,
+        isNextInCallOrder: waiting.first.id == e.id,
+        servingName: serving == null ? null : tokenName(serving),
+        servingEntryId: serving?.id,
+        servingCalledOnly: serving?.status == QueueStatus.called,
+        isHomeVisit: visit?.visitType == VisitType.home,
+        homeAddress: visit?.visitType == VisitType.home
+            ? _clean(visit!.address)
+            : null,
+        homeVisit: visit?.visitType == VisitType.home ? visit : null,
+        bookedFor: visit?.scheduledStart,
+      ),
     );
   }
 
@@ -323,7 +328,7 @@ _ScheduleResult _buildSchedule({
   final servingItem = serving == null
       ? null
       : items.where((i) => i.queueEntryId == serving.id).firstOrNull;
-  return _ScheduleResult(items, upNext, nextBooking, servingItem);
+  return _ScheduleResult(items, line, nextBooking, servingItem);
 }
 
 Iterable<AttentionItem> _buildAttention(

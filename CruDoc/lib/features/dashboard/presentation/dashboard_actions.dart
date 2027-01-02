@@ -243,8 +243,17 @@ abstract final class DashboardActions {
     WidgetRef ref,
     UpNextData upNext, {
     required ValueChanged<int> navigate,
+    bool outOfTurn = false,
   }) async {
-    if (!mayStart(context, ref, upNext, navigate: navigate)) return false;
+    if (!mayStart(
+      context,
+      ref,
+      upNext,
+      navigate: navigate,
+      outOfTurn: outOfTurn,
+    )) {
+      return false;
+    }
     final messenger = ScaffoldMessenger.maybeOf(context);
     void say(String m) => messenger?.showIsland(
       SnackBar(content: Text(m), behavior: SnackBarBehavior.floating),
@@ -278,17 +287,19 @@ abstract final class DashboardActions {
     return false;
   }
 
-  /// Whether [upNext] can be called in now; says why when not.
+  /// Whether [upNext] can be called in now; says why when not. [outOfTurn]:
+  /// chosen by name from further down the line, so the order doesn't matter.
   static bool mayStart(
     BuildContext context,
     WidgetRef ref,
     UpNextData upNext, {
     required ValueChanged<int> navigate,
+    bool outOfTurn = false,
   }) {
     final String why;
     if (upNext.servingName != null && !ref.read(isPhysiotherapyProvider)) {
       why = 'Finish the consultation with ${upNext.servingName} first.';
-    } else if (!upNext.isNextInCallOrder) {
+    } else if (!outOfTurn && !upNext.isNextInCallOrder) {
       why =
           'Another token is ahead in the queue order. Call ${upNext.name} '
           'from the Queue screen.';

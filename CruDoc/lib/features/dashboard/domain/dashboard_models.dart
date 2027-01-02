@@ -224,6 +224,7 @@ class DashboardData {
     this.glance,
     this.collected,
     this.upNext,
+    this.line = const [],
     this.nextBooking,
     this.serving,
     this.schedule,
@@ -235,6 +236,10 @@ class DashboardData {
   final GlanceData? glance;
   final CollectedToday? collected;
   final UpNextData? upNext;
+
+  /// Everyone waiting, in call order: [upNext] and those after. Patients
+  /// seen together are one.
+  final List<UpNextData> line;
 
   /// The next booked visit that hasn't checked in (for "No one waiting").
   final DateTime? nextBooking;

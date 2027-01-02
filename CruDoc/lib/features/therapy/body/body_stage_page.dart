@@ -43,6 +43,11 @@ class BodyStagePage extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 BodyView(controller: controller),
+                Positioned(
+                  bottom: CruSpace.s12,
+                  right: CruSpace.s12,
+                  child: BodyFigureSwitch(controller: controller),
+                ),
                 if (onView != null)
                   Positioned(
                     top: CruSpace.s12,

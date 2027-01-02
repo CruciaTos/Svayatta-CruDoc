@@ -68,7 +68,8 @@ hook.paint=()=>{if(hook.mode==='exercise'&&P.e){for(const p of S.parts)ST[p.i*4+
 
 /* ---------- screens ---------- */
 /* the picture of an exercise or treatment (tool/body_art.mjs) */
-export const art=id=>`<img class="art" src="art/${id}.webp" alt="" loading="lazy" draggable="false">`;
+export const art=id=>`<img class="art" src="${hook.person?.(1)?'art_person':'art'}/${id}.webp" alt="" loading="lazy" draggable="false">`;
+/* the same pictures with the other figure */hook.pictures=()=>{const d=hook.person?.(1)?'art_person':'art';$$('img.art').forEach(i=>{const[o,f]=i.getAttribute('src').split('/');if(o!==d)i.src=d+'/'+f})};
 /* each part of the body, and each kind of treatment, has its own colour: on its pictures, behind the body and in the player */
 export const TONE={neck:'#8f86ee',shoulder:'#5b93f5',elbowWrist:'#38b6d8',upperBack:'#35bd98',lowBack:'#f0914a',hip:'#e8719f',knee:'#eab02f',ankleFoot:'#6dbb52',core:'#f27a5e',balance:'#7c97ba',breathing:'#4fb2ea',hand:'#e8839b',needle:'#4aa8a0',elec:'#7d84ee',wave:'#4a9df0',temp:'#f29a4b',load:'#57b894'};
 /* the filled part of a slider */

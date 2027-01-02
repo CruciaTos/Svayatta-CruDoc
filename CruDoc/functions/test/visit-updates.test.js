@@ -196,6 +196,64 @@ test('a moved visit gives the new time and the old one', async () => {
   assert.match(mails[1].body, /It was on .*22 Dec at 11:00 AM/i);
 });
 
+// An urgent patient pushes the day back; the app says so on the visit.
+const quiet = (given, start) => visit(start, {
+  givenStart: Timestamp.fromMillis(given),
+  quietStart: Timestamp.fromMillis(start),
+});
+
+for (const user of [{}, {visitUpdatesEnabled: false, remindersEnabled: true}]) {
+  test(`a quiet move is not messaged, nor is its undo ${JSON.stringify(user)}`, async () => {
+    reset(user);
+    if (user.remindersEnabled) {
+      db.seed('appointments/v1', visit(T1));
+      await sendDayBeforeReminders(new Date(nowMs)).catch(() => {});
+    } else {
+      await change(visit(T1));
+    }
+    const before = mails.length;
+    assert.strictEqual(await change(quiet(T1, T1 + 15 * MIN)), 'ignored');
+    assert.strictEqual(await change(quiet(T1, T1 + 30 * MIN)), 'ignored');
+    assert.strictEqual(await change(visit(T1)), 'ignored');
+    assert.strictEqual(mails.length, before);
+  });
+}
+
+test('an ordinary move after a quiet one gives the time they knew', async () => {
+  reset();
+  await change(visit(T1));
+  await change(quiet(T1, T1 + 15 * MIN));
+  // Left over from the quiet move, as an older app would.
+  assert.strictEqual(await change({
+    ...quiet(T1, T1 + 15 * MIN), scheduledStart: Timestamp.fromMillis(T2),
+  }), 'sent');
+  assert.match(mails[1].body, /now on .*22 Dec at 3:00 PM/i);
+  assert.match(mails[1].body, /It was on .*22 Dec at 11:00 AM/i);
+});
+
+test('told by the clinic itself: not messaged, and remembered', async () => {
+  reset();
+  await change(visit(T1));
+  const late = T1 + 30 * MIN;
+  await change(quiet(T1, late));
+  assert.strictEqual(await change(quiet(late, late)), 'ignored');
+  assert.strictEqual(mails.length, 1);
+  assert.strictEqual(state().startMs, late);
+  // Back to the first time: that is news again.
+  assert.strictEqual(await change(visit(T1)), 'sent');
+  assert.match(mails[1].body, /It was on .*22 Dec at 11:30 AM/i);
+});
+
+test('a move just before a quiet one is still told', async () => {
+  reset();
+  await change(visit(T1));
+  await write(visit(T2));
+  await write(quiet(T2, T2 + 15 * MIN));
+  await settle();
+  assert.strictEqual(mails.length, 2);
+  assert.match(mails[1].body, /now on .*22 Dec at 3:00 PM/i);
+});
+
 test('a cancelled visit says which one', async () => {
   reset();
   await change(visit(T1));

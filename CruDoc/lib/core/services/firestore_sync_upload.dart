@@ -450,6 +450,12 @@ extension _FirestoreSyncUpload on FirestoreSyncService {
           'therapistNotesAt': row['therapistNotesAt'] == null
               ? null
               : _timestampFromMillis(row['therapistNotesAt']),
+          'givenStart': row['givenStart'] == null
+              ? null
+              : _timestampFromMillis(row['givenStart']),
+          'quietStart': row['quietStart'] == null
+              ? null
+              : _timestampFromMillis(row['quietStart']),
           'reminderStatus': row['reminderStatus'] as String?,
           'calendarEventId': row['calendarEventId'] as String?,
           'attendingDoctorUid': row['attendingDoctorUid'] as String? ?? '',

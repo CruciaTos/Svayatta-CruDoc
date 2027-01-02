@@ -64,6 +64,8 @@ extension _LocalDatabaseTables on LocalDatabaseService {
         treatmentType TEXT,
         therapistNotes TEXT,
         therapistNotesAt INTEGER,
+        givenStart INTEGER,
+        quietStart INTEGER,
         reminderStatus TEXT,
         calendarEventId TEXT,
         attendingDoctorUid TEXT NOT NULL DEFAULT '',

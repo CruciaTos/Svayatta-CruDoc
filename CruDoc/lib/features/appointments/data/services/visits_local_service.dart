@@ -419,6 +419,12 @@ class VisitLocalService {
       'therapistNotesAt': visit.therapistNotesAt == null
           ? null
           : _dateTimeToMillis(visit.therapistNotesAt!),
+      'givenStart': visit.givenStart == null
+          ? null
+          : _dateTimeToMillis(visit.givenStart!),
+      'quietStart': visit.quietStart == null
+          ? null
+          : _dateTimeToMillis(visit.quietStart!),
       'reminderStatus': visit.reminderStatus,
       'calendarEventId': visit.calendarEventId,
       'attendingDoctorUid': visit.attendingDoctorUid,
@@ -444,6 +450,13 @@ class VisitLocalService {
           } else if (entry.value is int) {
             row[entry.key] = entry.value;
           }
+          break;
+        // Null clears them: the patient goes by the visit's own time again.
+        case 'givenStart':
+        case 'quietStart':
+          row[entry.key] = entry.value == null
+              ? null
+              : _dateTimeToMillis(entry.value as DateTime);
           break;
         case 'durationMinutes':
           row[entry.key] = (entry.value as num).toInt();
@@ -509,6 +522,12 @@ class VisitLocalService {
       therapistNotesAt: row['therapistNotesAt'] == null
           ? null
           : _millisToDateTime(row['therapistNotesAt']),
+      givenStart: row['givenStart'] == null
+          ? null
+          : _millisToDateTime(row['givenStart']),
+      quietStart: row['quietStart'] == null
+          ? null
+          : _millisToDateTime(row['quietStart']),
       reminderStatus: row['reminderStatus'] as String?,
       calendarEventId: row['calendarEventId'] as String?,
       attendingDoctorUid: row['attendingDoctorUid'] as String? ?? '',

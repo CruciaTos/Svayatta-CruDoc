@@ -113,7 +113,23 @@ function shapeOf(data: Doc, missing: string): VisitShape {
   if (data.isDeleted === true && status !== "cancelled") {
     return {startMs: null, status: GONE};
   }
-  return {startMs: msOf(data.scheduledStart), status};
+  return {startMs: patientStartMs(data), status};
+}
+
+/**
+ * An urgent patient pushed this visit back and the clinic chose not to have
+ * us message about it (`quietStart`). Any later move makes it stale.
+ */
+function movedQuietly(data: Doc): boolean {
+  const start = msOf(data?.scheduledStart);
+  return start !== null && msOf(data?.quietStart) === start &&
+    msOf(data?.givenStart) !== null;
+}
+
+/** The time the patient goes by, which a quiet move leaves as it was. */
+function patientStartMs(data: Doc): number | null {
+  return movedQuietly(data) ? msOf(data?.givenStart) :
+    msOf(data?.scheduledStart);
 }
 
 const same = (a: VisitShape, b: VisitShape) =>
@@ -353,6 +369,21 @@ export async function noticeVisitChange(
 
   const ref = db.collection("clinics").doc(clinic.id)
     .collection(VISIT_NOTICES).doc(visitId);
+
+  // The clinic told them the new time itself: only remember it.
+  if (movedQuietly(after) && is.status === "scheduled" &&
+      was.status === "scheduled") {
+    await db.runTransaction(async (tx) => {
+      const known = (await tx.get(ref)).data() as Told | undefined;
+      if (!known) return;
+      tx.set(ref, {
+        ...known, ...is, told: true, pending: false,
+        asOfMs: deps.asOfMs ?? now().getTime(),
+      });
+    });
+    return "ignored";
+  }
+
   const reminded = was.status === "scheduled" && was.startMs !== null &&
     await reminderWentOut(clinic.id, visitId, was.startMs);
 

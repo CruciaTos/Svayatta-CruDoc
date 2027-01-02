@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'package:doctor_management_app/core/clinic/clinic_access.dart';
 import 'package:doctor_management_app/core/clinic/clinic_doctors_provider.dart';
@@ -12,6 +14,9 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
+import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
+import 'package:doctor_management_app/features/advisor/domain/working_hours.dart';
+import 'package:doctor_management_app/features/advisor/presentation/urgent_admit.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
@@ -36,11 +41,21 @@ import '../../golden_fonts.dart';
 /// --dart-define=OUT=dir.
 const _out = String.fromEnvironment('OUT');
 
+class _Undo extends Fake implements RowUndo {
+  _Undo(this.onApply);
+  final VoidCallback onApply;
+  @override
+  Future<void> apply({VoidCallback? sync}) async => onApply();
+}
+
 class _Queue extends Fake implements QueueRepository {
+  final undone = <String>[];
   final checkedIn = <String>[];
   final urgent = <String>[];
   final admitted = <String>[];
   List<QueueEntry> line = [];
+  String? linked;
+  QueueEntry token(String id, QueueStatus s) => _token(id, s, linked: linked);
 
   @override
   Future<QueueEntry> makeUrgent({
@@ -48,7 +63,7 @@ class _Queue extends Fake implements QueueRepository {
     String? entryId,
   }) async {
     urgent.addAll([for (final v in visits) v.id, ?entryId]);
-    return _token('u', QueueStatus.waiting);
+    return token('u', QueueStatus.waiting);
   }
 
   @override
@@ -61,7 +76,7 @@ class _Queue extends Fake implements QueueRepository {
     bool announce = true,
   }) async {
     admitted.add(entryId!);
-    return _token(entryId, QueueStatus.inConsultation);
+    return token(entryId, QueueStatus.inConsultation);
   }
 
   @override
@@ -70,7 +85,7 @@ class _Queue extends Fake implements QueueRepository {
     Iterable<String> entryIds = const [],
     Iterable<String> visitIds = const [],
     bool deletes = false,
-  }) async => (await action(), null);
+  }) async => (await action(), _Undo(() => undone.add(visitIds.join())));
 
   @override
   Future<QueueEntry> checkIn({
@@ -97,11 +112,14 @@ class _Queue extends Fake implements QueueRepository {
   }
 }
 
-QueueEntry _token(String id, QueueStatus status) {
+QueueEntry _token(String id, QueueStatus status, {String? linked}) {
   final now = DateTime.now();
   return QueueEntry(
     id: id,
     tokenNumber: 1,
+    linkedVisitId: linked,
+    priority: linked == null ? QueuePriority.normal : QueuePriority.urgent,
+    consultationStartedAt: status == QueueStatus.inConsultation ? now : null,
     queueDate: queueDateKeyFor(now),
     status: status,
     checkedInAt: now,
@@ -136,16 +154,47 @@ class _Patients extends Fake implements PatientRepository {
   Future<Patient?> getPatient(String id) async => saved.single;
 }
 
-class _Visits extends Fake implements VisitRepository {}
+class _Visits extends Fake implements VisitRepository {
+  final quiet = <String>[];
+  final told = <String>[];
+  @override
+  Future<void> rescheduleVisit(
+    String visitId, {
+    required DateTime newStart,
+    int? newDurationMinutes,
+    bool acknowledgeOverlap = false,
+    bool quiet = false,
+  }) async {
+    if (quiet) this.quiet.add(visitId);
+  }
+
+  @override
+  Future<void> markPatientTold(String visitId) async => told.add(visitId);
+}
+
+class _Launcher extends Fake
+    with MockPlatformInterfaceMixin
+    implements UrlLauncherPlatform {
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    launched.add(url);
+    return true;
+  }
+}
+
+final launched = <String>[];
 
 void main() {
+  UrlLauncherPlatform.instance = _Launcher();
   late _Queue queue;
   late _Patients patients;
+  late _Visits visits;
   final edge = GlobalKey();
 
   setUp(() {
     queue = _Queue();
     patients = _Patients();
+    visits = _Visits();
     ClinicSession.instance.setAccessForTesting(ClinicAccess.owner('dr'));
     PlanModules.instance.modules.value = ['appointments', 'queue'];
   });
@@ -172,6 +221,7 @@ void main() {
     Size size = const Size(360, 780),
     bool evening = false,
     ApptItem? menu,
+    AdvisorSnapshot? day0,
   }) async {
     await loadGoldenFonts();
     t.view.devicePixelRatio = 2;
@@ -182,7 +232,7 @@ void main() {
         overrides: [
           queueRepositoryProvider.overrideWithValue(queue),
           patientRepositoryProvider.overrideWithValue(patients),
-          visitRepositoryProvider.overrideWithValue(_Visits()),
+          visitRepositoryProvider.overrideWithValue(visits),
           patientsStreamProvider.overrideWith(
             (_) => Stream.value(fixturePatients),
           ),
@@ -192,8 +242,9 @@ void main() {
             (_, _) => Stream.value(<Visit>[]),
           ),
           clinicDoctorsProvider.overrideWith((_) => Stream.value(const [])),
-          advisorSnapshotProvider.overrideWithValue(null),
+          advisorSnapshotProvider.overrideWithValue(day0),
           isQueueFeatureEnabledProvider.overrideWithValue(true),
+          clinicCanProvider.overrideWith((_, _) => true),
           todaysQueueProvider.overrideWith((_) => Stream.value(queue.line)),
           apptsNowProvider.overrideWithValue(DateTime.now()),
         ],
@@ -323,6 +374,91 @@ void main() {
       await t.pumpAndSettle();
     });
   }
+
+  // The urgent visit takes [minutes]; three others follow at once.
+  Future<void> urgentDay(WidgetTester t, int minutes) async {
+    launched.clear();
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day, now.hour, now.minute);
+    Visit at(String id, String patient, DateTime when, int length) => Visit(
+      id: id,
+      doctorId: 'dr',
+      patientId: patient,
+      scheduledStart: when,
+      durationMinutes: length,
+      address: '',
+      status: VisitStatus.scheduled,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final urgent = at('v', 'priya', start, minutes);
+    final others = [
+      for (final p in fixturePatients.where((p) => p.id != 'priya').take(3))
+        at('v-${p.id}', p.id, start.add(const Duration(minutes: 1)), 5),
+    ];
+    queue.linked = 'v';
+    await open(
+      t,
+      menu: ApptItem(
+        visit: urgent,
+        patient: null,
+        status: ApptStatus.booked,
+        name: 'Priya Nair',
+        firstName: 'Priya',
+        shortName: 'Priya N.',
+        isNewPatient: false,
+      ),
+      day0: AdvisorSnapshot(
+        now: now,
+        hours: const WorkingHours(clinic: {}, confirmed: false),
+        visits: [urgent, ...others],
+        patients: {
+          for (final p in fixturePatients)
+            p.id: AdvisorPatient(name: p.fullName),
+        },
+        queue: [queue.token('u', QueueStatus.inConsultation)],
+      ),
+    );
+    await t.tap(find.text('Urgent, see now'));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+  }
+
+  testWidgets('a short wait: moved quietly, one line, one Undo', (t) async {
+    await urgentDay(t, 5);
+    expect(visits.quiet, hasLength(3));
+    expect(find.byType(UrgentShiftPanel), findsNothing);
+    expect(
+      find.textContaining('3 moved back, up to'),
+      findsOneWidget,
+    );
+    await shot(t, 'shift_short');
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(queue.undone, [...visits.quiet.reversed, 'v']);
+  });
+
+  testWidgets('a long wait: everyone ticked, one left out', (t) async {
+    await urgentDay(t, 45);
+    expect(find.byType(UrgentShiftPanel), findsOneWidget);
+    expect(find.text('WhatsApp 3 patients'), findsOneWidget);
+    await shot(t, 'shift_long');
+    await t.tap(find.byType(Checkbox).at(1));
+    await t.pumpAndSettle();
+    await t.tap(find.text('WhatsApp 2 patients'));
+    await t.pumpAndSettle();
+    expect(launched.single, contains('wa.me'));
+    expect(visits.told, [visits.quiet[0]]);
+    await shot(t, 'shift_next');
+    await t.tap(find.textContaining('Next: '));
+    await t.pumpAndSettle();
+    expect(visits.told, [visits.quiet[0], visits.quiet[2]]);
+    expect(find.text('Done'), findsOneWidget);
+    // Only the one nobody messaged goes back.
+    await t.tap(find.text('Undo times'));
+    await t.pumpAndSettle();
+    expect(queue.undone, [visits.quiet[1]]);
+    expect(find.text('Time restored'), findsOneWidget);
+  });
 
   test('Check in leaves Home, except where nothing can be booked', () {
     List<String> ids(List<String> modules, {bool phone = true}) => [

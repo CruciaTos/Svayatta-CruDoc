@@ -71,6 +71,8 @@ const Map<String, String> _visitsColumns = {
   'treatmentType': 'treatmentType TEXT',
   'therapistNotes': 'therapistNotes TEXT',
   'therapistNotesAt': 'therapistNotesAt INTEGER',
+  'givenStart': 'givenStart INTEGER',
+  'quietStart': 'quietStart INTEGER',
   'reminderStatus': 'reminderStatus TEXT',
   'calendarEventId': 'calendarEventId TEXT',
   'createdAt': 'createdAt INTEGER NOT NULL DEFAULT 0',

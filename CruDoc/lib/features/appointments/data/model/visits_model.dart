@@ -189,6 +189,13 @@ class Visit {
 
   /// When [therapistNotes] last changed; not the visit's own date.
   final DateTime? therapistNotesAt;
+
+  /// An urgent patient pushed this visit to [quietStart] without the patient
+  /// being told; they still go by [givenStart]. Both count only while the
+  /// visit is at [quietStart]: see [patientStart]. The server reads them too
+  /// (functions/src/reminders/visit_updates.ts).
+  final DateTime? givenStart;
+  final DateTime? quietStart;
   final String? reminderStatus;
   final String? calendarEventId;
   final String attendingDoctorUid;
@@ -220,6 +227,8 @@ class Visit {
     this.treatmentType,
     this.therapistNotes,
     this.therapistNotesAt,
+    this.givenStart,
+    this.quietStart,
     this.reminderStatus,
     this.calendarEventId,
     this.attendingDoctorUid = '',
@@ -230,6 +239,15 @@ class Visit {
   /// [scheduledStart] + [durationMinutes].
   DateTime get scheduledEnd =>
       scheduledStart.add(Duration(minutes: durationMinutes));
+
+  /// The start the patient was given, which an unannounced move leaves as it
+  /// was.
+  DateTime get patientStart =>
+      givenStart != null &&
+          quietStart?.millisecondsSinceEpoch ==
+              scheduledStart.millisecondsSinceEpoch
+      ? givenStart!
+      : scheduledStart;
 
   /// Google Static Maps image URL for this visit's stored coordinates, or
   /// null if it hasn't been geocoded yet.
@@ -275,6 +293,12 @@ class Visit {
       therapistNotesAt: map['therapistNotesAt'] == null
           ? null
           : _timestampToDate(map['therapistNotesAt']),
+      givenStart: map['givenStart'] == null
+          ? null
+          : _timestampToDate(map['givenStart']),
+      quietStart: map['quietStart'] == null
+          ? null
+          : _timestampToDate(map['quietStart']),
       reminderStatus: map['reminderStatus'] as String?,
       calendarEventId: map['calendarEventId'] as String?,
       attendingDoctorUid: map['attendingDoctorUid'] as String? ?? '',
@@ -309,6 +333,8 @@ class Visit {
       'therapistNotesAt': therapistNotesAt == null
           ? null
           : Timestamp.fromDate(therapistNotesAt!),
+      'givenStart': givenStart == null ? null : Timestamp.fromDate(givenStart!),
+      'quietStart': quietStart == null ? null : Timestamp.fromDate(quietStart!),
       'reminderStatus': reminderStatus,
       'calendarEventId': calendarEventId,
       'attendingDoctorUid': attendingDoctorUid,
@@ -340,6 +366,8 @@ class Visit {
     String? treatmentType,
     String? therapistNotes,
     DateTime? therapistNotesAt,
+    DateTime? givenStart,
+    DateTime? quietStart,
     String? reminderStatus,
     String? calendarEventId,
     String? attendingDoctorUid,
@@ -368,6 +396,8 @@ class Visit {
       treatmentType: treatmentType ?? this.treatmentType,
       therapistNotes: therapistNotes ?? this.therapistNotes,
       therapistNotesAt: therapistNotesAt ?? this.therapistNotesAt,
+      givenStart: givenStart ?? this.givenStart,
+      quietStart: quietStart ?? this.quietStart,
       reminderStatus: reminderStatus ?? this.reminderStatus,
       calendarEventId: calendarEventId ?? this.calendarEventId,
       attendingDoctorUid: attendingDoctorUid ?? this.attendingDoctorUid,

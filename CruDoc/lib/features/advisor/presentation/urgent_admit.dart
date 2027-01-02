@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +8,10 @@ import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
 import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
+import 'package:doctor_management_app/core/services/row_undo.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
+import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
+import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_engine.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
@@ -23,7 +27,8 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 /// Urgent means "next in line". A just checked-in urgent [entry] is admitted
 /// only when the doctor has nobody inside; someone inside is never taken
 /// over. Booked patients not yet here slide back by the urgent patient's
-/// time, and a sheet offers to tell people. No message goes without a tap.
+/// time. Nobody is messaged about it by itself; a wait over
+/// [kQuietDelayMinutes] brings up a sheet to choose who to tell.
 Future<void> admitUrgent(BuildContext root, QueueEntry entry) async {
   final container = ProviderScope.containerOf(root, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(root);
@@ -38,7 +43,15 @@ Future<void> admitUrgent(BuildContext root, QueueEntry entry) async {
     say('Token #${entry.tokenNumber} issued, but not admitted. $why');
   }
   if (!root.mounted) return;
-  await _slideOthers(root, container, entry, admitted: admitted, say: say);
+  await _slideOthers(
+    root,
+    container,
+    entry,
+    admitted: admitted,
+    done: admitted
+        ? 'Urgent patient admitted.'
+        : 'Urgent patient is next.',
+  );
 }
 
 /// Urgent for someone booked or already in line: the [visits] of one
@@ -58,8 +71,9 @@ Future<void> urgentNow(
   final repo = container.read(queueRepositoryProvider);
   final QueueEntry entry;
   final bool admitted;
+  final RowUndo? undo;
   try {
-    final (done, undo) = await repo.undoable(
+    final ((QueueEntry, bool) done, RowUndo? undone) = await repo.undoable(
       () async {
         final token = await repo.makeUrgent(visits: visits, entryId: entryId);
         var inside = false;
@@ -75,6 +89,7 @@ Future<void> urgentNow(
       visitIds: [for (final v in visits) v.id],
     );
     (entry, admitted) = done;
+    undo = undone;
     AppNotices.undo(
       admitted ? 'Started with $name.' : '$name is next in line.',
       undo?.apply,
@@ -95,8 +110,9 @@ Future<void> urgentNow(
     container,
     entry,
     admitted: admitted,
-    say: say,
-    // The Undo is on show: nothing to add when nobody is affected.
+    done: admitted ? 'Started with $name.' : '$name is next in line.',
+    booked: visits.isNotEmpty,
+    first: undo,
     quiet: true,
   );
 }
@@ -117,44 +133,57 @@ Future<bool> _admitIfFree(ProviderContainer container, QueueEntry entry) async {
   return true;
 }
 
-/// Booked patients not here yet slide back by the urgent patient's time, and
-/// a sheet offers to tell people.
+/// One visit moved for an urgent patient, and how to take that back.
+typedef UrgentMove = ({AdviceRow row, RowUndo? undo});
+
+/// Booked patients not here yet slide back by the urgent patient's time. A
+/// short wait is only mentioned, with Undo; a longer one brings up a sheet
+/// to choose who to tell. [done] says what happened to the urgent patient
+/// and [first] takes that back, so one Undo covers both.
 Future<void> _slideOthers(
   BuildContext root,
   ProviderContainer container,
   QueueEntry entry, {
   required bool admitted,
-  required void Function(String text) say,
+  required String done,
+  bool booked = false,
+  RowUndo? first,
   bool quiet = false,
 }) async {
+  final messenger = ScaffoldMessenger.maybeOf(root);
+  void say(String text) => messenger?.showIsland(SnackBar(content: Text(text)));
   final doctor = advisorDoctorUid(entry.attendingDoctorUid);
-  final title = admitted ? 'Urgent patient admitted' : 'Urgent patient is next';
 
-  final snapshot = await _snapshotWith(container, entry.id, admitted);
+  final snapshot = await _snapshotWith(
+    container,
+    entry,
+    admitted: admitted,
+    booked: booked,
+  );
   if (snapshot == null) {
-    say('$title. Appointment times were not changed.');
+    say('$done Appointment times were not changed.');
     return;
   }
   final shift = urgentShift(snapshot, doctorUid: doctor, entryId: entry.id);
   final canMove = container.read(clinicCanProvider(ClinicPermission.schedule));
 
-  // Kept before applying, for Undo.
-  final oldStarts = {for (final v in snapshot.visits) v.id: v.scheduledStart};
-  final moved = <({AdviceRow row, DateTime from})>[];
+  final moved = <UrgentMove>[];
   var failed = 0;
   if (canMove) {
     final visits = container.read(visitRepositoryProvider);
+    final queue = container.read(queueRepositoryProvider);
     for (final row in shift.moves) {
-      final from = oldStarts[row.visitId];
-      final to = row.moveTo;
-      if (from == null || to == null) continue;
       try {
-        await visits.rescheduleVisit(
-          row.visitId!,
-          newStart: to,
-          acknowledgeOverlap: true,
+        final (_, undo) = await queue.undoable(
+          () => visits.rescheduleVisit(
+            row.visitId!,
+            newStart: row.moveTo!,
+            acknowledgeOverlap: true,
+            quiet: true,
+          ),
+          visitIds: [row.visitId!],
         );
-        moved.add((row: row, from: from));
+        moved.add((row: row, undo: undo));
       } catch (e) {
         debugPrint('urgent shift failed: $e');
         failed++;
@@ -167,38 +196,83 @@ Future<void> _slideOthers(
       : !canMove && shift.moves.isNotEmpty
       ? 'You can\'t change appointment times.'
       : null;
-  if ((moved.isEmpty && shift.waiting.isEmpty) || !root.mounted) {
-    if (!quiet || note != null) {
-      say('$title. ${note ?? 'No one else is affected.'}');
-    }
+  bool long(AdviceRow r) => (r.minutes ?? kQuietDelayMinutes + 1) >
+      kQuietDelayMinutes;
+  final waiting = shift.waiting.where(long).toList();
+  if (root.mounted && (waiting.isNotEmpty || moved.any((m) => long(m.row)))) {
+    await showAdvisorPanel(
+      root,
+      UrgentShiftPanel(
+        title: done.substring(0, done.length - 1),
+        moved: [
+          for (final m in moved)
+            if (long(m.row)) m,
+        ],
+        short: [
+          for (final m in moved)
+            if (!long(m.row)) m,
+        ],
+        waiting: waiting,
+        note: note,
+      ),
+    );
     return;
   }
-  await showAdvisorPanel(
-    root,
-    UrgentShiftPanel(
-      title: title,
-      moved: moved,
-      waiting: shift.waiting,
-      note: note,
-    ),
-  );
+  if (moved.isNotEmpty) {
+    final most = moved.map((m) => m.row.minutes!).reduce(math.max);
+    final n = moved.length;
+    AppNotices.undo(
+      '$done $n moved back, up to $most min.${note == null ? '' : ' $note'}',
+      moved.any((m) => m.undo == null)
+          ? null
+          : () async {
+              // One changed since stays as it is; the rest still go back.
+              Object? failure;
+              for (final u in [
+                for (final m in moved.reversed) m.undo!,
+                ?first,
+              ]) {
+                try {
+                  await u.apply();
+                } catch (e) {
+                  failure = e;
+                }
+              }
+              if (failure != null) throw failure;
+            },
+      messenger: messenger,
+    );
+    return;
+  }
+  if (!quiet || note != null) {
+    say('$done ${note ?? 'No one else is affected.'}');
+  }
 }
 
-/// The snapshot once the queue stream shows the urgent token (admitted, if
-/// it was). Null when it does not arrive in time.
+/// The snapshot once its streams show the urgent token (admitted, if it was)
+/// and, when [booked], their visit moved to now. Null when that does not
+/// arrive in time.
 Future<AdvisorSnapshot?> _snapshotWith(
   ProviderContainer container,
-  String entryId,
-  bool admitted,
-) async {
+  QueueEntry entry, {
+  required bool admitted,
+  required bool booked,
+}) async {
   final found = Completer<AdvisorSnapshot?>();
   final sub = container.listen(advisorSnapshotProvider, (_, next) {
-    final there = next?.queue.any(
+    if (next == null || found.isCompleted) return;
+    final there = next.queue.any(
       (q) =>
-          q.id == entryId &&
+          q.id == entry.id &&
           (!admitted || q.status == QueueStatus.inConsultation),
     );
-    if (there == true && !found.isCompleted) found.complete(next);
+    final now = DateTime.now();
+    final moved =
+        !booked ||
+        next.visits.any(
+          (v) => v.id == entry.linkedVisitId && !v.scheduledStart.isAfter(now),
+        );
+    if (there && moved) found.complete(next);
   }, fireImmediately: true);
   final timeout = Timer(const Duration(seconds: 5), () {
     if (!found.isCompleted) found.complete(null);
@@ -211,20 +285,26 @@ Future<AdvisorSnapshot?> _snapshotWith(
   }
 }
 
-/// Who was shifted and who is waiting, after an urgent patient.
+/// Who will be seen much later than they were told, after an urgent patient.
+/// Everyone is ticked; WhatsApp opens for each in turn with the message
+/// written, and the doctor presses send there.
 class UrgentShiftPanel extends ConsumerStatefulWidget {
   const UrgentShiftPanel({
     super.key,
     required this.title,
     required this.moved,
     required this.waiting,
+    this.short = const [],
     this.note,
   });
 
   final String title;
 
-  /// Already applied; [from] is where each visit was.
-  final List<({AdviceRow row, DateTime from})> moved;
+  /// Already applied.
+  final List<UrgentMove> moved;
+
+  /// Also moved, too little to be worth a message.
+  final List<UrgentMove> short;
   final List<AdviceRow> waiting;
   final String? note;
 
@@ -233,56 +313,126 @@ class UrgentShiftPanel extends ConsumerStatefulWidget {
 }
 
 class _UrgentShiftPanelState extends ConsumerState<UrgentShiftPanel> {
-  /// Visits still at their new time.
-  late final Set<String> _shifted = {
-    for (final m in widget.moved) m.row.visitId!,
+  late final List<AdviceRow> _rows = [
+    for (final m in widget.moved) m.row,
+    ...widget.waiting,
+  ];
+
+  /// By visit: who to message, and whose WhatsApp has been opened.
+  late final Set<String> _ticked = {for (final r in _rows) r.visitId!};
+  final Set<String> _opened = {};
+
+  /// Moves still in place that can be taken back.
+  late final Set<String> _undoable = {
+    for (final m in [...widget.moved, ...widget.short])
+      if (m.undo != null) m.row.visitId!,
   };
+  final Set<String> _undone = {};
   bool _busy = false;
   String? _error;
+
+  Patient? _patient(AdviceRow row) {
+    for (final p in ref.read(patientsStreamProvider).value ?? const []) {
+      if (p.id == row.patientId) return p;
+    }
+    return null;
+  }
+
+  bool _hasPhone(AdviceRow row) =>
+      WhatsAppTemplateService.buildDirectWhatsAppUrl(
+        rawPhone: _patient(row)?.phone ?? '',
+        message: '',
+      ) !=
+      null;
+
+  bool _canTell(AdviceRow row) =>
+      !_undone.contains(row.visitId) && _hasPhone(row);
+
+  /// Ticked and not opened yet, in the order shown.
+  List<AdviceRow> get _toTell => [
+    for (final r in _rows)
+      if (_ticked.contains(r.visitId) &&
+          !_opened.contains(r.visitId) &&
+          _canTell(r))
+        r,
+  ];
+
+  /// Someone already messaged keeps the time they were told.
+  Set<String> get _canUndo => _undoable.difference(_opened);
 
   Future<void> _undo() async {
     setState(() {
       _busy = true;
       _error = null;
     });
-    final visits = ref.read(visitRepositoryProvider);
-    for (final m in widget.moved) {
+    final ids = _canUndo;
+    for (final m in [...widget.short, ...widget.moved].reversed) {
       final id = m.row.visitId!;
-      if (!_shifted.contains(id)) continue;
+      if (!ids.contains(id)) continue;
       try {
-        await visits.rescheduleVisit(
-          id,
-          newStart: m.from,
-          acknowledgeOverlap: true,
-        );
-        _shifted.remove(id);
+        await m.undo!.apply();
+        _undoable.remove(id);
+        _undone.add(id);
       } catch (e) {
         debugPrint('urgent undo failed: $e');
-        _error = "Couldn't undo every time. Try again.";
+        _error = "Couldn't undo every time. Change the rest in Schedule.";
       }
       if (!mounted) return;
     }
     setState(() => _busy = false);
   }
 
-  Future<void> _send(AdviceRow row) async {
-    for (final p in ref.read(patientsStreamProvider).value ?? const []) {
-      if (p.id == row.patientId) {
-        await PatientActions.whatsApp(context, p, message: row.message);
-        return;
+  Future<void> _tellNext() async {
+    final row = _toTell.first;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final opened = await PatientActions.whatsApp(
+      context,
+      _patient(row)!,
+      message: row.message,
+    );
+    if (opened && row.moveTo != null) {
+      try {
+        await ref.read(visitRepositoryProvider).markPatientTold(row.visitId!);
+      } catch (e) {
+        debugPrint('mark told failed: $e');
       }
     }
-    setState(() => _error = "Couldn't find this patient.");
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (opened) {
+        _opened.add(row.visitId!);
+      } else {
+        _error = "Couldn't open WhatsApp.";
+      }
+    });
   }
+
+  String _line(AdviceRow row) => _undone.contains(row.visitId)
+      ? 'Time restored'
+      : _opened.contains(row.visitId)
+      ? '${row.subtitle} · WhatsApp opened'
+      : !_hasPhone(row)
+      ? '${row.subtitle} · No WhatsApp number'
+      : row.subtitle;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cru;
     // Keeps the lookup for sending alive while open.
-    ref.listen(patientsStreamProvider, (_, _) {});
-    final rows = [
-      for (final m in widget.moved) (row: m.row, moved: true),
-      for (final row in widget.waiting) (row: row, moved: false),
+    ref.watch(patientsStreamProvider);
+    final left = _toTell;
+    final short = widget.short
+        .where((m) => !_undone.contains(m.row.visitId))
+        .length;
+    final notes = [
+      if (short > 0)
+        '$short more moved by $kQuietDelayMinutes min or less, '
+            'no message needed.',
+      ?widget.note,
     ];
     return Padding(
       padding: const EdgeInsets.all(CruSpace.s20),
@@ -291,68 +441,114 @@ class _UrgentShiftPanelState extends ConsumerState<UrgentShiftPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(widget.title, style: CruType.title2.tint(c.label)),
+          const SizedBox(height: CruSpace.s4),
+          Text(
+            'Over $kQuietDelayMinutes min late. Who should know?',
+            style: CruType.subhead.tabular.tint(c.label2),
+          ),
           const SizedBox(height: CruSpace.s8),
           Flexible(
             child: ListView.separated(
               shrinkWrap: true,
-              itemCount: rows.length,
+              itemCount: _rows.length,
               separatorBuilder: (_, _) => const CruSeparator(),
               itemBuilder: (context, i) {
-                final (:row, :moved) = rows[i];
-                final undone = moved && !_shifted.contains(row.visitId);
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: CruSpace.s8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              row.title,
-                              style: CruType.callout.tint(c.label),
-                            ),
-                            const SizedBox(height: CruSpace.s2),
-                            Text(
-                              undone ? 'Time restored' : row.subtitle,
-                              style: CruType.caption.tabular.tint(c.label2),
-                            ),
-                          ],
-                        ),
+                final row = _rows[i];
+                final id = row.visitId!;
+                final can = _canTell(row) && !_opened.contains(id);
+                void toggle() => setState(
+                  () => _ticked.contains(id)
+                      ? _ticked.remove(id)
+                      : _ticked.add(id),
+                );
+                return MergeSemantics(
+                  child: InkWell(
+                    onTap: can && !_busy ? toggle : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: CruSpace.s8,
                       ),
-                      // The message would be wrong once undone.
-                      if (!undone) ...[
-                        const SizedBox(width: CruSpace.s12),
-                        CruCapsuleButton(
-                          label: 'Send WhatsApp',
-                          onPressed: () => _send(row),
-                        ),
-                      ],
-                    ],
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value:
+                                _opened.contains(id) ||
+                                (can && _ticked.contains(id)),
+                            activeColor: c.accent,
+                            onChanged: can && !_busy ? (_) => toggle() : null,
+                          ),
+                          const SizedBox(width: CruSpace.s4),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  row.title,
+                                  style: CruType.callout.tint(c.label),
+                                ),
+                                const SizedBox(height: CruSpace.s2),
+                                Text(
+                                  _line(row),
+                                  style: CruType.caption.tabular.tint(
+                                    c.label2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 );
               },
             ),
           ),
-          if (_error ?? widget.note case final String text) ...[
+          for (final text in notes) ...[
             const SizedBox(height: CruSpace.s8),
-            Text(text, style: CruType.subhead.tabular.tint(c.amberText)),
+            Text(text, style: CruType.subhead.tabular.tint(c.label2)),
+          ],
+          if (_error case final text?) ...[
+            const SizedBox(height: CruSpace.s8),
+            Text(text, style: CruType.subhead.tint(c.amberText)),
           ],
           const SizedBox(height: CruSpace.s16),
+          if (left.isNotEmpty) ...[
+            CruButton(
+              label: _opened.isEmpty
+                  ? 'WhatsApp ${left.length} '
+                        '${left.length == 1 ? 'patient' : 'patients'}'
+                  : 'Next: ${left.first.title}',
+              large: true,
+              expand: true,
+              onPressed: _busy ? null : _tellNext,
+            ),
+            const SizedBox(height: CruSpace.s8),
+          ],
           Row(
-            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              if (_shifted.isNotEmpty) ...[
-                CruButton(
-                  label: _busy ? 'Undoing…' : 'Undo times',
-                  kind: CruButtonKind.secondary,
-                  onPressed: _busy ? null : _undo,
+              if (_canUndo.isNotEmpty) ...[
+                Expanded(
+                  child: CruButton(
+                    label: 'Undo times',
+                    kind: CruButtonKind.inset,
+                    large: true,
+                    expand: true,
+                    onPressed: _busy ? null : _undo,
+                  ),
                 ),
-                const SizedBox(width: CruSpace.s10),
+                const SizedBox(width: CruSpace.s8),
               ],
-              CruButton(
-                label: 'Done',
-                onPressed: () => Navigator.of(context).pop(),
+              Expanded(
+                child: CruButton(
+                  label: left.isEmpty ? 'Done' : 'Close',
+                  kind: left.isEmpty
+                      ? CruButtonKind.primary
+                      : CruButtonKind.inset,
+                  large: true,
+                  expand: true,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
               ),
             ],
           ),

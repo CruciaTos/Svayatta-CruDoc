@@ -679,11 +679,15 @@ class VisitRepository {
   /// Moves an existing visit to a new start time and/or duration,
   /// re-running the same patient/overlap checks as [createVisit]
   /// (excluding the visit's own current slot from the conflict search).
+  ///
+  /// [quiet]: the server must not message the patient about it, and they
+  /// still go by the time they had ([Visit.patientStart]).
   Future<void> rescheduleVisit(
     String visitId, {
     required DateTime newStart,
     int? newDurationMinutes,
     bool acknowledgeOverlap = false,
+    bool quiet = false,
   }) async {
     final existing = await _localService.getVisit(visitId);
     if (existing == null) {
@@ -718,10 +722,20 @@ class VisitRepository {
     await updateVisit(visitId, {
       'scheduledStart': newStart,
       'durationMinutes': duration,
+      'givenStart': quiet ? existing.patientStart : null,
+      'quietStart': quiet ? newStart : null,
     });
     if (newStart != existing.scheduledStart) {
       await _followQueueReschedule(visitId, newStart);
     }
+  }
+
+  /// The clinic has told the patient the visit's present time itself, after
+  /// a quiet move.
+  Future<void> markPatientTold(String visitId) async {
+    final visit = await _localService.getVisit(visitId);
+    if (visit == null || visit.patientStart == visit.scheduledStart) return;
+    await updateVisit(visitId, {'givenStart': visit.scheduledStart});
   }
 
   /// Updates only the [VisitStatus] — the enum is the only way to move

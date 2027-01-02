@@ -127,5 +127,39 @@ void main() {
     expect(shift.waiting, isEmpty);
     expect(shift.moves.single.visitId, 'b');
     expect(shift.moves.single.moveTo, at(11, 15));
+    expect(shift.moves.single.minutes, 15);
   });
+
+  for (final status in [QueueStatus.waiting, QueueStatus.inConsultation]) {
+    test('an urgent booked patient slides the others: ${status.name}', () {
+      final shift = urgentShift(
+        AdvisorSnapshot(
+          now: at(11),
+          hours: hours(),
+          visits: [
+            visit('u', at(11)),
+            // Already pushed 15 minutes, without being told.
+            visit('b', at(11)).copyWith(
+              givenStart: at(10, 45),
+              quietStart: at(11),
+            ),
+          ],
+          queue: [
+            token(
+              'q',
+              status: status,
+              priority: QueuePriority.urgent,
+              visitId: 'u',
+            ),
+          ],
+        ),
+        doctorUid: '',
+        entryId: 'q',
+      );
+      expect(shift.moves.single.visitId, 'b');
+      expect(shift.moves.single.moveTo, at(11, 30));
+      // By the time they were given, not by the last move.
+      expect(shift.moves.single.minutes, 45);
+    });
+  }
 }

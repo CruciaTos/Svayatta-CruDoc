@@ -99,4 +99,34 @@ void main() {
       expect(await h.today(), isEmpty);
     }
   });
+
+  test('quiet moves add up, telling and Undo settle them', () async {
+    final start = tomorrowAt(10);
+    final later = start.add(const Duration(minutes: 15));
+    final last = start.add(const Duration(minutes: 30));
+    Future<void> quiet(DateTime to) => h.visits.rescheduleVisit(
+      'v',
+      newStart: to,
+      acknowledgeOverlap: true,
+      quiet: true,
+    );
+    await h.seedVisit('v', start);
+    await quiet(later);
+    expect((await h.visit('v')).scheduledStart, later);
+    expect((await h.visit('v')).patientStart, start);
+
+    final (_, undo) = await h.queue.undoable(() => quiet(last), visitIds: ['v']);
+    expect((await h.visit('v')).patientStart, start);
+    await undo!.apply();
+    expect((await h.visit('v')).scheduledStart, later);
+    expect((await h.visit('v')).patientStart, start);
+
+    await h.visits.markPatientTold('v');
+    expect((await h.visit('v')).patientStart, later);
+
+    // An ordinary move is one the patient hears about.
+    await h.visits.rescheduleVisit('v', newStart: last);
+    final v = await h.visit('v');
+    expect((v.patientStart, v.givenStart, v.quietStart), (last, null, null));
+  });
 }

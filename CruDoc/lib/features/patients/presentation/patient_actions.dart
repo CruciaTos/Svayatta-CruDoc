@@ -59,8 +59,8 @@ abstract final class PatientActions {
   }
 
   /// Opens a WhatsApp chat with the patient, optionally with [message]
-  /// already typed.
-  static Future<void> whatsApp(
+  /// already typed. Returns whether it opened.
+  static Future<bool> whatsApp(
     BuildContext context,
     Patient p, {
     String? message,
@@ -75,7 +75,7 @@ abstract final class PatientActions {
         messenger,
         "${p.fullName}'s phone number can't be used for WhatsApp.",
       );
-      return;
+      return false;
     }
     var ok = false;
     try {
@@ -84,6 +84,7 @@ abstract final class PatientActions {
       ok = false;
     }
     if (!ok) _say(messenger, "Couldn't open WhatsApp.");
+    return ok;
   }
 
   /// Books a visit for the patient.
@@ -258,7 +259,8 @@ abstract final class PatientActions {
     String? clinicName,
   }) async {
     if (kIsWeb || amount <= 0) {
-      return whatsApp(context, p, message: text);
+      await whatsApp(context, p, message: text);
+      return;
     }
     final messenger = ScaffoldMessenger.maybeOf(context);
     final container = ProviderScope.containerOf(context, listen: false);

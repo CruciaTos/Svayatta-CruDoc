@@ -532,7 +532,17 @@ class _Advisor {
               !arrived && !members.any((v) => v.visitType == VisitType.home),
           startedAt: startedAt,
           priority: urgentEntry != null,
-          tag: urgentEntry?.id,
+          // Admitted at once, they are still the one the day makes room for.
+          tag:
+              urgentEntry?.id ??
+              (isToday ? entries : const <QueueEntry>[])
+                  .where(
+                    (q) =>
+                        q.priority == QueuePriority.urgent &&
+                        q.status == QueueStatus.inConsultation,
+                  )
+                  .firstOrNull
+                  ?.id,
         ),
       );
     }
@@ -822,7 +832,12 @@ LeavePlan planLeave(
   return LeavePlan(moves: moves, unplaced: unplaced);
 }
 
-/// What an urgent patient does to the rest of today.
+/// A wait this long needs no message: people expect it.
+const int kQuietDelayMinutes = 20;
+
+/// What an urgent patient does to the rest of today. Each row's minutes are
+/// how late the patient will be seen by the time they were given; null when
+/// there is no room for them before closing.
 class UrgentShift {
   const UrgentShift({required this.moves, required this.waiting});
 
@@ -889,6 +904,7 @@ UrgentShift urgentShift(
             patientId: v.patientId,
             visitId: id,
             moveTo: to,
+            minutes: to.difference(v.patientStart).inMinutes,
             message:
                 'Hello $name, an emergency case has come in, so your '
                 'appointment is now at ${_timeFormat.format(to)} today.',
@@ -905,6 +921,7 @@ UrgentShift urgentShift(
             action: AdviceDo.message,
             patientId: v.patientId,
             visitId: id,
+            minutes: impossible ? null : delay.inMinutes,
             message:
                 'Hello $name, an emergency case is ahead of you. We expect '
                 'to see you around $expected.',

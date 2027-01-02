@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/errors/queue_exceptions.dart';
+import 'package:doctor_management_app/core/errors/visit_exceptions.dart';
 import 'package:doctor_management_app/core/utils/app_notice.dart';
 import 'package:doctor_management_app/features/advisor/data/advisor_providers.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_engine.dart';
 import 'package:doctor_management_app/features/advisor/domain/advisor_models.dart';
 import 'package:doctor_management_app/features/advisor/presentation/advice_sheet.dart';
+import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
@@ -27,27 +29,105 @@ Future<void> admitUrgent(BuildContext root, QueueEntry entry) async {
   final messenger = ScaffoldMessenger.maybeOf(root);
   void say(String text) => messenger?.showIsland(SnackBar(content: Text(text)));
 
-  final doctor = advisorDoctorUid(entry.attendingDoctorUid);
   var admitted = false;
   try {
-    final repo = container.read(queueRepositoryProvider);
-    final busy = (await repo.getTodaysQueue()).any(
-      (q) =>
-          q.id != entry.id &&
-          q.isActiveServing &&
-          advisorDoctorUid(q.attendingDoctorUid) == doctor,
-    );
-    if (!busy) {
-      // This doctor is free; another doctor's patient inside is no reason
-      // to hold them back.
-      await repo.callAndStart(entryId: entry.id, allowConcurrent: true);
-      admitted = true;
-    }
+    admitted = await _admitIfFree(container, entry);
   } catch (e) {
     debugPrint('urgent admit failed: $e');
     final why = e is QueueException ? e.message : 'Try calling them in again.';
     say('Token #${entry.tokenNumber} issued, but not admitted. $why');
   }
+  if (!root.mounted) return;
+  await _slideOthers(root, container, entry, admitted: admitted, say: say);
+}
+
+/// Urgent for someone booked or already in line: the [visits] of one
+/// appointment, or a walk-in's token ([entryId]). Their appointment moves to
+/// now, they are marked as here, and they are admitted if their doctor is
+/// free, else next in line. One Undo takes all of that back.
+Future<void> urgentNow(
+  BuildContext root, {
+  required String name,
+  List<Visit> visits = const [],
+  String? entryId,
+}) async {
+  final container = ProviderScope.containerOf(root, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(root);
+  void say(String text) => messenger?.showIsland(SnackBar(content: Text(text)));
+
+  final repo = container.read(queueRepositoryProvider);
+  final QueueEntry entry;
+  final bool admitted;
+  try {
+    final (done, undo) = await repo.undoable(
+      () async {
+        final token = await repo.makeUrgent(visits: visits, entryId: entryId);
+        var inside = false;
+        try {
+          inside = await _admitIfFree(container, token);
+        } catch (e) {
+          // Still urgent and next: they can be called in from the card.
+          debugPrint('urgent admit failed: $e');
+        }
+        return (token, inside);
+      },
+      entryIds: [?entryId],
+      visitIds: [for (final v in visits) v.id],
+    );
+    (entry, admitted) = done;
+    AppNotices.undo(
+      admitted ? 'Started with $name.' : '$name is next in line.',
+      undo?.apply,
+      messenger: messenger,
+    );
+  } catch (e, st) {
+    debugPrint('urgent failed: $e\n$st');
+    say(switch (e) {
+      QueueException(:final message) => message,
+      VisitException(:final message) => message,
+      _ => "Couldn't make $name urgent. Try again.",
+    });
+    return;
+  }
+  if (!root.mounted) return;
+  await _slideOthers(
+    root,
+    container,
+    entry,
+    admitted: admitted,
+    say: say,
+    // The Undo is on show: nothing to add when nobody is affected.
+    quiet: true,
+  );
+}
+
+/// Takes [entry] in when their doctor has nobody inside. Another doctor's
+/// patient inside is no reason to hold them back.
+Future<bool> _admitIfFree(ProviderContainer container, QueueEntry entry) async {
+  final repo = container.read(queueRepositoryProvider);
+  final doctor = advisorDoctorUid(entry.attendingDoctorUid);
+  final busy = (await repo.getTodaysQueue()).any(
+    (q) =>
+        q.id != entry.id &&
+        q.isActiveServing &&
+        advisorDoctorUid(q.attendingDoctorUid) == doctor,
+  );
+  if (busy) return false;
+  await repo.callAndStart(entryId: entry.id, allowConcurrent: true);
+  return true;
+}
+
+/// Booked patients not here yet slide back by the urgent patient's time, and
+/// a sheet offers to tell people.
+Future<void> _slideOthers(
+  BuildContext root,
+  ProviderContainer container,
+  QueueEntry entry, {
+  required bool admitted,
+  required void Function(String text) say,
+  bool quiet = false,
+}) async {
+  final doctor = advisorDoctorUid(entry.attendingDoctorUid);
   final title = admitted ? 'Urgent patient admitted' : 'Urgent patient is next';
 
   final snapshot = await _snapshotWith(container, entry.id, admitted);
@@ -88,7 +168,9 @@ Future<void> admitUrgent(BuildContext root, QueueEntry entry) async {
       ? 'You can\'t change appointment times.'
       : null;
   if ((moved.isEmpty && shift.waiting.isEmpty) || !root.mounted) {
-    say('$title. ${note ?? 'No one else is affected.'}');
+    if (!quiet || note != null) {
+      say('$title. ${note ?? 'No one else is affected.'}');
+    }
     return;
   }
   await showAdvisorPanel(

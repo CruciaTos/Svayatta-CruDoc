@@ -57,6 +57,42 @@ void _showStageSheet(
   );
 }
 
+/// "Urgent, see now" for someone not seen yet: an appointment ([item]) today
+/// or later, or a walk-in's token. Null when it does not apply.
+MobileSheetAction? urgentAction(
+  BuildContext context,
+  WidgetRef ref, {
+  required String name,
+  ApptItem? item,
+  String? entryId,
+}) {
+  if (!ref.read(isQueueFeatureEnabledProvider)) return null;
+  if (item != null) {
+    final open =
+        item.status == ApptStatus.booked ||
+        item.status == ApptStatus.waiting ||
+        item.status == ApptStatus.missed;
+    final today = ApptsBuilder.dateOnly(ref.read(apptsNowProvider));
+    // A home is not a place in the line, and a past day cannot be now.
+    if (!open || item.isHomeVisit || item.start.isBefore(today)) return null;
+  }
+  for (final e in ref.read(todaysQueueProvider).value ?? const <QueueEntry>[]) {
+    final theirs = item == null ? e.id == entryId : e.linkedVisitId == item.id;
+    if (theirs && e.priority == QueuePriority.urgent) return null;
+  }
+  return MobileSheetAction(
+    label: 'Urgent, see now',
+    icon: CruIcons.warning,
+    tone: MobileTone.amber,
+    onTap: () => urgentNow(
+      mobileRoot(context),
+      name: name,
+      visits: item?.visits ?? const [],
+      entryId: entryId,
+    ),
+  );
+}
+
 /// A walk-in on today's queue (a token with no booked visit). Swipe
 /// right to call them in when they are next, or to finish with them.
 class _WalkInRow extends ConsumerWidget {
@@ -153,6 +189,8 @@ class _WalkInRow extends ConsumerWidget {
             onTap: () => PatientActions.whatsApp(context, p),
           ),
         ],
+        if (id != null && item.status == ScheduleStatus.waiting)
+          ?urgentAction(context, ref, name: item.name, entryId: id),
         if (id != null)
           MobileSheetAction(
             label: 'Change stage',
@@ -368,6 +406,7 @@ void showApptMenu(
         icon: CruIcons.fileText,
         onTap: () => ApptActions.openVisit(context, item),
       ),
+      ?urgentAction(context, ref, name: item.name, item: item),
       MobileSheetAction(
         label: 'Change stage',
         icon: CruIcons.queue,

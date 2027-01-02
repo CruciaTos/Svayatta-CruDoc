@@ -48,6 +48,7 @@ class CruFormDialog extends StatelessWidget {
     this.leading,
     this.cancelLabel = 'Cancel',
     this.onCancel,
+    this.evenActions = false,
     this.busy = false,
     this.dirty = false,
     this.notice,
@@ -69,6 +70,9 @@ class CruFormDialog extends StatelessWidget {
   /// A stepped form passes its "Back".
   final VoidCallback? onCancel;
   final VoidCallback onSubmit;
+
+  /// On phones: both footer buttons are as wide, for two ways to finish.
+  final bool evenActions;
 
   /// Saving: the action reads "Saving…" and both buttons are disabled.
   final bool busy;
@@ -183,7 +187,9 @@ class CruFormDialog extends StatelessWidget {
                               Expanded(
                                 child: CruButton(
                                   label: cancelLabel,
-                                  kind: CruButtonKind.secondary,
+                                  kind: evenActions
+                                      ? CruButtonKind.inset
+                                      : CruButtonKind.secondary,
                                   large: true,
                                   expand: true,
                                   onPressed: cancel,
@@ -192,7 +198,7 @@ class CruFormDialog extends StatelessWidget {
                               const SizedBox(width: CruSpace.s10),
                             ],
                             Expanded(
-                              flex: 2,
+                              flex: evenActions ? 1 : 2,
                               child: CruButton(
                                 label: busy ? 'Saving…' : submitLabel,
                                 large: true,

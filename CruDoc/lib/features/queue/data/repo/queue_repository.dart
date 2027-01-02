@@ -775,6 +775,52 @@ class QueueRepository {
     await moveToStage(entry.id, stage, allowConcurrent: allowConcurrent);
   }
 
+  /// Someone who cannot wait: they are here, next in line, and an appointment
+  /// still ahead moves to now. Give the [visits] of one appointment, or the
+  /// token of a walk-in ([entryId]). Returns their token.
+  ///
+  /// Nobody being seen is touched; admitting them is the caller's.
+  Future<QueueEntry> makeUrgent({
+    List<Visit> visits = const [],
+    String? entryId,
+  }) async {
+    final clock = DateTime.now();
+    final now = DateTime(
+      clock.year,
+      clock.month,
+      clock.day,
+      clock.hour,
+      clock.minute,
+    );
+    for (final v in visits) {
+      final current = await _visitLocalService.getVisit(v.id) ?? v;
+      if (current.scheduledStart.isAfter(now)) {
+        await _visitRepository.rescheduleVisit(
+          v.id,
+          newStart: now,
+          acknowledgeOverlap: true,
+        );
+      }
+    }
+    final ids = <String>[?entryId];
+    for (final v in visits) {
+      await moveVisitToStage(v, VisitStage.waiting);
+      final token = await _localService.getEntryByLinkedVisitId(v.id);
+      if (token != null) ids.add(token.id);
+    }
+    if (ids.isEmpty) {
+      throw const QueueValidationException('No queue entry found.');
+    }
+    for (final id in ids) {
+      await _localService.updateEntry(id, {
+        'priority': QueuePriority.urgent.value,
+        'updatedAt': DateTime.now(),
+      });
+    }
+    unawaited(_syncService.triggerPostWriteSync());
+    return _requireEntry(ids.first);
+  }
+
   /// The token fields for [stage]. Going back clears the times of the stages
   /// that are undone; reopening a finished visit keeps when it started.
   static Map<String, dynamic> _tokenAt(

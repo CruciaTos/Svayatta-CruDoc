@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
+import 'package:doctor_management_app/core/layout/device_layout.dart';
+import 'package:doctor_management_app/core/utils/plan_modules.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
@@ -13,6 +17,7 @@ import 'package:doctor_management_app/features/revenue/presentation/session_coll
 import 'package:doctor_management_app/features/scan/presentation/scan_flow.dart';
 import 'package:doctor_management_app/features/scribe/presentation/scribe_recording_sheet.dart';
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
+import 'package:doctor_management_app/features/mobile/check_in_now.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
@@ -31,15 +36,17 @@ class HomeAction {
 }
 
 /// What this person can make, most used first. [modules] are the ones their
-/// plan and role allow.
+/// plan and role allow. [phone]: booking there also checks people in, so
+/// Check in is only for a plan that cannot book.
 List<HomeAction> homeQuickActions(
   List<String> modules, {
   required bool billing,
+  bool phone = true,
 }) {
   bool on(String m) => DoctorFeatureGuard.isEnabled(modules, m);
   return [
     // Check-in adds a walk-in to the queue; booking needs Appointments.
-    if (on('queue'))
+    if (on('queue') && !(phone && on('appointments')))
       HomeAction(
         'checkin', 'Check in',
         CruIcons.userCheck,
@@ -62,7 +69,7 @@ List<HomeAction> homeQuickActions(
         ),
       ),
     if (on('appointments'))
-      HomeAction('book', 'Book visit', CruIcons.calendar, _bookVisit),
+      HomeAction('book', 'Book visit', CruIcons.calendar, openBookVisit),
     HomeAction(
       'patient', 'New patient',
       CruIcons.userPlus,
@@ -91,16 +98,32 @@ List<HomeAction> homeQuickActions(
   ];
 }
 
-Future<void> _bookVisit(BuildContext context, WidgetRef ref) async {
+/// Books a visit. On the phone, Quick add there can also check in someone new
+/// who is here now. [day] is the day being looked at, if any.
+Future<void> openBookVisit(
+  BuildContext context,
+  WidgetRef ref, {
+  DateTime? day,
+}) async {
   final root = mobileRoot(context);
+  final hereNow =
+      !usesDesktopLayout(root) &&
+      PlanModules.instance.isOn('queue') &&
+      (day == null || DateUtils.isSameDay(day, DateTime.now()));
   final patient = await showPatientPickerDialog(
     root,
     title: 'Book a visit for',
+    onWalkIn: hereNow
+        ? (p) {
+            if (root.mounted) unawaited(checkInNow(root, p));
+          }
+        : null,
   );
   if (patient == null || !root.mounted) return;
   await showScheduleVisitSheet(
     root,
     patient: patient,
+    initialDate: day,
     visitRepository: ref.read(visitRepositoryProvider),
   );
 }

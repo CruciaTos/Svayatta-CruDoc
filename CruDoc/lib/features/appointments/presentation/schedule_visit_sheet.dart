@@ -27,6 +27,7 @@ import 'package:doctor_management_app/features/appointments/data/repo/visits_rep
 import 'package:doctor_management_app/features/messaging/data/services/whatsapp_template_service.dart';
 import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/data/providers/patient_providers.dart';
+import 'package:doctor_management_app/features/mobile/check_in_now.dart';
 import 'package:doctor_management_app/features/appointments/presentation/desktop_schedule_visit_dialog.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 import 'package:doctor_management_app/core/utils/plan_modules.dart';
@@ -376,6 +377,24 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
         _errorText = "Couldn't schedule the visit. Try again.";
       });
     }
+  }
+
+  /// A returning patient who walked in needs no day or time. Not offered
+  /// from a later day: that is a booking.
+  bool get _canBeHereNow {
+    final asked = widget.initialDate;
+    return _selectedType == VisitType.clinic &&
+        PlanModules.instance.isOn('queue') &&
+        (asked == null || DateUtils.isSameDay(asked, DateTime.now()));
+  }
+
+  void _hereNow() {
+    final root = Navigator.of(context, rootNavigator: true).context;
+    // Nothing was booked; the check-in says its own piece.
+    Navigator.pop(context, false);
+    unawaited(
+      checkInNow(root, widget.patient, doctorUid: _attendingDoctorUid),
+    );
   }
 
   Widget _buildVisitTypeToggle(CruColors c) {
@@ -770,6 +789,17 @@ class _ScheduleVisitSheetState extends ConsumerState<ScheduleVisitSheet>
           // Home visits are their own module.
           if (PlanModules.instance.isOn('home_visits')) ...[
             _buildVisitTypeToggle(c),
+            const SizedBox(height: CruSpace.s16),
+          ],
+          if (_canBeHereNow) ...[
+            CruButton(
+              label: 'Here now',
+              icon: CruIcons.userCheck,
+              kind: CruButtonKind.inset,
+              large: true,
+              expand: true,
+              onPressed: _isSaving ? null : _hereNow,
+            ),
             const SizedBox(height: CruSpace.s16),
           ],
           CruPickerField(

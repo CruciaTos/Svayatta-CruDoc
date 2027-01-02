@@ -14,21 +14,32 @@ import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
 /// Opens a patient search/picker dialog conforming to Calm Clinical design.
 /// Returns the selected patient, or null if dismissed.
+///
+/// With [onWalkIn], Quick add can also save someone who is here now: it is
+/// called with them once the picker has closed, and the picker returns null.
 Future<Patient?> showPatientPickerDialog(
   BuildContext context, {
   String title = 'Select a patient',
+  ValueChanged<Patient>? onWalkIn,
 }) async {
-  return showDialog<Patient?>(
+  Patient? walkIn;
+  final picked = await showDialog<Patient?>(
     context: context,
     barrierDismissible: true,
-    builder: (context) => _PatientPickerDialog(title: title),
+    builder: (context) => _PatientPickerDialog(
+      title: title,
+      onWalkIn: onWalkIn == null ? null : (p) => walkIn = p,
+    ),
   );
+  if (walkIn case final p?) onWalkIn!(p);
+  return picked;
 }
 
 class _PatientPickerDialog extends ConsumerStatefulWidget {
   final String title;
+  final ValueChanged<Patient>? onWalkIn;
 
-  const _PatientPickerDialog({required this.title});
+  const _PatientPickerDialog({required this.title, this.onWalkIn});
 
   @override
   ConsumerState<_PatientPickerDialog> createState() =>
@@ -57,8 +68,23 @@ class _PatientPickerDialogState extends ConsumerState<_PatientPickerDialog> {
 
   Future<void> _quickAdd([String? initialName]) async {
     final name = initialName ?? _searchController.text.trim();
-    final p = await showQuickPatientDialog(context, initialName: name);
-    if (p != null && mounted) {
+    final onWalkIn = widget.onWalkIn;
+    var walkIn = false;
+    final p = await showQuickPatientDialog(
+      context,
+      initialName: name,
+      submitLabel: onWalkIn == null ? 'Add patient' : 'Book visit',
+      onWalkIn: onWalkIn == null
+          ? null
+          : (patient) {
+              walkIn = true;
+              onWalkIn(patient);
+            },
+    );
+    if (!mounted) return;
+    if (walkIn) {
+      Navigator.of(context).pop();
+    } else if (p != null) {
       Navigator.of(context).pop<Patient>(p);
     }
   }

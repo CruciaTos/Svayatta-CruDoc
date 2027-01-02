@@ -9,22 +9,21 @@ import 'package:doctor_management_app/core/clinic/clinic_session.dart';
 import 'package:doctor_management_app/core/providers/specialty_provider.dart';
 import 'package:doctor_management_app/core/utils/doctor_feature_guard.dart';
 import 'package:doctor_management_app/features/advisor/presentation/away_sheet.dart';
+import 'package:doctor_management_app/features/advisor/presentation/urgent_admit.dart';
 import 'package:doctor_management_app/features/appointments/data/model/visits_model.dart';
 import 'package:doctor_management_app/features/appointments/data/providers/appointments_providers.dart';
-import 'package:doctor_management_app/features/appointments/data/providers/visit_providers.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_builder.dart';
 import 'package:doctor_management_app/features/appointments/domain/appointments_models.dart';
 import 'package:doctor_management_app/features/appointments/presentation/appointment_actions.dart';
 import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_map_backdrop.dart';
 import 'package:doctor_management_app/features/appointments/presentation/home_visit/visit_place.dart';
-import 'package:doctor_management_app/features/appointments/presentation/patient_picker_dialog.dart';
-import 'package:doctor_management_app/features/appointments/presentation/schedule_visit_sheet.dart';
 import 'package:doctor_management_app/features/appointments/presentation/widgets/visit_stage_control.dart';
 import 'package:doctor_management_app/features/consult/presentation/consult_screen.dart';
 import 'package:doctor_management_app/features/dashboard/data/providers/dashboard_providers.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_format.dart';
 import 'package:doctor_management_app/features/dashboard/domain/dashboard_models.dart';
 import 'package:doctor_management_app/features/mobile/grow_card.dart';
+import 'package:doctor_management_app/features/mobile/home_quick_actions.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_schedule_backdrop.dart';
@@ -373,19 +372,8 @@ class _MobileScheduleScreenState extends ConsumerState<MobileScheduleScreen>
     )) {
       return;
     }
-    final root = mobileRoot(context);
-    final patient = await showPatientPickerDialog(
-      root,
-      title: 'Book a visit for',
-    );
-    if (patient == null || !root.mounted) return;
-    await showScheduleVisitSheet(
-      root,
-      patient: patient,
-      // The sheet opens on the day the doctor is looking at.
-      initialDate: day,
-      visitRepository: ref.read(visitRepositoryProvider),
-    );
+    // The form opens on the day the doctor is looking at.
+    await openBookVisit(context, ref, day: day);
   }
 
   @override

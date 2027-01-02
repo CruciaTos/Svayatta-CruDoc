@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:doctor_management_app/core/layout/device_layout.dart';
 import 'package:doctor_management_app/features/app_lock/app_lock_controller.dart';
 import 'package:doctor_management_app/core/clinic/clinic_permission.dart';
 import 'package:doctor_management_app/core/clinic/clinic_session.dart';
@@ -237,6 +238,7 @@ class _HomeWidgetsHostState extends ConsumerState<HomeWidgetsHost> {
   List<HomeAction> _actions(List<String> modules) => homeQuickActions(
     modules,
     billing: ref.read(clinicCanProvider(ClinicPermission.billing)),
+    phone: !usesDesktopLayout(context),
   );
 
   void _send() {
@@ -303,7 +305,14 @@ class _HomeWidgetsHostState extends ConsumerState<HomeWidgetsHost> {
         }
       } else if (action.startsWith('do:')) {
         final id = action.substring('do:'.length);
-        final found = _actions(_modules()).where((a) => a.id == id).firstOrNull;
+        final actions = _actions(_modules());
+        final found =
+            actions.where((a) => a.id == id).firstOrNull ??
+            // A widget not redrawn since Check in became part of booking.
+            (id == 'checkin'
+                ? actions.where((a) => a.id == 'book').firstOrNull
+                : null);
+        if (!mounted) return;
         await found?.run(context, ref);
       }
     } catch (e) {

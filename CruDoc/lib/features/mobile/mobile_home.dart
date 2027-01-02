@@ -32,7 +32,7 @@ import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_notifications.dart';
 import 'package:doctor_management_app/features/mobile/mobile_schedule.dart'
-    show openApptSession, showApptMenu;
+    show openApptSession, showApptMenu, urgentAction;
 import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
@@ -384,6 +384,7 @@ class _NowCard extends ConsumerWidget {
             icon: CruIcons.phone,
             onTap: () => PatientActions.call(context, p),
           ),
+        ?urgentAction(context, ref, name: u.name, entryId: u.entryId),
         MobileSheetAction(
           label: 'Not here yet',
           detail: 'Moves them out of the line; bring them back from Schedule',

@@ -18,6 +18,8 @@ import 'package:doctor_management_app/features/dashboard/domain/dashboard_models
 import 'package:doctor_management_app/features/dashboard/presentation/dashboard_actions.dart';
 import 'package:doctor_management_app/features/mobile/display_corners.dart';
 import 'package:doctor_management_app/core/utils/store_policy.dart';
+import 'package:doctor_management_app/core/utils/plan_modules.dart';
+import 'package:doctor_management_app/features/mobile/home_quick_actions.dart';
 import 'package:doctor_management_app/features/mobile/island_geometry.dart';
 import 'package:doctor_management_app/features/mobile/island_surface.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
@@ -1367,13 +1369,22 @@ class _MobileIslandState extends ConsumerState<MobileIsland> {
           ? 'Nothing else booked today'
           : 'Next at ${DashFormat.time(q.nextBooking!)}';
       detail = null;
-      action = _capsule(
-        'Check in',
-        filled: true,
-        height: 40,
-        glyph: CruIcons.userCheck,
-        onTap: () => _act(() => DashboardActions.newVisit(nav())),
-      );
+      // Booking checks people in too; without it, straight to the queue.
+      action = PlanModules.instance.isOn('appointments')
+          ? _capsule(
+              'Book visit',
+              filled: true,
+              height: 40,
+              glyph: CruIcons.calendar,
+              onTap: () => _act(() => openBookVisit(nav(), ref)),
+            )
+          : _capsule(
+              'Check in',
+              filled: true,
+              height: 40,
+              glyph: CruIcons.userCheck,
+              onTap: () => _act(() => DashboardActions.newVisit(nav())),
+            );
     }
 
     final Widget left = serving != null

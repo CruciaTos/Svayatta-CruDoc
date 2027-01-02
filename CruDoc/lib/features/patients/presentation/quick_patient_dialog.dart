@@ -15,6 +15,7 @@ Future<Patient?> showQuickPatientDialog(
   String initialName = '',
   String initialPhone = '',
   String submitLabel = 'Add patient',
+  ValueChanged<Patient>? onWalkIn,
 }) {
   return showDialog<Patient?>(
     context: context,
@@ -23,6 +24,7 @@ Future<Patient?> showQuickPatientDialog(
       initialName: initialName,
       initialPhone: initialPhone,
       submitLabel: submitLabel,
+      onWalkIn: onWalkIn,
     ),
   );
 }
@@ -33,11 +35,16 @@ class QuickPatientDialog extends ConsumerStatefulWidget {
     this.initialName = '',
     this.initialPhone = '',
     this.submitLabel = 'Add patient',
+    this.onWalkIn,
   });
 
   final String initialName;
   final String initialPhone;
   final String submitLabel;
+
+  /// Offers "Walk-in now" beside [submitLabel]. It is given the saved
+  /// patient, and the dialog then returns null.
+  final ValueChanged<Patient>? onWalkIn;
 
   @override
   ConsumerState<QuickPatientDialog> createState() => _QuickPatientDialogState();
@@ -82,7 +89,16 @@ class _QuickPatientDialogState extends ConsumerState<QuickPatientDialog> {
         : 'Enter a 10-digit mobile number.';
   }
 
-  Future<void> _save() async {
+  void _finish(Patient? patient, bool walkIn) {
+    if (walkIn && patient != null) {
+      widget.onWalkIn!(patient);
+      Navigator.of(context).pop();
+      return;
+    }
+    Navigator.of(context).pop(patient);
+  }
+
+  Future<void> _save({bool walkIn = false}) async {
     if (_saving) return;
     setState(() => _submitted = true);
     final fieldsOk = _formKey.currentState!.validate();
@@ -112,7 +128,7 @@ class _QuickPatientDialogState extends ConsumerState<QuickPatientDialog> {
         );
         if (!mounted) return;
         if (useExisting == true) {
-          Navigator.of(context).pop(dup);
+          _finish(dup, walkIn);
           return;
         }
       }
@@ -129,7 +145,7 @@ class _QuickPatientDialogState extends ConsumerState<QuickPatientDialog> {
       final id = await repo.createPatient(patient);
       final created = await repo.getPatient(id);
       if (!mounted) return;
-      Navigator.of(context).pop(created);
+      _finish(created, walkIn);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -150,6 +166,9 @@ class _QuickPatientDialogState extends ConsumerState<QuickPatientDialog> {
           : CruMonogram(name: name, size: CruSize.iconTile),
       submitLabel: widget.submitLabel,
       onSubmit: _save,
+      cancelLabel: widget.onWalkIn == null ? 'Cancel' : 'Walk-in now',
+      onCancel: widget.onWalkIn == null ? null : () => _save(walkIn: true),
+      evenActions: widget.onWalkIn != null,
       busy: _saving,
       dirty: _dirty,
       notice: _notice,

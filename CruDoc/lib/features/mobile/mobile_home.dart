@@ -31,9 +31,10 @@ import 'package:doctor_management_app/features/mobile/mobile_ink.dart';
 import 'package:doctor_management_app/features/mobile/mobile_kit.dart';
 import 'package:doctor_management_app/features/mobile/mobile_more.dart';
 import 'package:doctor_management_app/features/mobile/mobile_notifications.dart';
+import 'package:doctor_management_app/features/mobile/mobile_schedule.dart'
+    show openApptSession, showApptMenu;
 import 'package:doctor_management_app/features/mobile/plant/fish_cheer.dart';
 import 'package:doctor_management_app/features/mobile/plant/money_plant.dart';
-import 'package:doctor_management_app/features/patients/data/models/patient.dart';
 import 'package:doctor_management_app/features/patients/presentation/patient_actions.dart';
 import 'package:doctor_management_app/features/queue/data/provider/queue_providers.dart';
 import 'package:doctor_management_app/features/queue/domain/visit_stage.dart';
@@ -203,6 +204,27 @@ List<ScheduleItem> _toCome(DashboardData data) {
   return [?next, ...rest.where((s) => !overdue(s)), ...rest.where(overdue)];
 }
 
+/// Today's appointment of the visit [visitId], alone or seen with others.
+ApptItem? _apptOf(WidgetRef ref, DateTime now, String? visitId) {
+  if (visitId == null) return null;
+  final day = DateTime(now.year, now.month, now.day);
+  for (final a
+      in ref.read(apptDayItemsProvider(day)).value ?? const <ApptItem>[]) {
+    if (a.id == visitId || a.members.any((m) => m.id == visitId)) return a;
+  }
+  return null;
+}
+
+/// A tap anywhere on a card but its buttons.
+Widget _tappable(VoidCallback onTap, Widget card) => GestureDetector(
+  behavior: HitTestBehavior.opaque,
+  onTap: () {
+    MobileHaptics.tap();
+    onTap();
+  },
+  child: card,
+);
+
 /// The hero: everyone still to be seen today as one stack. In front is the
 /// next patient on the ink card with one big Start, or a quiet card when no
 /// one is waiting; behind it who comes after, each with their own next step.
@@ -309,7 +331,40 @@ class _NowCard extends ConsumerWidget {
     card: data.upNext?.homeVisit?.id,
   );
 
+  /// The appointment behind a token; none for a walk-in.
+  ApptItem? _booking(WidgetRef ref, UpNextData u) => _apptOf(
+    ref,
+    data.now,
+    (ref.read(todaysQueueProvider).value ?? const [])
+        .where((e) => e.id == u.entryId)
+        .firstOrNull
+        ?.linkedVisitId,
+  );
+
+  /// The card opens the session to read or change; only its button starts
+  /// it. A walk-in has no session before that, so their record opens.
+  void _open(BuildContext context, WidgetRef ref, UpNextData u, String? card) {
+    final appt = _booking(ref, u);
+    if (appt != null) {
+      openApptSession(
+        context,
+        ref,
+        appt,
+        card: card ?? u.homeVisit?.id ?? kUpNextCard,
+      );
+    } else if (u.patient case final p?) {
+      openMobilePatient(context, p);
+    } else {
+      _more(context, ref, u);
+    }
+  }
+
   void _more(BuildContext context, WidgetRef ref, UpNextData u) {
+    final appt = _booking(ref, u);
+    if (appt != null) {
+      showApptMenu(context, ref, appt, visitOnly: true);
+      return;
+    }
     final p = u.patient;
     showMobileActionSheet(
       context,
@@ -348,6 +403,13 @@ class _NowCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cru;
+    // Kept loaded for a tap on a card, which reads them.
+    ref.watch(isQueueFeatureEnabledProvider);
+    ref.watch(
+      apptDayItemsProvider(
+        DateTime(data.now.year, data.now.month, data.now.day),
+      ),
+    );
     if (!data.scheduleReady) {
       // Loading: the Up next card's own shape, so nothing jumps when the
       // queue arrives.
@@ -403,7 +465,12 @@ class _NowCard extends ConsumerWidget {
     void addBooked(ScheduleItem s) {
       final lead = cards.isEmpty;
       final grow = s.homeVisit == null ? growId(s.id) : null;
-      final card = _BookedCard(item: s, now: data.now, lead: lead);
+      final card = _BookedCard(
+        item: s,
+        now: data.now,
+        lead: lead,
+        card: grow ?? s.homeVisit!.id,
+      );
       cards.add(
         StackCard(
           id: s.id,
@@ -704,9 +771,12 @@ class _NowCard extends ConsumerWidget {
         ),
       ),
     );
-    return grow != null
-        ? GrowCard(id: grow, face: (context) => face(context, null))
-        : HomeVisitCard(visit: up.homeVisit!, face: face);
+    return _tappable(
+      () => _open(context, ref, up, grow),
+      grow != null
+          ? GrowCard(id: grow, face: (context) => face(context, null))
+          : HomeVisitCard(visit: up.homeVisit!, face: face),
+    );
   }
 
   static String _ordinal(int n) => switch (n % 100) {
@@ -730,11 +800,15 @@ class _BookedCard extends ConsumerStatefulWidget {
     required this.item,
     required this.now,
     required this.lead,
+    required this.card,
   });
 
   final ScheduleItem item;
   final DateTime now;
   final bool lead;
+
+  /// The id it grows by.
+  final String card;
 
   @override
   ConsumerState<_BookedCard> createState() => _BookedCardState();
@@ -745,14 +819,7 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
   DateTime get now => widget.now;
 
   Future<void> _checkIn(BuildContext context, WidgetRef ref) async {
-    final day = DateTime(now.year, now.month, now.day);
-    final appts =
-        ref.read(apptDayItemsProvider(day)).value ?? const <ApptItem>[];
-    ApptItem? appt;
-    for (final a in appts) {
-      final members = a.members.isEmpty ? [a] : a.members;
-      if (members.any((m) => m.visit.id == item.visitId)) appt = a;
-    }
+    final appt = _apptOf(ref, now, item.visitId);
     if (appt == null) {
       mobileSay(context, 'Open Schedule to check ${item.firstName} in.');
       return;
@@ -782,32 +849,34 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
     mapsUrl: item.mapsUrl,
   );
 
-  void _more(BuildContext context, Patient p) => showMobileActionSheet(
+  void _with(BuildContext context, void Function(ApptItem appt) then) {
+    final appt = _apptOf(ref, now, item.visitId);
+    if (appt == null) {
+      mobileSay(context, "Open Schedule to see ${item.firstName}'s visit.");
+      return;
+    }
+    then(appt);
+  }
+
+  void _open(BuildContext context) => _with(
     context,
-    title: item.name,
-    subtitle: [?item.ageSex, ?item.reason].join(' · '),
-    leading: MobileAvatar(name: item.name, size: 34, patientId: p.id),
-    actions: [
-      MobileSheetAction(
-        label: 'Open patient',
-        icon: CruIcons.user,
-        onTap: () => openMobilePatient(context, p),
-      ),
-      if (p.phone.trim().isNotEmpty)
-        MobileSheetAction(
-          label: 'Call',
-          icon: CruIcons.phone,
-          onTap: () => PatientActions.call(context, p),
-        ),
-    ],
+    (appt) => openApptSession(context, ref, appt, card: widget.card),
+  );
+
+  void _more(BuildContext context) => _with(
+    context,
+    (appt) => showApptMenu(context, ref, appt, visitOnly: true),
   );
 
   @override
   Widget build(BuildContext context) {
     final visit = item.homeVisit;
     return visit == null
-        ? _face(context, null)
-        : HomeVisitCard(visit: visit, face: _face);
+        ? _tappable(() => _open(context), _face(context, null))
+        : _tappable(
+            () => _open(context),
+            HomeVisitCard(visit: visit, face: _face),
+          );
   }
 
   Widget _face(BuildContext context, Widget? map) {
@@ -816,7 +885,6 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
     final going = item.travelStartedAt != null;
     final soft = home ? VisitInk.accent : onInk.label2;
     final late = item.time.isBefore(now);
-    final p = item.patient;
     final details = [?item.ageSex, ?item.reason].join(' · ');
     return _Glow(
       child: _VisitCard(
@@ -843,14 +911,13 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
                     style: MobileType.subhead.tint(soft),
                   ),
                 ),
-                if (p != null)
-                  CruIconButton(
-                    icon: CruIcons.more,
-                    size: 38,
-                    iconSize: 18,
-                    semanticLabel: 'More for ${item.name}',
-                    onPressed: () => _more(context, p),
-                  ),
+                CruIconButton(
+                  icon: CruIcons.more,
+                  size: 38,
+                  iconSize: 18,
+                  semanticLabel: 'More for ${item.name}',
+                  onPressed: () => _more(context),
+                ),
               ],
             ),
             const SizedBox(height: CruSpace.s6),
@@ -860,7 +927,7 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   MorphTag.text(
-                    id: 'name:${item.homeVisit?.id}',
+                    id: 'name:${item.visitId}',
                     text: item.name,
                     style: MobileType.title.tint(onInk.label),
                   ),
@@ -891,7 +958,7 @@ class _BookedCardState extends ConsumerState<_BookedCard> {
             // Every booking gets a token by itself, so having one says
             // nothing about being here: only checking in does.
             MorphTag(
-              id: 'button:${item.homeVisit?.id}',
+              id: 'button:${item.visitId}',
               child: MobileInkButton(
                 label: going
                     ? 'Open the map'

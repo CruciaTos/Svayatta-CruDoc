@@ -225,10 +225,64 @@ void main() {
       // The button of the card in front is the one that is tapped.
       expect(find.text('Check in Lakshmi').hitTestable(), findsOneWidget);
       await shot('4_booked');
+
+      // A tap on the card opens the session and starts nothing; the dots
+      // show what can be done with the visit.
+      Future<void> opens(String name) async {
+        await t.tap(find.text(name).hitTestable());
+        await settle();
+        expect(find.byType(ConsultScreen), findsOneWidget);
+        await shot('session_$name');
+        await t.binding.handlePopRoute();
+        await settle();
+        expect(find.byType(ConsultScreen), findsNothing);
+        await t.tap(find.bySemanticsLabel('More for $name').hitTestable());
+        await settle();
+        for (final option in const [
+          'Visit details',
+          'Change stage',
+          'Reschedule',
+          'Cancel appointment',
+        ]) {
+          expect(find.text(option), findsOneWidget, reason: option);
+        }
+        expect(find.text('Open patient'), findsNothing);
+        expect(find.text('Call'), findsNothing);
+        await shot('menu_$name');
+        await t.tap(find.text('Change stage'));
+        await settle();
+        expect(find.textContaining('Now: '), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await settle();
+      }
+
+      String nameOf(String id) => t
+          .widgetList<Text>(
+            find.descendant(
+              of: find.byKey(ValueKey(id)),
+              matching: find.byType(Text),
+            ),
+          )
+          .map((w) => w.data ?? '')
+          .firstWhere((w) => w.startsWith(RegExp('Lakshmi|Kavya|Sneha')));
+      await opens(nameOf('v_v_lakshmi'));
+      expect(front(), 'Card 3 of 7');
+      await swipe(200);
+      await swipe(200);
+      await opens(nameOf('q_q_kavya'));
+      expect(
+        [for (final e in queue.value) e.status],
+        [for (final e in f.dayQueue) e.status],
+      );
+      await swipe(-200);
+      await swipe(-200);
+      expect(front(), 'Card 3 of 7');
       await swipe(-200);
       await swipe(-200);
       expect(front(), 'Card 5 of 7');
       await shot('5_home');
+      await opens(nameOf('v_v_sneha'));
+      expect(front(), 'Card 5 of 7');
 
       // Someone ahead leaves: the card being looked at stays.
       queue.value = [f.dayQueue[0], f.dayQueue[2]];

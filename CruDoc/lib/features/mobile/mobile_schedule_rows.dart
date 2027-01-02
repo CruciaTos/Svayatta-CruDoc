@@ -95,10 +95,7 @@ class _WalkInRow extends ConsumerWidget {
             return mobileQueueAction(
               context,
               repo,
-              () => repo.callAndStart(
-                entryId: id,
-                allowConcurrent: concurrent,
-              ),
+              () => repo.callAndStart(entryId: id, allowConcurrent: concurrent),
               'Started with $first.',
               entryIds: [id],
             );
@@ -291,6 +288,132 @@ class _StatusMark extends StatelessWidget {
   }
 }
 
+/// Today's token of [item], once it has one.
+QueueEntry? _entryOf(WidgetRef ref, ApptItem item) {
+  for (final e in ref.read(todaysQueueProvider).value ?? const []) {
+    if (e.linkedVisitId == item.id) return e;
+  }
+  return null;
+}
+
+/// The [card] grows into the visit's session: the consultation itself while
+/// they are with the doctor, else the same page to read or change. Someone
+/// who may not write clinical records gets the visit's details.
+void openApptSession(
+  BuildContext context,
+  WidgetRef ref,
+  ApptItem item, {
+  required String card,
+  bool today = true,
+}) {
+  // Seen together: the one who leads.
+  final it = item.isGroup ? item.members.first : item;
+  final patient = it.patient;
+  if (patient == null || !canOpenConsult(ref, patient)) {
+    ApptActions.openVisit(context, item);
+    return;
+  }
+  final entry = today && it.status == ApptStatus.inConsultation
+      ? _entryOf(ref, item)
+      : null;
+  if (entry != null) {
+    openConsult(
+      context,
+      entryId: entry.id,
+      name: it.name,
+      patient: patient,
+      reason: it.reason,
+      token: it.tokenNumber,
+      homeVisit: it.isHomeVisit ? it.visit : null,
+      from: [card],
+    );
+    return;
+  }
+  openVisitSession(
+    context,
+    visit: it.visit,
+    name: it.name,
+    patient: patient,
+    reason: it.reason,
+    over:
+        it.status == ApptStatus.done ||
+        it.status == ApptStatus.missed ||
+        ApptsBuilder.dateOnly(
+          it.start,
+        ).isBefore(ApptsBuilder.dateOnly(ref.read(apptsNowProvider))),
+    card: card,
+  );
+}
+
+/// What can be done with [item]. [visitOnly] leaves out what is about the
+/// patient rather than the visit.
+void showApptMenu(
+  BuildContext context,
+  WidgetRef ref,
+  ApptItem item, {
+  bool today = true,
+  bool visitOnly = false,
+}) {
+  final p = item.patient;
+  showMobileActionSheet(
+    context,
+    title: item.name,
+    subtitle:
+        '${DashFormat.time(item.start)} · ${DashFormat.minutes(item.durationMinutes)}'
+        '${item.detailLine == null ? '' : ' · ${item.detailLine}'}',
+    leading: MobileAvatar(name: item.name, size: 34, patientId: p?.id),
+    actions: [
+      MobileSheetAction(
+        label: 'Visit details',
+        icon: CruIcons.fileText,
+        onTap: () => ApptActions.openVisit(context, item),
+      ),
+      MobileSheetAction(
+        label: 'Change stage',
+        icon: CruIcons.queue,
+        onTap: () => _showStageSheet(
+          context,
+          ref,
+          name: item.name,
+          visit: item.visit,
+          entry: today ? _entryOf(ref, item) : null,
+        ),
+      ),
+      if (!visitOnly && p != null)
+        MobileSheetAction(
+          label: 'Open patient',
+          icon: CruIcons.user,
+          onTap: () => openMobilePatient(context, p),
+        ),
+      if (!visitOnly && p != null && p.phone.trim().isNotEmpty) ...[
+        MobileSheetAction(
+          label: 'Call',
+          icon: CruIcons.phone,
+          onTap: () => PatientActions.call(context, p),
+        ),
+        MobileSheetAction(
+          label: 'WhatsApp',
+          icon: CruIcons.whatsapp,
+          onTap: () => PatientActions.whatsApp(context, p),
+        ),
+      ],
+      if (ApptActions.canReschedule(item))
+        MobileSheetAction(
+          label: 'Reschedule',
+          icon: CruIcons.clock,
+          onTap: () => ApptActions.reschedule(context, ref, item),
+        ),
+      if (ApptActions.canCancel(item))
+        MobileSheetAction(
+          label: 'Cancel appointment',
+          icon: CruIcons.close,
+          destructive: true,
+          onTap: () => ApptActions.cancel(context, ref, item),
+        ),
+    ],
+  );
+}
+
 /// One visit. Today's rows can be swiped right to take the next step.
 class _ApptRow extends ConsumerWidget {
   const _ApptRow({
@@ -309,57 +432,7 @@ class _ApptRow extends ConsumerWidget {
   final bool last;
   final String? gapLabel;
 
-  QueueEntry? _entry(WidgetRef ref) {
-    for (final e in ref.read(todaysQueueProvider).value ?? const []) {
-      if (e.linkedVisitId == item.id) return e;
-    }
-    return null;
-  }
-
   String get _card => 'schedule:${item.id}';
-
-  /// The card grows into the visit's session: the consultation itself while
-  /// they are with the doctor, else the same page to read or change. Someone
-  /// who may not write clinical records gets the visit's details.
-  void _openSession(BuildContext context, WidgetRef ref) {
-    // Seen together: the one who leads.
-    final it = item.isGroup ? item.members.first : item;
-    final patient = it.patient;
-    if (patient == null || !canOpenConsult(ref, patient)) {
-      ApptActions.openVisit(context, item);
-      return;
-    }
-    final entry = today && it.status == ApptStatus.inConsultation
-        ? _entry(ref)
-        : null;
-    if (entry != null) {
-      openConsult(
-        context,
-        entryId: entry.id,
-        name: it.name,
-        patient: patient,
-        reason: it.reason,
-        token: it.tokenNumber,
-        homeVisit: it.isHomeVisit ? it.visit : null,
-        from: [_card],
-      );
-      return;
-    }
-    openVisitSession(
-      context,
-      visit: it.visit,
-      name: it.name,
-      patient: patient,
-      reason: it.reason,
-      over:
-          it.status == ApptStatus.done ||
-          it.status == ApptStatus.missed ||
-          ApptsBuilder.dateOnly(
-            it.start,
-          ).isBefore(ApptsBuilder.dateOnly(ref.read(apptsNowProvider))),
-      card: _card,
-    );
-  }
 
   /// The next step for this row, if a swipe can take it.
   MobileSwipeAction? _swipe(BuildContext context, WidgetRef ref) {
@@ -377,9 +450,7 @@ class _ApptRow extends ConsumerWidget {
               context,
               repo,
               () => repo.moveVisitToStage(item.visit, VisitStage.waiting),
-              item.isHomeVisit
-                  ? 'Arrived at $first.'
-                  : '$first is checked in.',
+              item.isHomeVisit ? 'Arrived at $first.' : '$first is checked in.',
               visitIds: [item.id],
             );
           },
@@ -387,7 +458,7 @@ class _ApptRow extends ConsumerWidget {
       case ApptStatus.waiting:
         final concurrent = ref.read(isPhysiotherapyProvider);
         final up = ref.read(dashboardDataProvider).upNext;
-        final entry = _entry(ref);
+        final entry = _entryOf(ref, item);
         if (up == null ||
             entry == null ||
             up.entryId != entry.id ||
@@ -414,7 +485,7 @@ class _ApptRow extends ConsumerWidget {
           },
         );
       case ApptStatus.inConsultation:
-        final entry = _entry(ref);
+        final entry = _entryOf(ref, item);
         if (entry == null) return null;
         return MobileSwipeAction(
           label: 'Done',
@@ -434,67 +505,6 @@ class _ApptRow extends ConsumerWidget {
       default:
         return null;
     }
-  }
-
-  void _sheet(BuildContext context, WidgetRef ref) {
-    final p = item.patient;
-    showMobileActionSheet(
-      context,
-      title: item.name,
-      subtitle:
-          '${DashFormat.time(item.start)} · ${DashFormat.minutes(item.durationMinutes)}'
-          '${item.detailLine == null ? '' : ' · ${item.detailLine}'}',
-      leading: MobileAvatar(name: item.name, size: 34, patientId: p?.id),
-      actions: [
-        MobileSheetAction(
-          label: 'Visit details',
-          icon: CruIcons.fileText,
-          onTap: () => ApptActions.openVisit(context, item),
-        ),
-        MobileSheetAction(
-          label: 'Change stage',
-          icon: CruIcons.queue,
-          onTap: () => _showStageSheet(
-            context,
-            ref,
-            name: item.name,
-            visit: item.visit,
-            entry: today ? _entry(ref) : null,
-          ),
-        ),
-        if (p != null)
-          MobileSheetAction(
-            label: 'Open patient',
-            icon: CruIcons.user,
-            onTap: () => openMobilePatient(context, p),
-          ),
-        if (p != null && p.phone.trim().isNotEmpty) ...[
-          MobileSheetAction(
-            label: 'Call',
-            icon: CruIcons.phone,
-            onTap: () => PatientActions.call(context, p),
-          ),
-          MobileSheetAction(
-            label: 'WhatsApp',
-            icon: CruIcons.whatsapp,
-            onTap: () => PatientActions.whatsApp(context, p),
-          ),
-        ],
-        if (ApptActions.canReschedule(item))
-          MobileSheetAction(
-            label: 'Reschedule',
-            icon: CruIcons.clock,
-            onTap: () => ApptActions.reschedule(context, ref, item),
-          ),
-        if (ApptActions.canCancel(item))
-          MobileSheetAction(
-            label: 'Cancel appointment',
-            icon: CruIcons.close,
-            destructive: true,
-            onTap: () => ApptActions.cancel(context, ref, item),
-          ),
-      ],
-    );
   }
 
   @override
@@ -542,7 +552,8 @@ class _ApptRow extends ConsumerWidget {
       map: item.isHomeVisit ? visitPlaceOf(item.visit) : null,
       more: _ApptMore(
         item: item,
-        onOpen: () => _openSession(context, ref),
+        onOpen: () =>
+            openApptSession(context, ref, item, card: _card, today: today),
       ),
       growId: _card,
       // Only a first visit is tagged; everyone else carries nothing.
@@ -559,7 +570,7 @@ class _ApptRow extends ConsumerWidget {
       gapLabel: gapLabel,
       swipe: _swipe(context, ref),
       onTap: () => ApptActions.openVisit(context, item),
-      onMore: () => _sheet(context, ref),
+      onMore: () => showApptMenu(context, ref, item, today: today),
     );
   }
 }

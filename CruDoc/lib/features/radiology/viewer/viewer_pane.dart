@@ -227,6 +227,12 @@ class _RadPixelJob {
 /// at the ring above the finger. Made by the viewport showing the pane.
 abstract interface class RadPen {
   bool get held;
+
+  /// The ring is on a point of a drawn shape, which Register would pick up.
+  bool get onPoint;
+
+  /// A point picked up with a tap moves with the ring until the next one.
+  bool get carrying;
   void down(int pointer, Duration time);
   void up(int pointer);
   void cancel(int pointer);

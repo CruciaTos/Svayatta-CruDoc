@@ -10,6 +10,7 @@ import 'package:doctor_management_app/features/radiology/data/tooth_marks.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_models.dart';
 import 'package:doctor_management_app/features/radiology/data/radiology_providers.dart';
 import 'package:doctor_management_app/features/radiology/presentation/radiology_ui.dart';
+import 'package:doctor_management_app/features/radiology/viewer/aim_pointer.dart';
 import 'package:doctor_management_app/features/radiology/viewer/annotation_painter.dart';
 import 'package:doctor_management_app/features/radiology/viewer/mark_motion.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_icons.dart';
@@ -119,7 +120,8 @@ class RadViewport extends StatefulWidget {
   final bool showActive;
   final bool loupe;
 
-  /// Cursor offset: touches aim a ring, and Register draws there.
+  /// Cursor offset: a dot and the ring above it are on the image, and
+  /// Register draws at the ring.
   final bool aims;
 
   /// Top-left caption ("OPG · 1 of 3", "Earlier · 12 Mar 2025").
@@ -161,6 +163,9 @@ class _RadViewportState extends State<RadViewport>
 
   late final RadMarkMotion _motion = RadMarkMotion(this);
 
+  /// The cursor offset's sight and finger pad.
+  late final RadAimMotion _aimMotion;
+
   /// Moving the view so the picked box is in the pane.
   late final AnimationController _glide;
   String _glideImage = '';
@@ -179,6 +184,7 @@ class _RadViewportState extends State<RadViewport>
     super.initState();
     _glide = AnimationController(vsync: this, duration: CruMotion.standard)
       ..addListener(_onGlide);
+    _aimMotion = RadAimMotion(this);
     _turned = _turn;
     widget.pane.addListener(_onPane);
     widget.pane.pen = this;
@@ -292,16 +298,24 @@ class _RadViewportState extends State<RadViewport>
     if (picked) _showPicked();
     // Register listens to the pane, which can't be told while building.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _syncPad();
+      if (!mounted) return;
+      // Only here are the shapes sure to be the latest ones.
+      if (_carrying && !_stillCarried) {
+        _endEdit();
+        pane.touch();
+      }
+      _syncPad();
     });
   }
 
-  /// With the cursor offset on, a drawing tool keeps its finger dot and the
-  /// ring above it on screen, so the next touch can be aimed.
+  /// With the cursor offset on, the finger dot and the ring above it stay on
+  /// screen whatever the tool, so the next touch can be aimed.
   void _syncPad() {
-    if (!_offsetMode || !widget.active || _mouse) return _hidePad();
+    if (!widget.aims || !widget.active || _mouse) return _hidePad();
+    if (!_offsetMode) _dropPen();
     final v = pane.viewport;
-    if (v.isEmpty || !pane.hasImage || _drag != _Drag.none) return;
+    if (v.isEmpty || !pane.hasImage) return;
+    if (_drag != _Drag.none && !_carrying) return;
     final gap = widget.host.prefs.cursorOffsetDistance;
     // The slider moves the dot; the ring stays on what it is pointing at.
     final moved = _touchPos == null ? 0.0 : gap - _padGap;
@@ -317,12 +331,16 @@ class _RadViewportState extends State<RadViewport>
     pane.touch();
   }
 
+  void _dropPen() {
+    if (_pen == null) return;
+    _pen = null;
+    _dropStroke();
+    _drag = _Drag.none;
+  }
+
   void _hidePad() {
-    if (_pen != null) {
-      _pen = null;
-      _dropStroke();
-      _drag = _Drag.none;
-    }
+    _dropPen();
+    if (_carrying) _endEdit();
     if (_touchPos == null) return;
     _touchPos = null;
     pane.cursor = null;
@@ -338,14 +356,16 @@ class _RadViewportState extends State<RadViewport>
   Offset _ring(Offset dot) =>
       _clampPad(dot - Offset(0, widget.host.prefs.cursorOffsetDistance));
 
-  /// Where [e] acts: at the ring for an offset touch, which carries the
+  /// Where [e] acts: at the ring for an aiming touch, which carries the
   /// finger dot along, else right where it is.
   Offset _at(PointerEvent e) {
     _mouse = e.kind != PointerDeviceKind.touch;
-    if (_mouse || !_offsetMode) {
+    if (_mouse || !widget.aims) {
       _touchPos = null;
-      return e.localPosition;
+      _aiming = false;
+      if (_carrying) _endEdit();
     }
+    if (!_aiming) return e.localPosition;
     _padGap = widget.host.prefs.cursorOffsetDistance;
     _touchPos = e.localPosition + _grab;
     return _ring(_touchPos!);
@@ -359,13 +379,27 @@ class _RadViewportState extends State<RadViewport>
     _sweep.dispose();
     _glide.dispose();
     _motion.dispose();
+    _aimMotion.dispose();
     super.dispose();
   }
 
   void _onPane() {
     if (!mounted) return;
     final p = widget.pane;
+    // The image has just come in: the ring comes with it.
+    if (widget.aims && _touchPos == null && !_mouse && p.hasImage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncPad();
+      });
+    }
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _aimMotion.update(
+      shown: _touchPos != null,
+      lock: _carrying || onPoint,
+      touch: _aiming && _touches.isNotEmpty,
+      hold: held,
+      still: reduced,
+    );
     if (_turn != _turned) {
       _turned = _turn;
       _motion.rest();
@@ -420,11 +454,26 @@ class _RadViewportState extends State<RadViewport>
   int _editHandle = -1;
   Offset _editStart = Offset.zero;
 
-  /// A finger only aims the ring above it; Register, pressed with the other
-  /// hand, is what touches the image there. Looking around (moving,
-  /// zooming, picking a mark) stays under it.
+  /// The edit has changed something, so there is a step to undo.
+  bool _editBegun = false;
+
+  /// Register picked a point up with a tap: it moves with the ring until the
+  /// next tap puts it down.
+  bool _carrying = false;
+  RadTool? _carryTool;
+
+  /// The picked-up shape as it was last put on the image.
+  RadAnnotation? _carried;
+
+  /// A finger anywhere only aims the ring above it; Register, pressed with
+  /// the other hand, is what touches the image there. With a tool that looks
+  /// around (moving, zooming, picking a mark) only the dot itself aims, and
+  /// a finger elsewhere uses the tool.
   bool get _offsetMode =>
       widget.aims && widget.tool.draws && widget.canAnnotate;
+
+  /// The finger on the screen carries the dot.
+  bool _aiming = false;
 
   /// The finger dot, while there is one; it stays when the finger lifts.
   Offset? _touchPos;
@@ -479,27 +528,30 @@ class _RadViewportState extends State<RadViewport>
     }
     widget.host.activatePane(pane);
     final isTouch = e.kind == PointerDeviceKind.touch;
-    if (isTouch &&
-        widget.host.sliceLock &&
-        pane.sliceCount > 1 &&
-        !_offsetMode) {
+    final dot = _touchPos;
+    final onDot = dot != null && (dot - e.localPosition).distance <= _grabReach;
+    _aiming = isTouch && widget.aims && (_offsetMode || onDot);
+    if (isTouch && widget.host.sliceLock && pane.sliceCount > 1 && !_aiming) {
       _drag = _Drag.slice;
       _sliceAccum = 0;
       _downPos = _lastPos = e.localPosition;
       _moved = false;
-      _touchPos = null;
       return;
     }
-    final dot = _touchPos;
-    // Mid-stroke the dot is taken from anywhere, or the stroke would jump.
-    _grab =
-        dot != null &&
-            (_pen != null || (dot - e.localPosition).distance <= _grabReach)
+    // Mid-stroke, or with a point in hand, the dot is taken from anywhere,
+    // or what is at the ring would jump.
+    _grab = dot != null && (_pen != null || _carrying || onDot)
         ? dot - e.localPosition
         : Offset.zero;
     final pos = _at(e);
-    if (_touchPos != null) return _aim(pos);
-    pane.cursor = pos;
+    if (_aiming) {
+      if (!_offsetMode) {
+        _downPos = e.localPosition;
+        _moved = false;
+      }
+      return _aim(pos);
+    }
+    if (_touchPos == null) pane.cursor = pos;
     if (!pane.hasImage) return;
     _downPos = _lastPos = pos;
     _moved = false;
@@ -544,9 +596,28 @@ class _RadViewportState extends State<RadViewport>
       return _startDrag(RadDragAction.pan);
     }
 
+    if (pen && _carrying) {
+      // Lifting Register puts the point down.
+      if (!isDouble) return;
+      // Twice on a point: it stays, and something new starts there.
+      final at = _editOrig!.points[_editHandle];
+      if (_editBegun) widget.host.updateAnnotation(pane, _editOrig!);
+      _endEdit();
+      widget.host.select(null);
+      pos = _ringTo(at);
+    } else if (pen && draft == null && !isDouble) {
+      final hit = _pointAt(pos);
+      if (hit != null) {
+        final (a, i) = hit;
+        widget.host.select(a.id);
+        _beginEdit(a, i, _ringTo(a.points[i]));
+        return;
+      }
+    }
+
     // The selected annotation's handles can be dragged with any tool.
     final sel = _selected;
-    if (widget.canAnnotate && sel != null && draft == null) {
+    if (!pen && widget.canAnnotate && sel != null && draft == null) {
       final h = radHitHandle(sel, pos, pane.pointToScreen);
       if (h != null) return _beginEdit(sel, h, pos);
     }
@@ -585,17 +656,84 @@ class _RadViewportState extends State<RadViewport>
   /// How far the aiming finger may drift while Register is tapped.
   static const _penSlop = 10.0;
 
+  /// How near the ring has to be to a point to pick it up: the point is
+  /// inside the ring, or just touching it.
+  static const _pointReach = 14.0;
+
+  /// How far the ring moves before a picked-up point comes along, so a
+  /// resting finger doesn't nudge it.
+  static const _carrySlop = 3.0;
+
   @override
   bool get held => _pen != null;
+
+  @override
+  bool get carrying => _carrying;
+
+  @override
+  bool get onPoint {
+    final ring = pane.cursor;
+    return _offsetMode &&
+        !_carrying &&
+        _touchPos != null &&
+        ring != null &&
+        _drag == _Drag.none &&
+        pane.draft == null &&
+        _pointAt(ring) != null;
+  }
+
+  /// The point of a drawn shape nearest [s], if the ring reaches it.
+  (RadAnnotation, int)? _pointAt(Offset s) {
+    (RadAnnotation, int)? best;
+    var reach = _pointReach;
+    for (final a in widget.annotations) {
+      if (a.kind == RadAnnoKind.freehand) continue;
+      for (var i = 0; i < a.points.length; i++) {
+        final d = (pane.pointToScreen(a.points[i]) - s).distance;
+        if (d > reach) continue;
+        best = (a, i);
+        reach = d;
+      }
+    }
+    return best;
+  }
+
+  /// Puts the ring exactly on [p], the dot with it; where that is on screen.
+  Offset _ringTo(RadPoint p) {
+    final at = pane.pointToScreen(p);
+    final shift = at - (pane.cursor ?? at);
+    _touchPos = _touchPos! + shift;
+    _grab += shift;
+    _downPos = _lastPos = _lastClickPos = at;
+    pane.cursor = at;
+    return at;
+  }
+
+  /// The shape in hand is still there as it was left: not undone, deleted
+  /// or changed elsewhere, and the tool is the same.
+  bool get _stillCarried {
+    final c = _carried;
+    if (c == null || !_offsetMode || widget.tool != _carryTool) return false;
+    final now = widget.annotations.where((a) => a.id == c.id).firstOrNull;
+    if (now == null || now.points.length != c.points.length) return false;
+    for (var i = 0; i < c.points.length; i++) {
+      if (now.points[i].x != c.points[i].x ||
+          now.points[i].y != c.points[i].y) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// Register goes down: the tool touches the image at the ring.
   @override
   void down(int pointer, Duration time) {
     final ring = pane.cursor;
     if (_pen != null ||
+        !_offsetMode ||
         _touchPos == null ||
         ring == null ||
-        _drag != _Drag.none ||
+        (_drag != _Drag.none && !_carrying) ||
         !pane.hasImage) {
       return;
     }
@@ -628,7 +766,7 @@ class _RadViewportState extends State<RadViewport>
   /// The finger moved the ring to [pos]. Nothing is touched there unless
   /// Register is held; a shape already begun stretches to it.
   void _aim(Offset pos) {
-    if (_pen != null) return _stroke(pos);
+    if (_pen != null || _carrying) return _stroke(pos);
     pane.cursor = pos;
     _stretch(pos);
     pane.touch();
@@ -659,11 +797,48 @@ class _RadViewportState extends State<RadViewport>
   };
 
   void _beginEdit(RadAnnotation a, int handle, Offset pos) {
-    widget.host.beginEdit();
-    _editOrig = a;
+    _editOrig = _carried = a;
+    _editBegun = false;
     _editHandle = handle;
     _editStart = pane.toImage(pos);
     _drag = _Drag.edit;
+  }
+
+  void _endEdit() {
+    final begun = _editBegun;
+    _editOrig = _carried = null;
+    _editBegun = _carrying = false;
+    if (_drag == _Drag.edit) _drag = _Drag.none;
+    if (begun) widget.host.endEdit();
+  }
+
+  /// Moves the shape being edited, or its one point, to [pos].
+  void _editTo(Offset pos) {
+    final orig = _editOrig;
+    if (orig == null) return;
+    if (!_editBegun) {
+      _editBegun = true;
+      widget.host.beginEdit();
+    }
+    final now = pane.toImage(pos);
+    final RadAnnotation next;
+    if (_editHandle >= 0) {
+      next = orig.copyWith(
+        points: [
+          for (var i = 0; i < orig.points.length; i++)
+            i == _editHandle ? RadPoint(now.dx, now.dy) : orig.points[i],
+        ],
+      );
+    } else {
+      final dd = now - _editStart;
+      next = orig.copyWith(
+        points: [
+          for (final p in orig.points) RadPoint(p.x + dd.dx, p.y + dd.dy),
+        ],
+      );
+    }
+    _carried = next;
+    widget.host.updateAnnotation(pane, next);
   }
 
   void _drawDown(Offset pos) {
@@ -757,7 +932,12 @@ class _RadViewportState extends State<RadViewport>
       return;
     }
     final pos = _at(e);
-    if (_touchPos != null) return _aim(pos);
+    if (_aiming) {
+      if (!_offsetMode && (e.localPosition - _downPos).distance > 3) {
+        _moved = true;
+      }
+      return _aim(pos);
+    }
     _stroke(pos);
   }
 
@@ -765,7 +945,8 @@ class _RadViewportState extends State<RadViewport>
   void _stroke(Offset pos) {
     final delta = pos - _lastPos;
     _lastPos = pos;
-    pane.cursor = pos;
+    // A finger that isn't aiming leaves the ring where it is.
+    if (_aiming || _pen != null || _touchPos == null) pane.cursor = pos;
     if ((pos - _downPos).distance > (_pen != null ? _penSlop : 3)) {
       _moved = true;
     }
@@ -810,41 +991,36 @@ class _RadViewportState extends State<RadViewport>
           pane.touch();
         }
       case _Drag.edit:
-        final orig = _editOrig;
-        if (orig == null) return;
-        final now = pane.toImage(pos);
-        final RadAnnotation next;
-        if (_editHandle >= 0) {
-          next = orig.copyWith(
-            points: [
-              for (var i = 0; i < orig.points.length; i++)
-                i == _editHandle ? RadPoint(now.dx, now.dy) : orig.points[i],
-            ],
-          );
-        } else {
-          final dd = now - _editStart;
-          next = orig.copyWith(
-            points: [
-              for (final p in orig.points) RadPoint(p.x + dd.dx, p.y + dd.dy),
-            ],
-          );
+        if (_editBegun ||
+            (pos - _downPos).distance > (_offsetMode ? _carrySlop : 0)) {
+          _editTo(pos);
         }
-        widget.host.updateAnnotation(pane, next);
+        pane.touch();
     }
   }
 
   void _up(PointerUpEvent e) {
     if (e.kind == PointerDeviceKind.touch && _touchUp(e.pointer)) return;
     final pos = _at(e);
-    if (_touchPos != null) {
+    if (_aiming) {
       _aim(pos);
-      return _syncPad();
+      _aiming = false;
+      // The point may be left in hand; what it has moved is saved.
+      if (_carrying && _editBegun) widget.host.endEdit();
+      if (!_offsetMode && !_moved && pane.hasImage) {
+        // Only a tap: it is for what lies under the dot.
+        _press(e.localPosition, e.timeStamp);
+        _finish(e.localPosition);
+      }
+      _syncPad();
+      return pane.touch();
     }
     _finish(pos);
     if (e.kind == PointerDeviceKind.touch) {
       // No finger, no loupe.
-      pane.cursor = null;
+      if (_touchPos == null) pane.cursor = null;
       pane.touch();
+      _syncPad();
     }
   }
 
@@ -875,8 +1051,14 @@ class _RadViewportState extends State<RadViewport>
           widget.host.commitDraft(pane, d, widget.tool);
         }
       case _Drag.edit:
-        _editOrig = null;
-        widget.host.endEdit();
+        if (_pen != null && !_moved && !_carrying) {
+          // Register only tapped: the point stays in hand.
+          _carrying = true;
+          _carryTool = widget.tool;
+          return;
+        }
+        _endEdit();
+        setState(() {});
       case _Drag.window:
         pane.requestRender(progressive: true);
       default:
@@ -890,12 +1072,12 @@ class _RadViewportState extends State<RadViewport>
   /// A second finger: undo what the first one started, then pinch.
   void _startPinch() {
     _pen = null;
-    _dropStroke();
+    if (!_carrying) _dropStroke();
     final pts = _touches.values.take(2).toList();
     _pinchFocal = (pts[0] + pts[1]) / 2;
     _pinchDist = (pts[0] - pts[1]).distance;
     _lastClick = null;
-    if (!_offsetMode) pane.cursor = null;
+    if (_touchPos == null) pane.cursor = null;
     pane.touch();
     setState(() => _drag = _Drag.pinch);
   }
@@ -909,8 +1091,7 @@ class _RadViewportState extends State<RadViewport>
         pane.draft = _draftBeforeTouch;
         pane.draftHover = null;
       case _Drag.edit:
-        _editOrig = null;
-        widget.host.endEdit();
+        _endEdit();
       case _Drag.window:
         pane.requestRender(progressive: true);
       default:
@@ -928,7 +1109,10 @@ class _RadViewportState extends State<RadViewport>
     if (_pinchDist > 0 && dist > 0) pane.zoomAt(focal, dist / _pinchDist);
     _pinchFocal = focal;
     _pinchDist = dist;
-    if (_touchPos != null) _stretch(_ring(_touchPos!));
+    if (_touchPos != null) {
+      _stretch(_ring(_touchPos!));
+      if (_carrying) _editTo(_ring(_touchPos!));
+    }
     pane.touch();
     widget.host.viewChanged(pane);
   }
@@ -940,7 +1124,9 @@ class _RadViewportState extends State<RadViewport>
     if (_drag == _Drag.pinch) {
       if (_touches.length < 2) {
         _ignoreUntilUp = _touches.isNotEmpty;
-        setState(() => _drag = _Drag.none);
+        if (_carrying && _editBegun) widget.host.endEdit();
+        setState(() => _drag = _carrying ? _Drag.edit : _Drag.none);
+        pane.touch();
       }
       return true;
     }
@@ -1017,7 +1203,7 @@ class _RadViewportState extends State<RadViewport>
       builder: (context, candidates, _) => LayoutBuilder(
         builder: (context, box) {
           pane.viewport = box.biggest;
-          if (_offsetMode && widget.active && !_mouse && _touchPos == null) {
+          if (widget.aims && widget.active && !_mouse && _touchPos == null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _syncPad();
             });
@@ -1071,7 +1257,9 @@ class _RadViewportState extends State<RadViewport>
           onPointerCancel: (e) {
             _touches.remove(e.pointer);
             if (_touches.isEmpty) _ignoreUntilUp = false;
-            if (_pen == null) setState(() => _drag = _Drag.none);
+            if (_pen == null && !_carrying) {
+              setState(() => _drag = _Drag.none);
+            }
             _syncPad();
           },
           onPointerHover: _hover,
@@ -1114,11 +1302,20 @@ class _RadViewportState extends State<RadViewport>
                     selectedMark: widget.selectedMark,
                     showMarks: widget.showMarks,
                     numbering: widget.numbering,
-                    fingerDot: () => _touchPos,
-                    penDown: () => held,
                   ),
                 ),
               ),
+              if (widget.aims)
+                RepaintBoundary(
+                  child: CustomPaint(
+                    painter: RadAimPainter(
+                      moved: pane,
+                      motion: _aimMotion,
+                      pad: () => pane.hasImage ? _touchPos : null,
+                      sight: () => pane.cursor,
+                    ),
+                  ),
+                ),
               _Corners(pane: pane, title: widget.title, host: widget.host),
               if (candidates.isNotEmpty || (widget.active && widget.showActive))
                 IgnorePointer(
@@ -1352,8 +1549,6 @@ class _OverlayPainter extends CustomPainter {
     this.selectedMark,
     this.showMarks = true,
     this.numbering = ToothNumbering.fdi,
-    required this.fingerDot,
-    required this.penDown,
   }) : super(repaint: Listenable.merge([pane, motion]));
 
   final RadPane pane;
@@ -1369,12 +1564,6 @@ class _OverlayPainter extends CustomPainter {
   final String? selectedMark;
   final bool showMarks;
   final ToothNumbering numbering;
-
-  /// Read as it paints: the dot moves without the pane being built again.
-  final Offset? Function() fingerDot;
-
-  /// Whether Register is held.
-  final bool Function() penDown;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1410,26 +1599,7 @@ class _OverlayPainter extends CustomPainter {
     if (mm != null && pane.zoom > 0) {
       radPaintScaleBar(canvas, size, mm / pane.zoom);
     }
-    if ((fingerDot(), pane.cursor) case (final dot?, final ring?)) {
-      _paintOffsetPointer(canvas, dot, ring);
-    }
     canvas.restore();
-  }
-
-  /// The finger's dot, and the ring above it where the tool works: hollow,
-  /// so what it points at is never covered, with a speck at the exact spot.
-  void _paintOffsetPointer(Canvas canvas, Offset dot, Offset ring) {
-    Paint line(Color color, double width) => Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width;
-    canvas
-      ..drawCircle(dot, 9, Paint()..color = RadInk.annotation)
-      ..drawCircle(dot, 9, line(RadInk.labelFill, 1.5))
-      ..drawCircle(ring, 11, line(RadInk.labelFill, 3.5))
-      ..drawCircle(ring, 11, line(RadInk.annotation, penDown() ? 3 : 1.5))
-      ..drawCircle(ring, 2.5, Paint()..color = RadInk.labelFill)
-      ..drawCircle(ring, 1.5, Paint()..color = RadInk.annotation);
   }
 
   /// The boxes on this image: violet from the AI (dashed until accepted),
@@ -1647,7 +1817,10 @@ class _Corners extends StatelessWidget {
             ),
             Positioned(
               left: CruSpace.s12,
-              bottom: CruSpace.s10,
+              // Above the slice slider, where that reaches this corner.
+              bottom: pane.sliceCount > 1 && pane.viewport.width < 700
+                  ? CruSpace.s10 + CruSize.chip + CruSpace.s8
+                  : CruSpace.s10,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

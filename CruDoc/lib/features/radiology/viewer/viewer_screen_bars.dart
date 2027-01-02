@@ -690,11 +690,16 @@ extension _RadViewerBars on _RadViewerScreenState {
     };
 
     return RadPhoneToolBar(
-      hint: _aims ? _tool.offsetHint : _tool.hint,
+      hint: () {
+        if (!_aims) return _tool.hint;
+        final pen = _pane.pen;
+        if (pen != null && pen.carrying) return RadToolText.carryingHint;
+        if (pen != null && pen.onPoint) return RadToolText.onPointHint;
+        return _tool.offsetHint;
+      },
+      hintChanges: _pane,
       items: items,
       subItems: sub,
-      onUndo: _undo.isEmpty ? null : _undoStep,
-      onRedo: _redo.isEmpty ? null : _redoStep,
     );
   }
 
@@ -804,7 +809,9 @@ class _SliceChip extends StatelessWidget {
   final CruIconData icon;
   final String label;
   final bool active;
-  final VoidCallback onTap;
+
+  /// Null when it can't be used right now (dimmed).
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -825,7 +832,12 @@ class _SliceChip extends StatelessWidget {
           ),
         ),
         child: Center(
-          child: CruIcon(icon, size: 18, strokeWidth: 2, color: RadInk.overlay),
+          child: CruIcon(
+            icon,
+            size: 18,
+            strokeWidth: 2,
+            color: RadInk.overlay.withValues(alpha: onTap == null ? 0.35 : 1),
+          ),
         ),
       ),
     );

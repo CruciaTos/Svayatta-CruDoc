@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:doctor_management_app/features/radiology/viewer/viewer_icons.dart';
 import 'package:doctor_management_app/features/radiology/viewer/viewer_prefs.dart';
 import 'package:doctor_management_app/shared/widgets/cru/cru.dart';
 
@@ -65,6 +64,11 @@ extension RadToolText on RadTool {
     _ => hint,
   };
 
+  /// With the ring on a point of a drawn shape, and with one in hand.
+  static const onPointHint =
+      'Tap Register to pick this point up · twice to start a new one here';
+  static const carryingHint = 'Aim, then tap Register to put the point down';
+
   /// The same hints for a mouse, shown at the foot of the image on the
   /// desktop.
   String get mouseHint => switch (this) {
@@ -109,26 +113,24 @@ class RadPhoneBarItem {
 
 /// The viewer's tools on a phone, laid out like a photo editor: one
 /// swipeable row of labelled buttons along the bottom; a group (Measure,
-/// Draw…) opens its own swipeable row above it. Over both, a line saying how to use the
-/// current tool, with undo and redo.
+/// Draw…) opens its own swipeable row above it. Over both, a line saying
+/// how to use the current tool.
 class RadPhoneToolBar extends StatelessWidget {
   const RadPhoneToolBar({
     super.key,
     required this.hint,
+    required this.hintChanges,
     required this.items,
     this.subItems,
-    required this.onUndo,
-    required this.onRedo,
   });
 
-  final String hint;
+  /// Read again whenever [hintChanges] tells.
+  final String Function() hint;
+  final Listenable hintChanges;
   final List<RadPhoneBarItem> items;
 
   /// The open group's tools, or null when no group is open.
   final List<RadPhoneBarItem>? subItems;
-
-  final VoidCallback? onUndo;
-  final VoidCallback? onRedo;
 
   @override
   Widget build(BuildContext context) {
@@ -148,37 +150,28 @@ class RadPhoneToolBar extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(
               CruSpace.s16,
               CruSpace.s8,
-              CruSpace.s8,
+              CruSpace.s16,
               CruSpace.s4,
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    hint,
-                    style: CruType.caption.tint(c.label2),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+            // Always two lines tall, so a longer hint moves nothing.
+            child: ListenableBuilder(
+              listenable: hintChanges,
+              builder: (context, _) => Stack(
+                children: [
+                  Text('\n', style: CruType.caption, maxLines: 2),
+                  Positioned.fill(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        hint(),
+                        style: CruType.caption.tint(c.label2),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: CruSpace.s8),
-                CruIconButton(
-                  icon: RadViewerIcons.undo,
-                  size: CruSize.squareButton,
-                  iconSize: 18,
-                  semanticLabel: 'Undo',
-                  tooltip: 'Undo',
-                  onPressed: onUndo,
-                ),
-                CruIconButton(
-                  icon: RadViewerIcons.redo,
-                  size: CruSize.squareButton,
-                  iconSize: 18,
-                  semanticLabel: 'Redo',
-                  tooltip: 'Redo',
-                  onPressed: onRedo,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           if (sub != null) ...[

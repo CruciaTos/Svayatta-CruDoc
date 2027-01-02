@@ -200,7 +200,7 @@ extension _RadViewerActions on _RadViewerScreenState {
           ? 'Cursor offset off'
           : _tool.draws
           ? 'Cursor offset on: aim with a finger, press Register to draw'
-          : 'Cursor offset on: pick Measure or Draw to use it',
+          : 'Cursor offset on: drag the dot to aim, then pick Measure or Draw',
     );
   }
 

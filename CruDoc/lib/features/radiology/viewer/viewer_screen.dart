@@ -633,6 +633,10 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
+  /// The ring and its controls are up as soon as the offset is on, whatever
+  /// the tool; the full-screen view keeps them only while drawing.
+  bool get _showsOffset => _aims && (_tool.draws || !_reading);
+
   /// How far the ring is above the finger, and Register, which presses the
   /// tool down there. Just above the phone tool bar.
   Widget _offsetControls() {
@@ -715,7 +719,7 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
       pane: p,
       host: this,
       tool: _tool,
-      aims: _aims,
+      aims: _showsOffset,
       annotations: _annotationsFor(p),
       selectedId: i == _active ? _selectedId : null,
       mmPerPx: _mmPerPxFor(p),
@@ -751,6 +755,27 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
   /// Phone: top-right of the image, under the W · L read-out. The layers
   /// button (stacks only), the swipe/draw lock, and the layers panel. It
   /// sits outside the viewport's pointer listener, so taps never draw.
+  /// Undo and redo on the image, on a phone.
+  Widget _undoControls(RadPane p) => ListenableBuilder(
+    listenable: p,
+    builder: (context, _) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SliceChip(
+          icon: RadViewerIcons.undo,
+          label: 'Undo',
+          onTap: _undo.isEmpty && p.draft == null ? null : _undoStep,
+        ),
+        const SizedBox(width: CruSpace.s8),
+        _SliceChip(
+          icon: RadViewerIcons.redo,
+          label: 'Redo',
+          onTap: _redo.isEmpty ? null : _redoStep,
+        ),
+      ],
+    ),
+  );
+
   Widget _sliceControls(RadPane p) {
     final hasStack = p.stack != null;
     final layers = _sliceLayersOpen && hasStack;
@@ -1055,13 +1080,22 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
                                 ),
                               ),
                             ),
-                          if (phone && !_reading && p.sliceCount > 1)
+                          if (phone && !_reading)
                             Positioned(
                               // Below the W · L read-out the viewport draws.
                               top: CruSpace.s10 + CruSpace.s20,
                               right: CruSpace.s12,
                               bottom: CruSpace.s12,
-                              child: _sliceControls(p),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  _undoControls(p),
+                                  if (p.sliceCount > 1) ...[
+                                    const SizedBox(height: CruSpace.s8),
+                                    Expanded(child: _sliceControls(p)),
+                                  ],
+                                ],
+                              ),
                             ),
                           if (_reading)
                             Positioned(
@@ -1111,8 +1145,7 @@ class _RadViewerScreenState extends ConsumerState<RadViewerScreen>
                   ],
                 ),
               ),
-              if (_aims && (_tool.draws || (phone && !_reading)))
-                _offsetControls(),
+              if (_showsOffset) _offsetControls(),
               if (!_reading && phone) _phoneBar(s, others),
             ],
           ),
